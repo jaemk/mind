@@ -57,7 +57,7 @@ fn convention_path_in_root(
 /// normalizer otherwise (so the check catches escapes even for a not-yet-created
 /// scan root directory).
 fn first_scan_root(dest_path: &std::path::Path) -> Result<std::path::PathBuf> {
-    let mindfile = crate::mindfile::MindToml::load(dest_path).unwrap_or_default();
+    let mindfile = crate::mindfile::MindToml::load(dest_path)?;
     let root_rel = mindfile
         .as_ref()
         .and_then(|m| m.source.roots.as_ref())
@@ -194,15 +194,15 @@ pub fn absorb(
         });
     }
 
+    // ABS-10: validate the destination manifest and scan root before writing
+    // files or offering to save the destination.
+    let scan_root = first_scan_root(&dest_path)?;
+    let dest_item_path = convention_path_in_root(&scan_root, item.kind, &item.name);
+
     // ABS-4: offer to save absorb_to when the destination was resolved interactively.
     if interactive_dest {
         offer_save_absorb_to(paths, &dest_path, yes)?;
     }
-
-    // C5: Compute and validate the convention path relative to the destination's
-    // first scan root. first_scan_root now canonicalizes and checks containment.
-    let scan_root = first_scan_root(&dest_path)?;
-    let dest_item_path = convention_path_in_root(&scan_root, item.kind, &item.name);
 
     // ABS-6: check for a collision at the destination convention path.
     if dest_item_path.exists() && !force {

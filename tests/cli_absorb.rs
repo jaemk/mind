@@ -1981,14 +1981,44 @@ fn abs10_commit_failure_after_copy_restores_lobe_entry() {
 
 // ---- ABS-10: meld failure after copy leaves lobe + strays intact -----------
 
+#[test]
+fn abs10_invalid_destination_manifest_preserves_files_and_history() {
+    // spec: ABS-10
+    let sb = Sandbox::new();
+    let lobe = sb.place_unmanaged_rule("notes");
+    let existing = sb.dest.join("rules/notes.md");
+    write_file(&existing, "# committed notes\n");
+    write_file(&sb.dest.join("mind.toml"), "[source\n");
+    git(&sb.dest, &["add", "-A"]);
+    git(
+        &sb.dest,
+        &["commit", "-qm", "add existing notes and invalid manifest"],
+    );
+    let before = last_commit_msg(&sb.dest);
+    write_file(&existing, "# local edits\n");
+
+    let r = sb.mind(&[
+        "absorb",
+        "rule:notes",
+        "--to",
+        &sb.dest_spec(),
+        "--force",
+        "--yes",
+    ]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stderr.contains("mind.toml"), "{}", r.stderr);
+    assert_eq!(last_commit_msg(&sb.dest), before);
+    assert_eq!(
+        std::fs::read_to_string(existing).unwrap(),
+        "# local edits\n"
+    );
+    assert_eq!(std::fs::read_to_string(lobe).unwrap(), "# notes rule\n");
+}
+
 /// A meld failure that occurs AFTER the item has been copied to the destination
 /// and committed (but BEFORE the original lobe entry is removed) must leave the
-/// original lobe entry intact and the manifest unchanged. We induce the meld
-/// failure with a malformed `mind.toml` in the destination: `first_scan_root`
-/// tolerates it (`unwrap_or_default`), the copy and commit succeed, then `meld`
-/// parses the same `mind.toml` and fails with a Toml error. This exercises the
-/// step-3 (meld) restore branch, distinct from the step-2 (commit) branch the
-/// bare-repo test covers.
+/// original lobe entry intact and the manifest unchanged. The destination
+/// manifest parses, but meld refuses its minimum version in a non-TTY run.
 // spec: ABS-10
 #[test]
 fn abs10_meld_failure_after_copy_leaves_lobe_intact() {
@@ -1996,21 +2026,21 @@ fn abs10_meld_failure_after_copy_leaves_lobe_intact() {
     let lobe_path = sb.place_unmanaged_rule("meldfail");
     let dest = sb.dest_spec();
 
-    // A syntactically invalid mind.toml: `meld` reads it and errors, but
-    // first_scan_root swallows the parse error via unwrap_or_default.
     write_file(
         &sb.dest.join("mind.toml"),
-        "[source]\nthis is = = not valid toml ===\n",
+        "[source]\nmin-mind-version = \"999.0.0\"\n",
     );
     git(&sb.dest, &["add", "-A"]);
-    git(&sb.dest, &["commit", "-qm", "add bad mind.toml"]);
+    git(&sb.dest, &["commit", "-qm", "require a newer mind"]);
 
     let r = sb.mind(&["absorb", "rule:meldfail", "--to", &dest, "--yes"]);
     assert!(
         !r.success,
-        "absorb must fail when meld rejects the dest mind.toml: stdout={} stderr={}",
+        "absorb must fail when meld rejects the minimum version: stdout={} stderr={}",
         r.stdout, r.stderr
     );
+    assert!(r.stderr.contains("999.0.0"), "{}", r.stderr);
+    assert_eq!(last_commit_msg(&sb.dest), "absorb rule:meldfail");
 
     // ABS-10: the original lobe entry must be intact (commit happened, but the
     // meld failure occurs before the original is removed).
@@ -2027,10 +2057,8 @@ fn abs10_meld_failure_after_copy_leaves_lobe_intact() {
     );
 }
 
-/// ABS-10 + ABS-7 stray survival: a mid-absorb failure (here a meld failure
-/// after copy) must NOT delete the stray copies in the OTHER lobes. The strays
-/// are only ever removed by `learn`'s relink, which never runs on a failed
-/// absorb. So every original lobe copy must survive byte-for-byte.
+/// ABS-10 + ABS-7: a destination manifest error leaves both the primary lobe
+/// entry and its stray copies intact.
 // spec: ABS-10
 #[test]
 fn abs10_failure_does_not_delete_stray_copies_in_other_lobes() {
@@ -2059,7 +2087,7 @@ fn abs10_failure_does_not_delete_stray_copies_in_other_lobes() {
     )
     .unwrap();
 
-    // Induce a meld failure after the copy via a malformed mind.toml.
+    // A malformed mind.toml fails before the copy.
     write_file(
         &dest.join("mind.toml"),
         "[source]\n= = invalid = toml = =\n",
