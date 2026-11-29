@@ -90,6 +90,8 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   completes (a bad destination, a collision without `--force`, a declined prompt,
   a commit or meld error) leaves the original lobe entry in place and the manifest
   unchanged, so a failed absorb never loses the user's file.
+  A destination `mind.toml` that cannot be read or parsed is reported before
+  any item files are changed or any commit is made.
 - `ABS-11` Under `--json`, `absorb --yes` emits exactly one structured result
   object (CLI-153) with `action: "absorb"`, `target` set to the resolved item
   ref, `outcome: "absorbed"`, and a `key` field set to the effective `kind:name`
