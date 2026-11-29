@@ -167,6 +167,44 @@ fn probe_source_glob_narrows_to_matching_sources() {
 }
 
 #[test]
+fn probe_source_filter_skips_unmatched_catalogs() {
+    // spec: CLI-83 CLI-84 CLI-86
+    let (sb, tools) = melded_two_sources();
+    tools.write_and_commit("mind.toml", "[invalid");
+
+    let text = sb.mind(&["probe", "--source", "agents", "--no-tui"]);
+    assert!(text.success, "{}", text.stderr);
+    assert!(text.stdout.contains("skill:review"), "{}", text.stdout);
+
+    let json = sb.mind(&["probe", "--source", "*agents", "--json"]);
+    assert!(json.success, "{}", json.stderr);
+    let report: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
+    let items = report["items"].as_array().unwrap();
+    assert!(items.iter().any(|item| item["name"] == "review"));
+    assert!(
+        items
+            .iter()
+            .all(|item| item["source"].as_str().unwrap().ends_with("/agents"))
+    );
+
+    let missing = sb.mind(&["probe", "--source", "*unmatched", "--no-tui"]);
+    assert!(missing.success, "{}", missing.stderr);
+    assert!(
+        missing.stdout.contains("no items match"),
+        "{}",
+        missing.stdout
+    );
+
+    let selected_broken = sb.mind(&["probe", "--source", "*tools", "--json"]);
+    assert!(!selected_broken.success, "{}", selected_broken.stdout);
+    assert!(
+        selected_broken.stdout.contains("mind.toml"),
+        "{}",
+        selected_broken.stdout
+    );
+}
+
+#[test]
 fn recall_source_glob_narrows_to_matching_sources() {
     // spec: CLI-86 - the `recall` listing `--source` filter accepts a glob the
     // same way as probe.
