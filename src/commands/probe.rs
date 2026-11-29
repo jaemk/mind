@@ -19,7 +19,15 @@ pub fn probe(
     if let Some(s) = source {
         crate::resolve::validate_source_selector(s)?;
     }
-    let registry = Registry::load(paths)?;
+    let mut registry = Registry::load(paths)?;
+    let has_registered_sources = !registry.sources.is_empty();
+    // spec: CLI-86 -- only selected catalogs contribute rows, profiles, or
+    // within-source dependency edges, so apply the filter before scanning.
+    if let Some(selector) = source {
+        registry
+            .sources
+            .retain(|s| source_matches_glob(&s.name, selector));
+    }
     let items = catalog::scan(paths, &registry)?;
     let manifest = Manifest::load(paths)?;
     let q = query.unwrap_or("");
@@ -29,12 +37,7 @@ pub fn probe(
     let mut hits: Vec<(usize, &CatalogItem)> = items
         .iter()
         .enumerate()
-        .filter(|(_, it)| {
-            catalog::matches_query(it, q) // spec: CLI-85
-                && kind.is_none_or(|k| it.kind == k)
-                // CLI-86: `--source` accepts a glob over source identities.
-                && source.is_none_or(|s| source_matches_glob(&it.source, s))
-        })
+        .filter(|(_, it)| catalog::matches_query(it, q) && kind.is_none_or(|k| it.kind == k))
         .collect();
     hits.sort_by_key(|(_, a)| a.key());
 
@@ -132,7 +135,7 @@ pub fn probe(
     }
 
     if hits.is_empty() && unmanaged.is_empty() {
-        if registry.sources.is_empty() {
+        if !has_registered_sources {
             // spec: CLI-187
             println!("no sources melded; run `mind meld <owner/repo>` to add one");
         } else {

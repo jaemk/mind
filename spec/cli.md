@@ -1150,7 +1150,9 @@ define the non-interactive catalog listing, which `probe` prints instead when
   exact/unambiguous-suffix match. Unlike `unmeld`, a multi-source match is the
   normal, non-error case for a filter: every matching source's items are shown,
   with no confirmation. A glob matching no source yields an empty listing, as any
-  fully-excluding filter does.
+  fully-excluding filter does. The non-interactive `probe` applies the source
+  filter before scanning catalogs, so a scan failure in an excluded source
+  does not affect the listing.
 
 ## review
 
