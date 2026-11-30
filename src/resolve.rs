@@ -723,7 +723,10 @@ mod tests {
     #[test]
     fn rejects_bad_refs() {
         for bad in ["", "skill:"] {
-            assert!(parse_item_ref(bad).is_err(), "expected error for {bad:?}");
+            assert!(
+                matches!(parse_item_ref(bad), Err(MindError::InvalidItemRef { .. })),
+                "expected InvalidItemRef for {bad:?}"
+            );
         }
     }
 
@@ -1097,6 +1100,9 @@ mod tests {
         let review = inst(ItemKind::Skill, "review", "github.com/james/agents");
         let r = parse_item_ref("xyz*").unwrap();
         assert!(!installed_matches_glob(&review, &r));
+        // Control: a glob that does fit the same item matches.
+        let fits = parse_item_ref("rev*").unwrap();
+        assert!(installed_matches_glob(&review, &fits));
     }
 
     #[test]

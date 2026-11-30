@@ -668,9 +668,10 @@ mod tests {
         };
         let result = execute(&paths, action);
         // Should return an error (NotInstalled), not panic.
+        let err = result.expect_err("forget on unknown item should return an error");
         assert!(
-            result.is_err(),
-            "forget on unknown item should return an error"
+            matches!(err, crate::error::MindError::NotInstalled { .. }),
+            "{err}"
         );
     }
 

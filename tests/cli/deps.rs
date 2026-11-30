@@ -1626,7 +1626,7 @@ fn recall_tree_json_not_installed_item_errors_like_non_json() {
     assert!(
         v["error"]["message"]
             .as_str()
-            .map(|s| s.contains("not installed") || s.contains("nope"))
+            .map(|s| s.contains("not installed"))
             .unwrap_or(false),
         "message must mention the missing item: {}",
         json.stdout

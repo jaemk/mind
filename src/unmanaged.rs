@@ -370,6 +370,9 @@ mod tests {
         let r = parse_item_ref("owner/repo#skill:review").unwrap();
         let result = select(&items, Some(&r));
         assert!(result.is_empty());
+        // Control: the bare form of the same ref selects the item.
+        let bare = parse_item_ref("skill:review").unwrap();
+        assert!(!select(&items, Some(&bare)).is_empty());
     }
 
     /// select with a ref that matches nothing returns empty.
@@ -433,6 +436,11 @@ mod tests {
         let r = parse_item_ref("nope*").unwrap();
         let result = select(&items, Some(&r));
         assert!(result.is_empty());
+        let any = parse_item_ref("*").unwrap();
+        assert!(
+            !select(&items, Some(&any)).is_empty(),
+            "control: a bare star selects"
+        );
     }
 
     /// `key()` is the `kind:name` manifest form, and `item_name` strips `.md`

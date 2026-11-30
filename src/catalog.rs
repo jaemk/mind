@@ -4314,6 +4314,10 @@ mod tests {
         // spec: CLI-85
         let item = make_test_item("review", Some("Review the diff for bugs"));
         assert!(!matches_query(&item, "python"));
+        assert!(
+            matches_query(&item, "diff"),
+            "control: a word in the description matches"
+        );
     }
 
     #[test]

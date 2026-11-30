@@ -645,7 +645,7 @@ fn marketplace_malformed_plugin_json_fails_meld() {
     let r = sb.mind(&["meld", &spec]);
     assert!(!r.success, "malformed plugin.json must cause meld to fail");
     assert!(
-        r.stderr.contains("plugin.json") || r.stderr.contains("invalid"),
+        r.stderr.contains("plugin.json"),
         "error must indicate the invalid plugin.json: {}",
         r.stderr
     );
@@ -665,7 +665,7 @@ fn marketplace_malformed_marketplace_json_fails_meld() {
         "malformed marketplace.json must cause meld to fail"
     );
     assert!(
-        r.stderr.contains("marketplace.json") || r.stderr.contains("invalid"),
+        r.stderr.contains("marketplace.json"),
         "error must indicate the invalid marketplace.json: {}",
         r.stderr
     );
@@ -696,7 +696,7 @@ fn marketplace_ansi_escape_stripped_in_recall_sources() {
     );
     // The visible text portion must still appear (the safe suffix after stripping).
     assert!(
-        sources.stdout.contains("safe") || sources.stdout.contains("red text"),
+        sources.stdout.contains("red text"),
         "stripped text must still be visible: {}",
         sources.stdout
     );

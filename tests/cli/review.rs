@@ -380,7 +380,7 @@ fn review_clean_local_path_exits_zero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("no issues") || r.stdout.contains("publishable") || r.stderr.is_empty(),
+        r.stdout.contains("publishable") || r.stderr.is_empty(),
         "expected clean report: stdout={} stderr={}",
         r.stdout,
         r.stderr
@@ -428,7 +428,7 @@ fn review_unknown_item_kind_exits_nonzero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("unknown-kind") || r.stderr.contains("unknown item kind"),
+        r.stderr.contains("unknown item kind"),
         "expected unknown-kind in output: stderr={}",
         r.stderr
     );
@@ -452,7 +452,7 @@ fn review_bad_ns_token_exits_nonzero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("bad-reference") || r.stderr.contains("does not resolve"),
+        r.stderr.contains("does not resolve"),
         "expected bad-reference in output: stderr={}",
         r.stderr
     );
@@ -476,7 +476,7 @@ fn review_conflicting_pin_exits_nonzero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("conflicting-pin") || r.stderr.contains("conflicting pin"),
+        r.stderr.contains("conflicting-pin"),
         "expected conflicting-pin in output: stderr={}",
         r.stderr
     );
@@ -504,7 +504,7 @@ fn review_missing_description_is_advisory_exit_zero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("missing-description") || r.stdout.contains("advisory"),
+        r.stdout.contains("missing-description"),
         "expected advisory finding in stdout: {}",
         r.stdout
     );
@@ -528,7 +528,7 @@ fn review_unguarded_ref_under_as_is_advisory_exit_zero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("unguarded-reference") || r.stdout.contains("advisory"),
+        r.stdout.contains("unguarded-reference"),
         "expected advisory finding: stdout={}",
         r.stdout
     );

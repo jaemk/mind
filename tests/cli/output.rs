@@ -77,7 +77,7 @@ fn init_source_json_flag_is_ignored_and_still_prints_plain_text() {
         json.stdout
     );
     assert!(
-        json.stdout.contains("mind.toml") || json.stdout.contains("wrote"),
+        json.stdout.contains("mind.toml"),
         "init-source --json must still print its ordinary human report: {:?}",
         json.stdout
     );
@@ -2113,7 +2113,7 @@ fn sync_upgrade_is_noted_as_deprecated_in_help() {
     assert!(r.success, "sync --help failed: {}", r.stderr);
     let out = r.stdout + &r.stderr;
     assert!(
-        out.to_lowercase().contains("deprecated") || out.to_lowercase().contains("prefer"),
+        out.to_lowercase().contains("deprecated"),
         "sync --help must note that --upgrade is deprecated: {out}"
     );
 }

@@ -1870,7 +1870,7 @@ fn meld_json_clone_error_message_contains_git_cause() {
         .expect("error.message must be a string");
     // The message must include the git failure text (the fake git says "Authentication failed").
     assert!(
-        msg.contains("Authentication failed") || msg.contains("fatal:"),
+        msg.contains("Authentication failed"),
         "message must contain the git error cause, not a placeholder: {msg}"
     );
     // The placeholder must NOT appear.
@@ -1899,7 +1899,7 @@ fn meld_human_clone_error_no_no_stderr_literal() {
     );
     // Git's actual error text must appear (printed directly before the hint).
     assert!(
-        r.stderr.contains("Authentication failed") || r.stderr.contains("fatal:"),
+        r.stderr.contains("Authentication failed"),
         "git's stderr must appear in human output: {}",
         r.stderr
     );

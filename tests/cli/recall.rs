@@ -803,7 +803,7 @@ fn recall_status_renamed_item_appears_exactly_once_no_orphan_dup() {
     let review_lines: Vec<&str> = recall
         .stdout
         .lines()
-        .filter(|l| l.contains("skill:review") || l.contains("skill:jk:review"))
+        .filter(|l| l.contains("skill:jk:review"))
         .collect();
     assert_eq!(
         review_lines.len(),

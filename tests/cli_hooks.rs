@@ -275,11 +275,11 @@ fn hooks_list_source_shows_declared_hooks() {
 
     let out = r.stdout;
     assert!(
-        out.contains("build helper") || out.contains("echo build"),
+        out.contains("echo build"),
         "install hook label should appear: {out}"
     );
     assert!(
-        out.contains("cleanup") || out.contains("echo clean"),
+        out.contains("echo clean"),
         "uninstall hook label should appear: {out}"
     );
     assert!(
@@ -928,7 +928,7 @@ fn hooks_list_item_shows_hooks() {
         "install hook should be listed: {out}"
     );
     assert!(
-        out.contains("echo scan-installed") || out.contains("scan-installed"),
+        out.contains("echo scan-installed"),
         "install hook command should appear: {out}"
     );
 }
@@ -2140,7 +2140,7 @@ fn hooks_list_link_instance_identity_reaches_source_hooks() {
         "should be read as a source target, not an item ref: {out}"
     );
     assert!(
-        out.contains("link setup") || out.contains("echo link-setup-ran"),
+        out.contains("echo link-setup-ran"),
         "the instance's declared source hook must be listed: {out}"
     );
 }
@@ -2187,7 +2187,7 @@ fn hooks_list_plain_source_hash_item_still_resolves_as_item() {
         "should be read as an item target, not a source: {out}"
     );
     assert!(
-        out.contains("echo widget-installed") || out.contains("widget-installed"),
+        out.contains("echo widget-installed"),
         "the item's install hook should be listed: {out}"
     );
 }
@@ -2359,7 +2359,7 @@ fn hooks_list_alias_suffixed_source_identity_resolves_as_source() {
         "should be read as a source target: {out}"
     );
     assert!(
-        out.contains("alias setup") || out.contains("echo alias-setup-ran"),
+        out.contains("echo alias-setup-ran"),
         "the aliased source's declared hook must be listed: {out}"
     );
 }
@@ -2427,7 +2427,7 @@ fn hooks_list_link_instance_identity_with_surrounding_whitespace_still_matches()
         "whitespace-padded exact identity should still be read as a source target: {out}"
     );
     assert!(
-        out.contains("link setup") || out.contains("echo link-setup-ran"),
+        out.contains("echo link-setup-ran"),
         "the instance's declared source hook must be listed: {out}"
     );
 }
@@ -2659,7 +2659,7 @@ fn hooks_target_kind_qualified_escape_forces_item_resolution() {
         r.stdout
     );
     assert!(
-        r.stdout.contains("echo dev-installed") || r.stdout.contains("dev-installed"),
+        r.stdout.contains("echo dev-installed"),
         "must list the installed item's own hook: {}",
         r.stdout
     );

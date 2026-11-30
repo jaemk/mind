@@ -4115,7 +4115,7 @@ mod tests {
         );
         let err_msg = result.unwrap_err().to_string();
         assert!(
-            err_msg.contains("warn") || err_msg.contains("error") || err_msg.contains("expected"),
+            err_msg.contains("unknown variant `warn`"),
             "error must describe the invalid variant: {err_msg}"
         );
     }

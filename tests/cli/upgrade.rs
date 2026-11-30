@@ -71,7 +71,7 @@ fn introspect_reports_a_vanished_linked_source_as_an_issue_not_a_hard_error() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("gone") || r.stdout.contains("unmeld"),
+        r.stdout.contains("unmeld"),
         "introspect must report the vanished source as an actionable issue: {}",
         r.stdout
     );
@@ -239,7 +239,7 @@ fn remelding_a_vanished_linked_source_names_it_rather_than_reporting_zero_items(
     let r = sb.mind(&["meld", &spec, "--register-only"]);
     let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
-        combined.contains("gone") || combined.contains("not a directory"),
+        combined.contains("is gone;"),
         "re-melding a vanished source must name the vanished working tree rather than \
          reporting a healthy source with no items: stdout={} stderr={}",
         r.stdout,
@@ -748,7 +748,7 @@ fn upgrade_names_an_unscannable_source_instead_of_only_up_to_date() {
         r.stderr
     );
     assert!(
-        combined.contains("sync") || combined.contains("introspect"),
+        combined.contains("introspect"),
         "must point at a way to diagnose the source: stdout={} stderr={}",
         r.stdout,
         r.stderr

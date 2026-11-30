@@ -1443,8 +1443,8 @@ fn abs7_multi_lobe_non_tty_without_yes_is_confirmation_required() {
         "multi-lobe non-TTY without --yes must fail: stderr={stderr}"
     );
     assert!(
-        stderr.contains("needs confirmation") || stderr.contains("ConfirmationRequired"),
-        "must be ConfirmationRequired: {stderr}"
+        stderr.contains("needs confirmation"),
+        "must say it needs confirmation: {stderr}"
     );
     // Nothing moved.
     assert!(
@@ -1662,7 +1662,7 @@ fn abs9_help_text_states_destination_ways() {
     // clap may exit 0 or 2 for --help; stdout always has the help text.
     let text = format!("{}\n{}", r.stdout, r.stderr);
     assert!(
-        text.contains("--to") || text.contains("MIND_ABSORB_TO") || text.contains("absorb_to"),
+        text.contains("MIND_ABSORB_TO") || text.contains("absorb_to"),
         "help must mention at least one of the three destination ways: {text}"
     );
     assert!(
@@ -1670,7 +1670,7 @@ fn abs9_help_text_states_destination_ways() {
         "help must mention MIND_ABSORB_TO env var: {text}"
     );
     assert!(
-        text.contains("absorb_to") || text.contains("config.toml"),
+        text.contains("config.toml"),
         "help must mention config.toml absorb_to: {text}"
     );
     assert!(

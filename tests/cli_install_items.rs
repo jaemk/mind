@@ -291,12 +291,14 @@ fn source_count(sb: &Sandbox) -> usize {
 
 fn git_commit(dir: &Path) {
     for args in [vec!["add", "-A"], vec!["commit", "-qm", "fixture"]] {
-        let _ = Command::new("git")
+        let status = Command::new("git")
             .args(&args)
             .current_dir(dir)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status();
+            .status()
+            .expect("run git");
+        assert!(status.success(), "git {args:?} in {dir:?}");
     }
 }
 
@@ -1270,7 +1272,7 @@ fn link_outside_kind_directory_is_refused_end_to_end() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("kind directory") || r.stderr.contains("settings.json"),
+        r.stderr.contains("kind directory"),
         "the refusal must explain the confinement rule: {}",
         r.stderr
     );

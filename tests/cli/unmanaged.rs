@@ -361,7 +361,7 @@ fn forget_unmanaged_bulk_no_match_is_not_installed() {
     let r = sb.mind(&["forget", "--unmanaged", "nope*", "--yes"]);
     assert!(!r.success, "must fail when no match: {}", r.stderr);
     assert!(
-        r.stderr.contains("not installed") || r.stderr.contains("nope"),
+        r.stderr.contains("not installed"),
         "error must name the unmatched ref: {}",
         r.stderr
     );

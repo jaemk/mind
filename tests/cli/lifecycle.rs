@@ -12,11 +12,7 @@ fn learn_refuses_to_clobber_a_user_file() {
 
     let r = sb.mind(&["learn", "review"]);
     assert!(!r.success, "learn should refuse to overwrite a user file");
-    assert!(
-        r.stderr.contains("managed by mind") || r.stderr.contains("already exists"),
-        "{}",
-        r.stderr
-    );
+    assert!(r.stderr.contains("managed by mind"), "{}", r.stderr);
     // The user's file is untouched and nothing was recorded.
     assert!(target.join("MINE.md").exists(), "user file was deleted");
     assert!(!sb.mind(&["recall"]).stdout.contains("installed @"));
@@ -129,7 +125,7 @@ fn upgrade_rename_refuses_to_evict_a_different_sources_item() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("skill:review") || r.stderr.contains("ambiguous"),
+        r.stderr.contains("skill:review"),
         "the refusal should name the colliding key: {}",
         r.stderr
     );

@@ -4885,7 +4885,7 @@ mod tests {
         assert!(parse_meld_line("owner/repo --json").is_err());
         let err = parse_meld_line("owner/repo --register-only --profile full").unwrap_err();
         assert!(
-            err.contains("--register-only") || err.contains("--profile"),
+            err.contains("--register-only") && err.contains("--profile"),
             "{err}"
         );
         let err = parse_meld_line("--pin branch=dev").unwrap_err();

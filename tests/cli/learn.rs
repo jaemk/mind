@@ -316,7 +316,7 @@ fn relearn_already_installed_signals_noop() {
         r2.stdout, r2.stderr
     );
     assert!(
-        r2.stdout.contains("already installed") || r2.stdout.contains("nothing to do"),
+        r2.stdout.contains("already installed"),
         "re-learn human output must signal noop: '{}'",
         r2.stdout
     );

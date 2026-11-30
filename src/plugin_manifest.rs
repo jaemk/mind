@@ -719,7 +719,7 @@ mod tests {
         match err {
             MindError::Manifest { msg, .. } => {
                 assert!(
-                    msg.contains("plugin.json") || msg.contains("name") || msg.contains("missing"),
+                    msg.contains("invalid plugin.json") && msg.contains("name"),
                     "error must mention the problem: {msg}"
                 );
             }

@@ -1268,11 +1268,7 @@ fn forget_profile_with_an_ambiguous_selector_is_refused() {
     let before = sb.installed();
     let r = sb.mind(&["forget", "src", "--profile", "full", "--yes"]);
     assert!(!r.success, "{} {}", r.stdout, r.stderr);
-    assert!(
-        r.stderr.to_lowercase().contains("ambiguous") || r.stderr.contains("matches"),
-        "{}",
-        r.stderr
-    );
+    assert!(r.stderr.to_lowercase().contains("matches"), "{}", r.stderr);
     assert_eq!(sb.installed(), before);
     assert_eq!(sb.recorded_profiles(), Some(svec(&["default", "full"])));
 }

@@ -745,7 +745,7 @@ fn meld_as_reserved_kind_word_is_rejected() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("reserved") || r.stderr.contains("kind"),
+        r.stderr.contains("reserved"),
         "error must mention the reserved-kind-word problem: {}",
         r.stderr
     );
@@ -767,7 +767,7 @@ fn meld_as_reserved_kind_word_is_rejected() {
         r2.stdout, r2.stderr
     );
     assert!(
-        r2.stderr.contains("reserved") || r2.stderr.contains("kind"),
+        r2.stderr.contains("reserved"),
         "error must mention the reserved-kind-word problem: {}",
         r2.stderr
     );
@@ -940,8 +940,7 @@ fn prefixed_effective_name_resolves_for_recall_upgrade_and_forget() {
     // and removed by the `:` effective name, not left behind).
     let again = sb.mind(&["forget", "jk:review"]);
     assert!(
-        !again.success
-            && (again.stderr.contains("not installed") || again.stderr.contains("jk:review")),
+        !again.success && (again.stderr.contains("not installed")),
         "a second forget jk:review must report it as not installed: {} {}",
         again.stdout,
         again.stderr
@@ -1019,7 +1018,7 @@ fn remeld_as_reserved_kind_word_is_rejected() {
             r.stdout, r.stderr
         );
         assert!(
-            r.stderr.contains("reserved") || r.stderr.contains("kind"),
+            r.stderr.contains("reserved"),
             "error must mention the reserved-kind-word problem for {word}: {}",
             r.stderr
         );
@@ -1088,7 +1087,7 @@ fn marketplace_two_plugins_same_agent_name_collide() {
         r2.stdout, r2.stderr
     );
     assert!(
-        r2.stderr.to_lowercase().contains("collid") || r2.stderr.to_lowercase().contains("shared"),
+        r2.stderr.to_lowercase().contains("collid"),
         "the error must describe the agent collision: {}",
         r2.stderr
     );

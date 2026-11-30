@@ -419,7 +419,7 @@ fn hostile_discover_glob_error_is_sanitized_and_names_the_dsc81_rejection() {
     // entirely. Name the actual DSC-81 rejection (an absolute path is not
     // allowed as a discover glob) so this pins the real cause.
     assert!(
-        meld.stderr.contains("absolute") || meld.stderr.contains("must be relative"),
+        meld.stderr.contains("must be relative"),
         "the failure must specifically name the absolute-glob rejection, not \
          some other meld failure: {}",
         meld.stderr
@@ -437,7 +437,7 @@ fn hostile_discover_glob_error_is_sanitized_and_names_the_dsc81_rejection() {
     );
     let message = v["error"]["message"].as_str().unwrap_or_default();
     assert!(
-        message.contains("absolute") || message.contains("must be relative"),
+        message.contains("must be relative"),
         "the --json error message must also name the absolute-glob rejection: {v}"
     );
 
@@ -1076,7 +1076,7 @@ fn on_auth_failure_invalid_action_rejected_in_super_source() {
         "an invalid on-auth-failure action must fail the meld"
     );
     assert!(
-        r.stderr.contains("on-auth-failure") || r.stderr.contains("expected 'error' or 'skip'"),
+        r.stderr.contains("on-auth-failure"),
         "error must explain the invalid action: {}",
         r.stderr
     );
@@ -2855,7 +2855,7 @@ fn source_directive_conflict_is_error() {
     let r = sb.mind(&["meld", &spec]);
     assert!(!r.success, "conflicting directives should fail meld");
     assert!(
-        r.stderr.contains("conflicting pin") || r.stderr.contains("mind.toml"),
+        r.stderr.contains("conflicting pin"),
         "expected pin conflict error: {}",
         r.stderr
     );
@@ -2980,7 +2980,7 @@ fn meld_rejects_unknown_source_pin_field() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("mind.toml") || r.stderr.contains("pin-branch"),
+        r.stderr.contains("pin-branch"),
         "expected a mind.toml parse error naming the bad field: {}",
         r.stderr
     );
@@ -3059,7 +3059,7 @@ fn meld_root_on_authoritative_source_prints_note() {
     );
     // The note appears on stdout.
     assert!(
-        r.stdout.contains("ignored") || r.stdout.contains("note"),
+        r.stdout.contains("ignored"),
         "expected an 'ignored' note: {}",
         r.stdout
     );
@@ -3081,7 +3081,7 @@ fn meld_root_nonexistent_dir_exits_nonzero() {
     let r = sb.mind(&["meld", &spec, "--root", "does-not-exist"]);
     assert!(!r.success, "meld with missing root must fail");
     assert!(
-        r.stderr.contains("InvalidRoot") || r.stderr.contains("not a directory"),
+        r.stderr.contains("not a directory"),
         "expected InvalidRoot error: {}",
         r.stderr
     );
@@ -3151,7 +3151,7 @@ fn meld_absolute_root_exits_nonzero() {
     let r = sb.mind(&["meld", &spec, "--root", "/tmp"]);
     assert!(!r.success, "absolute root must fail");
     assert!(
-        r.stderr.contains("InvalidRoot") || r.stderr.contains("not a directory"),
+        r.stderr.contains("not a directory"),
         "expected InvalidRoot: {}",
         r.stderr
     );
@@ -4217,7 +4217,7 @@ fn meld_pin_tag_leading_dash_is_invalid_ref() {
     );
     // The error must mention the invalid ref, not a git error.
     assert!(
-        r.stderr.contains("invalid ref") || r.stderr.contains("InvalidRef"),
+        r.stderr.contains("invalid ref"),
         "must report InvalidRef: stderr={}",
         r.stderr
     );
@@ -4244,7 +4244,7 @@ fn meld_pin_ref_leading_dash_is_invalid_ref() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("invalid ref") || r.stderr.contains("InvalidRef"),
+        r.stderr.contains("invalid ref"),
         "must report InvalidRef: stderr={}",
         r.stderr
     );
@@ -4270,7 +4270,7 @@ fn meld_follow_branch_leading_dash_is_invalid_ref() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("invalid ref") || r.stderr.contains("InvalidRef"),
+        r.stderr.contains("invalid ref"),
         "must report InvalidRef: stderr={}",
         r.stderr
     );

@@ -1958,7 +1958,7 @@ fn link_project_adds_devin_lobe_and_fans_skill() {
 
     // Gitignore guidance must appear in output for project-scoped lobes (HARN-11).
     assert!(
-        r.stdout.contains("gitignore") || r.stdout.contains(".gitignore"),
+        r.stdout.contains(".gitignore"),
         "link-project must print gitignore guidance: {}",
         r.stdout
     );
@@ -2189,7 +2189,7 @@ fn snapshot_writes_real_files_no_lobe_registered() {
     let r = sb.mind(&["link-project", &proj_str, "--snapshot"]);
     assert!(r.success, "link-project --snapshot failed: {}", r.stderr);
     assert!(
-        r.stdout.contains("frozen") || r.stdout.contains("wrote"),
+        r.stdout.contains("frozen"),
         "snapshot must report frozen files: {}",
         r.stdout
     );
@@ -2270,7 +2270,7 @@ fn lobe_remove_snapshot_converts_symlinks_to_real_files() {
     let r = sb.mind(&["config", "lobes", "remove", &ws_path, "--snapshot"]);
     assert!(r.success, "lobe remove --snapshot failed: {}", r.stderr);
     assert!(
-        r.stdout.contains("frozen") || r.stdout.contains("real"),
+        r.stdout.contains("frozen"),
         "remove --snapshot must report frozen links: {}",
         r.stdout
     );

@@ -2650,10 +2650,9 @@ mod tests {
         git_init(&repo).unwrap();
         // Nothing written after init.
         let result = commit_path(&repo, Path::new("skills/nothing"), "absorb skill:nothing");
-        assert!(
-            result.is_err(),
-            "commit with nothing to record must error, not produce an empty commit"
-        );
+        let err = result
+            .expect_err("commit with nothing to record must error, not produce an empty commit");
+        assert!(matches!(err, MindError::Git { .. }), "{err}");
         cleanup(&base);
     }
 
