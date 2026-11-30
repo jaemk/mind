@@ -5246,7 +5246,7 @@ mod tests {
             app.offer_force_retry(kind, err);
             assert!(!app.modal_visible);
             assert!(app.pending_action.is_none());
-            assert!(app.error.is_some());
+            assert_eq!(app.error.as_deref(), Some(err.to_string().as_str()));
         }
     }
 
@@ -5344,7 +5344,16 @@ mod tests {
         }));
         assert!(app.pending_action.is_none());
         assert!(!app.modal_visible);
-        assert!(app.error.is_some());
+        assert_eq!(
+            app.error.as_deref(),
+            Some(
+                crate::error::MindError::SourceNotFound {
+                    name: "s".to_string()
+                }
+                .to_string()
+                .as_str()
+            )
+        );
     }
 
     #[test]

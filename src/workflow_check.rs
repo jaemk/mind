@@ -578,7 +578,11 @@ mod tests {
             over_mind_cap: Some(1024),
         };
         assert!(skip_reasons(&capped).is_empty(), "nothing is known");
-        assert!(cap_notice(&capped).is_some());
+        let notice = cap_notice(&capped).expect("an over-cap read yields a notice");
+        assert!(
+            notice.contains("over mind's own 1 KiB metadata read cap"),
+            "{notice}"
+        );
     }
 
     /// The claimant cap is exclusive: exactly [`MAX_NAMED_CLAIMANTS`] others are

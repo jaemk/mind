@@ -438,7 +438,13 @@ mod tests {
         let (paths, base) = temp_paths("excl");
         let mut lock = open(&paths).expect("open lock on fresh mind home");
         let _guard = lock.write().expect("exclusive acquire should succeed");
+        let holder = read_holder(&paths.lock_file()).expect("an exclusive holder is recorded");
+        assert_eq!(holder.pid, std::process::id());
         drop(_guard);
+        assert!(
+            !holder_path(&paths.lock_file()).exists(),
+            "the holder record is removed on release"
+        );
         cleanup(&base);
     }
 
@@ -448,7 +454,16 @@ mod tests {
         let (paths, base) = temp_paths("shared");
         let lock = open(&paths).expect("open lock on fresh mind home");
         let _guard = lock.read().expect("shared acquire should succeed");
+        let mut other = open(&paths).expect("second handle");
+        assert!(
+            other.try_write().is_none(),
+            "a shared holder blocks an exclusive writer"
+        );
         drop(_guard);
+        assert!(
+            other.try_write().is_some(),
+            "released: the writer now acquires"
+        );
         cleanup(&base);
     }
 
@@ -696,7 +711,8 @@ mod tests {
         }
         let mut lock = open(&paths).expect("open lock");
         let guard = lock.try_write().expect("uncontended try_write");
-        assert!(read_holder(&lock_path).is_some());
+        let holder = read_holder(&lock_path).expect("a held lock records its holder");
+        assert_eq!(holder.pid, std::process::id());
         drop(guard);
         assert!(!holder_path(&lock_path).exists());
         cleanup(&base);
