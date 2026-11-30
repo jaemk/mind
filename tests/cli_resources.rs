@@ -250,7 +250,7 @@ fn resource_drift_is_tracked_by_upgrade() {
     assert!(r.success, "{}\n{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("allowlist.json"), "{}", r.stdout);
     let got = std::fs::read_to_string(sb.store().join("resource/allowlist.json")).unwrap();
-    assert!(got.contains("git"), "{got}");
+    assert_eq!(got, "{\"allow\": [\"git\"]}\n");
 }
 
 #[test]

@@ -784,7 +784,7 @@ fn preset_add_preserves_bare_entry_shape() {
 // kinds filter.
 #[test]
 fn remove_preset_added_detailed_lobe_by_path() {
-    // spec: HARN-4
+    // spec: HARN-4 CLI-113
     let sb = Sandbox::new();
     assert!(
         sb.mind_home_sandboxed(&["config", "lobes", "add", "--preset", "gemini"])
@@ -793,10 +793,10 @@ fn remove_preset_added_detailed_lobe_by_path() {
 
     // Find the persisted path.
     let listed = sb.mind(&["config", "lobes", "list", "--json"]);
+    assert!(listed.success, "listing lobes: {}", listed.stderr);
     let v = parse_json(&listed.stdout);
-    let gemini_path = v["lobes"]
-        .as_array()
-        .unwrap()
+    let lobes = v["lobes"].as_array().unwrap();
+    let gemini_path = lobes
         .iter()
         .find_map(|l| {
             l["path"]
@@ -805,6 +805,15 @@ fn remove_preset_added_detailed_lobe_by_path() {
                 .map(str::to_string)
         })
         .expect("gemini lobe path");
+    let retained: Vec<_> = lobes
+        .iter()
+        .filter(|lobe| lobe["path"] != gemini_path.as_str())
+        .cloned()
+        .collect();
+    assert!(
+        !retained.is_empty(),
+        "expected another lobe before removal: {v}"
+    );
 
     let removed = sb.mind(&["config", "lobes", "remove", &gemini_path]);
     assert!(
@@ -814,13 +823,16 @@ fn remove_preset_added_detailed_lobe_by_path() {
     );
 
     let after = sb.mind(&["config", "lobes", "list", "--json"]);
-    let av = parse_json(&after.stdout);
     assert!(
-        !av["lobes"].as_array().unwrap().iter().any(|l| l["path"]
-            .as_str()
-            .is_some_and(|p| p.ends_with(".gemini/config"))),
-        "the gemini lobe must be gone after remove: {}",
-        after.stdout
+        after.success,
+        "listing lobes after removal: {}",
+        after.stderr
+    );
+    let av = parse_json(&after.stdout);
+    assert_eq!(
+        av["lobes"].as_array().unwrap(),
+        &retained,
+        "removing the gemini lobe must preserve the other lobes"
     );
 }
 
@@ -2149,7 +2161,13 @@ fn introspect_notes_legacy_windsurf_lobe() {
 fn introspect_json_omits_notes_without_legacy_lobe() {
     // spec: HARN-26
     let sb = Sandbox::new();
-    let v = parse_json(&sb.mind(&["introspect", "--json"]).stdout);
+    let r = sb.mind(&["introspect", "--json"]);
+    assert!(r.success, "introspect --json: {} {}", r.stdout, r.stderr);
+    let v = parse_json(&r.stdout);
+    assert!(
+        v.as_object().is_some_and(|o| !o.is_empty()),
+        "introspect must still print its report: {v}"
+    );
     assert!(v.get("notes").is_none(), "{v}");
 }
 

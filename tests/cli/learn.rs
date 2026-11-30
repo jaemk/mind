@@ -208,6 +208,11 @@ fn learn_all_flag_rejects_ref_with_hash() {
     let r = sb.mind(&["learn", "agents#review", "--all"]);
     assert!(!r.success, "expected failure: {}", r.stdout);
     assert!(
+        r.stderr.contains("agents#review"),
+        "the error must name the rejected ref: {}",
+        r.stderr
+    );
+    assert!(
         !sb.mind(&["recall", "skill:review"]).success,
         "nothing installed"
     );

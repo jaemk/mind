@@ -171,26 +171,27 @@ fn review_local_path_target_is_left_intact() {
 
 #[test]
 fn review_remote_spec_clone_failure_exits_nonzero_and_leaves_no_temp() {
-    // CLI-130: a repo-spec target is shallow-cloned to a temp area. When the
-    // clone itself FAILS (unreachable remote), review must exit non-zero and
-    // leave nothing behind under MIND_HOME/.tmp. Uses a refused-connection URL
-    // so the clone fails fast without real network egress.
+    // spec: CLI-130 -- a failed remote clone must leave no review scratch dir.
     let sb = Sandbox::new();
-
-    // parse_spec keeps this as host="127.0.0.1:1" (non-local), so review takes
-    // the clone branch; the connection is refused, so the clone errors.
-    let r = sb.mind(&["review", "https://127.0.0.1:1/owner/repo"]);
+    let git_path = prepend_path(&fake_git_bin_dir(&sb.base));
+    let remote = "https://example.com/owner/repo";
+    let r = sb.mind_env(&["review", remote], &[("PATH", &git_path)]);
     assert!(
         !r.success,
         "a failed clone must exit non-zero: stdout={} stderr={}",
         r.stdout, r.stderr
     );
+    assert!(
+        r.stderr
+            .contains(&format!("fatal: Authentication failed for '{remote}'")),
+        "review must report the Git clone failure: {}",
+        r.stderr
+    );
     // No leftover scratch dir, and no registry mutation.
     assert_no_review_temp(&sb.mind_home);
-    assert!(
-        sb.mind(&["recall", "--sources"])
-            .stdout
-            .contains("no sources melded"),
+    assert_eq!(
+        source_count(&sb),
+        0,
         "failed review must not register anything"
     );
 }
@@ -1151,7 +1152,7 @@ fn clap_usage_error_is_not_json_enveloped() {
 fn non_tty_output_is_plain_ascii_with_no_escapes() {
     // spec: CLI-151
     // The harness pipes stdout, so the capability gate is OFF: every ordinary
-    // (non-json) command's stdout must be free of ANSI escape sequences.
+    // (non-json) command's stdout must use ASCII without ANSI escape sequences.
     let sb = melded();
     assert!(sb.mind(&["learn", "skill:review"]).success);
 
@@ -1163,7 +1164,14 @@ fn non_tty_output_is_plain_ascii_with_no_escapes() {
         vec!["introspect"],
         vec!["upgrade"],
     ] {
-        let r = sb.mind(&args);
+        let r = sb.mind_env(&args, &[("LC_ALL", "C.UTF-8")]);
+        assert!(r.success, "{args:?} failed: {}", r.stderr);
+        assert!(!r.stdout.is_empty(), "{args:?} must produce stdout");
+        assert!(
+            r.stdout.is_ascii(),
+            "non-TTY stdout for `{args:?}` must be ASCII: {:?}",
+            r.stdout
+        );
         assert!(
             !has_ansi_escape(&r.stdout),
             "non-TTY stdout for `{args:?}` must contain no ANSI escapes: {:?}",
@@ -1603,44 +1611,58 @@ fn upgrade_no_sync_flag_is_accepted() {
 #[test]
 fn upgrade_syncs_before_computing_delta() {
     // spec: CLI-169 - `upgrade` syncs each source first by default; `--no-sync`
-    // skips the fetch. With a cloned source (--follow-branch), after a new commit
-    // in the source: `--no-sync` sees stale clone (reports up-to-date); the
-    // default sync detects the change (reports pending).
+    // keeps the old checkout and installed content until the default upgrade.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
     // Meld as a clone (--follow-branch main makes it non-linked).
     assert!(
-        sb.mind(&["meld", &spec, "--follow-branch", "main", "--yes"])
+        sb.mind(&["meld", &spec, "--follow-branch", "main", "--register-only"])
             .success,
         "meld --follow-branch failed"
     );
     assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
+    let link = sb.claude_home.join("skills/review/SKILL.md");
+    let original = std::fs::read_to_string(&link).expect("learned skill");
+    let checkout = clone_dir_of(&sb, "agents").join("skills/review/SKILL.md");
+    let commit = read_source_commit(&sb);
 
-    // Advance the source: change the SKILL.md content so the hash differs.
-    sb.write_and_commit(
-        "skills/review/SKILL.md",
-        "---\ndescription: updated skill\n---\n# review v2\n",
-    );
+    let updated = "---\ndescription: updated skill\n---\n# review v2\n";
+    sb.write_and_commit("skills/review/SKILL.md", updated);
 
-    // --no-sync: the clone is stale -> no pending upgrades.
     let no_sync = sb.mind(&["upgrade", "--no-sync", "--yes"]);
-    // Must succeed; no crash.
-    assert!(
-        !no_sync.stderr.contains("error"),
-        "--no-sync must not error: {}",
-        no_sync.stderr
+    assert!(no_sync.success, "--no-sync failed: {}", no_sync.stderr);
+    assert_eq!(
+        read_source_commit(&sb),
+        commit,
+        "--no-sync keeps the old commit"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&checkout).unwrap(),
+        original,
+        "--no-sync keeps the old checkout"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&link).unwrap(),
+        original,
+        "--no-sync keeps the installed content"
     );
 
-    // default sync: fetches the new commit -> detects pending upgrade.
     let with_sync = sb.mind(&["upgrade", "--yes"]);
-    // Success (0) means it applied an upgrade; exit 1 is "pending, no --yes prompt
-    // answered". Either way, the output must mention the item.
     assert!(
-        with_sync.stdout.contains("review") || with_sync.stderr.contains("review"),
-        "upgrade with sync must reference the changed item: out={} err={}",
-        with_sync.stdout,
+        with_sync.success,
+        "default upgrade failed: {}",
         with_sync.stderr
+    );
+    assert_eq!(
+        std::fs::read_to_string(&link).unwrap(),
+        updated,
+        "the default upgrade must install the new content"
+    );
+    assert_ne!(
+        read_source_commit(&sb),
+        commit,
+        "default upgrade records the new commit"
     );
 }
 
@@ -1810,15 +1832,17 @@ fn removed_aliases_are_usage_errors() {
     let sb = Sandbox::new();
     let detach = sb.mind(&["detach", "whatever"]);
     assert!(
-        !detach.success,
-        "`mind detach` must fail: {}",
-        detach.stdout
+        !detach.success && detach.stderr.contains("unrecognized subcommand 'detach'"),
+        "`mind detach` must be an unknown subcommand: {} {}",
+        detach.stdout,
+        detach.stderr
     );
     let target = sb.mind(&["config", "target", "list"]);
     assert!(
-        !target.success,
-        "`mind config target` must fail: {}",
-        target.stdout
+        !target.success && target.stderr.contains("unrecognized subcommand 'target'"),
+        "`mind config target` must be an unknown subcommand: {} {}",
+        target.stdout,
+        target.stderr
     );
 }
 
@@ -1828,11 +1852,16 @@ fn self_update_alias_works() {
     let sb = Sandbox::new();
     // --help on the alias should succeed and show evolve content.
     let r = sb.mind(&["self-update", "--help"]);
+    assert!(r.success, "self-update --help: {} {}", r.stdout, r.stderr);
+    let canonical = sb.mind(&["evolve", "--help"]);
     assert!(
-        r.success || r.stderr.contains("evolve") || r.stdout.contains("evolve"),
-        "self-update alias must be recognized: out={} err={}",
-        r.stdout,
-        r.stderr
+        r.stdout.contains("--check") && r.stdout.contains("--to"),
+        "the alias must show evolve's flags: {}",
+        r.stdout
+    );
+    assert_eq!(
+        r.stdout, canonical.stdout,
+        "the alias must print the same help as `evolve`"
     );
 }
 
@@ -1919,32 +1948,25 @@ fn all_mutating_verbs_carry_schema_1_in_json_envelope() {
 
 #[test]
 fn short_n_is_usage_error_on_meld_review_and_init_source() {
-    // spec: CLI-163 - -n is reserved for --dry-run on `learn` only. The verbs
+    // spec: CLI-163 CLI-32 - -n is the short form of learn --dry-run. The verbs
     // meld, review, and init-source do not define -n; passing it must be
     // rejected as a clap usage error (unknown flag), not accepted.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
-    let meld_n = sb.mind(&["meld", "-n", &spec]);
-    assert!(
-        !meld_n.success,
-        "meld -n must be rejected as an unknown flag: {}",
-        meld_n.stderr
-    );
-
-    let review_n = sb.mind(&["review", "-n", &spec]);
-    assert!(
-        !review_n.success,
-        "review -n must be rejected as an unknown flag: {}",
-        review_n.stderr
-    );
-
-    let init_n = sb.mind(&["init-source", "-n"]);
-    assert!(
-        !init_n.success,
-        "init-source -n must be rejected as an unknown flag: {}",
-        init_n.stderr
-    );
+    for args in [
+        &["meld", "-n", &spec][..],
+        &["review", "-n", &spec][..],
+        &["init-source", "-n"][..],
+    ] {
+        let r = sb.mind(args);
+        assert!(!r.success, "{args:?} unexpectedly succeeded: {}", r.stdout);
+        assert!(
+            r.stderr.contains("unexpected argument '-n'") && r.stderr.contains("Usage:"),
+            "{args:?} must reject -n as an unknown flag: {}",
+            r.stderr
+        );
+    }
 
     // learn -n is still accepted as --dry-run (the reserved use).
     assert!(sb.mind(&["meld", &spec]).success, "meld without -n failed");
@@ -1953,6 +1975,16 @@ fn short_n_is_usage_error_on_meld_review_and_init_source() {
         learn_n.success,
         "learn -n must still work as --dry-run: {}",
         learn_n.stderr
+    );
+    assert!(
+        !sb.mind(&["recall", "skill:review"]).success,
+        "learn -n must leave the skill uninstalled"
+    );
+    assert!(
+        learn_n.stdout.contains("would learn 1 item(s):")
+            && learn_n.stdout.contains("skill:review"),
+        "learn -n must list the skill it would install: {}",
+        learn_n.stdout
     );
 }
 

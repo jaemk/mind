@@ -558,7 +558,8 @@ fn content_upgrade_keeps_profile_reasons_and_explicit() {
     sb.ok(&["meld", &sb.spec(), "--yes"]);
     sb.ok(&["learn", "rule:style"]);
     assert!(sb.explicit("rule:style"));
-    let old_hash = sb.manifest_item("skill:review").unwrap()["hash"].clone();
+    let old_review_hash = sb.manifest_item("skill:review").unwrap()["hash"].clone();
+    let old_style_hash = sb.manifest_item("rule:style").unwrap()["hash"].clone();
     sb.commit_file(
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: review skill\n---\n# review v2\n",
@@ -570,7 +571,9 @@ fn content_upgrade_keeps_profile_reasons_and_explicit() {
     let r = sb.ok(&["upgrade", "--yes"]);
     assert!(r.stdout.contains("upgraded"), "{}", r.stdout);
     let item = sb.manifest_item("skill:review").unwrap();
-    assert_ne!(item["hash"], old_hash, "the content was upgraded");
+    assert_ne!(item["hash"], old_review_hash, "review content was upgraded");
+    let style = sb.manifest_item("rule:style").unwrap();
+    assert_ne!(style["hash"], old_style_hash, "style content was upgraded");
     assert_eq!(sb.reasons("skill:review"), svec(&["default"]));
     assert!(!sb.explicit("skill:review"));
     assert_eq!(sb.reasons("rule:style"), svec(&["default"]));
@@ -689,24 +692,44 @@ fn forget_profile_uses_the_glob_gate() {
     // previews and refuses off a TTY (and under --json); nothing changes.
     let sb = Sandbox::new("src");
     sb.ok(&["meld", &sb.spec(), "--profile", "full", "--yes"]);
-    let before = sb.installed();
-    let r = sb.mind(&["forget", &sb.identity(), "--profile", "full"]);
+    let installed = sb.installed();
+    let profiles = Some(svec(&["default", "full"]));
+    let check_unchanged = || {
+        assert_eq!(sb.installed(), installed);
+        assert_eq!(sb.recorded_profiles(), profiles);
+    };
+    let source = sb.identity();
+    let args = ["forget", &source, "--profile", "full"];
+
+    let r = sb.mind(&args);
     assert!(!r.success, "{}", r.stdout);
     assert!(r.stdout.contains("would remove 3 item(s)"), "{}", r.stdout);
-    let r = sb.mind(&["forget", &sb.identity(), "--profile", "full", "--json"]);
+    assert!(r.stderr.contains("needs confirmation"), "{}", r.stderr);
+    check_unchanged();
+
+    let r = sb.mind_env(
+        &["forget", &source, "--profile", "full", "--json"],
+        &[("MIND_TTY", "1")],
+        None,
+    );
     assert!(!r.success, "{}", r.stdout);
-    assert_eq!(sb.installed(), before);
-    assert_eq!(sb.recorded_profiles(), Some(svec(&["default", "full"])));
+    let doc = json_doc(&r);
+    assert_eq!(
+        doc["error"]["kind"], "confirmation-required",
+        "JSON must refuse for lack of confirmation: {doc}"
+    );
+    check_unchanged();
 
     // A TTY decline changes nothing either.
-    let r = sb.mind_env(
-        &["forget", &sb.identity(), "--profile", "full"],
-        &[("MIND_TTY", "1")],
-        Some("n\n"),
-    );
+    let r = sb.mind_env(&args, &[("MIND_TTY", "1")], Some("n\n"));
     assert!(r.success, "{} {}", r.stdout, r.stderr);
-    assert_eq!(sb.installed(), before);
-    assert_eq!(sb.recorded_profiles(), Some(svec(&["default", "full"])));
+    assert!(r.stdout.contains("remove these item(s)?"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("cancelled; nothing changed"),
+        "{}",
+        r.stdout
+    );
+    check_unchanged();
 }
 
 #[test]
@@ -1011,6 +1034,8 @@ fn upgrade_source_with_item_does_not_track_profiles() {
     // so an addition (an item it did not name) is not installed.
     let sb = Sandbox::new("src");
     sb.ok(&["meld", &sb.spec(), "--yes"]);
+    let before = sb.installed();
+    let profiles = sb.recorded_profiles();
     sb.commit_toml(PROFILES_PLUS_TEST);
     sb.ok(&[
         "upgrade",
@@ -1020,6 +1045,8 @@ fn upgrade_source_with_item_does_not_track_profiles() {
         "--yes",
     ]);
     assert!(sb.manifest_item("skill:test").is_none());
+    assert_eq!(sb.installed(), before, "nothing else may be installed");
+    assert_eq!(sb.recorded_profiles(), profiles, "no profile is tracked");
 }
 
 #[test]
@@ -1835,8 +1862,14 @@ fn declined_remeld_records_nothing() {
     // run without `--yes` leaves the recorded set as it was.
     let sb = Sandbox::new("src");
     sb.ok(&["meld", &sb.spec(), "--yes"]);
+    let installed = sb.installed();
     sb.ok(&["meld", &sb.spec(), "--profile", "full"]);
     assert_eq!(sb.recorded_profiles(), Some(svec(&["default"])));
+    assert_eq!(
+        sb.installed(),
+        installed,
+        "a declined re-meld installs nothing"
+    );
 }
 
 #[test]

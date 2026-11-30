@@ -1504,15 +1504,17 @@ mod tests {
         assert_eq!(Journal::load(&file).unwrap().intents, vec![intent]);
         journal.commit().unwrap();
         assert_eq!(Journal::load(&file).unwrap().decision, Decision::Commit);
-        assert!(
-            journal
-                .record(Intent::Move {
-                    from: dir.join("a"),
-                    to: dir.join("b"),
-                    identity: None,
-                })
-                .is_err()
-        );
+        let late = journal
+            .record(Intent::Move {
+                from: dir.join("a"),
+                to: dir.join("b"),
+                identity: None,
+            })
+            .unwrap_err();
+        assert_eq!(late.kind(), io::ErrorKind::InvalidInput);
+        assert!(late.to_string().contains("already committed"), "{late}");
+        // The refused record left the journal as committed.
+        assert_eq!(Journal::load(&file).unwrap().intents.len(), 1);
         assert!(Journal::begin(&file).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
@@ -1550,7 +1552,8 @@ mod tests {
             contents: vec![b'0'; MAX_JOURNAL_BYTES / 3 + 1],
             prior: None,
         });
-        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(err.to_string().contains("exceeds size limit"), "{err}");
         assert_eq!(fs::read(&file).unwrap(), before);
         assert_eq!(Journal::load(&file).unwrap().decision, Decision::Preparing);
         fs::remove_dir_all(dir).unwrap();
@@ -1680,7 +1683,12 @@ mod tests {
         journal.finish_prevalidated_manifests().unwrap();
         assert_eq!(fs::read(first).unwrap(), b"committed manifest");
         assert_eq!(fs::read(second).unwrap(), b"committed manifest");
-        assert!(journal.undo_to(0).is_err(), "a commit is never undone");
+        let undo_err = journal.undo_to(0).unwrap_err();
+        assert_eq!(undo_err.kind(), io::ErrorKind::InvalidInput);
+        assert!(
+            undo_err.to_string().contains("cannot be undone"),
+            "a commit is never undone: {undo_err}"
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1716,7 +1724,9 @@ mod tests {
         // A destination missing when it had contents is a change as well.
         fs::write(&second, b"old two").unwrap();
         fs::remove_file(&first).unwrap();
-        assert!(journal.finish_prevalidated_manifests().is_err());
+        let gone = journal.finish_prevalidated_manifests().unwrap_err();
+        assert_eq!(gone.kind(), io::ErrorKind::InvalidData);
+        assert!(gone.to_string().contains("changed after"), "{gone}");
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -1236,13 +1236,23 @@ mod tests {
         };
         for bad in ["-x", "v1:refs/heads/x", "v1.*", "v1 0", "v1\n", ""] {
             let p = pin(bad);
-            assert!(resolved_tag("u", &p).is_err(), "{bad:?} must be refused");
+            let err = resolved_tag("u", &p).expect_err("must be refused");
+            assert!(
+                matches!(&err, MindError::InvalidRef { value, .. } if value == bad),
+                "{bad:?} must be an InvalidRef naming the tag: {err:?}"
+            );
         }
         let p = pin("v1.2.3-rc.1");
         assert_eq!(resolved_tag("u", &p).unwrap(), "v1.2.3-rc.1");
         let none: crate::source::VersionPin =
             serde_json::from_value(serde_json::json!({ "range": "^1" })).unwrap();
-        assert!(resolved_tag("u", &none).is_err());
+        assert!(
+            matches!(
+                resolved_tag("u", &none),
+                Err(MindError::NoMatchingRelease { range, .. }) if range == "^1"
+            ),
+            "an unresolved pin is NoMatchingRelease for its range"
+        );
     }
 
     #[test]
@@ -1747,7 +1757,9 @@ mod tests {
             calls.push(batch);
             Err(git_err("fatal: repository 'x' not found"))
         });
-        assert!(r.is_err());
+        assert!(
+            matches!(r, Err(MindError::Git { ref stderr, .. }) if stderr.contains("not found"))
+        );
         assert_eq!(
             calls,
             [true],
@@ -1759,7 +1771,9 @@ mod tests {
             calls.push(batch);
             Err(git_err("fatal: Authentication failed"))
         });
-        assert!(r.is_err());
+        assert!(
+            matches!(r, Err(MindError::Git { ref stderr, .. }) if stderr.contains("Authentication failed"))
+        );
         assert_eq!(calls, [false], "a run that already prompted is not retried");
     }
 
@@ -2201,7 +2215,8 @@ mod tests {
         let pr = add_pull_head(&remote);
         let url = format!("file://{}", remote.display());
         let dest = base.join("clone");
-        assert!(clone_at(&url, &dest, &Pin::Ref("pull/1/head".into())).is_err());
+        let refused = clone_at(&url, &dest, &Pin::Ref("pull/1/head".into())).unwrap_err();
+        assert!(matches!(refused, MindError::Git { .. }), "{refused}");
         if dest.exists() {
             assert!(!has_commit(&dest, &pr), "the pull request never arrives");
         }
@@ -2220,7 +2235,9 @@ mod tests {
         let url = format!("file://{}", remote.display());
         let dest = base.join("clone");
         clone_at(&url, &dest, &Pin::DefaultBranch).unwrap();
-        assert!(sync_to_pin(&url, &dest, &Pin::FollowBranch("pull/1/head".into())).is_err());
+        let refused =
+            sync_to_pin(&url, &dest, &Pin::FollowBranch("pull/1/head".into())).unwrap_err();
+        assert!(matches!(refused, MindError::Git { .. }), "{refused}");
         assert!(!has_commit(&dest, &pr));
         assert_eq!(read_head(&dest), sha_c, "a failed sync leaves the clone");
         // A qualified branch name still follows.

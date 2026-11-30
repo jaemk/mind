@@ -24,20 +24,15 @@ fn learn_yes_installs_referenced_dependency_closure() {
     // spec: DEP-30
     // A partial `learn skill:review --yes` installs the whole closure: the
     // selected skill AND the agent it references via {{ns:reviewer}}. Both are
-    // recorded in the manifest (dependency-first install order is internal and
-    // not directly observable, so we assert the closure was applied).
+    // recorded in the manifest.
     let sb = dep_fixture();
     let r = sb.mind(&["learn", "skill:review", "--yes"]);
     assert!(r.success, "{}", r.stderr);
 
-    let recall = sb.mind(&["recall"]).stdout;
-    assert!(
-        recall.contains("skill:review"),
-        "selected skill installed: {recall}"
-    );
-    assert!(
-        recall.contains("agent:reviewer"),
-        "referenced dependency pulled into the closure: {recall}"
+    assert_eq!(
+        installed_keys(&sb),
+        ["agent:reviewer", "skill:review"],
+        "the manifest must record both the selected skill and its dependency"
     );
 }
 
@@ -515,10 +510,10 @@ fn learn_requires_typo_is_bad_reference_error() {
     );
     let combined = format!("{} {}", r.stdout, r.stderr);
     assert!(
-        combined.contains("nonexistent")
-            || combined.contains("bad")
-            || combined.contains("reference"),
-        "error output must mention the bad entry: {combined}"
+        combined.contains(": reference ")
+            && combined.contains("nonexistent")
+            && combined.contains(" in source '"),
+        "error output must be the unresolved-reference error naming the entry: {combined}"
     );
 }
 
@@ -613,8 +608,10 @@ fn learn_requires_resolves_against_own_source_not_a_sibling_source() {
     );
     let combined = format!("{} {}", r.stdout, r.stderr);
     assert!(
-        combined.contains("helper") || combined.contains("bad") || combined.contains("reference"),
-        "error must name the unresolved cross-source entry: {combined}"
+        combined.contains(": reference ")
+            && combined.contains("helper")
+            && combined.contains(" in source '"),
+        "error must be the unresolved-reference error naming the cross-source entry: {combined}"
     );
 }
 

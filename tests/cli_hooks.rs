@@ -1127,7 +1127,7 @@ fn hooks_run_source_install_skips_in_non_tty() {
     let out = r.stdout;
     // Output should note the skip, the cause, and the exact remedy.
     assert!(
-        out.contains("skipped") || out.contains("skip"),
+        out.contains("skipped"),
         "should mention skip in non-TTY: {out}"
     );
     assert!(
@@ -1472,7 +1472,9 @@ fn hooks_run_source_no_hooks_prints_note() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("no") && r.stdout.contains("hook"),
+        r.stdout
+            .contains("note: no install hooks declared for source ")
+            && r.stdout.contains("/no-hook-src"),
         "should note absence of hooks: {}",
         r.stdout
     );
@@ -1932,6 +1934,11 @@ fn hooks_run_source_install_already_ran_non_tty_stays_exit_zero() {
         "first (bypassed) run: {}\n{}",
         r.stdout, r.stderr
     );
+    assert!(
+        r.stdout.contains("setup-ran"),
+        "the first run must actually run the hook: {}",
+        r.stdout
+    );
 
     // A second, non-TTY run with no bypass: the hook is already up to date, so
     // there is nothing to do -- this must stay exit 0, not HooksNotRun.
@@ -1940,6 +1947,11 @@ fn hooks_run_source_install_already_ran_non_tty_stays_exit_zero() {
         r.success,
         "a run with nothing to do must stay exit 0 even in non-TTY: {}\n{}",
         r.stdout, r.stderr
+    );
+    assert!(
+        !r.stdout.contains("setup-ran"),
+        "an up-to-date hook must not run again: {}",
+        r.stdout
     );
 }
 
@@ -2371,7 +2383,7 @@ fn hooks_list_unknown_hash_target_errors_cleanly_as_item_not_found() {
     );
     let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
-        combined.contains("not installed") || combined.contains("no item matches"),
+        combined.contains("'ghost-item' is not installed"),
         "should be the ordinary item-ref error, not a source-not-found misreport: {combined}"
     );
     assert!(!combined.contains("panic"), "must not panic: {combined}");
@@ -3113,6 +3125,12 @@ fn hooks_run_glob_with_nothing_to_do_anywhere_stays_exit_zero() {
         r.success,
         "no source had work, so the fan-out must stay exit 0: {}\n{}",
         r.stdout, r.stderr
+    );
+    // Nothing was pending, so nothing ran and nothing is reported as skipped.
+    assert!(
+        !r.stdout.contains("skipped") && !r.stdout.lines().any(|l| l.trim() == "b"),
+        "a settled fan-out must not run or skip any hook: {}",
+        r.stdout
     );
 }
 

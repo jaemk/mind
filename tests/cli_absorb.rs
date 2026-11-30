@@ -358,7 +358,7 @@ fn abs1_glob_ref_is_invalid_item_ref() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("not a valid item ref") || r.stderr.contains("InvalidItemRef"),
+        r.stderr.contains("not a valid item ref"),
         "error must mention invalid item ref: {}",
         r.stderr
     );
@@ -382,7 +382,7 @@ fn abs1_source_qualified_ref_never_matches() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("not installed") || r.stderr.contains("NotInstalled"),
+        r.stderr.contains("is not installed"),
         "error must be NotInstalled: {}",
         r.stderr
     );
@@ -413,10 +413,12 @@ fn abs1_kind_prefix_disambiguates_same_name() {
         ambiguous.stdout, ambiguous.stderr
     );
     assert!(
-        ambiguous.stderr.contains("ambiguous")
-            || ambiguous.stderr.contains("Ambiguous")
-            || ambiguous.stderr.contains("matches"),
-        "error must indicate ambiguity: {}",
+        ambiguous
+            .stderr
+            .contains("'shared' is ambiguous; matches: ")
+            && ambiguous.stderr.contains("skill:shared")
+            && ambiguous.stderr.contains("agent:shared"),
+        "error must name both candidates: {}",
         ambiguous.stderr
     );
     assert!(
@@ -469,7 +471,7 @@ fn abs1_unresolved_ref_is_not_installed() {
         r.stderr
     );
     assert!(
-        r.stderr.contains("not installed") || r.stderr.contains("NotInstalled"),
+        r.stderr.contains("is not installed"),
         "error must indicate not installed: {}",
         r.stderr
     );
@@ -505,8 +507,7 @@ fn unm9_absorb_refuses_unsafe_derived_workflow_name() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.to_lowercase().contains("not installed")
-            || r.stderr.to_lowercase().contains("notinstalled"),
+        r.stderr.contains("error: '..' is not installed"),
         "the ref must fail to resolve at all, the entry having been skipped \
          out of the scan (UNM-9), not surfaced and then refused downstream: {}",
         r.stderr
@@ -550,8 +551,7 @@ fn unm9_absorb_refuses_unsafe_derived_command_name() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.to_lowercase().contains("not installed")
-            || r.stderr.to_lowercase().contains("notinstalled"),
+        r.stderr.contains("error: '..' is not installed"),
         "the ref must fail to resolve at all: {}",
         r.stderr
     );
@@ -650,8 +650,7 @@ fn unm9_refusal_protects_an_existing_store_from_the_traversal() {
     // it: a failure from some later step would mean the unsafe name was still
     // resolved and acted on, and the next refactor could make it succeed.
     assert!(
-        evil.stderr.to_lowercase().contains("not installed")
-            || evil.stderr.to_lowercase().contains("notinstalled"),
+        evil.stderr.contains("error: '..' is not installed"),
         "the traversal ref must simply not resolve: stdout={} stderr={}",
         evil.stdout,
         evil.stderr
@@ -1004,8 +1003,7 @@ fn unm9_unsafe_entry_in_a_secondary_lobe_is_also_skipped() {
          stdout={stdout} stderr={stderr}"
     );
     assert!(
-        stderr.to_lowercase().contains("not installed")
-            || stderr.to_lowercase().contains("notinstalled"),
+        stderr.contains("error: '..' is not installed"),
         "the ref must simply fail to resolve: stdout={stdout} stderr={stderr}"
     );
     assert_eq!(
@@ -1146,7 +1144,7 @@ fn abs3_non_tty_no_dest_is_confirmation_required() {
         r.stderr
     );
     assert!(
-        r.stderr.contains("needs confirmation") || r.stderr.contains("ConfirmationRequired"),
+        r.stderr.contains("needs confirmation"),
         "error must indicate ConfirmationRequired: {}",
         r.stderr
     );
@@ -1232,7 +1230,7 @@ fn abs5_non_repo_dest_is_error() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("not a git repository") || r.stderr.contains("DestinationNotRepo"),
+        r.stderr.contains("not a git repository"),
         "error must mention not a git repository: {}",
         r.stderr
     );
@@ -1267,7 +1265,7 @@ fn abs6_collision_without_force_is_error() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("already has") || r.stderr.contains("AbsorbCollision"),
+        r.stderr.contains("already has"),
         "error must mention collision: {}",
         r.stderr
     );
@@ -1835,9 +1833,21 @@ fn absorb_command_parses() {
     // clap prints help to stdout; exit code is 0.
     let text =
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "absorb --help must exit 0: {text}");
     assert!(
-        text.contains("absorb") || text.contains("Absorb"),
-        "absorb --help must print help text: {text}"
+        text.contains("Usage: mind absorb") && text.contains("--to") && text.contains("--force"),
+        "absorb --help must show its usage and flags: {text}"
+    );
+    // The full invocation parses: with nothing to absorb it fails at run time
+    // (not-installed), not as a clap usage error (exit 2).
+    let sb = Sandbox::new();
+    let dest = sb.dest_spec();
+    let r = sb.mind(&["absorb", "skill:foo", "--to", &dest, "--force"]);
+    assert!(!r.success, "nothing to absorb: {} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("'foo' is not installed") && !r.stderr.contains("Usage:"),
+        "absorb skill:foo --to <dest> --force must parse and reach the lookup: {}",
+        r.stderr
     );
 }
 

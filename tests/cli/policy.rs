@@ -15,6 +15,11 @@ fn example_policy_validates() {
         "example policy must validate clean:\nstdout: {}\nstderr: {}",
         r.stdout, r.stderr
     );
+    assert!(
+        r.stdout.contains("valid (no issues found)"),
+        "the review must report a clean bill, not merely exit 0: {}",
+        r.stdout
+    );
 }
 
 #[test]
@@ -2810,6 +2815,11 @@ fn insecure_transport_default_does_not_restrict() {
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(!r.success, "nothing listens on port 1: {}", r.stdout);
+    assert!(
+        r.stderr.contains("127.0.0.1"),
+        "the review must reach the connection attempt: {}",
+        r.stderr
+    );
     assert!(
         !r.stderr.contains("not allowed"),
         "no transport restriction may apply by default: {}",

@@ -175,8 +175,8 @@ fn failing_build_hook_rolls_back_install() {
     // The error output must surface the hook failure.
     let combined = format!("{}{}", learn.stdout, learn.stderr);
     assert!(
-        combined.contains("exit 7") || combined.contains("failed") || combined.contains("build"),
-        "failure output must reference the build hook error: {combined}"
+        combined.contains("build hook") && combined.contains("(exit 7)"),
+        "failure output must name the build hook and its exit status: {combined}"
     );
 }
 

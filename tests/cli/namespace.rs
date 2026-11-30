@@ -382,6 +382,10 @@ fn no_agent_collision_when_reinstalling_same_source() {
         "re-learn of same agent should succeed: {}",
         r.stderr
     );
+    assert!(
+        std::fs::read_link(sb.claude_home.join("agents/dev.md")).is_ok(),
+        "the agent must remain linked after the re-learn"
+    );
 }
 
 #[test]
@@ -401,7 +405,7 @@ fn agent_token_expands_bare_under_prefix() {
     let store = sb.mind_home.join("store/agent/jk:lead");
     let body = std::fs::read_to_string(&store).expect("store file");
     assert!(
-        body.contains("dev") && !body.contains("jk:dev"),
+        body.contains("Delegate to dev for coding.") && !body.contains("jk:dev"),
         "agent token should expand bare: {body}"
     );
 }
@@ -1178,6 +1182,16 @@ fn skill_collision_same_source_remeld_is_not_a_collision() {
         r.success,
         "re-meld of same source must succeed (NS-43 same-source skip): {} {}",
         r.stdout, r.stderr
+    );
+    assert!(
+        src.claude_home.join("skills/deploy/SKILL.md").is_file(),
+        "the item must still be installed after the re-meld"
+    );
+    assert!(
+        !r.stdout.contains("collision") && !r.stderr.contains("collision"),
+        "no collision may be reported: {} {}",
+        r.stdout,
+        r.stderr
     );
 }
 

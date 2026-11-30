@@ -265,17 +265,22 @@ fn a_forced_learn_killed_at_any_step_keeps_or_replaces_the_foreign_target() {
             sb.recover();
         }
         sb.settled();
-        match sb.installed("alpha") {
+        let installed = sb.installed("alpha");
+        if !crashed {
+            assert!(n > 1, "learn crossed no crash point");
+            assert!(
+                body_is(&installed, "v1"),
+                "a completed learn must replace the foreign target"
+            );
+            return;
+        }
+        match installed {
             Some(body) => assert!(body.contains("v1"), "step {n}"),
             None => assert_eq!(
                 fs::read_to_string(foreign.join("SKILL.md")).unwrap(),
                 "the user's own skill\n",
                 "step {n}: the foreign target is restored"
             ),
-        }
-        if !crashed {
-            assert!(n > 1);
-            return;
         }
         n += 1;
         assert!(n < MAX_STEPS);
@@ -296,15 +301,30 @@ fn a_forget_killed_at_any_step_keeps_or_removes_the_whole_item() {
             sb.recover();
         }
         sb.settled();
-        match sb.installed("alpha") {
+        let installed = sb.installed("alpha");
+        if !crashed {
+            assert!(n > 1, "forget crossed no crash point");
+            assert!(
+                installed.is_none(),
+                "a completed forget must remove the item"
+            );
+        }
+        match installed {
             Some(body) => assert!(body.contains("v1"), "step {n}"),
             None => {
-                let store = sb.default_home.join("store/skill/alpha");
-                assert!(!store.exists(), "step {n}: store copy left behind");
+                for path in [
+                    sb.default_home.join("store/skill/alpha"),
+                    sb.claude.join("skills/alpha"),
+                ] {
+                    assert!(
+                        path.symlink_metadata()
+                            .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound),
+                        "step {n}: {path:?} left behind"
+                    );
+                }
             }
         }
         if !crashed {
-            assert!(n > 1);
             return;
         }
         n += 1;

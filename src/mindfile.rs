@@ -2977,7 +2977,10 @@ mod tests {
             typo-key = "value"
         "#;
         let result: std::result::Result<MindToml, _> = toml::from_str(toml);
-        assert!(result.is_err(), "unknown keys must be rejected");
+        let err = result
+            .expect_err("unknown keys must be rejected")
+            .to_string();
+        assert!(err.contains("unknown field `typo-key`"), "{err}");
     }
 
     // ----- DSC-78: namespace key and effective_alias() -----
@@ -3632,7 +3635,19 @@ mod tests {
         let parsed: MindToml = toml::from_str(toml).expect("parse");
         let ns = &parsed.discover.as_ref().unwrap().sources[0];
         let result = ns.pin_directive(Path::new("/super/mind.toml"));
-        assert!(result.is_err(), "three pin directives must error");
+        let err = result.expect_err("three pin directives must error");
+        assert!(
+            matches!(err, MindError::MindToml { .. }),
+            "must be a MindToml error: {err:?}"
+        );
+        let msg = err.to_string();
+        assert!(
+            msg.contains("conflicting pin")
+                && msg.contains("follow-branch")
+                && msg.contains("pin-tag")
+                && msg.contains("pin-ref"),
+            "the error must name all three directives: {msg}"
+        );
     }
 
     // ----- DSC-66: pin value validation in SourceMeta -----
@@ -4509,12 +4524,12 @@ mod tests {
             other => panic!("expected MindToml, got {other:?}"),
         }
         // profiles must be an array of strings: a scalar fails to parse.
-        assert!(
-            toml::from_str::<MindToml>(
-                "[discover]\nsources = [{ source = \"o/r\", profiles = \"full\" }]\n"
-            )
-            .is_err()
-        );
+        let scalar = toml::from_str::<MindToml>(
+            "[discover]\nsources = [{ source = \"o/r\", profiles = \"full\" }]\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(scalar.contains("invalid type: string"), "{scalar}");
     }
 
     // spec: DSC-120
@@ -4530,8 +4545,12 @@ mod tests {
             parse("[source]\nhistory = \"full\"\n").unwrap(),
             Some(History::Full)
         );
-        assert!(parse("[source]\nhistory = \"deep\"\n").is_err());
-        assert!(parse("[source]\nhistory = true\n").is_err());
+        let deep = parse("[source]\nhistory = \"deep\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(deep.contains("unknown variant `deep`"), "{deep}");
+        let flag = parse("[source]\nhistory = true\n").unwrap_err().to_string();
+        assert!(flag.contains("wanted string or table"), "{flag}");
     }
 
     // spec: LIFE-57
@@ -4541,7 +4560,10 @@ mod tests {
         assert!(!parse("").unwrap());
         assert!(!parse("[source]\nprune = false\n").unwrap());
         assert!(parse("[source]\nprune = true\n").unwrap());
-        assert!(parse("[source]\nprune = \"yes\"\n").is_err());
+        let yes = parse("[source]\nprune = \"yes\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(yes.contains("invalid type: string"), "{yes}");
     }
 
     // spec: PROF-1 PROF-2

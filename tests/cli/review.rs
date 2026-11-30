@@ -324,6 +324,14 @@ fn meld_prints_no_shadow_note_when_no_such_directory_exists() {
         &workdir,
         &[("PATH", &new_path)],
     );
+    // Control: the meld ran and reached the clone, so the missing note is not
+    // because nothing happened.
+    assert!(
+        !r.success && r.stderr.contains("Authentication failed"),
+        "the meld must reach the (refused) clone: {} {}",
+        r.stdout,
+        r.stderr
+    );
     assert!(
         !r.stderr.contains("is also a directory here"),
         "no shadow note when nothing is shadowed: {}",
@@ -344,6 +352,15 @@ fn review_with_no_target_reviews_the_current_directory() {
     assert!(
         r.success,
         "a bare `review` of the current directory should succeed for a clean source: {} {}",
+        r.stdout, r.stderr
+    );
+    // Control: the target really is the cwd. The same bare `review` fails once
+    // the cwd's own mind.toml is malformed.
+    sb.write_and_commit("mind.toml", "[[[[bad toml");
+    let r = sb.mind_cwd(&["review"], &sb.source);
+    assert!(
+        !r.success,
+        "a bare `review` must read the current directory's mind.toml: {} {}",
         r.stdout, r.stderr
     );
 }
@@ -534,6 +551,22 @@ fn review_melded_selector_resolves_via_registry() {
     assert!(
         r.success,
         "review via registry selector must succeed: stdout={} stderr={}",
+        r.stdout, r.stderr
+    );
+    // It resolved to the melded source, not some other target: a selector that
+    // names nothing melded is an error, and the melded source's mind.toml is
+    // what gets read.
+    let missing = sb.mind(&["review", "no-such-source"]);
+    assert!(
+        !missing.success,
+        "an unknown selector must not review anything: {} {}",
+        missing.stdout, missing.stderr
+    );
+    sb.write_and_commit("mind.toml", "[[[[bad toml");
+    let r = sb.mind(&["review", "agents"]);
+    assert!(
+        !r.success,
+        "the selector must review the melded source's tree: {} {}",
         r.stdout, r.stderr
     );
 }

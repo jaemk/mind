@@ -309,39 +309,63 @@ fn only_a_range_pin_can_be_granted() {
 #[test]
 fn a_first_meld_on_a_terminal_asks_for_the_declared_level() {
     // spec: AUP-9
-    let ask = |declare: &str, stdin: &str| -> (Sandbox, Run) {
+    let meld = |declare: &str, stdin: Option<&str>, tty: &str, extra: &[&str]| -> (Sandbox, Run) {
         let sb = Sandbox::new("auto-ask");
         sb.commit(&agent("x"), &toml(declare), Some("v1.0.0"));
-        let r = sb.mind_env(
-            &["meld", &sb.spec(), "--pin", "version=^1", "--register-only"],
-            &[("MIND_TTY", "1")],
-            Some(stdin),
-        );
+        let spec = sb.spec();
+        let mut args = vec!["meld", &spec, "--pin", "version=^1", "--register-only"];
+        args.extend_from_slice(extra);
+        let r = sb.mind_env(&args, &[("MIND_TTY", tty)], stdin);
         assert!(r.success, "{}{}", r.stdout, r.stderr);
         (sb, r)
     };
+    let breaking = "asks to update automatically, including breaking releases [y/N]";
+    let compatible = "asks to update automatically (compatible releases) [Y/n]";
+
     // Declining breaking offers compatible, which defaults to yes.
-    let (sb, r) = ask("auto-update = \"breaking\"\n", "n\n\n");
+    let (sb, r) = meld("auto-update = \"breaking\"\n", Some("n\n\n"), "1", &[]);
     let all = format!("{}{}", r.stdout, r.stderr);
-    assert!(
-        all.contains("asks to update automatically, including breaking releases [y/N]"),
-        "{all}"
+    assert_eq!(
+        all.matches(breaking).count(),
+        1,
+        "meld must offer breaking updates once: {all}"
     );
-    assert!(
-        all.contains("asks to update automatically (compatible releases) [Y/n]"),
-        "{all}"
+    assert_eq!(
+        all.matches(compatible).count(),
+        1,
+        "meld must offer compatible updates once: {all}"
     );
+    assert!(all.find(breaking) < all.find(compatible), "{all}");
     assert_eq!(sb.entry()["auto_update"], "compatible");
 
-    let (sb, _) = ask("auto-update = \"breaking\"\n", "y\n");
+    let (sb, r) = meld("auto-update = \"breaking\"\n", Some("y\n"), "1", &[]);
+    let all = format!("{}{}", r.stdout, r.stderr);
+    assert_eq!(all.matches(breaking).count(), 1, "{all}");
+    assert!(!all.contains(compatible), "{all}");
     assert_eq!(sb.entry()["auto_update"], "breaking");
 
-    let (sb, _) = ask("auto-update = true\n", "n\n");
+    let (sb, r) = meld("auto-update = true\n", Some("n\n"), "1", &[]);
+    let all = format!("{}{}", r.stdout, r.stderr);
+    assert_eq!(all.matches(compatible).count(), 1, "{all}");
     assert!(sb.entry().get("auto_update").is_none(), "declined");
 
-    // No terminal, or --yes: nothing is granted and nothing is asked.
-    let sb = melded("auto-ask-none", "auto-update = true\n", "");
-    assert!(sb.entry().get("auto_update").is_none());
+    // Each of these modes independently suppresses the offer and the grant.
+    for (tty, extra) in [
+        ("0", &[][..]),
+        ("1", &["--yes"][..]),
+        ("1", &["--json"][..]),
+    ] {
+        let (sb, r) = meld("auto-update = true\n", None, tty, extra);
+        let all = format!("{}{}", r.stdout, r.stderr);
+        assert!(
+            !all.contains("asks to update automatically"),
+            "unexpected prompt with MIND_TTY={tty} and {extra:?}: {all}"
+        );
+        assert!(
+            sb.entry().get("auto_update").is_none(),
+            "unexpected grant with MIND_TTY={tty} and {extra:?}"
+        );
+    }
 }
 
 #[test]

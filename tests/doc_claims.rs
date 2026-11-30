@@ -291,6 +291,12 @@ fn review_local_directory_wins_when_no_source_is_registered() {
          malformed mind.toml is a hard finding: {}\n{}",
         r.stdout, r.stderr
     );
+    assert!(
+        format!("{}{}", r.stdout, r.stderr).contains("mind.toml"),
+        "the failure must be about the local directory's mind.toml: {}\n{}",
+        r.stdout,
+        r.stderr
+    );
 }
 
 // ---------------------------------------------------------------------------

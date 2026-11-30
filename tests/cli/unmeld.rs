@@ -36,6 +36,11 @@ fn unmeld_forgets_items_by_default() {
     // must not delete the linked local working tree (CLI-27).
     let sb = melded();
     assert!(sb.mind(&["learn", "review"]).success);
+    let store = sb.mind_home.join("store/skill/review");
+    assert!(
+        store.join("SKILL.md").is_file(),
+        "learn must populate the store"
+    );
     let r = sb.mind(&["unmeld", "agents", "--yes"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     assert!(
@@ -45,6 +50,13 @@ fn unmeld_forgets_items_by_default() {
     assert!(
         !sb.mind(&["recall", "review"]).success,
         "the item must be uninstalled by default"
+    );
+    assert!(
+        store
+            .symlink_metadata()
+            .is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound),
+        "the stored item must be removed by default: {}",
+        store.display()
     );
     // CLI-27: unmeld must not delete the linked source's working tree.
     assert!(

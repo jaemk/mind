@@ -1948,7 +1948,7 @@ fn dump_json_flag_prints_stderr_note() {
     // spec: DUMP-9
     let sb = Sandbox::new("json-note");
     let spec = sb.source_spec();
-    sb.mind(&["meld", &spec, "--yes"]);
+    assert!(sb.mind(&["meld", &spec, "--yes"]).success, "meld failed");
 
     let r = sb.mind(&["--json", "dump"]);
     assert!(
@@ -2517,7 +2517,10 @@ fn dump_whole_sources_emits_no_profile_keys_for_a_tracked_source() {
         "--yes",
     ]);
     assert!(m.success, "{} {}", m.stdout, m.stderr);
-    sb.mind(&["learn", "skill:extra"]);
+    assert!(
+        sb.mind(&["learn", "skill:extra"]).success,
+        "learn skill:extra failed"
+    );
     let r = sb.mind(&["dump", "--whole-sources"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let entries = dump_entries(&r.stdout);

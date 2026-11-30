@@ -1665,13 +1665,22 @@ fn install_items_bare_ref_accepted_despite_prefix_in_effect() {
         ),
     );
 
-    // No --yes: must not error at meld (the bare ref is valid). Use --link-only
-    // so the meld validates the ref but does not depend on install behavior.
-    let r = registry.mind(&["meld", &registry.source_spec(), "--link-only"]);
+    // The bare ref is valid, and with --yes it installs under the prefixed name.
+    let r = registry.mind(&["meld", &registry.source_spec(), "--yes"]);
     assert!(
         r.success,
         "a bare ref must be accepted when a prefix is in effect: {} {}",
         r.stdout, r.stderr
+    );
+    assert!(
+        registry
+            .claude_home
+            .join("skills/pfx:review")
+            .symlink_metadata()
+            .is_ok(),
+        "the item must install under its prefixed effective name: {} {}",
+        r.stdout,
+        r.stderr
     );
 }
 
@@ -1754,6 +1763,28 @@ fn install_true_with_empty_install_items_is_not_an_error() {
         r.success,
         "meld with install = true + empty install-items must succeed: {}",
         r.stderr
+    );
+    // The empty list wins over the boolean: the nested source is registered,
+    // and none of its items was installed.
+    let sources = registry.mind(&["recall", "--sources"]);
+    let identity = format!(
+        "local/{}/{}",
+        nested
+            .source
+            .parent()
+            .and_then(|p| p.file_name())
+            .unwrap()
+            .to_string_lossy(),
+        nested.source.file_name().unwrap().to_string_lossy()
+    );
+    assert!(
+        sources.stdout.contains(&identity),
+        "the nested source must still be registered: {}",
+        sources.stdout
+    );
+    assert!(
+        !registry.claude_home.join("skills/review").exists(),
+        "an empty install-items must install nothing"
     );
 }
 
@@ -1844,6 +1875,13 @@ fn dsc91_normal_mind_toml_is_unaffected_by_the_cap() {
         "meld with a normal-sized mind.toml must succeed: {} {}",
         r.stdout, r.stderr
     );
+    let registry_json = std::fs::read_to_string(registry.mind_home.join("sources.json")).unwrap();
+    let doc: serde_json::Value = serde_json::from_str(&registry_json).unwrap();
+    assert_eq!(
+        doc["sources"].as_array().map(Vec::len),
+        Some(1),
+        "the source must be registered: {registry_json}"
+    );
 }
 
 #[test]
@@ -1883,6 +1921,13 @@ fn dsc91_normal_skill_frontmatter_is_unaffected_by_the_cap() {
         "meld with a normal-sized SKILL.md must succeed: {} {}",
         r.stdout, r.stderr
     );
+    // The frontmatter was read under the cap: its description is what is shown.
+    let probe = registry.mind(&["probe", "--no-tui", "review"]);
+    assert!(
+        probe.stdout.contains("skill:review") && probe.stdout.contains("Review the diff"),
+        "the skill and its frontmatter description must be discovered: {}",
+        probe.stdout
+    );
 }
 
 #[test]
@@ -1916,6 +1961,12 @@ fn dsc91_normal_plugin_manifest_is_unaffected_by_the_cap() {
         r.success,
         "meld with a normal-sized plugin.json must succeed: {} {}",
         r.stdout, r.stderr
+    );
+    let sources = registry.mind(&["recall", "--sources"]);
+    assert!(
+        sources.stdout.contains("origin:claude-plugin"),
+        "the plugin manifest must have been read: {}",
+        sources.stdout
     );
 }
 
@@ -2209,6 +2260,12 @@ fn dsc104_a_malformed_config_does_not_break_a_verb_that_never_reads_it() {
         r.success,
         "resolving the cap must not make `completions` read the config: {} {}",
         r.stdout, r.stderr
+    );
+    assert!(
+        r.stdout.contains("_mind") && r.stderr.is_empty(),
+        "completions must print a script and no config error: {} {}",
+        r.stdout,
+        r.stderr
     );
 }
 

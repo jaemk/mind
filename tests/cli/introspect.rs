@@ -6,10 +6,20 @@ use super::*;
 fn introspect_is_clean_after_learn() {
     // spec: CLI-90
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    let learn = sb.mind(&["learn", "review"]);
+    assert!(learn.success, "learn failed: {}", learn.stderr);
+    assert!(
+        sb.claude_home.join("skills/review/SKILL.md").is_file(),
+        "learn must install the skill before introspect runs"
+    );
     let r = sb.mind(&["introspect"]);
-    assert!(r.success);
-    assert!(r.stdout.contains("all good"), "{}", r.stdout);
+    assert!(r.success, "introspect failed: {}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("all good: 1 source(s), 1 item(s) installed"),
+        "{}",
+        r.stdout
+    );
 }
 
 #[test]

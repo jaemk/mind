@@ -6,7 +6,7 @@ use super::*;
 fn recall_lists_and_shows_item_details() {
     // spec: CLI-70, CLI-71
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
 
     let list = sb.mind(&["recall"]);
     assert!(list.stdout.contains("skill:review"));
@@ -21,7 +21,7 @@ fn recall_lists_and_shows_item_details() {
 fn recall_detail_shows_description() {
     // spec: CLI-71, DSC-32
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
     let r = sb.mind(&["recall", "skill:review"]);
     assert!(
         r.stdout.contains("desc    Review the diff for bugs"),

@@ -698,10 +698,11 @@ mod tests {
     }
 
     #[test]
-    fn execute_takes_exclusive_lock() {
-        // spec: TUI-25 STO-40 STO-41
-        // Verify the action runs to completion under the exclusive lock by
-        // checking it returns a valid snapshot.
+    fn execute_runs_off_the_ui_thread_and_returns_a_snapshot() {
+        // spec: TUI-25
+        // `execute` is what the TUI runs on a worker thread: from there it
+        // completes and returns a snapshot. (That it takes the EXCLUSIVE lock
+        // is proved by `execute_lock_is_exclusive_not_shared`.)
         let (paths, base) = temp_paths();
         crate::paths::mkdir_p(&paths.mind_home).unwrap();
 
@@ -722,6 +723,11 @@ mod tests {
 
         let result = handle.join().unwrap();
         assert!(result.is_ok(), "execute should succeed: {:?}", result.err());
+        let (snap, _msg) = result.unwrap();
+        assert!(
+            snap.installed.is_empty() && snap.source_names.is_empty(),
+            "an empty registry yields an empty snapshot"
+        );
     }
 
     #[test]
@@ -1595,7 +1601,11 @@ mod tests {
             "a preview forgets nothing"
         );
         // An undeclared profile fails the preview.
-        assert!(commands::profile_change_preview(&paths, &name, "nope", true).is_err());
+        let err = commands::profile_change_preview(&paths, &name, "nope", true).unwrap_err();
+        assert!(
+            matches!(err, crate::error::MindError::ProfileNotFound { .. }),
+            "{err}"
+        );
     }
 
     #[test]

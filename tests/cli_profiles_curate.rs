@@ -534,7 +534,7 @@ fn json(run: &Run) -> serde_json::Value {
 
 #[test]
 fn register_with_install_true_offers_the_nested_default_expansion_only() {
-    // spec: PROF-26 CUR-3 CUR-4
+    // spec: PROF-19 PROF-26 CUR-3 CUR-4
     let env = Env::new();
     let lib = lib_with_default(&env);
     let _curator = curator_with(&env, &lib, ", install = true");
@@ -547,7 +547,19 @@ fn register_with_install_true_offers_the_nested_default_expansion_only() {
     );
     assert!(!env.installed("b"), "non-default profile member stays out");
     assert!(!env.installed("c"), "an item in no profile stays out");
-    assert!(env.sources_json().contains("default"), "default recorded");
+    let registry: serde_json::Value = serde_json::from_str(&env.sources_json()).unwrap();
+    let nested = registry["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|source| source["name"] == lib_ident(&env))
+        .expect("curate must register the nested source");
+    assert_eq!(
+        nested["profiles"],
+        serde_json::json!(["default"]),
+        "default must be recorded on the nested source"
+    );
+    assert_eq!(nested["profile_snapshot"], serde_json::json!(["skill:a"]));
 }
 
 #[test]

@@ -197,11 +197,10 @@ fn local_path_meld_hook_disclosure_has_no_browse_url_line() {
 
 // spec: HOOK-24
 #[test]
-fn browse_url_method_produces_tree_url_for_github_host() {
-    // Drive the real mind binary to verify the binary was compiled with the
-    // browse_url method reachable; the actual URL derivation logic is fully
-    // tested in src/source.rs unit tests. This smoke-test confirms the
-    // integrated binary compiles and the local-path case produces no URL.
+fn a_local_source_hook_disclosure_has_no_browse_url() {
+    // The GitHub tree-URL derivation is covered by the unit tests in
+    // src/source.rs. Through the real binary, a local-path source has nothing
+    // to browse, so its hook disclosure carries no URL.
     let sb = Sandbox::new("smoke");
     init_source(&sb.source);
 
@@ -220,9 +219,17 @@ fn browse_url_method_produces_tree_url_for_github_host() {
         "smoke meld must succeed: {} {}",
         result.stdout, result.stderr
     );
-    // Confirm the binary is functional
     let recall = sb.mind(&["recall", "--sources"]);
     assert!(recall.success, "recall --sources must succeed after meld");
+    let all = format!("{}{}", result.stdout, result.stderr);
+    assert!(
+        all.contains("echo smoke-ran"),
+        "the disclosure must show the hook it is about: {all}"
+    );
+    assert!(
+        !all.contains("http://") && !all.contains("https://") && !all.contains("/tree/"),
+        "a local source has no browse URL: {all}"
+    );
 }
 
 // ---------------------------------------------------------------------------

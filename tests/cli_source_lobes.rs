@@ -218,11 +218,13 @@ fn lobe_outside_the_allowed_homes_is_refused() {
         let spec = sb.source.to_string_lossy().into_owned();
         let r = sb.mind(&["--json", "--yes", "meld", &spec, "--home", &extra]);
         assert!(!r.ok(), "meld with lobe {lobe}: {}", r.stdout);
-        assert!(
-            r.stdout.contains("lobe-not-allowed") || r.stderr.contains("lobe-not-allowed"),
+        let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap_or_else(|e| {
+            panic!("--json error must be one JSON document ({e}): {}", r.stdout)
+        });
+        assert_eq!(
+            doc["error"]["kind"], "lobe-not-allowed",
             "{}\n{}",
-            r.stdout,
-            r.stderr
+            r.stdout, r.stderr
         );
         assert_eq!(sb.sources_in(&sb.extra), 0);
         assert_eq!(sb.sources_in(&sb.default_home), 0);
