@@ -6,9 +6,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-01
+
 ### Changed
 
-- Update `self_update` to 1.3.4, which uses `zipsign-api` 0.3 (RustSec advisory fix) to verify update signatures.
+- Update `self_update` to 1.3.4, which uses `zipsign-api` 0.3 (RustSec advisory fix) to verify update signatures. This moves `curve25519-dalek` to 5.1.0, fixing RUSTSEC-2026-0620.
+
+### Fixed
+
+- `dump` honors a source's direct pin when the dump is re-melded.
+- `recall` keeps installed items in its trees when a source's catalog fails to load.
+- `introspect` recognizes linked Git worktrees.
+- Unmanaged cleanup preserves directories with Markdown-style names.
+- `absorb` validates its destination before writing any files.
+- `probe` scans only the sources it was asked to select.
 
 ## [0.55.0] - 2026-11-22
 
@@ -2649,7 +2660,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovery, frontmatter descriptions, transactional install/upgrade/uninstall
   with a file registry, and a tag-driven release pipeline with a Homebrew tap.
 
-[Unreleased]: https://github.com/jaemk/mind/compare/v0.55.0...HEAD
+[Unreleased]: https://github.com/jaemk/mind/compare/v0.55.1...HEAD
+[0.55.1]: https://github.com/jaemk/mind/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/jaemk/mind/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/jaemk/mind/compare/v0.53.1...v0.54.0
 [0.53.1]: https://github.com/jaemk/mind/compare/v0.53.0...v0.53.1
