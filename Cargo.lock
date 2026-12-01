@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "mind-cli"
-version = "0.55.1"
+version = "0.55.2-dev"
 dependencies = [
  "cached",
  "clap",
