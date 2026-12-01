@@ -364,6 +364,8 @@ mod tests {
     fn the_item_root_is_never_ignored() {
         let s = set(&["*"]);
         assert!(!s.is_ignored(&PathBuf::from(""), true));
+        // Control: the same pattern set does ignore anything below the root.
+        assert!(s.is_ignored(&PathBuf::from("notes.md"), false));
     }
 
     /// A leading `./` is normalized away rather than left in the compiled

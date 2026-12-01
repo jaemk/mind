@@ -3416,6 +3416,16 @@ mod tests {
             keys.is_empty(),
             "ambiguous bare requires must yield no adjacency key: {keys:?}"
         );
+        // Control: qualifying the kind removes the ambiguity and yields a key.
+        let mut qualified = item(ItemKind::Skill, "root", "s");
+        qualified.requires = vec!["agent:shared".to_string()];
+        let items = vec![
+            qualified,
+            item(ItemKind::Agent, "shared", "s"),
+            item(ItemKind::Rule, "shared", "s"),
+        ];
+        let keys = direct_dependency_keys(&items[0], &items, &read);
+        assert_eq!(keys, ["agent:shared"], "a kind-qualified requires resolves");
     }
 
     #[test]

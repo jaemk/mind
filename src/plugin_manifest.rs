@@ -719,7 +719,7 @@ mod tests {
         match err {
             MindError::Manifest { msg, .. } => {
                 assert!(
-                    msg.contains("plugin.json") || msg.contains("name") || msg.contains("missing"),
+                    msg.contains("invalid plugin.json") && msg.contains("name"),
                     "error must mention the problem: {msg}"
                 );
             }
@@ -976,7 +976,7 @@ mod tests {
         match err {
             MindError::Manifest { msg, .. } => {
                 assert!(
-                    msg.contains("unsafe") || msg.contains("..") || msg.contains("escape"),
+                    msg.contains("in-repo plugin path \"../escape\" is unsafe"),
                     "error must describe the safety violation: {msg}"
                 );
             }

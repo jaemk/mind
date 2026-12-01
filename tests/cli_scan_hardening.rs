@@ -482,7 +482,7 @@ fn a_declared_workflow_whose_path_is_a_directory_is_refused() {
         "the refusal must say the path is a directory: {combined}"
     );
     assert!(
-        combined.contains(".js") || combined.contains("single"),
+        combined.contains("single .js file"),
         "the refusal must say what a workflow path has to name: {combined}"
     );
 }

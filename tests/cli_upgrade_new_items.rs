@@ -366,6 +366,17 @@ fn a_source_installed_whole_before_tracking_is_tracked_by_its_next_upgrade() {
     sb.add_skill("deploy");
     sb.ok(&["upgrade", "--yes"]);
     assert!(sb.installed().contains(&"skill:deploy".to_string()));
+    // The upgrade also started tracking: the catalog it recorded now holds
+    // every item the source offers, the new one included.
+    let snapshot = sb
+        .whole_snapshot()
+        .expect("the next upgrade must record a snapshot");
+    for key in ALL_THREE.iter().copied().chain(["skill:deploy"]) {
+        assert!(
+            snapshot.contains(&key.to_string()),
+            "{key} missing from the recorded catalog: {snapshot:?}"
+        );
+    }
 }
 
 #[test]
@@ -439,10 +450,20 @@ fn the_ignore_note_names_a_command_that_installs_the_item() {
 fn skip_new_and_ignore_new_conflict() {
     // spec: LIFE-55
     let sb = Sandbox::new();
-    let r = sb.mind(&["upgrade", "--skip-new", "--ignore-new"]);
-    assert!(!r.success, "{}", r.all());
-    let r = sb.mind(&["sync", "--upgrade", "--skip-new", "--ignore-new"]);
-    assert!(!r.success, "{}", r.all());
+    for args in [
+        &["upgrade", "--skip-new", "--ignore-new"][..],
+        &["sync", "--upgrade", "--skip-new", "--ignore-new"][..],
+    ] {
+        let r = sb.mind(args);
+        assert!(!r.success, "{args:?} unexpectedly succeeded: {}", r.all());
+        assert!(
+            r.stderr.contains("cannot be used with")
+                && r.stderr.contains("--skip-new")
+                && r.stderr.contains("--ignore-new"),
+            "{args:?} must report the flag conflict: {}",
+            r.stderr
+        );
+    }
 }
 
 #[test]
@@ -468,8 +489,16 @@ fn sync_upgrade_takes_the_opt_outs() {
 fn sync_opt_outs_require_upgrade() {
     // spec: LIFE-55
     let sb = Sandbox::new();
-    assert!(!sb.mind(&["sync", "--skip-new"]).success);
-    assert!(!sb.mind(&["sync", "--ignore-new"]).success);
+    for flag in ["--skip-new", "--ignore-new"] {
+        let r = sb.mind(&["sync", flag]);
+        assert!(!r.success, "sync {flag} alone must fail: {}", r.stdout);
+        assert!(
+            r.stderr.contains("required arguments were not provided")
+                && r.stderr.contains("--upgrade"),
+            "sync {flag} must say it requires --upgrade: {}",
+            r.stderr
+        );
+    }
 }
 
 #[test]

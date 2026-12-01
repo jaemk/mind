@@ -178,7 +178,7 @@ fn review_reads_a_two_segment_relative_path_as_a_local_dir_without_cloning() {
     );
     let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
-        combined.contains("mind.toml") || combined.to_lowercase().contains("toml"),
+        combined.contains("mind.toml"),
         "the failure must be the local mind.toml parse, not a clone failure: {combined}"
     );
     // CLI-214: the note names the reading taken and the escape to force the
@@ -290,6 +290,12 @@ fn review_local_directory_wins_when_no_source_is_registered() {
         "with nothing registered, ./greet is what is reviewed, and its \
          malformed mind.toml is a hard finding: {}\n{}",
         r.stdout, r.stderr
+    );
+    assert!(
+        format!("{}{}", r.stdout, r.stderr).contains("mind.toml"),
+        "the failure must be about the local directory's mind.toml: {}\n{}",
+        r.stdout,
+        r.stderr
     );
 }
 

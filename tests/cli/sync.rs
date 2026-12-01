@@ -346,7 +346,8 @@ fn sync_does_not_change_pin() {
     // Capture the pin before sync.
     let pin_before = read_source_pin_json(&sb);
 
-    sb.mind(&["sync"]);
+    let synced = sb.mind(&["sync"]);
+    assert!(synced.success, "sync failed: {}", synced.stderr);
 
     // Pin must be identical after sync.
     let pin_after = read_source_pin_json(&sb);

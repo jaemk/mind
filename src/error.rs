@@ -2878,8 +2878,10 @@ mod tests {
             sources: 3,
         }
         .to_string();
-        assert!(e.contains("review"), "must include query: {e}");
-        assert!(e.contains("3"), "must include source count: {e}");
+        assert!(
+            e.contains("no item matches 'review' across 3 melded source(s)"),
+            "must include the query and source count: {e}"
+        );
         assert!(e.contains("probe"), "must mention `probe`: {e}");
         // sync must not appear -- it cannot help a name that will never exist.
         assert!(
@@ -3059,8 +3061,10 @@ mod tests {
         }
         .to_string();
         assert!(e.contains("sources.json"), "must name the file: {e}");
-        assert!(e.contains("3"), "must name the found version: {e}");
-        assert!(e.contains("1"), "must name the supported version: {e}");
+        assert!(
+            e.contains("uses schema version 3 but this mind only supports up to version 1"),
+            "must name the found and supported versions: {e}"
+        );
         // The remedy points at the actual self-update verb (`mind evolve`);
         // `mind upgrade` upgrades installed items, not the binary.
         assert!(e.contains("mind evolve"), "must suggest `mind evolve`: {e}");
@@ -3217,7 +3221,7 @@ mod tests {
         );
         assert!(e.contains("evil"), "must still name the value: {e}");
         assert!(
-            e.contains("invisible") || e.contains("bidi") || e.contains("zero-width"),
+            e.contains("an invisible, bidi, or zero-width character"),
             "cause list must mention invisible/bidi/zero-width characters: {e}"
         );
     }
@@ -4082,7 +4086,7 @@ mod tests {
         );
         assert!(msg.contains("8 MiB"), "message must name the limit: {msg}");
         assert!(
-            msg.contains("trim") || msg.contains("move"),
+            msg.contains("trim the file, move large content out of it, or raise the cap with --max-metadata-size"),
             "message must say what to do: {msg}"
         );
         assert_eq!(err.kind(), "metadata-too-large", "kind slug must be stable");

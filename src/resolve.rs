@@ -508,9 +508,15 @@ mod tests {
     #[test]
     fn parse_hook_target_invalid_item_ref_errors() {
         // A hash with an empty repo part is invalid.
-        assert!(parse_hook_target("#item").is_err());
+        assert!(matches!(
+            parse_hook_target("#item"),
+            Err(MindError::InvalidItemRef { .. })
+        ));
         // A hash with a bad kind (empty name after kind) is invalid.
-        assert!(parse_hook_target("repo#skill:").is_err());
+        assert!(matches!(
+            parse_hook_target("repo#skill:"),
+            Err(MindError::InvalidItemRef { .. })
+        ));
     }
 
     fn cat(kind: ItemKind, name: &str, source: &str) -> CatalogItem {
@@ -717,7 +723,10 @@ mod tests {
     #[test]
     fn rejects_bad_refs() {
         for bad in ["", "skill:"] {
-            assert!(parse_item_ref(bad).is_err(), "expected error for {bad:?}");
+            assert!(
+                matches!(parse_item_ref(bad), Err(MindError::InvalidItemRef { .. })),
+                "expected InvalidItemRef for {bad:?}"
+            );
         }
     }
 
@@ -1091,6 +1100,9 @@ mod tests {
         let review = inst(ItemKind::Skill, "review", "github.com/james/agents");
         let r = parse_item_ref("xyz*").unwrap();
         assert!(!installed_matches_glob(&review, &r));
+        // Control: a glob that does fit the same item matches.
+        let fits = parse_item_ref("rev*").unwrap();
+        assert!(installed_matches_glob(&review, &fits));
     }
 
     #[test]

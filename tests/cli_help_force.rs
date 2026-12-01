@@ -593,12 +593,12 @@ fn sync_upgrade_help_notes_the_pass_is_scoped_to_the_selector() {
         .nth(1)
         .expect("sync --help must document --upgrade");
     assert!(
-        upgrade_block.contains("scoped") || upgrade_block.contains("selector matched"),
+        upgrade_block.contains("scoped"),
         "sync --help's --upgrade doc must say the pass is scoped to the \
          selected source(s): {out}"
     );
     assert!(
-        out.contains("deprecated") || out.contains("prefer"),
+        out.contains("prefer"),
         "sync --help's --upgrade doc must keep the existing deprecation note \
          (CLI-169): {out}"
     );
@@ -636,7 +636,7 @@ fn evolve_help_mentions_prerelease_offered_its_matching_release() {
     let sb = Sandbox::new();
     let out = sb.help(&["evolve", "--help"]);
     assert!(
-        out.to_lowercase().contains("prerelease") || out.contains("-dev"),
+        out.to_lowercase().contains("prerelease"),
         "evolve --help must mention that a prerelease/dev build is offered \
          its matching release: {out}"
     );

@@ -60,8 +60,19 @@ fn probe_query_is_case_insensitive() {
 #[test]
 fn probe_description_query_composes_with_kind_filter() {
     // spec: CLI-85, CLI-83
-    // The agent:dev description contains "spec". Filter to agents only.
-    let sb = melded();
+    // Two descriptions match "spec", and only one of those is an agent.
+    let sb = Sandbox::new();
+    sb.write_and_commit(
+        "skills/review/SKILL.md",
+        "---\nname: review\ndescription: Review a spec\n---\n# review\n",
+    );
+    sb.write_and_commit(
+        "agents/support.md",
+        "---\nname: support\ndescription: Triage reports\n---\n# support\n",
+    );
+    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    assert!(meld.success, "meld failed: {}", meld.stderr);
+
     let r = sb.mind(&["probe", "--kind", "agent", "spec"]);
     assert!(r.success, "probe failed: {}", r.stderr);
     assert!(
@@ -69,10 +80,14 @@ fn probe_description_query_composes_with_kind_filter() {
         "expected agent:dev in output: {}",
         r.stdout
     );
-    // skill:review description mentions "diff" not "spec"; should be excluded
     assert!(
         !r.stdout.contains("skill:review"),
-        "unexpected skill:review in output: {}",
+        "the kind filter must exclude the matching skill: {}",
+        r.stdout
+    );
+    assert!(
+        !r.stdout.contains("agent:support"),
+        "the query must exclude the non-matching agent: {}",
         r.stdout
     );
 }
@@ -390,6 +405,10 @@ fn probe_matches_substring_in_middle_of_word() {
         "agents/dev.md",
         "---\nname: dev\ndescription: Performs refactoring of modules\n---\n# dev\n",
     );
+    sb.write_and_commit(
+        "agents/triage.md",
+        "---\nname: triage\ndescription: Sorts incoming reports\n---\n# triage\n",
+    );
     assert!(sb.mind(&["meld", &sb.source_spec()]).success);
 
     // "factor" is in the middle of "refactoring".
@@ -398,6 +417,11 @@ fn probe_matches_substring_in_middle_of_word() {
     assert!(
         r.stdout.contains("agent:dev"),
         "expected mid-word substring match: {}",
+        r.stdout
+    );
+    assert!(
+        !r.stdout.contains("agent:triage"),
+        "the query must exclude the non-matching agent: {}",
         r.stdout
     );
 }

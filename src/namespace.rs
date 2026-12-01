@@ -2006,6 +2006,8 @@ mod tests {
     fn referenced_names_no_tokens_is_empty() {
         // spec: DEP-1
         assert!(referenced_names("plain prose, no tokens").is_empty());
+        // Control: the same scan does see a token.
+        assert_eq!(referenced_names("use {{ns:dev}} here").len(), 1);
     }
 
     #[test]

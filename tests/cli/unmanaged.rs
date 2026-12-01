@@ -66,12 +66,7 @@ fn hostile_unmanaged_item_name_is_skipped_via_unm9() {
     assert!(
         forget_unmanaged
             .stderr
-            .to_lowercase()
-            .contains("not installed")
-            || forget_unmanaged
-                .stderr
-                .to_lowercase()
-                .contains("notinstalled"),
+            .contains("is not installed (note: this ref may contain a non-printing character"),
         "the ref must fail to resolve, having been skipped out of the scan: {:?}",
         forget_unmanaged.stderr
     );
@@ -245,12 +240,21 @@ fn forget_glob_never_sweeps_unmanaged() {
         &skill.join("SKILL.md"),
         "---\ndescription: mine\n---\n# handmade\n",
     );
-    // A glob matches managed items only; with none installed it removes nothing
-    // and must never touch the unmanaged skill.
-    let _ = sb.mind(&["forget", "*", "--yes"]);
+    // A glob matches managed items only: with one installed, it is removed
+    // while the unmanaged skill is not touched.
+    assert!(sb.mind(&["learn", "review"]).success);
+    let managed = sb.claude_home.join("skills/review");
+    assert!(managed.exists(), "the managed item must be installed first");
+    let r = sb.mind(&["forget", "*", "--yes"]);
+    assert!(r.success, "forget '*': {} {}", r.stdout, r.stderr);
     assert!(
-        skill.exists(),
-        "a glob forget must never delete an unmanaged item"
+        managed.symlink_metadata().is_err(),
+        "the glob must remove the managed item"
+    );
+    assert_eq!(
+        std::fs::read_to_string(skill.join("SKILL.md")).unwrap(),
+        "---\ndescription: mine\n---\n# handmade\n",
+        "a glob forget must never delete or alter an unmanaged item"
     );
 }
 
@@ -357,7 +361,7 @@ fn forget_unmanaged_bulk_no_match_is_not_installed() {
     let r = sb.mind(&["forget", "--unmanaged", "nope*", "--yes"]);
     assert!(!r.success, "must fail when no match: {}", r.stderr);
     assert!(
-        r.stderr.contains("not installed") || r.stderr.contains("nope"),
+        r.stderr.contains("not installed"),
         "error must name the unmatched ref: {}",
         r.stderr
     );

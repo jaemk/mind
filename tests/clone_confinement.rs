@@ -108,7 +108,7 @@ fn assert_victim_intact(marker: &Path, expected: &str, label: &str) {
 
 #[test]
 fn unmeld_leaves_traversal_victim_intact_shape_parent_dir_parts() {
-    // spec: STO-69
+    // spec: STO-68 STO-69
     let env = Env::new("unmeld-shape1");
     let (marker, contents) = make_victim(&env.base.join("victim"));
 
@@ -138,12 +138,21 @@ fn unmeld_leaves_traversal_victim_intact_shape_parent_dir_parts() {
         "no success line naming the traversing source may be printed: stdout={}",
         r.stdout
     );
+    // The traversing entry never reaches the clone-path guard: loading the
+    // registry drops it first (STO-68), naming the part that failed.
+    assert!(
+        r.stderr.contains("dropping source '../../victim'")
+            && r.stderr
+                .contains("its host part '..' is a relative path component"),
+        "the entry must be dropped at load for its host part: {}",
+        r.stderr
+    );
     assert_victim_intact(&marker, contents, "unmeld shape1");
 }
 
 #[test]
 fn sync_leaves_traversal_victim_intact_shape_parent_dir_parts() {
-    // spec: STO-69
+    // spec: STO-68 STO-69
     let env = Env::new("sync-shape1");
     let (marker, contents) = make_victim(&env.base.join("victim"));
 
@@ -165,7 +174,12 @@ fn sync_leaves_traversal_victim_intact_shape_parent_dir_parts() {
     // sync must not delete/re-clone into the traversal target regardless of
     // whether it succeeds overall (with the entry dropped at load, there is
     // nothing left to sync, so the command may report "no sources melded").
-    let _ = env.mind(&["sync"]);
+    let r = env.mind(&["sync"]);
+    assert!(
+        r.stderr.contains("dropping source '../../victim'"),
+        "sync must drop the traversing entry at load, not act on it: {}",
+        r.stderr
+    );
     assert_victim_intact(&marker, contents, "sync shape1");
 }
 
@@ -176,7 +190,7 @@ fn sync_leaves_traversal_victim_intact_shape_parent_dir_parts() {
 
 #[test]
 fn unmeld_leaves_traversal_victim_intact_shape_dotted_owner_repo() {
-    // spec: STO-69
+    // spec: STO-68 STO-69
     let env = Env::new("unmeld-shape2");
     let (marker, contents) = make_victim(&env.base.join("victim2"));
 
@@ -206,12 +220,21 @@ fn unmeld_leaves_traversal_victim_intact_shape_dotted_owner_repo() {
         "no success line naming the traversing source may be printed: stdout={}",
         r.stdout
     );
+    // The traversing entry never reaches the clone-path guard: loading the
+    // registry drops it first (STO-68), naming the part that failed.
+    assert!(
+        r.stderr.contains("dropping source 'traversal2'")
+            && r.stderr
+                .contains("its host part '../../victim2' contains a path separator"),
+        "the entry must be dropped at load for its host part: {}",
+        r.stderr
+    );
     assert_victim_intact(&marker, contents, "unmeld shape2");
 }
 
 #[test]
 fn sync_leaves_traversal_victim_intact_shape_dotted_owner_repo() {
-    // spec: STO-69
+    // spec: STO-68 STO-69
     let env = Env::new("sync-shape2");
     let (marker, contents) = make_victim(&env.base.join("victim2"));
 
@@ -230,7 +253,12 @@ fn sync_leaves_traversal_victim_intact_shape_dotted_owner_repo() {
 }"#,
     );
 
-    let _ = env.mind(&["sync"]);
+    let r = env.mind(&["sync"]);
+    assert!(
+        r.stderr.contains("dropping source 'traversal2'"),
+        "sync must drop the traversing entry at load, not act on it: {}",
+        r.stderr
+    );
     assert_victim_intact(&marker, contents, "sync shape2");
 }
 

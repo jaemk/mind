@@ -789,6 +789,29 @@ fn review_namespace_flag_evaluates_under_prefix() {
         "review -N must exit 0 for clean source: {} {}",
         r2.stdout, r2.stderr
     );
+    assert_eq!(
+        r.stdout, r2.stdout,
+        "-N must be the same flag as --namespace"
+    );
+    // The prefix is really applied: a bare sibling name in prose is only a
+    // hazard once a prefix is in effect, so the same source reviews differently
+    // with and without it.
+    sb.write_and_commit(
+        "agents/dev.md",
+        "---\nname: dev\ndescription: dev agent\n---\nAsk review to check the diff.\n",
+    );
+    let plain = sb.mind(&["review", &spec]);
+    let prefixed = sb.mind(&["review", &spec, "--namespace", "jk"]);
+    assert!(
+        prefixed.stdout.contains("unguarded-reference"),
+        "the prefixed review must flag the bare sibling name: {}",
+        prefixed.stdout
+    );
+    assert!(
+        !plain.stdout.contains("unguarded-reference"),
+        "without a prefix the same prose is not a hazard: {}",
+        plain.stdout
+    );
 }
 
 #[test]
@@ -1471,8 +1494,10 @@ fn meld_pin_ref_unresolvable_is_git_error_and_registers_nothing() {
     );
     // It is a structured Git error (the checkout against the bogus sha fails).
     assert!(
-        r.stderr.contains("git"),
-        "expected a git error, got stderr={}",
+        r.stderr.contains("error: git clone failed for ")
+            && r.stderr
+                .contains("Not a valid object name 0123456789abcdef"),
+        "expected a git clone error naming the bogus sha, got stderr={}",
         r.stderr
     );
 
@@ -1516,8 +1541,10 @@ fn meld_pin_tag_unresolvable_is_git_error_and_registers_nothing() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("git"),
-        "expected a git error, got stderr={}",
+        r.stderr.contains("error: git clone failed for ")
+            && r.stderr
+                .contains("Remote branch v9.9-does-not-exist not found"),
+        "expected a git clone error naming the missing tag, got stderr={}",
         r.stderr
     );
 
@@ -1753,14 +1780,20 @@ fn meld_top_level_clone_error_leads_with_git_stderr() {
     let spec = sb.source_spec();
     // Clone a valid local repo but request a branch that does not exist; this
     // exercises the re-clone-at-pin error path (top_level=true).
-    let r = sb.mind(&["meld", &spec, "--follow-branch", "nonexistent-branch"]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--follow-branch", "nonexistent-branch"],
+        &[("LC_ALL", "C")],
+    );
     assert!(!r.success, "meld must fail: {}", r.stderr);
-    // git's stderr (the fatal error) must appear.
+    // Git writes its clone progress line before the missing-branch diagnostic.
     assert!(
-        r.stderr.contains("fatal:")
-            || r.stderr.contains("error:")
-            || r.stderr.contains("not found"),
-        "git stderr must appear in output: {}",
+        r.stderr.starts_with("Cloning into "),
+        "stderr must begin with Git's clone output: {}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.contains("fatal: Remote branch nonexistent-branch"),
+        "stderr must include Git's missing-branch diagnostic: {}",
         r.stderr
     );
     // Without --verbose the explicitly constructed "  command:" and "  store:"
@@ -1782,23 +1815,33 @@ fn meld_top_level_clone_error_verbose_shows_command_and_store() {
     // spec: CLI-180 -- under --verbose the command line and store path lines appear.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    let r = sb.mind(&[
-        "meld",
-        "--verbose",
-        &spec,
-        "--follow-branch",
-        "nonexistent-branch",
-    ]);
+    let branch = "nonexistent-branch";
+    let r = sb.mind_env(
+        &["meld", "--verbose", &spec, "--follow-branch", branch],
+        &[("LC_ALL", "C")],
+    );
     assert!(!r.success, "meld must fail: {}", r.stderr);
-    // Under --verbose the explicitly constructed lines must appear.
+    let store = clone_dir_of(&sb, "agents");
+    let command = format!(
+        "  command: git clone --depth 1 --branch {branch} -- {spec} {}",
+        store.display()
+    );
+    let store_line = format!("  store:   {}", store.display());
+    let diagnostic = r.stderr.find("fatal: Remote branch nonexistent-branch");
+    let verbose_command = r.stderr.find(&command);
     assert!(
-        r.stderr.contains("  command: git clone"),
-        "explicit command line must appear under --verbose: {}",
+        r.stderr.lines().any(|line| line == command),
+        "verbose output must report the failed clone command: {}",
         r.stderr
     );
     assert!(
-        r.stderr.contains("  store:   "),
-        "explicit store path line must appear under --verbose: {}",
+        r.stderr.lines().any(|line| line == store_line),
+        "verbose output must name the clone destination: {}",
+        r.stderr
+    );
+    assert!(
+        diagnostic.is_some() && diagnostic < verbose_command,
+        "Git's diagnostic must precede the verbose command: {}",
         r.stderr
     );
 }
@@ -1827,7 +1870,7 @@ fn meld_json_clone_error_message_contains_git_cause() {
         .expect("error.message must be a string");
     // The message must include the git failure text (the fake git says "Authentication failed").
     assert!(
-        msg.contains("Authentication failed") || msg.contains("fatal:"),
+        msg.contains("Authentication failed"),
         "message must contain the git error cause, not a placeholder: {msg}"
     );
     // The placeholder must NOT appear.
@@ -1856,7 +1899,7 @@ fn meld_human_clone_error_no_no_stderr_literal() {
     );
     // Git's actual error text must appear (printed directly before the hint).
     assert!(
-        r.stderr.contains("Authentication failed") || r.stderr.contains("fatal:"),
+        r.stderr.contains("Authentication failed"),
         "git's stderr must appear in human output: {}",
         r.stderr
     );
@@ -2016,12 +2059,10 @@ fn no_sources_melded_phrasing_recall_sources() {
         "recall --sources with no sources must succeed: {}",
         r.stderr
     );
-    assert!(
-        r.stdout.contains("no sources melded")
-            && r.stdout.contains("mind meld <owner/repo>")
-            && r.stdout.contains("to add one"),
-        "recall --sources empty message must match the standard phrasing: {}",
-        r.stdout
+    assert_eq!(
+        r.stdout.trim(),
+        "no sources melded; run `mind meld <owner/repo>` to add one",
+        "recall --sources empty message must match the standard phrasing"
     );
 }
 
@@ -2054,12 +2095,10 @@ fn no_sources_melded_phrasing_probe() {
         "probe with no sources must succeed: {}",
         r.stderr
     );
-    assert!(
-        r.stdout.contains("no sources melded")
-            && r.stdout.contains("mind meld <owner/repo>")
-            && r.stdout.contains("to add one"),
-        "probe empty message must match the standard phrasing: {}",
-        r.stdout
+    assert_eq!(
+        r.stdout.trim(),
+        "no sources melded; run `mind meld <owner/repo>` to add one",
+        "probe empty message must match the standard phrasing"
     );
 }
 

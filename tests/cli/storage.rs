@@ -86,18 +86,20 @@ fn meld_as_different_prefix_creates_coexisting_instance() {
         "second meld under a new prefix must succeed: {} {}",
         r.stdout, r.stderr
     );
-    let srcs = sb.mind(&["recall", "--sources"]).stdout;
-    assert!(
-        srcs.contains("@jk"),
-        "the prefixed instance must be registered under its @jk identity: {srcs}"
-    );
-    // Both registry entries coexist: the bare source is still listed, not
-    // replaced by the aliased one. The bare identity substring appears twice -
-    // once bare, once inside the `@jk` line.
-    let base = sb.base_name();
-    assert!(
-        srcs.matches(&format!("local/{base}/agents")).count() >= 2,
-        "both the bare and @jk source instances must be listed: {srcs}"
+    let bare = format!("local/{}/agents", sb.base_name());
+    let prefixed = format!("{bare}@jk");
+    let registry = parse_json(&read_sources_json(&sb));
+    let mut names: Vec<_> = registry["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [bare.as_str(), prefixed.as_str()],
+        "the bare and prefixed instances must have separate registry entries"
     );
 
     // Install the prefixed instance's skill; it coexists with the unprefixed one.
@@ -114,6 +116,14 @@ fn meld_as_different_prefix_creates_coexisting_instance() {
     assert!(
         sb.claude_home.join("skills/jk:review").exists(),
         "the prefixed instance installs its skill alongside"
+    );
+    let manifest = parse_json(
+        &std::fs::read_to_string(sb.mind_home.join("manifest.json")).expect("read manifest"),
+    );
+    assert_eq!(manifest["items"]["skill:review"]["source"], bare);
+    assert_eq!(
+        manifest["items"]["skill:jk:review"]["source"], prefixed,
+        "the prefixed skill must retain its own source instance"
     );
 }
 
@@ -412,7 +422,7 @@ fn concurrent_mutating_commands_both_succeed_no_lost_update() {
     // Two `meld` calls that target different sources run concurrently against the
     // same MIND_HOME. The advisory exclusive lock serializes them so neither
     // overwrites the other's registry write. Both sources must appear in the
-    // final sources list.
+    // final registry.
     // spec: STO-40 STO-41
     let a = Sandbox::new();
     let b = Sandbox::named("tools");
@@ -433,14 +443,29 @@ fn concurrent_mutating_commands_both_succeed_no_lost_update() {
     assert!(status_b.success(), "second meld failed");
 
     // Both sources must be registered (no lost update).
-    let sources = a.mind(&["recall", "--sources"]).stdout;
-    assert!(
-        sources.contains("agents"),
-        "first source missing: {sources}"
-    );
-    assert!(
-        sources.contains("tools"),
-        "second source missing: {sources}"
+    let doc = parse_json(&read_sources_json(&a));
+    let mut registered: Vec<_> = doc["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|source| {
+            (
+                source["name"].as_str().unwrap(),
+                source["url"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    registered.sort_unstable();
+    let a_name = format!("local/{}/agents", a.base_name());
+    let b_name = format!("local/{}/tools", b.base_name());
+    let mut expected = [
+        (a_name.as_str(), a_spec.as_str()),
+        (b_name.as_str(), b_spec.as_str()),
+    ];
+    expected.sort_unstable();
+    assert_eq!(
+        registered, expected,
+        "both melds must be persisted in the registry"
     );
 }
 
@@ -495,22 +520,10 @@ fn three_concurrent_learns_no_lost_update() {
         assert!(cb.wait().expect("wait b").success(), "learn dev failed");
         assert!(cc.wait().expect("wait c").success(), "learn style failed");
 
-        let recall = sb.mind(&["recall"]);
-        assert!(recall.success, "recall failed: {}", recall.stderr);
-        assert!(
-            recall.stdout.contains("skill:review"),
-            "review lost: {}",
-            recall.stdout
-        );
-        assert!(
-            recall.stdout.contains("agent:dev"),
-            "dev lost: {}",
-            recall.stdout
-        );
-        assert!(
-            recall.stdout.contains("rule:style"),
-            "style lost: {}",
-            recall.stdout
+        assert_eq!(
+            installed_keys(&sb),
+            ["agent:dev", "rule:style", "skill:review"],
+            "each learn must be recorded in the manifest"
         );
     }
 }
@@ -564,7 +577,10 @@ fn concurrent_reader_and_writer_reader_does_not_see_torn_file() {
         );
 
         // Clean up for the next round.
-        sb.mind(&["forget", "review"]);
+        assert!(
+            sb.mind(&["forget", "review"]).success,
+            "forget review failed"
+        );
     }
 }
 
@@ -663,6 +679,18 @@ fn existing_sources_json_without_pin_field_loads_as_default_branch() {
         r.success,
         "sync on old sources.json (no pin field) should succeed: {}",
         r.stderr
+    );
+    // Treated as DefaultBranch: sync followed the default branch and recorded
+    // its tip, rather than skipping the source or leaving it unresolved.
+    let head = std::process::Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(&sb.source)
+        .output()
+        .expect("git rev-parse");
+    assert_eq!(
+        read_source_commit(&sb),
+        String::from_utf8_lossy(&head.stdout).trim(),
+        "sync must record the default branch tip for a source with no pin"
     );
 }
 

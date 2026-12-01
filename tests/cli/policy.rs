@@ -15,6 +15,11 @@ fn example_policy_validates() {
         "example policy must validate clean:\nstdout: {}\nstderr: {}",
         r.stdout, r.stderr
     );
+    assert!(
+        r.stdout.contains("valid (no issues found)"),
+        "the review must report a clean bill, not merely exit 0: {}",
+        r.stdout
+    );
 }
 
 #[test]
@@ -34,7 +39,7 @@ fn meld_refused_when_not_in_allow_and_locked() {
         r.stdout
     );
     assert!(
-        r.stderr.contains("not permitted") || r.stderr.contains("not permitted by the managed"),
+        r.stderr.contains("not permitted by the managed"),
         "error should mention the source is not permitted: {}",
         r.stderr
     );
@@ -71,7 +76,7 @@ fn meld_allowed_when_not_in_allow_but_unlocked() {
         r.stderr
     );
     assert!(
-        r.stderr.contains("advisory") || r.stderr.contains("not in the managed policy"),
+        r.stderr.contains("not in the managed policy"),
         "a warning should be printed: {}",
         r.stderr
     );
@@ -270,7 +275,7 @@ fn config_lobes_add_refused_when_lobes_locked() {
     );
     assert!(!r.success, "locked lobes add must be refused: {}", r.stdout);
     assert!(
-        r.stderr.contains("lock") || r.stderr.contains("refused") || r.stderr.contains("pinned"),
+        r.stderr.contains("refused") || r.stderr.contains("pinned"),
         "refusal should be explained: {}",
         r.stderr
     );
@@ -1193,7 +1198,7 @@ fn auto_meld_install_item_failure_soft_fails_and_continues() {
 
     // The failure is named in stderr (POL-60 reporting).
     assert!(
-        r.stderr.contains("badtool") || r.stderr.contains("failed"),
+        r.stderr.contains("badtool"),
         "failed item must be named in stderr: {}",
         r.stderr
     );
@@ -2033,7 +2038,7 @@ fn evolve_pinned_mismatched_version_arg_fails() {
         r.stderr
     );
     assert!(
-        r.stderr.contains("conflicts") || r.stderr.contains("conflict"),
+        r.stderr.contains("conflicts"),
         "error must say 'conflicts': {}",
         r.stderr
     );
@@ -2118,7 +2123,7 @@ fn evolve_policy_pin_below_running_emits_skew_warning_human_mode() {
         r.stdout
     );
     assert!(
-        r.stdout.contains("upper bound") || r.stdout.contains("does not downgrade"),
+        r.stdout.contains("does not downgrade"),
         "warning must say the pin is an upper bound or does not downgrade: {}",
         r.stdout
     );
@@ -2810,6 +2815,11 @@ fn insecure_transport_default_does_not_restrict() {
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(!r.success, "nothing listens on port 1: {}", r.stdout);
+    assert!(
+        r.stderr.contains("127.0.0.1"),
+        "the review must reach the connection attempt: {}",
+        r.stderr
+    );
     assert!(
         !r.stderr.contains("not allowed"),
         "no transport restriction may apply by default: {}",

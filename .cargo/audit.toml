@@ -1,0 +1,17 @@
+# cargo-audit configuration (read by `make audit` and the rustsec/audit-check job).
+#
+# RUSTSEC-2026-0620: curve25519-dalek 4.1.3 AVX-512 scalar multiplication bug.
+# Not reachable here, and no fixed version is reachable from this tree:
+# - The bug is only in the AVX-512 backend. On 4.0.0-4.1.3 that backend needs a
+#   nightly compiler; this repo builds on the stable toolchain pinned in
+#   rust-toolchain.toml (and the release workflow's pinned stable), so the
+#   serial backend is used.
+# - The crate arrives only through self_update -> zipsign-api -> ed25519-dalek
+#   2.x, which is pinned to curve25519-dalek 4. The patched line (>= 5.1.0) needs
+#   ed25519-dalek 3, which zipsign-api and self_update do not support yet.
+# - mind only verifies the release signature with it (STO-88); the worst case in
+#   the advisory is a valid signature appearing invalid, which fails closed.
+#
+# Remove this entry once zipsign-api moves to ed25519-dalek 3.
+[advisories]
+ignore = ["RUSTSEC-2026-0620"]

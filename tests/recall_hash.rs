@@ -441,6 +441,12 @@ fn unmeld_valid_glob_still_matches() {
     sb.git_init();
     let spec = sb.source_spec();
     assert!(sb.mind(&["meld", &spec]).success, "meld failed");
+    let source_count = || {
+        let raw = std::fs::read_to_string(sb.mind_home.join("sources.json")).unwrap();
+        let registry: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        registry["sources"].as_array().unwrap().len()
+    };
+    assert_eq!(source_count(), 1, "meld must register the source");
 
     let r = sb.mind(&["unmeld", "*", "--yes"]);
     assert!(
@@ -448,4 +454,5 @@ fn unmeld_valid_glob_still_matches() {
         "a valid glob must still match and unmeld: stdout={} stderr={}",
         r.stdout, r.stderr
     );
+    assert_eq!(source_count(), 0, "the glob must remove the melded source");
 }

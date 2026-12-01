@@ -132,12 +132,14 @@ fn git_init(dir: &Path) {
 
 fn git_commit(dir: &Path) {
     for args in [vec!["add", "-A"], vec!["commit", "-qm", "fixture"]] {
-        let _ = Command::new("git")
+        let status = Command::new("git")
             .args(&args)
             .current_dir(dir)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status();
+            .status()
+            .expect("run git");
+        assert!(status.success(), "git {args:?} in {dir:?}");
     }
 }
 
@@ -1925,7 +1927,7 @@ fn dump_is_classified_as_shared_lock() {
     );
     let help_out = String::from_utf8_lossy(&help.stdout).into_owned();
     assert!(
-        help_out.contains("--output") || help_out.contains("--whole-sources"),
+        help_out.contains("--whole-sources"),
         "help text must mention dump flags: {help_out}"
     );
 
@@ -1948,7 +1950,7 @@ fn dump_json_flag_prints_stderr_note() {
     // spec: DUMP-9
     let sb = Sandbox::new("json-note");
     let spec = sb.source_spec();
-    sb.mind(&["meld", &spec, "--yes"]);
+    assert!(sb.mind(&["meld", &spec, "--yes"]).success, "meld failed");
 
     let r = sb.mind(&["--json", "dump"]);
     assert!(
@@ -1964,14 +1966,13 @@ fn dump_json_flag_prints_stderr_note() {
         r.stdout
     );
     assert!(
-        r.stdout.contains("[discover]") || r.stdout.contains("[source]"),
+        r.stdout.contains("[source]"),
         "dump --json stdout must contain TOML structure: '{}'",
         r.stdout
     );
     // stderr must carry the note about --json not applying.
     assert!(
-        r.stderr.contains("--json")
-            && (r.stderr.contains("does not apply") || r.stderr.contains("TOML")),
+        r.stderr.contains("--json") && r.stderr.contains("does not apply"),
         "dump --json must print a note to stderr: '{}'",
         r.stderr
     );
@@ -2517,7 +2518,10 @@ fn dump_whole_sources_emits_no_profile_keys_for_a_tracked_source() {
         "--yes",
     ]);
     assert!(m.success, "{} {}", m.stdout, m.stderr);
-    sb.mind(&["learn", "skill:extra"]);
+    assert!(
+        sb.mind(&["learn", "skill:extra"]).success,
+        "learn skill:extra failed"
+    );
     let r = sb.mind(&["dump", "--whole-sources"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let entries = dump_entries(&r.stdout);

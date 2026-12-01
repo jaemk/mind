@@ -324,6 +324,14 @@ fn meld_prints_no_shadow_note_when_no_such_directory_exists() {
         &workdir,
         &[("PATH", &new_path)],
     );
+    // Control: the meld ran and reached the clone, so the missing note is not
+    // because nothing happened.
+    assert!(
+        !r.success && r.stderr.contains("Authentication failed"),
+        "the meld must reach the (refused) clone: {} {}",
+        r.stdout,
+        r.stderr
+    );
     assert!(
         !r.stderr.contains("is also a directory here"),
         "no shadow note when nothing is shadowed: {}",
@@ -346,6 +354,15 @@ fn review_with_no_target_reviews_the_current_directory() {
         "a bare `review` of the current directory should succeed for a clean source: {} {}",
         r.stdout, r.stderr
     );
+    // Control: the target really is the cwd. The same bare `review` fails once
+    // the cwd's own mind.toml is malformed.
+    sb.write_and_commit("mind.toml", "[[[[bad toml");
+    let r = sb.mind_cwd(&["review"], &sb.source);
+    assert!(
+        !r.success,
+        "a bare `review` must read the current directory's mind.toml: {} {}",
+        r.stdout, r.stderr
+    );
 }
 
 #[test]
@@ -363,7 +380,7 @@ fn review_clean_local_path_exits_zero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("no issues") || r.stdout.contains("publishable") || r.stderr.is_empty(),
+        r.stdout.contains("publishable") || r.stderr.is_empty(),
         "expected clean report: stdout={} stderr={}",
         r.stdout,
         r.stderr
@@ -411,7 +428,7 @@ fn review_unknown_item_kind_exits_nonzero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("unknown-kind") || r.stderr.contains("unknown item kind"),
+        r.stderr.contains("unknown item kind"),
         "expected unknown-kind in output: stderr={}",
         r.stderr
     );
@@ -435,7 +452,7 @@ fn review_bad_ns_token_exits_nonzero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("bad-reference") || r.stderr.contains("does not resolve"),
+        r.stderr.contains("does not resolve"),
         "expected bad-reference in output: stderr={}",
         r.stderr
     );
@@ -459,7 +476,7 @@ fn review_conflicting_pin_exits_nonzero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("conflicting-pin") || r.stderr.contains("conflicting pin"),
+        r.stderr.contains("conflicting-pin"),
         "expected conflicting-pin in output: stderr={}",
         r.stderr
     );
@@ -487,7 +504,7 @@ fn review_missing_description_is_advisory_exit_zero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("missing-description") || r.stdout.contains("advisory"),
+        r.stdout.contains("missing-description"),
         "expected advisory finding in stdout: {}",
         r.stdout
     );
@@ -511,7 +528,7 @@ fn review_unguarded_ref_under_as_is_advisory_exit_zero() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("unguarded-reference") || r.stdout.contains("advisory"),
+        r.stdout.contains("unguarded-reference"),
         "expected advisory finding: stdout={}",
         r.stdout
     );
@@ -534,6 +551,22 @@ fn review_melded_selector_resolves_via_registry() {
     assert!(
         r.success,
         "review via registry selector must succeed: stdout={} stderr={}",
+        r.stdout, r.stderr
+    );
+    // It resolved to the melded source, not some other target: a selector that
+    // names nothing melded is an error, and the melded source's mind.toml is
+    // what gets read.
+    let missing = sb.mind(&["review", "no-such-source"]);
+    assert!(
+        !missing.success,
+        "an unknown selector must not review anything: {} {}",
+        missing.stdout, missing.stderr
+    );
+    sb.write_and_commit("mind.toml", "[[[[bad toml");
+    let r = sb.mind(&["review", "agents"]);
+    assert!(
+        !r.success,
+        "the selector must review the melded source's tree: {} {}",
         r.stdout, r.stderr
     );
 }

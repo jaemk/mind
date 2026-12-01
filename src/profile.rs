@@ -1060,7 +1060,10 @@ mod tests {
 
         // A namespaced pattern is not source truth: it does not match.
         let ns = table(&[("p", &["skill:ns:review"])]);
-        assert!(expand(&ns, &["p".into()], &catalog(), SRC).is_err());
+        assert_eq!(
+            no_match(expand(&ns, &["p".into()], &catalog(), SRC)),
+            "skill:ns:review"
+        );
     }
 
     // spec: PROF-5
@@ -1084,7 +1087,10 @@ mod tests {
         assert_eq!(exp.key_list(), vec!["skill:review"]);
         // An exact name that exists only in another source is still a miss.
         let foreign = table(&[("p", &["agent:foreign"])]);
-        assert!(expand(&foreign, &["p".into()], &catalog(), SRC).is_err());
+        assert_eq!(
+            no_match(expand(&foreign, &["p".into()], &catalog(), SRC)),
+            "agent:foreign"
+        );
     }
 
     // spec: PROF-30
@@ -1395,6 +1401,20 @@ mod tests {
         assert!(!msg.contains('\u{1b}'), "{msg:?}");
     }
 
+    /// The member an `expand` refused as matching nothing (PROF-5): any other
+    /// outcome, success or another error, fails the test.
+    fn no_match(result: Result<Expansion>) -> String {
+        match result {
+            Err(MindError::BadReference {
+                referent,
+                reason: BadRefReason::NoMatch,
+                ..
+            }) => referent,
+            Err(other) => panic!("expected a NoMatch refusal, got {other:?}"),
+            Ok(_) => panic!("expected a NoMatch refusal, got an expansion"),
+        }
+    }
+
     // spec: PROF-3
     #[test]
     fn member_edge_forms() {
@@ -1444,12 +1464,15 @@ mod tests {
     fn kind_must_match_and_blank_catalog_is_an_exact_miss() {
         // `rule:review` does not match the skill of that name.
         let t = table(&[("p", &["rule:review"])]);
-        assert!(expand(&t, &["p".into()], &catalog(), SRC).is_err());
+        assert_eq!(
+            no_match(expand(&t, &["p".into()], &catalog(), SRC)),
+            "rule:review"
+        );
         // Empty catalog: exact misses, glob and '*' do not.
         let t = table(&[("g", &["skill:*", "*"])]);
         assert!(expand(&t, &["g".into()], &[], SRC).unwrap().keys.is_empty());
         let t = table(&[("x", &["skill:a"])]);
-        assert!(expand(&t, &["x".into()], &[], SRC).is_err());
+        assert_eq!(no_match(expand(&t, &["x".into()], &[], SRC)), "skill:a");
     }
 
     // spec: PROF-5
