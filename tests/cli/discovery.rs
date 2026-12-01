@@ -419,7 +419,7 @@ fn hostile_discover_glob_error_is_sanitized_and_names_the_dsc81_rejection() {
     // entirely. Name the actual DSC-81 rejection (an absolute path is not
     // allowed as a discover glob) so this pins the real cause.
     assert!(
-        meld.stderr.contains("absolute") || meld.stderr.contains("must be relative"),
+        meld.stderr.contains("must be relative"),
         "the failure must specifically name the absolute-glob rejection, not \
          some other meld failure: {}",
         meld.stderr
@@ -437,7 +437,7 @@ fn hostile_discover_glob_error_is_sanitized_and_names_the_dsc81_rejection() {
     );
     let message = v["error"]["message"].as_str().unwrap_or_default();
     assert!(
-        message.contains("absolute") || message.contains("must be relative"),
+        message.contains("must be relative"),
         "the --json error message must also name the absolute-glob rejection: {v}"
     );
 
@@ -1076,7 +1076,7 @@ fn on_auth_failure_invalid_action_rejected_in_super_source() {
         "an invalid on-auth-failure action must fail the meld"
     );
     assert!(
-        r.stderr.contains("on-auth-failure") || r.stderr.contains("expected 'error' or 'skip'"),
+        r.stderr.contains("on-auth-failure"),
         "error must explain the invalid action: {}",
         r.stderr
     );
@@ -1185,6 +1185,12 @@ fn on_auth_failure_error_fails_meld() {
         !r.success,
         "error action must cause non-zero exit: stdout={} stderr={}",
         r.stdout, r.stderr
+    );
+    assert!(
+        r.stderr.contains("https://example.com/owner/private-repo")
+            && r.stderr.contains("Authentication failed"),
+        "the failure must name the nested source and why it failed: {}",
+        r.stderr
     );
 }
 
@@ -1306,6 +1312,11 @@ fn on_auth_failure_absent_propagates_as_generic_error() {
         r.stderr
     );
     // The failure is the raw git error, NOT the structured DSC-69 message.
+    assert!(
+        r.stderr.contains("Authentication failed"),
+        "the raw git error must be reported: {}",
+        r.stderr
+    );
     assert!(
         !r.stderr.contains("unable to meld source"),
         "no structured auth-failure message without on-auth-failure config: {}",
@@ -1808,6 +1819,14 @@ fn meld_curator_all_nested_fail_hard_fails() {
         "a curator with zero own items and all nested sources failing must hard-fail: stdout={} stderr={}",
         r.stdout, r.stderr
     );
+    assert!(
+        r.stderr.contains(
+            "produced no discoverable items: it has no items of its own \
+             and every nested source failed to register"
+        ),
+        "the failure must be the all-nested-failed refusal: {}",
+        r.stderr
+    );
 }
 
 #[test]
@@ -1906,8 +1925,10 @@ fn meld_curator_all_nested_fail_error_message() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("produced no discoverable items")
-            || r.stderr.contains("no items of its own"),
+        r.stderr.contains(
+            "produced no discoverable items: it has no items of its own \
+             and every nested source failed to register"
+        ),
         "CuratorAllNestedFailed error message must appear on stderr: {}",
         r.stderr
     );
@@ -2063,6 +2084,20 @@ fn super_source_meld_is_cycle_safe() {
     let spec = a.source_spec();
     let r = a.mind(&["meld", &spec]);
     assert!(r.success, "{}", r.stderr);
+    // Each source was registered once, not once per time the cycle reached it.
+    let registry = parse_json(&read_sources_json(&a));
+    let mut names: Vec<&str> = registry["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|source| source["name"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    let a_name = format!("local/{}/aa", a.base_name());
+    let b_name = format!("local/{}/bb", b.base_name());
+    let mut expected = [a_name.as_str(), b_name.as_str()];
+    expected.sort_unstable();
+    assert_eq!(names, expected, "the cycle must register each source once");
 }
 
 #[test]
@@ -2741,6 +2776,11 @@ fn example_super_source_validates() {
         "super-source example must validate clean:\nstdout: {}\nstderr: {}",
         r.stdout, r.stderr
     );
+    assert!(
+        r.stdout.contains("review: no issues found"),
+        "the review must report a clean bill, not merely exit 0: {}",
+        r.stdout
+    );
 }
 
 #[test]
@@ -2815,7 +2855,7 @@ fn source_directive_conflict_is_error() {
     let r = sb.mind(&["meld", &spec]);
     assert!(!r.success, "conflicting directives should fail meld");
     assert!(
-        r.stderr.contains("conflicting pin") || r.stderr.contains("mind.toml"),
+        r.stderr.contains("conflicting pin"),
         "expected pin conflict error: {}",
         r.stderr
     );
@@ -2940,7 +2980,7 @@ fn meld_rejects_unknown_source_pin_field() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("mind.toml") || r.stderr.contains("pin-branch"),
+        r.stderr.contains("pin-branch"),
         "expected a mind.toml parse error naming the bad field: {}",
         r.stderr
     );
@@ -3019,7 +3059,7 @@ fn meld_root_on_authoritative_source_prints_note() {
     );
     // The note appears on stdout.
     assert!(
-        r.stdout.contains("ignored") || r.stdout.contains("note"),
+        r.stdout.contains("ignored"),
         "expected an 'ignored' note: {}",
         r.stdout
     );
@@ -3041,7 +3081,7 @@ fn meld_root_nonexistent_dir_exits_nonzero() {
     let r = sb.mind(&["meld", &spec, "--root", "does-not-exist"]);
     assert!(!r.success, "meld with missing root must fail");
     assert!(
-        r.stderr.contains("InvalidRoot") || r.stderr.contains("not a directory"),
+        r.stderr.contains("not a directory"),
         "expected InvalidRoot error: {}",
         r.stderr
     );
@@ -3111,7 +3151,7 @@ fn meld_absolute_root_exits_nonzero() {
     let r = sb.mind(&["meld", &spec, "--root", "/tmp"]);
     assert!(!r.success, "absolute root must fail");
     assert!(
-        r.stderr.contains("InvalidRoot") || r.stderr.contains("not a directory"),
+        r.stderr.contains("not a directory"),
         "expected InvalidRoot: {}",
         r.stderr
     );
@@ -4177,7 +4217,7 @@ fn meld_pin_tag_leading_dash_is_invalid_ref() {
     );
     // The error must mention the invalid ref, not a git error.
     assert!(
-        r.stderr.contains("invalid ref") || r.stderr.contains("InvalidRef"),
+        r.stderr.contains("invalid ref"),
         "must report InvalidRef: stderr={}",
         r.stderr
     );
@@ -4204,7 +4244,7 @@ fn meld_pin_ref_leading_dash_is_invalid_ref() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("invalid ref") || r.stderr.contains("InvalidRef"),
+        r.stderr.contains("invalid ref"),
         "must report InvalidRef: stderr={}",
         r.stderr
     );
@@ -4230,7 +4270,7 @@ fn meld_follow_branch_leading_dash_is_invalid_ref() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("invalid ref") || r.stderr.contains("InvalidRef"),
+        r.stderr.contains("invalid ref"),
         "must report InvalidRef: stderr={}",
         r.stderr
     );

@@ -12,11 +12,7 @@ fn learn_refuses_to_clobber_a_user_file() {
 
     let r = sb.mind(&["learn", "review"]);
     assert!(!r.success, "learn should refuse to overwrite a user file");
-    assert!(
-        r.stderr.contains("managed by mind") || r.stderr.contains("already exists"),
-        "{}",
-        r.stderr
-    );
+    assert!(r.stderr.contains("managed by mind"), "{}", r.stderr);
     // The user's file is untouched and nothing was recorded.
     assert!(target.join("MINE.md").exists(), "user file was deleted");
     assert!(!sb.mind(&["recall"]).stdout.contains("installed @"));
@@ -30,6 +26,14 @@ fn relearn_replaces_minds_own_symlink() {
     // Re-learning over mind's own symlink (it points into the store) is allowed.
     let again = sb.mind(&["learn", "review"]);
     assert!(again.success, "{}", again.stderr);
+    // The entry is still mind's own symlink into the store, not a copy.
+    let link = sb.claude_home.join("skills/review");
+    let target = std::fs::read_link(&link).expect("the lobe entry must remain a symlink");
+    assert!(
+        target.ends_with("store/skill/review"),
+        "the link must point at the store copy: {target:?}"
+    );
+    assert!(link.join("SKILL.md").is_file(), "the link must resolve");
 }
 
 #[test]
@@ -121,7 +125,7 @@ fn upgrade_rename_refuses_to_evict_a_different_sources_item() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("skill:review") || r.stderr.contains("ambiguous"),
+        r.stderr.contains("skill:review"),
         "the refusal should name the colliding key: {}",
         r.stderr
     );
@@ -801,15 +805,17 @@ fn sync_upgrade_yes_applies_without_a_prompt_reply() {
     // spec: LIFE-49
     let sb = melded();
     assert!(sb.mind(&["learn", "skill:review"]).success);
+    let installed = sb.claude_home.join("skills/review/SKILL.md");
+    let before = std::fs::read_to_string(&installed).unwrap();
     sb.edit_source();
-    // No stdin reply is supplied at all (stdin is closed): if `--yes` were
-    // dropped internally, the text-mode confirm would read EOF and decline
-    // (report "aborted; nothing changed"); with `--yes` correctly threaded,
-    // the pass applies without ever reading stdin.
-    let r = sb.mind(&["sync", "--upgrade", "--yes"]);
+    let expected = std::fs::read_to_string(sb.source.join("skills/review/SKILL.md")).unwrap();
+    assert_ne!(before, expected, "the fixture must have an upgrade pending");
+
+    // Enable the TTY prompt path while supplying no reply.
+    let r = sb.mind_env(&["sync", "--upgrade", "--yes"], &[("MIND_TTY", "1")]);
     assert!(r.success, "{}", r.stderr);
     assert!(
-        !r.stdout.contains("aborted"),
+        !r.stdout.contains("apply these upgrades?"),
         "sync --upgrade --yes must not fall back to the confirmation prompt: {}",
         r.stdout
     );
@@ -817,6 +823,11 @@ fn sync_upgrade_yes_applies_without_a_prompt_reply() {
         r.stdout.contains("upgraded skill:review"),
         "sync --upgrade --yes must apply the pending upgrade: {}",
         r.stdout
+    );
+    assert_eq!(
+        std::fs::read_to_string(&installed).unwrap(),
+        expected,
+        "sync --upgrade --yes must install the upgraded skill"
     );
 }
 

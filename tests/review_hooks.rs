@@ -249,7 +249,7 @@ fn review_hardcoded_path_other_item_carries_install_hook_safe_note() {
     );
     // CLI-146: OtherItem message must note install-hook-safe case.
     assert!(
-        r.stdout.contains("intentional") || r.stdout.contains("safe"),
+        r.stdout.contains("intentional and safe"),
         "hardcoded-path OtherItem advisory must note install-hook-safe: {}",
         r.stdout
     );
@@ -287,7 +287,7 @@ fn review_hardcoded_path_other_item_no_suggestion_still_install_hook_safe() {
     );
     // CLI-146: the install-hook-safe note is present even with no `; use <tok>`.
     assert!(
-        r.stdout.contains("intentional") || r.stdout.contains("safe"),
+        r.stdout.contains("intentional and safe"),
         "no-suggestion OtherItem advisory must still note install-hook-safe: {}",
         r.stdout
     );
@@ -322,7 +322,7 @@ fn review_bare_tool_reference_carries_install_hook_safe_note() {
     );
     // CLI-146: bare-tool-reference message must note install-hook-safe case.
     assert!(
-        r.stdout.contains("intentional") || r.stdout.contains("safe"),
+        r.stdout.contains("intentional and safe"),
         "bare-tool-reference advisory must note install-hook-safe: {}",
         r.stdout
     );

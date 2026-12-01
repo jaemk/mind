@@ -76,6 +76,13 @@ fn malformed_config_without_cap_key_does_not_fail_cap_resolution() {
     sb.config("this is = = not toml\n");
     let r = sb.run(&["hooks", "list", "nonexistent-target"]);
     assert!(
+        r.stderr
+            .contains("no melded source matches 'nonexistent-target'"),
+        "the verb must run past cap resolution to its own lookup: {}{}",
+        r.stdout,
+        r.stderr
+    );
+    assert!(
         !r.stderr.contains("config.toml"),
         "cap resolution must not surface the config error: {}{}",
         r.stdout,
@@ -105,6 +112,13 @@ fn flag_outranks_a_malformed_config_naming_the_cap_key() {
         "list",
         "nonexistent-target",
     ]);
+    assert!(
+        r.stderr
+            .contains("no melded source matches 'nonexistent-target'"),
+        "the verb must run past cap resolution to its own lookup: {}{}",
+        r.stdout,
+        r.stderr
+    );
     assert!(
         !r.stderr.contains("config.toml"),
         "{}{}",

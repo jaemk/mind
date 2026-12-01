@@ -1075,7 +1075,7 @@ mod tests {
         ];
         let note = multi_source_upgrade_note(&names, &["skills"]).expect("multi-match note");
         assert!(
-            note.contains("host/owner/repo") || note.to_lowercase().contains("narrow"),
+            note.contains("Narrow with a longer suffix, or the full host/owner/repo identity"),
             "note must state a narrowing remedy: {note}"
         );
     }

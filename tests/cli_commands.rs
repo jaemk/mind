@@ -322,7 +322,7 @@ fn a_nested_hand_written_command_is_not_detected_as_unmanaged() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("not installed") || r.stderr.contains("NotInstalled"),
+        r.stderr.contains("is not installed"),
         "error must indicate not installed: {}",
         r.stderr
     );

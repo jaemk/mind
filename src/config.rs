@@ -623,7 +623,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            err.to_string().contains("bogus") || err.to_string().contains("unknown"),
+            err.to_string().contains("unknown field `bogus`"),
             "unknown table key must be rejected: {err}"
         );
     }
@@ -635,7 +635,8 @@ mod tests {
         let err = toml::from_str::<Config>("lobes = [{ path = \"~/.x\", kinds = [\"wizard\"] }]\n")
             .unwrap_err();
         assert!(
-            err.to_string().contains("wizard") || err.to_string().contains("valid item kind"),
+            err.to_string()
+                .contains("'wizard' is not a valid item kind"),
             "invalid kind must be rejected: {err}"
         );
     }

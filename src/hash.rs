@@ -988,8 +988,29 @@ mod tests {
         let dir = tmp("file");
         let f = dir.join("only.md");
         std::fs::write(&f, b"x").unwrap();
-        assert!(!hash_path(&f).unwrap().is_empty());
-        assert!(!hash_path(&dir).unwrap().is_empty());
+        let file_hash = hash_path(&f).unwrap();
+        let dir_hash = hash_path(&dir).unwrap();
+        assert!(!file_hash.is_empty() && !dir_hash.is_empty());
+        assert_eq!(
+            file_hash,
+            hash_path(&f).unwrap(),
+            "hashing is deterministic"
+        );
+        assert_ne!(
+            file_hash, dir_hash,
+            "a file and its parent dir hash differently"
+        );
+        std::fs::write(&f, b"y").unwrap();
+        assert_ne!(
+            file_hash,
+            hash_path(&f).unwrap(),
+            "content changes the hash"
+        );
+        assert_ne!(
+            dir_hash,
+            hash_path(&dir).unwrap(),
+            "content changes the dir hash"
+        );
     }
 
     /// A symlink that points to its own parent directory (a cycle) must not

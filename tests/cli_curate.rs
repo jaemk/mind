@@ -698,7 +698,8 @@ fn changes_apply_in_a_fixed_order() {
     // newly listed entry's items are installed before the upgrade pass runs.
     let env = Env::new();
     let first = env.repo("first");
-    first.write_and_commit("skills/one/SKILL.md", "---\ndescription: One\n---\n# one\n");
+    let original = "---\ndescription: One\n---\n# one\n";
+    first.write_and_commit("skills/one/SKILL.md", original);
     let curator = env.repo("curator");
     curator.curate_list(&[format!(
         "{{ source = \"{}\", install = true }}",
@@ -714,12 +715,21 @@ fn changes_apply_in_a_fixed_order() {
     );
     let second = env.repo("second");
     second.write_and_commit("skills/two/SKILL.md", "---\ndescription: Two\n---\n# two\n");
+    // Capture the installed version of `one` when registration installs `two`.
+    second.write_and_commit(
+        "mind.toml",
+        r#"[[hooks]]
+name = "capture-one"
+event = "install"
+run = 'cp "$CLAUDE_HOME/skills/one/SKILL.md" "$MIND_HOME/one-at-register.md"'
+"#,
+    );
     curator.curate_list(&[
         format!("{{ source = \"{}\", install = true }}", first.spec()),
         format!("{{ source = \"{}\", install = true }}", second.spec()),
     ]);
 
-    let r = env.mind(&["curate", "--json", "--yes"]);
+    let r = env.mind(&["curate", "--json", "--yes", "--accept-hooks=install"]);
     assert!(r.success, "curate failed: {}", r.stderr);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("json");
     let applied: Vec<&str> = doc["applied"]
@@ -741,8 +751,20 @@ fn changes_apply_in_a_fixed_order() {
         "register must apply before upgrade: {applied:?}"
     );
     assert!(
-        env.claude_home.join("skills/two").exists(),
+        env.claude_home.join("skills/two/SKILL.md").is_file(),
         "the newly listed entry's item installs"
+    );
+    let at_registration = std::fs::read_to_string(env.mind_home.join("one-at-register.md"))
+        .expect("the registration's install hook must capture the current version of one");
+    assert_eq!(
+        at_registration, original,
+        "one still has its old content during registration"
+    );
+    let after_curate = std::fs::read_to_string(env.claude_home.join("skills/one/SKILL.md"))
+        .expect("read one after curation");
+    assert!(
+        after_curate.lines().any(|line| line == "updated"),
+        "one must be upgraded after registration: {after_curate}"
     );
 }
 

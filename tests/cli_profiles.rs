@@ -573,6 +573,22 @@ fn non_tty_meld_without_yes_records_nothing_and_its_remedy_works() {
 #[test]
 fn tty_meld_prompts_once_and_records_only_on_yes() {
     // spec: PROF-9 -- one preview and one prompt; a no records nothing.
+    let assert_offer = |r: &Run| {
+        assert_eq!(
+            r.stdout.matches("would learn 2 item(s)").count(),
+            1,
+            "meld must show one profile preview: {}",
+            r.stdout
+        );
+        assert_eq!(
+            r.stdout
+                .matches("install these 2 item(s) now? [Y/n]")
+                .count(),
+            1,
+            "meld must prompt once: {}",
+            r.stdout
+        );
+    };
     let sb = Sandbox::new("src");
     let r = sb.mind_env(
         &["meld", &sb.spec(), "--profile", "basic"],
@@ -580,7 +596,7 @@ fn tty_meld_prompts_once_and_records_only_on_yes() {
         Some("n\n"),
     );
     assert!(r.success, "{} {}", r.stdout, r.stderr);
-    assert!(r.stdout.contains("would learn 2 item(s)"), "{}", r.stdout);
+    assert_offer(&r);
     assert!(
         r.stdout.contains("skipped; run `mind learn"),
         "{}",
@@ -596,6 +612,7 @@ fn tty_meld_prompts_once_and_records_only_on_yes() {
         Some("y\n"),
     );
     assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_offer(&r);
     assert_eq!(sb.installed(), svec(&["rule:style", "skill:review"]));
     assert_eq!(sb.recorded_profiles(), Some(svec(&["basic", "default"])));
 }
@@ -1180,7 +1197,8 @@ fn learn_json_with_closure_needs_confirmation_and_installs_nothing() {
     let r = sb.mind(&["--json", "learn", "src", "--profile", "full"]);
     assert!(!r.success, "{} {}", r.stdout, r.stderr);
     assert!(
-        r.stderr.contains("confirmation") || r.stdout.contains("confirmation"),
+        serde_json::from_str::<serde_json::Value>(&r.stdout)
+            .is_ok_and(|doc| doc["error"]["kind"] == "confirmation-required"),
         "{} {}",
         r.stdout,
         r.stderr
@@ -1847,7 +1865,8 @@ fn profile_install_prints_progress_before_resolving() {
         ])
     );
 
-    sb.mind(&["forget", "src", "--profile", "full", "--yes"]);
+    let forgot = sb.mind(&["forget", "src", "--profile", "full", "--yes"]);
+    assert!(forgot.success, "{} {}", forgot.stdout, forgot.stderr);
     let r = sb.mind(&["learn", "src", "--profile", "full", "--yes", "--json"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     assert!(!r.stdout.contains("resolving"), "{}", r.stdout);

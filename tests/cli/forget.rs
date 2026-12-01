@@ -6,7 +6,7 @@ use super::*;
 fn forget_removes_symlink_and_manifest_entry() {
     // spec: CLI-40, LIFE-20
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
     let r = sb.mind(&["forget", "review"]);
     assert!(r.success, "{}", r.stderr);
 

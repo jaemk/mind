@@ -580,7 +580,13 @@ fn removal_previews_show_managed_and_unmanaged_items_without_removing_them() {
     );
     let manifest = std::fs::read(sb.mind_home.join("manifest.json")).unwrap();
     let old = sb.installed_agent();
-    let r = sb.mind(&["forget", "agent:dev", "--dry-run", "--json"]);
+    let r = sb.mind(&[
+        "forget",
+        "agent:dev",
+        "--dry-run",
+        "--json",
+        "--accept-hooks=uninstall",
+    ]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let value: Value = serde_json::from_str(&r.stdout).unwrap();
     assert_eq!(value["items"][0]["key"], "agent:dev");
@@ -600,15 +606,27 @@ fn removal_previews_show_managed_and_unmanaged_items_without_removing_them() {
         std::fs::read(sb.mind_home.join("manifest.json")).unwrap()
     );
     let unmanaged = sb.claude_home.join("agents/manual.md");
-    write(&unmanaged, "---\nname: manual\n---\n# manual\n");
+    let manual = "---\nname: manual\n---\n# manual\n";
+    write(&unmanaged, manual);
+    let unmanaged_items = serde_json::json!([{
+        "key": "agent:manual",
+        "managed": false,
+        "paths": [unmanaged],
+    }]);
     let r = sb.mind(&["forget", "agent:manual", "--dry-run", "--json"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let value: Value = serde_json::from_str(&r.stdout).unwrap();
-    assert_eq!(value["items"][0]["managed"], false);
-    assert!(unmanaged.exists());
+    assert_eq!(value["items"], unmanaged_items, "exact preview: {value}");
+    assert_eq!(std::fs::read_to_string(&unmanaged).unwrap(), manual);
+
     let r = sb.mind(&["forget", "--unmanaged", "--dry-run", "--json"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
-    assert!(unmanaged.exists());
+    let value: Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(
+        value["items"], unmanaged_items,
+        "bulk preview must list the unmanaged item: {value}"
+    );
+    assert_eq!(std::fs::read_to_string(&unmanaged).unwrap(), manual);
     std::fs::remove_file(sb.source.join("agents/dev.md")).unwrap();
     let r = sb.mind(&["prune", "--dry-run", "--json"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
@@ -1182,7 +1200,11 @@ fn a_local_directory_that_is_not_a_repo_fails_with_the_git_error() {
     write(&plain.join("agents/dev.md"), &agent("dev", "x"));
     let r = sb.mind(&["meld", &plain.to_string_lossy(), "--pin", "version=^1"]);
     assert!(!r.success, "{}", r.stdout);
-    assert!(r.stderr.contains("git"), "{}", r.stderr);
+    assert!(
+        r.stderr.contains("error: ") && r.stderr.contains("plain"),
+        "the error must name the non-repo directory: {}",
+        r.stderr
+    );
 }
 
 #[test]

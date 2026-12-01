@@ -2234,7 +2234,7 @@ fn a_non_skill_kind_on_a_directory_link_is_a_mismatch() {
         r.stdout
     );
     assert!(
-        r.stderr.contains("cannot be an agent") || r.stderr.contains("always a skill"),
+        r.stderr.contains("cannot be an agent"),
         "the error must name the mismatch: {}",
         r.stderr
     );

@@ -2771,6 +2771,11 @@ mod tests {
 
         let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
         assert!(
+            result.hard.is_empty(),
+            "the source reviews clean: {:?}",
+            result.hard
+        );
+        assert!(
             result.advisory.iter().all(|f| f.kind != "install-hook"),
             "no install hook declared => no install-hook advisory: {:?}",
             result.advisory
@@ -2991,6 +2996,11 @@ mod tests {
 
         let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
         assert!(
+            result.hard.is_empty(),
+            "the source reviews clean: {:?}",
+            result.hard
+        );
+        assert!(
             result.advisory.iter().all(|f| f.kind != "install-hook"),
             "no hooks declared => no install-hook advisory: {:?}",
             result.advisory
@@ -3068,6 +3078,11 @@ mod tests {
         let paths = paths_for(base);
 
         let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
+        assert!(
+            result.hard.is_empty(),
+            "the source reviews clean: {:?}",
+            result.hard
+        );
         assert!(
             result.advisory.iter().all(|f| f.kind != "deprecated-field"),
             "canonical namespace= key must not produce a deprecated-field advisory: {:?}",
@@ -4468,6 +4483,11 @@ mod tests {
 
         let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
         assert!(
+            result.hard.is_empty(),
+            "the source reviews clean: {:?}",
+            result.hard
+        );
+        assert!(
             result.advisory.iter().all(|f| f.kind != "deprecated-field"),
             "no [source].install => no deprecated-field advisory: {:?}",
             result.advisory
@@ -4537,8 +4557,7 @@ mod tests {
             .expect("expected a hardcoded-path advisory");
         // Must mention the install-hook-safe note (CLI-146).
         assert!(
-            f.message.contains("install")
-                && (f.message.contains("intentional") || f.message.contains("safe")),
+            f.message.contains("install") && f.message.contains("intentional"),
             "OtherItem hardcoded-path advisory must note install-hook-safe case: {}",
             f.message
         );
@@ -4616,8 +4635,7 @@ mod tests {
         );
         // Must note the install-hook-safe case (CLI-146).
         assert!(
-            f.message.contains("install")
-                && (f.message.contains("intentional") || f.message.contains("safe")),
+            f.message.contains("install") && f.message.contains("intentional"),
             "bare-tool-reference advisory must note install-hook-safe case: {}",
             f.message
         );

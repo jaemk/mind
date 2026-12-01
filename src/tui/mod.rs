@@ -692,7 +692,10 @@ mod tests {
             },
             |_| panic!("no rerun after an error that was not a refused prompt"),
         );
-        assert!(err.is_err());
+        assert!(
+            matches!(err, Err(crate::error::MindError::SourceNotFound { ref name }) if name == "x"),
+            "the original error is returned without a rerun"
+        );
     }
 
     /// A throwaway `Paths` pointing at a temp dir. The key paths under test

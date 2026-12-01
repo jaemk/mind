@@ -5,9 +5,12 @@ use super::*;
 #[test]
 fn recall_degrades_past_a_vanished_linked_source_instead_of_hard_failing() {
     // spec: CLI-212 CLI-213
-    let sb = Sandbox::new();
-    let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
+    let (sb, _tools) = melded_two_sources();
+    let gone = format!("local/{}/agents", sb.base_name());
+    let warning = format!(
+        "source '{gone}': linked working tree '{}' is gone; run `mind unmeld '{gone}'`",
+        sb.source.display()
+    );
 
     // Melded directory goes away (the docs' own /tmp recipe, no teardown).
     std::fs::remove_dir_all(&sb.source).unwrap();
@@ -21,27 +24,35 @@ fn recall_degrades_past_a_vanished_linked_source_instead_of_hard_failing() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("gone") || r.stderr.contains("unmeld"),
+        r.stderr.contains(&warning),
         "must warn about the vanished source with an actionable hint: {}",
         r.stderr
     );
 
     // recall --sources still lists it (unaffected by the scan failure).
     let sources = sb.mind(&["recall", "--sources"]);
-    assert!(sources.success);
+    assert!(sources.success, "recall --sources: {}", sources.stderr);
     assert!(
-        sources.stdout.contains("agents"),
+        sources
+            .stdout
+            .lines()
+            .any(|line| line.split_whitespace().nth(1) == Some(gone.as_str())),
         "the source itself must still be listed: {}",
         sources.stdout
     );
 
-    // probe (the plain non-TUI fallback under a non-TTY stdin) also degrades.
-    let p = sb.mind(&["probe"]);
+    let p = sb.mind(&["probe", "--no-tui", "deploy"]);
     assert!(
         p.success,
         "probe must degrade past a vanished linked source: {}\n{}",
         p.stdout, p.stderr
     );
+    assert!(
+        p.stdout.contains("skill:deploy"),
+        "probe must search the surviving catalog: {}",
+        p.stdout
+    );
+    assert!(p.stderr.contains(&warning), "probe warning: {}", p.stderr);
 }
 
 #[test]
@@ -60,7 +71,7 @@ fn introspect_reports_a_vanished_linked_source_as_an_issue_not_a_hard_error() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stdout.contains("gone") || r.stdout.contains("unmeld"),
+        r.stdout.contains("unmeld"),
         "introspect must report the vanished source as an actionable issue: {}",
         r.stdout
     );
@@ -228,7 +239,7 @@ fn remelding_a_vanished_linked_source_names_it_rather_than_reporting_zero_items(
     let r = sb.mind(&["meld", &spec, "--register-only"]);
     let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
-        combined.contains("gone") || combined.contains("not a directory"),
+        combined.contains("is gone;"),
         "re-melding a vanished source must name the vanished working tree rather than \
          reporting a healthy source with no items: stdout={} stderr={}",
         r.stdout,
@@ -250,18 +261,24 @@ fn remelding_a_vanished_linked_source_names_it_rather_than_reporting_zero_items(
 fn upgrade_reports_nothing_when_up_to_date() {
     // spec: CLI-64
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
     let r = sb.mind(&["upgrade"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
     assert!(r.stdout.contains("up to date"), "{}", r.stdout);
+    assert!(
+        !r.stdout.contains("upgraded"),
+        "an up-to-date upgrade must change nothing: {}",
+        r.stdout
+    );
 }
 
 #[test]
 fn upgrade_reports_delta_and_declining_changes_nothing() {
     // spec: CLI-60, CLI-61
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
     sb.edit_source();
-    sb.mind(&["sync"]);
+    assert!(sb.mind(&["sync"]).success, "sync failed");
 
     // Dry-run report: shows hash and commit deltas with arrows.
     let report = sb.mind_tty(&["upgrade"], "n\n");
@@ -282,9 +299,9 @@ fn upgrade_without_a_tty_or_yes_refuses() {
     // spec: CLI-60 CLI-259 -- piped stdin is not consent: the run refuses
     // instead of reading a reply, and changes nothing.
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
     sb.edit_source();
-    sb.mind(&["sync"]);
+    assert!(sb.mind(&["sync"]).success, "sync failed");
     let before = sb.mind(&["recall", "skill:review"]).stdout;
     let r = sb.mind_with_input(&["upgrade"], Some("y\n"));
     assert!(!r.success, "{}", r.stdout);
@@ -297,10 +314,10 @@ fn upgrade_prompt_defaults_to_yes_on_bare_enter() {
     // spec: CLI-60 CLI-258 - the apply prompt defaults to Yes, so a bare Enter
     // applies the upgrade, and so does EOF.
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
     let before = sb.mind(&["recall", "skill:review"]).stdout;
     sb.edit_source();
-    sb.mind(&["sync"]);
+    assert!(sb.mind(&["sync"]).success, "sync failed");
 
     // A bare Enter (newline, not EOF) confirms.
     let applied = sb.mind_tty(&["upgrade"], "\n");
@@ -321,7 +338,7 @@ fn upgrade_prompt_defaults_to_yes_on_bare_enter() {
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: Review the diff for bugs\n---\n# review skill\nedited again\n",
     );
-    sb.mind(&["sync"]);
+    assert!(sb.mind(&["sync"]).success, "sync failed");
     let eof = sb.mind_tty(&["upgrade"], "");
     assert!(
         eof.stdout.contains("upgraded skill:review"),
@@ -334,11 +351,11 @@ fn upgrade_prompt_defaults_to_yes_on_bare_enter() {
 fn upgrade_yes_applies_and_is_then_idempotent() {
     // spec: CLI-62, LIFE-13
     let sb = melded();
-    sb.mind(&["learn", "review"]);
+    assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
     let before = sb.mind(&["recall", "skill:review"]).stdout;
 
     sb.edit_source();
-    sb.mind(&["sync"]);
+    assert!(sb.mind(&["sync"]).success, "sync failed");
 
     let applied = sb.mind(&["upgrade", "--yes"]);
     assert!(applied.success, "{}", applied.stderr);
@@ -731,7 +748,7 @@ fn upgrade_names_an_unscannable_source_instead_of_only_up_to_date() {
         r.stderr
     );
     assert!(
-        combined.contains("sync") || combined.contains("introspect"),
+        combined.contains("introspect"),
         "must point at a way to diagnose the source: stdout={} stderr={}",
         r.stdout,
         r.stderr

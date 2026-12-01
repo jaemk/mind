@@ -626,7 +626,8 @@ fn marketplace_unsafe_in_repo_path_fails_meld() {
     let r = catalog.mind(&["meld", &spec]);
     assert!(!r.success, "unsafe path must cause meld to fail");
     assert!(
-        r.stderr.contains("unsafe") || r.stderr.contains("..") || r.stderr.contains("escape"),
+        r.stderr
+            .contains("marketplace.json: in-repo plugin path \"../escape\" is unsafe"),
         "error must describe the path safety violation: {}",
         r.stderr
     );
@@ -644,7 +645,7 @@ fn marketplace_malformed_plugin_json_fails_meld() {
     let r = sb.mind(&["meld", &spec]);
     assert!(!r.success, "malformed plugin.json must cause meld to fail");
     assert!(
-        r.stderr.contains("plugin.json") || r.stderr.contains("invalid"),
+        r.stderr.contains("plugin.json"),
         "error must indicate the invalid plugin.json: {}",
         r.stderr
     );
@@ -664,7 +665,7 @@ fn marketplace_malformed_marketplace_json_fails_meld() {
         "malformed marketplace.json must cause meld to fail"
     );
     assert!(
-        r.stderr.contains("marketplace.json") || r.stderr.contains("invalid"),
+        r.stderr.contains("marketplace.json"),
         "error must indicate the invalid marketplace.json: {}",
         r.stderr
     );
@@ -695,7 +696,7 @@ fn marketplace_ansi_escape_stripped_in_recall_sources() {
     );
     // The visible text portion must still appear (the safe suffix after stripping).
     assert!(
-        sources.stdout.contains("safe") || sources.stdout.contains("red text"),
+        sources.stdout.contains("red text"),
         "stripped text must still be visible: {}",
         sources.stdout
     );
@@ -721,18 +722,33 @@ fn marketplace_plugin_origin_label_in_recall_sources() {
 #[test]
 fn marketplace_catalog_origin_label_in_recall_sources() {
     // spec: MKT-10
-    // A source whose items came from a .claude-plugin/marketplace.json (both the
-    // catalog itself and its sub-sources) is labelled `origin:claude-marketplace`.
+    // The origin belongs on the marketplace catalog's own source row.
     let sb = Sandbox::from_example("marketplace-catalog");
     let spec = sb.source_spec();
     assert!(sb.mind(&["meld", &spec]).success);
+    let conventional = Sandbox::new();
+    assert!(sb.mind(&["meld", &conventional.source_spec()]).success);
 
     let sources = sb.mind(&["recall", "--sources"]);
-    assert!(
-        sources.stdout.contains("origin:claude-marketplace"),
-        "recall --sources must label a marketplace source with origin:claude-marketplace: {}",
-        sources.stdout
-    );
+    assert!(sources.success, "recall --sources: {}", sources.stderr);
+    for (name, marketplace) in [
+        (
+            format!("local/{}/marketplace-catalog", sb.base_name()),
+            true,
+        ),
+        (format!("local/{}/agents", conventional.base_name()), false),
+    ] {
+        let row = sources
+            .stdout
+            .lines()
+            .find(|line| line.split_whitespace().nth(1) == Some(name.as_str()))
+            .unwrap_or_else(|| panic!("missing source row for {name}: {}", sources.stdout));
+        assert_eq!(
+            row.contains("origin:claude-marketplace"),
+            marketplace,
+            "wrong marketplace origin for {name}: {row}"
+        );
+    }
 }
 
 #[test]
@@ -1556,6 +1572,11 @@ fn example_marketplace_curator_validates() {
         r.success,
         "marketplace-curator example must validate clean:\nstdout: {}\nstderr: {}",
         r.stdout, r.stderr
+    );
+    assert!(
+        r.stdout.contains("review: no issues found"),
+        "the review must report a clean bill, not merely exit 0: {}",
+        r.stdout
     );
 }
 

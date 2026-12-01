@@ -1732,7 +1732,7 @@ mod tests {
         assert!(!change.curator.contains('\u{202E}'));
         assert!(!change.source.contains('\u{200B}'));
         assert!(change.curator.contains("curator"));
-        assert!(change.source.contains("lib"));
+        assert_eq!(change.source, "libsneaky");
     }
 
     // spec: CUR-9 CUR-7

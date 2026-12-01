@@ -727,6 +727,11 @@ fn optional_install_hook_failure_aborts_meld() {
         r.stdout, r.stderr
     );
     assert!(
+        r.stderr.contains("install hook") && r.stderr.contains("failed"),
+        "the abort must be the install hook failure: {}",
+        r.stderr
+    );
+    assert!(
         !sb.mind(&["recall", "--sources"])
             .stdout
             .contains("optional-hook-fail"),
@@ -749,6 +754,11 @@ fn required_install_hook_failure_aborts_meld() {
         !r.success,
         "meld must fail when a required install hook exits non-zero: {} {}",
         r.stdout, r.stderr
+    );
+    assert!(
+        r.stderr.contains("install hook") && r.stderr.contains("failed"),
+        "the abort must be the install hook failure: {}",
+        r.stderr
     );
 
     // Source is NOT registered.
@@ -1340,7 +1350,7 @@ fn forget_item_uninstall_hook_failure_leaves_item_installed() {
     // spec: HOOK-82
     // A non-zero uninstall-hook exit is a hard stop: the removal stops and the
     // item is left installed.
-    let sb = sandbox_with_item_hook_cmds("agents", "true", "exit 1");
+    let sb = sandbox_with_item_hook_cmds("agents", "true", "touch uninstall-attempted; exit 17");
     let spec = sb.source_spec();
     assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
     assert!(
@@ -1352,6 +1362,8 @@ fn forget_item_uninstall_hook_failure_leaves_item_installed() {
         .success
     );
 
+    let link = sb.claude_home.join("skills/greet");
+    let target = std::fs::read_link(&link).expect("learn must link the item into the lobe");
     let r = sb.mind(&[
         "forget",
         "skill:greet",
@@ -1359,13 +1371,31 @@ fn forget_item_uninstall_hook_failure_leaves_item_installed() {
     ]);
     assert!(
         !r.success,
-        "a failing uninstall hook must fail forget: {}",
-        r.stdout
+        "a failing uninstall hook must fail forget: {} {}",
+        r.stdout, r.stderr
+    );
+    let store = sb.mind_home.join("store/skill/greet");
+    assert!(
+        store.join("uninstall-attempted").is_file(),
+        "the uninstall hook must run before forget fails: {} {}",
+        r.stdout,
+        r.stderr
     );
     assert!(
-        sb.mind_home.join("store/skill/greet/SKILL.md").exists(),
+        r.stderr.contains("uninstall hook") && r.stderr.contains("(exit 17)"),
+        "forget must report the uninstall hook failure: {}",
+        r.stderr
+    );
+    assert!(
+        store.join("SKILL.md").is_file(),
         "the item must remain installed when its uninstall hook fails"
     );
+    assert_eq!(
+        std::fs::read_link(&link).expect("the failed hook must preserve the lobe link"),
+        target,
+        "the surviving link must keep its original target"
+    );
+    assert_eq!(installed_keys(&sb), ["skill:greet"]);
 }
 
 #[test]

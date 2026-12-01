@@ -334,9 +334,11 @@ fn a_prefixed_workflow_links_and_expands_under_its_namespaced_name() {
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
 
     let link = sb.link("jk:review-changes.js");
+    let target =
+        std::fs::read_link(&link).expect("the namespaced workflow entry must be a symlink");
     assert!(
-        link.symlink_metadata().is_ok(),
-        "a prefixed workflow links at workflows/jk:review-changes.js"
+        target.ends_with("store/workflow/jk:review-changes"),
+        "the link must point to the namespaced store copy: {target:?}"
     );
     assert!(
         sb.link("review-changes.js").symlink_metadata().is_err(),
