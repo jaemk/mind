@@ -72,7 +72,7 @@ cached = { version = "4", default-features = false }
 #
 # 1.2 is the floor: `native-certs` (STO-78) landed there, `checksum_from_asset`
 # (STO-47) in 1.1.
-self_update = { version = "1.2", default-features = false, features = [
+self_update = { version = "1.3.4", default-features = false, features = [
     "ureq",
     "rustls",
     "native-certs",
