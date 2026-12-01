@@ -1872,4 +1872,539 @@ mod tests {
         assert!(from.exists() && to.join("occupied").exists());
         fs::remove_dir_all(dir).unwrap();
     }
+
+    // spec: LIFE-59
+    #[test]
+    fn the_journal_size_limit_is_exact() {
+        let dir = dir();
+        let file = dir.join("journal.json");
+        let mut journal = Journal::begin(&file).unwrap();
+        journal.intents.push(Intent::Hook {
+            label: String::new(),
+        });
+        let base = journal.serialized().unwrap().len();
+        let hook = |n: usize| Intent::Hook {
+            label: "x".repeat(n),
+        };
+        assert_eq!(MAX_JOURNAL_BYTES, 16 * 1024 * 1024);
+        // A journal well under the limit round-trips.
+        journal.intents[0] = hook(2 * 1024 * 1024);
+        journal.save().unwrap();
+        assert_eq!(Journal::load(&file).unwrap().intents, journal.intents);
+        journal.intents[0] = hook(MAX_JOURNAL_BYTES - base);
+        assert_eq!(journal.serialized().unwrap().len(), MAX_JOURNAL_BYTES);
+        journal.save().unwrap();
+        assert_eq!(Journal::load(&file).unwrap().intents.len(), 1);
+        journal.intents[0] = hook(MAX_JOURNAL_BYTES - base + 1);
+        let err = journal.serialized().unwrap_err();
+        assert!(err.to_string().contains("exceeds size limit"), "{err}");
+        // A file one byte over is refused on load, not parsed.
+        fs::write(&file, vec![b' '; MAX_JOURNAL_BYTES + 1]).unwrap();
+        let err = Journal::load(&file).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("exceeds size limit"), "{err}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: LIFE-64
+    #[cfg(unix)]
+    #[test]
+    fn load_refuses_a_symlinked_or_non_regular_journal() {
+        let dir = dir();
+        let file = dir.join("journal.json");
+        Journal::begin(&file).unwrap();
+        let link = dir.join("link.json");
+        make_symlink(&file, &link).unwrap();
+        let err = Journal::load(&link).unwrap_err();
+        assert_eq!(err.raw_os_error(), Some(libc::ELOOP), "{err}");
+        let fifo = dir.join("fifo.json");
+        let c_path = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: `c_path` is a valid NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+        let err = Journal::load(&fifo).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("must be a regular file"), "{err}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn journal_of(dir: &Path, name: &str, intents: Vec<Intent>) -> Journal {
+        let mut journal = Journal::begin(&dir.join(name)).unwrap();
+        for intent in intents {
+            journal.record(intent).unwrap();
+        }
+        journal
+    }
+
+    // spec: LIFE-64
+    #[test]
+    fn a_rollback_checks_every_link_before_changing_any() {
+        let dir = dir();
+        let target = dir.join("target");
+        let other = dir.join("other");
+        let good = dir.join("good");
+        make_symlink(&target, &good).unwrap();
+        let create = |path: &Path| Intent::CreateLink {
+            path: path.to_path_buf(),
+            target: target.clone(),
+        };
+        let remove = |path: &Path| Intent::RemoveLink {
+            path: path.to_path_buf(),
+            target: target.clone(),
+        };
+        let file = dir.join("file");
+        fs::write(&file, b"user").unwrap();
+        let below_file = file.join("child");
+        let foreign = dir.join("foreign");
+        make_symlink(&other, &foreign).unwrap();
+        // The failing step is the oldest, so it is undone last: the newer
+        // link must survive the refusal.
+        let cases: [(Intent, &str); 4] = [
+            (create(&foreign), "no longer the link"),
+            (remove(&foreign), "is occupied"),
+            (create(&file), "no longer the link"),
+            (remove(&file), "is occupied"),
+        ];
+        for (i, (bad, message)) in cases.into_iter().enumerate() {
+            let mut journal = journal_of(&dir, &format!("bad-{i}.json"), vec![bad, create(&good)]);
+            let err = journal.undo_to(0).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{i}: {err}");
+            assert!(err.to_string().contains(message), "{i}: {err}");
+            assert_eq!(fs::read_link(&good).unwrap(), target, "{i}");
+            assert_eq!(journal.intents.len(), 2, "{i}");
+        }
+        assert_eq!(fs::read_link(&foreign).unwrap(), other);
+        assert_eq!(fs::read(&file).unwrap(), b"user");
+        // An unreadable path is an error too, not an absent one.
+        #[cfg(unix)]
+        for (i, bad) in [create(&below_file), remove(&below_file)]
+            .into_iter()
+            .enumerate()
+        {
+            let mut journal =
+                journal_of(&dir, &format!("below-{i}.json"), vec![bad, create(&good)]);
+            assert!(journal.undo_to(0).is_err(), "{i}");
+            assert_eq!(fs::read_link(&good).unwrap(), target, "{i}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: LIFE-64
+    #[test]
+    fn a_rollback_undoes_the_links_it_created_and_removed() {
+        let dir = dir();
+        let target = dir.join("target");
+        let created = dir.join("created");
+        make_symlink(&target, &created).unwrap();
+        let kept = dir.join("kept");
+        make_symlink(&target, &kept).unwrap();
+        let restored = dir.join("restored");
+        let mut journal = journal_of(
+            &dir,
+            "ok.json",
+            vec![
+                Intent::CreateLink {
+                    path: created.clone(),
+                    target: target.clone(),
+                },
+                Intent::RemoveLink {
+                    path: kept.clone(),
+                    target: target.clone(),
+                },
+                Intent::RemoveLink {
+                    path: restored.clone(),
+                    target: target.clone(),
+                },
+            ],
+        );
+        journal.undo_to(0).unwrap();
+        assert!(
+            fs::symlink_metadata(&created).is_err(),
+            "created link removed"
+        );
+        assert_eq!(fs::read_link(&kept).unwrap(), target);
+        assert_eq!(fs::read_link(&restored).unwrap(), target, "link recreated");
+        assert!(
+            Journal::load(&dir.join("ok.json"))
+                .unwrap()
+                .intents
+                .is_empty()
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: LIFE-64
+    #[test]
+    fn undo_leaves_an_entry_that_is_not_its_own() {
+        let dir = dir();
+        let target = dir.join("target");
+        let other = dir.join("other");
+        let file = dir.join("file");
+        fs::write(&file, b"user").unwrap();
+        let foreign = dir.join("foreign");
+        make_symlink(&other, &foreign).unwrap();
+        for path in [&file, &foreign] {
+            for intent in [
+                Intent::CreateLink {
+                    path: path.clone(),
+                    target: target.clone(),
+                },
+                Intent::RemoveLink {
+                    path: path.clone(),
+                    target: target.clone(),
+                },
+            ] {
+                let err = undo(&intent).unwrap_err();
+                assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{intent:?}: {err}");
+            }
+        }
+        assert_eq!(fs::read(&file).unwrap(), b"user");
+        assert_eq!(fs::read_link(&foreign).unwrap(), other);
+        // A path that is already gone is undone; a link of ours is removed.
+        let missing = dir.join("missing");
+        undo(&Intent::CreateLink {
+            path: missing.clone(),
+            target: target.clone(),
+        })
+        .unwrap();
+        assert!(!missing.exists());
+        let ours = dir.join("ours");
+        make_symlink(&target, &ours).unwrap();
+        undo(&Intent::CreateLink {
+            path: ours.clone(),
+            target: target.clone(),
+        })
+        .unwrap();
+        assert!(fs::symlink_metadata(&ours).is_err());
+        make_symlink(&target, &ours).unwrap();
+        undo(&Intent::RemoveLink {
+            path: ours.clone(),
+            target: target.clone(),
+        })
+        .unwrap();
+        assert_eq!(fs::read_link(&ours).unwrap(), target, "already restored");
+        #[cfg(unix)]
+        for intent in [
+            Intent::CreateLink {
+                path: file.join("child"),
+                target: target.clone(),
+            },
+            Intent::RemoveLink {
+                path: file.join("child"),
+                target: target.clone(),
+            },
+        ] {
+            let err = undo(&intent).unwrap_err();
+            assert_ne!(err.kind(), io::ErrorKind::NotFound, "{intent:?}: {err}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn remove_any_removes_files_trees_and_links_only() {
+        let dir = dir();
+        remove_any(&dir.join("missing")).unwrap();
+        let file = dir.join("file");
+        fs::write(&file, b"x").unwrap();
+        remove_any(&file).unwrap();
+        assert!(!file.exists());
+        let tree = dir.join("tree");
+        fs::create_dir_all(tree.join("sub")).unwrap();
+        fs::write(tree.join("sub/f"), b"x").unwrap();
+        remove_any(&tree).unwrap();
+        assert!(!tree.exists());
+        #[cfg(unix)]
+        {
+            let real = dir.join("real");
+            fs::create_dir(&real).unwrap();
+            fs::write(real.join("f"), b"keep").unwrap();
+            let link = dir.join("link");
+            make_symlink(&real, &link).unwrap();
+            remove_any(&link).unwrap();
+            assert!(fs::symlink_metadata(&link).is_err());
+            assert_eq!(fs::read(real.join("f")).unwrap(), b"keep");
+            // An error that is not "missing" is reported.
+            fs::write(&file, b"x").unwrap();
+            assert!(remove_any(&file.join("child")).is_err());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn empty_trash_deletes_trash_entries_and_their_directory_only() {
+        let dir = dir();
+        let trash = dir.join(".tmp/tx/1-2");
+        fs::create_dir_all(trash.join("2")).unwrap();
+        fs::write(trash.join("1"), b"x").unwrap();
+        fs::write(trash.join("2/f"), b"x").unwrap();
+        let keep = dir.join("store-entry");
+        fs::write(&keep, b"keep").unwrap();
+        let mv = |to: PathBuf| Intent::Move {
+            from: dir.join("from"),
+            to,
+            identity: None,
+        };
+        empty_trash(&[
+            mv(trash.join("1")),
+            mv(trash.join("2")),
+            mv(keep.clone()),
+            Intent::HookDone,
+        ])
+        .unwrap();
+        assert!(!trash.join("1").exists());
+        assert!(!trash.join("2").exists());
+        assert!(!trash.exists(), "the emptied trash directory is removed");
+        assert_eq!(fs::read(&keep).unwrap(), b"keep");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn test_paths(dir: &Path) -> Paths {
+        fs::create_dir_all(dir.join("mind")).unwrap();
+        fs::create_dir_all(dir.join("claude")).unwrap();
+        Paths::new(dir.join("mind"), dir.join("claude"))
+    }
+
+    // spec: LIFE-61
+    #[test]
+    fn a_link_or_manifest_intent_must_stay_inside_mind_s_trees() {
+        let dir = dir();
+        let roots = roots(&dir);
+        let link = |path: &str, target: &str| Intent::CreateLink {
+            path: dir.join(path),
+            target: dir.join(target),
+        };
+        assert!(
+            roots
+                .check(&link("lobe/skills/a", "home/store/skill/a"))
+                .is_ok()
+        );
+        let err = roots
+            .check(&link("elsewhere/a", "home/store/skill/a"))
+            .unwrap_err();
+        assert!(err.contains("outside every lobe"), "{err}");
+        let err = roots
+            .check(&link("lobe/skills/a", "elsewhere/a"))
+            .unwrap_err();
+        assert!(err.contains("outside every store"), "{err}");
+        let manifest = |destination: PathBuf| Intent::Manifest {
+            staged: destination.clone(),
+            destination,
+            contents: b"not a manifest".to_vec(),
+            prior: None,
+        };
+        let err = roots
+            .check(&manifest(dir.join("home/other.json")))
+            .unwrap_err();
+        assert!(err.contains("not a configured home's manifest"), "{err}");
+        // The configured manifest passes the destination check; the bad
+        // payload is what stops it.
+        let err = roots
+            .check(&manifest(dir.join("home/manifest.json")))
+            .unwrap_err();
+        assert!(!err.contains("not a configured home's manifest"), "{err}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: LIFE-61
+    #[test]
+    fn pending_and_recovery_see_a_journal_and_report_unreadable_homes() {
+        let dir = dir();
+        let paths = test_paths(&dir);
+        assert!(!pending(&paths).unwrap());
+        refuse_pending(&paths).unwrap();
+        recover(&paths).unwrap();
+        let file = dir.join("mind").join(TX_JOURNAL);
+        Journal::begin(&file).unwrap();
+        assert!(pending(&paths).unwrap());
+        assert!(matches!(
+            refuse_pending(&paths),
+            Err(MindError::RecoveryPending { .. })
+        ));
+        recover(&paths).unwrap();
+        assert!(!file.exists(), "recovery settles and removes the journal");
+        assert!(!pending(&paths).unwrap());
+        // A journal that is a symlink is refused, not followed.
+        #[cfg(unix)]
+        {
+            let real = dir.join("real.json");
+            Journal::begin(&real).unwrap();
+            make_symlink(&real, &file).unwrap();
+            let err = recover(&paths).unwrap_err();
+            assert!(err.to_string().contains("must not be a symlink"), "{err}");
+            assert!(pending(&paths).unwrap());
+            fs::remove_file(&file).unwrap();
+            // A home that is a file cannot hold a journal: an error, not "none".
+            let broken = Paths::new(dir.join("real.json"), dir.join("claude"));
+            assert!(pending(&broken).is_err());
+            assert!(refuse_pending(&broken).is_err());
+            assert!(recover(&broken).is_err());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_active_journal_path_is_the_first_homes_unless_one_is_open() {
+        let dir = dir();
+        let home = dir.join("home");
+        let durable = Active::new(Some(vec![home.clone(), dir.join("second")]));
+        assert_eq!(durable.journal_path(), home.join(TX_JOURNAL));
+        assert_eq!(Active::new(None).journal_path(), PathBuf::new());
+        assert_eq!(
+            Active::home_for(
+                &[home.clone(), dir.join("second")],
+                Some(&dir.join("second/store"))
+            ),
+            dir.join("second")
+        );
+        assert_eq!(Active::home_for(std::slice::from_ref(&home), None), home);
+        assert_eq!(Active::home_for(&[], None), PathBuf::new());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: LIFE-59
+    #[test]
+    fn a_guard_commits_on_success_rolls_back_on_failure_and_joins_an_open_one() {
+        let dir = dir();
+        let paths = test_paths(&dir);
+        let target = dir.join("mind/store/skill/x");
+        let link = dir.join("claude/skills/x");
+        let journal = dir.join("mind").join(TX_JOURNAL);
+
+        let guard = begin(&paths);
+        create_link(&target, &link).unwrap();
+        assert!(journal.exists(), "recorded before it is settled");
+        guard.settle(&Ok(())).unwrap();
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            target,
+            "success keeps the link"
+        );
+        assert!(!journal.exists());
+        assert!(active().is_none());
+
+        let guard = begin(&paths);
+        remove_link(&link).unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
+        guard
+            .settle(&Err::<(), _>(MindError::NotInstalled { name: "x".into() }))
+            .unwrap();
+        assert_eq!(fs::read_link(&link).unwrap(), target, "failure restores it");
+        assert!(!journal.exists());
+        assert!(active().is_none());
+
+        // An inner guard joins the open transaction and settles nothing.
+        let outer = begin(&paths);
+        let inner = begin(&paths);
+        inner.finish().unwrap();
+        assert!(active().is_some());
+        let inner = begin(&paths);
+        drop(inner);
+        assert!(active().is_some(), "a joined guard does not roll back");
+        outer.finish().unwrap();
+        assert!(active().is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    // spec: LIFE-62
+    #[test]
+    fn a_hook_is_journaled_while_it_runs() {
+        let dir = dir();
+        let paths = test_paths(&dir);
+        let journal = dir.join("mind").join(TX_JOURNAL);
+        let guard = begin(&paths);
+        hook_started("build", &dir.join("mind/work"));
+        assert_eq!(
+            Journal::load(&journal).unwrap().intents,
+            vec![Intent::Hook {
+                label: "build".into()
+            }]
+        );
+        hook_finished();
+        assert_eq!(
+            Journal::load(&journal).unwrap().intents,
+            vec![
+                Intent::Hook {
+                    label: "build".into()
+                },
+                Intent::HookDone
+            ]
+        );
+        guard.finish().unwrap();
+        assert!(!journal.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn removing_a_journal_tolerates_only_a_missing_file() {
+        let dir = dir();
+        let file = dir.join("journal.json");
+        let journal = Journal::begin(&file).unwrap();
+        journal.remove().unwrap();
+        assert!(!file.exists(), "the journal file is deleted");
+        journal.remove().unwrap();
+        Journal::volatile().remove().unwrap();
+        // A directory in its place cannot be removed as a file.
+        fs::create_dir(&file).unwrap();
+        assert!(journal.remove().is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_destination_is_unchanged_only_if_it_was_absent() {
+        let dir = dir();
+        let missing = dir.join("missing");
+        check_unchanged(&missing, b"new", &Prior::Absent).unwrap();
+        let err = check_unchanged(
+            &missing,
+            b"new",
+            &Prior::Contents(crate::hash::fingerprint_bytes(b"old")),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("changed after"), "{err}");
+        publish(&missing, b"new").unwrap();
+        assert_eq!(fs::read(&missing).unwrap(), b"new");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn path_checks_distinguish_absent_from_unreadable() {
+        let dir = dir();
+        let file = dir.join("file");
+        fs::write(&file, b"x").unwrap();
+        assert!(path_present(&file).unwrap());
+        assert!(!path_present(&dir.join("missing")).unwrap());
+        assert_eq!(Prior::of(&dir.join("missing")).unwrap(), Prior::Absent);
+        assert_eq!(
+            Prior::of(&file).unwrap(),
+            Prior::Contents(crate::hash::fingerprint_bytes(b"x"))
+        );
+        #[cfg(unix)]
+        {
+            let dangling = dir.join("dangling");
+            make_symlink(&dir.join("nowhere"), &dangling).unwrap();
+            assert!(
+                path_present(&dangling).unwrap(),
+                "a dangling link is present"
+            );
+            assert!(path_present(&file.join("child")).is_err());
+            assert!(Prior::of(&file.join("child")).is_err());
+            assert!(check_unchanged(&file.join("child"), b"new", &Prior::Absent).is_err());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publish_does_not_rewrite_identical_contents() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = dir();
+        let file = dir.join("manifest");
+        fs::write(&file, b"same").unwrap();
+        let inode = fs::metadata(&file).unwrap().ino();
+        publish(&file, b"same").unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().ino(), inode);
+        publish(&file, b"different").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"different");
+        assert_ne!(fs::metadata(&file).unwrap().ino(), inode);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
