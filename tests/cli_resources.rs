@@ -369,7 +369,10 @@ fn resources_are_never_unmanaged_and_plugins_have_none() {
     plugin.commit();
     plugin.meld_only(&[]);
     let keys = plugin.catalog_keys();
-    assert!(keys.iter().any(|k| k == "skill:acme:plain"), "control: the scan ran: {keys:?}");
+    assert!(
+        keys.iter().any(|k| k == "skill:acme:plain"),
+        "control: the scan ran: {keys:?}"
+    );
     assert!(keys.iter().all(|k| !k.starts_with("resource:")), "{keys:?}");
 }
 
