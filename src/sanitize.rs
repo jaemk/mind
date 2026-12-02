@@ -327,10 +327,11 @@ pub(crate) fn has_blocked_chars(s: &str) -> bool {
 /// identically to `plain` once past the shell), so this is applied
 /// unconditionally rather than only when something "looks dangerous".
 ///
-/// `pub(crate)` so the non-error skip NOTE `hooks_cmd.rs` prints during the hook
-/// loop (which interpolates the same attacker-influenced identity into a
+/// `pub(crate)` so the non-error skip NOTE `commands/hooks_run.rs` prints during
+/// the hook loop (which interpolates the same attacker-influenced identity into a
 /// pasteable `mind hooks run <id> ...` command) reuses this exact quoting rather
-/// than re-deriving it, keeping the note and the [`MindError::HooksNotRun`] error
+/// than re-deriving it, keeping the note and the
+/// [`crate::error::MindError::HooksNotRun`] error
 /// consistent (HOOK-106).
 pub(crate) fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
@@ -356,7 +357,7 @@ mod tests {
     fn shell_quote_round_trips_a_malicious_identity_through_a_real_shell() {
         // spec: HOOK-106
         if Command::new("sh").arg("-c").arg("true").status().is_err() {
-            // No `sh` on PATH in this environment (mirrors selfupdate.rs's
+            // No `sh` on PATH in this environment (mirrors commands/evolve.rs's
             // `have("sh")` skip): nothing to prove here, so skip rather than
             // fail on an environment gap unrelated to the fix.
             return;
@@ -784,7 +785,7 @@ mod tests {
     // CLI-224 can only ever affect a `\n` in practice. If a TAB or CR survived
     // the first pass, it would reach the collapse loop and become a space,
     // widening the shared-caller impact beyond what the doc comment documents
-    // (hook.rs disclosure, selfupdate.rs, tui/data.rs). These pin that they do
+    // (hook/mod.rs disclosure, commands/evolve.rs, tui/data.rs). These pin that they do
     // NOT survive: a TAB or CR is consumed by the first pass and leaves nothing
     // (not even a space), exactly like NUL / `\x01` / `\x1f` above.
     #[test]

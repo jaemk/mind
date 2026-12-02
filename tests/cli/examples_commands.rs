@@ -175,7 +175,7 @@ fn starter_workflow_item_is_discovered_installed_and_linked() {
 }
 
 /// The fixture's `export const meta` block must actually be READABLE by
-/// `workflow_meta.rs`, not merely present: the sibling test above passes just as
+/// `workflow/meta.rs`, not merely present: the sibling test above passes just as
 /// well if the object's syntax drifts outside the reader's accepted grammar,
 /// because the item is discovered from the file's PATH and would still install
 /// with no description at all. An example that silently stopped demonstrating

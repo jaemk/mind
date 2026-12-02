@@ -2199,7 +2199,7 @@ fn evolve_policy_pin_skew_json_no_warning_on_stdout_outcome_is_not_downgrading()
 #[test]
 fn evolve_policy_pin_skew_non_check_json_no_warning_valid_json() {
     // spec: POL-66 -- the NON-check --json path (the second, distinct warning site
-    // in selfupdate::run, guarded by its own `if out.json { return }`) must also
+    // in commands::evolve::run, guarded by its own `if out.json { return }`) must also
     // emit only the structured outcome with no warning text and produce valid JSON.
     // The --check --json test above exercises the first site; this pins the second.
     let sb = Sandbox::new();

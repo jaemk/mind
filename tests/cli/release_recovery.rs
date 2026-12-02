@@ -52,7 +52,9 @@ struct Harness {
 impl Harness {
     /// `release` is the stub's release state: missing, broken, draft, published.
     fn new(label: &str, release: &str, tag_exists: bool) -> Harness {
-        let tmp = std::env::temp_dir().join(format!("mind-release-{label}-{}", std::process::id()));
+        let n = crate::COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let tmp =
+            std::env::temp_dir().join(format!("mind-release-{label}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         for dir in ["bin", "state", "remote", "staged", "resources"] {
             std::fs::create_dir_all(tmp.join(dir)).unwrap();

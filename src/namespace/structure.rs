@@ -79,7 +79,7 @@ pub(super) enum Cell {
 /// prose. The leading `--- ... ---` frontmatter block is not CommonMark, so it
 /// is marked by a pre-pass and the parse runs over the body after it (NS-47).
 ///
-/// [`scan_ns_refs`] and [`templatize`] both read this one map, so un-wrapping
+/// [`scan_ns_refs`] and [`super::templatize`] both read this one map, so un-wrapping
 /// and wrapping cannot disagree about what is code (NS-51).
 pub(super) struct Structure {
     /// One entry per byte of the document, in order.
@@ -319,7 +319,7 @@ pub(super) fn path_adjacent(content: &str, start: usize, end: usize) -> bool {
 /// (NS-24) and byte span. Reads the document's structure once (NS-46/NS-47) so a
 /// token can be classified as misplaced (in code, a path, or `name:`).
 ///
-/// The scan is document-wide, matching [`expand`]: the opener is `{{ns:`, the
+/// The scan is document-wide, matching [`super::expand`]: the opener is `{{ns:`, the
 /// name runs to the next `}}` with whitespace trimmed, and an unterminated token
 /// stops the scan (NS-15). A token on a delimiter line carries no reference and
 /// is not reported (NS-47).
@@ -354,9 +354,9 @@ pub fn scan_ns_refs(content: &str) -> Vec<NsRef> {
 /// token is un-wrapped. Returns the new content and the count.
 ///
 /// `review --fix` (NS-54) only ever calls this with `all_code = false`, and
-/// only on a markdown file ([`is_markdown`]): a token has no reportable
+/// only on a markdown file ([`super::is_markdown`]): a token has no reportable
 /// "misplaced" reading outside markdown, since none expands there at all, so
-/// `--fix` reports it instead of rewriting (see `review.rs`). The `all_code`
+/// `--fix` reports it instead of rewriting (see `review/checks.rs`). The `all_code`
 /// parameter stays for callers that do want to unwrap every token in a
 /// known-all-code text uniformly.
 pub fn unwrap_misplaced(content: &str, all_code: bool) -> (String, usize) {

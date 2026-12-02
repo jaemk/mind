@@ -646,7 +646,7 @@ fn absorb_json_answers_with_absorb_not_meld() {
 // exclusion list (CLI-218): `dump` always writes TOML by design (DUMP-9) and
 // already routes its one note (`--json does not apply to dump`) directly to
 // stderr via `eprintln!`; `completions`/`man` print the artifact itself;
-// `evolve` writes its own document from `selfupdate.rs` on a separate path
+// `evolve` writes its own document from `commands/evolve.rs` on a separate path
 // (untested here: it needs a real or faked release endpoint, already covered
 // hermetically in `src/commands/evolve.rs`'s fake-`curl`/`gh` tests); `init-source`
 // has no JSON output at all. `recall`/`probe`/`introspect` are exercised by

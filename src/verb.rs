@@ -131,7 +131,7 @@ pub(crate) fn json_reserves_stdout(command: &Command) -> bool {
         //   completions/man -- the script / roff page IS the output
         Command::Dump { .. } | Command::Completions { .. } | Command::Man
         // `evolve` writes its own document straight to stdout from
-        // `selfupdate.rs` rather than through `commands/`, so redirecting fd 1
+        // `commands/evolve.rs` rather than through the shared JSON path, so redirecting fd 1
         // would silence it.
         | Command::Evolve { .. }
         // A maintainer scaffolder that edits the target repo in place; it has

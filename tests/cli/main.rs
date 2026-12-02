@@ -409,22 +409,20 @@ fn melded() -> Sandbox {
 // CLI-225: printed-remedy shell-quoting helpers, reproduced here (not
 // imported) since an integration test is a separate crate from the binary
 // and cannot reach `crate::sanitize::shell_quote` (`pub(crate)`). Kept a
-// byte-for-byte mirror of the production algorithm in `src/sanitize.rs` and the
-// `shell_split`/round-trip technique `tests/cli/hooks_run.rs` uses for the
-// HOOK-106 family, applied here to the CLI-225 sites in `commands/`/
-// `install.rs`.
+// byte-for-byte mirror of the production algorithm in `src/sanitize.rs`, and
+// the tokenizer every module uses to round-trip a printed remedy (HOOK-106,
+// CLI-225).
 // ---------------------------------------------------------------------------
 
-/// Mirrors `crate::error::shell_quote`: POSIX single-quote, with an embedded
+/// Mirrors `crate::sanitize::shell_quote`: POSIX single-quote, with an embedded
 /// `'` escaped via the `'\''` idiom.
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// A minimal shell tokenizer understanding only what `mind`'s CLI-225 remedies
-/// ever emit: whitespace-separated words and a `shell_quote`d single-quoted
-/// segment (including the `'\''` embedded-quote idiom). See
-/// `tests/cli/hooks_run.rs`'s `shell_split` for the original.
+/// A minimal shell tokenizer understanding only what `mind`'s remedies ever
+/// emit: whitespace-separated words and a `shell_quote`d single-quoted segment
+/// (including the `'\''` embedded-quote idiom).
 fn shell_split(s: &str) -> Vec<String> {
     let chars: Vec<char> = s.chars().collect();
     let n = chars.len();

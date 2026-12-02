@@ -222,7 +222,7 @@ pub(super) fn agent_collision(
 /// Warn about each freshly installed workflow the harness would skip (WF-30/31),
 /// answer to under a name mind does not report (WF-24), or share a name with
 /// (WF-29). Installs nothing back and fails nothing: every one of these is
-/// advisory by construction (see `workflow_check`), so an unreadable manifest or
+/// advisory by construction (see `workflow::check`), so an unreadable manifest or
 /// store file drops the warning rather than propagating.
 ///
 /// Runs AFTER the install, against the STORE copies, which is what makes it
@@ -389,7 +389,7 @@ pub(super) fn workflow_detail(
         findings.push(msg);
     }
     // spec: WF-29 WF-59 -- one report for the name, naming the other
-    // claimants, capped in `workflow_check` rather than here.
+    // claimants, capped in `workflow::check` rather than here.
     if let Some(harness) = &harness_name {
         let mut others: Vec<String> = manifest
             .items

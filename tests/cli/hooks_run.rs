@@ -31,7 +31,7 @@ use std::sync::atomic::Ordering;
 use crate::common;
 use common::{git, write};
 
-use crate::COUNTER;
+use crate::{COUNTER, shell_split};
 
 struct Sandbox {
     base: PathBuf,
@@ -1192,7 +1192,7 @@ fn hooks_run_source_install_runs_with_accept_hooks() {
 }
 
 // ---------------------------------------------------------------------------
-// FORMERLY-LEAKING PROGRESS LINES in `hooks_cmd.rs`. Two `println!` sites here
+// FORMERLY-LEAKING PROGRESS LINES in `commands/hooks_run.rs`. Two `println!` sites here
 // carry no `note:`/`warning:` marker and are not composed with `out.warn()`,
 // so the earlier CLI-217 conversion's decidable scope rule -- "any println!
 // whose text begins `note:` or `warning:`, or which is composed with
@@ -3943,54 +3943,6 @@ fn hooks_run_item_interactive_decline_exits_zero() {
 // assert the *skipped hook* ran and no other did.
 // ---------------------------------------------------------------------------
 
-/// A minimal POSIX-ish shell tokenizer, understanding only what `mind`'s own
-/// remedies ever emit: whitespace-separated words, a single-quoted segment
-/// (`'...'`), and the `'\''` escaped-embedded-quote idiom `shell_quote`
-/// (HOOK-106) uses. Real enough to prove the printed remedy is what a shell
-/// would actually see, without pulling in a shell-parsing crate for a test
-/// helper.
-fn shell_split(s: &str) -> Vec<String> {
-    let chars: Vec<char> = s.chars().collect();
-    let n = chars.len();
-    let mut i = 0;
-    let mut tokens = Vec::new();
-    let mut cur = String::new();
-    let mut in_token = false;
-    while i < n {
-        let c = chars[i];
-        if c.is_whitespace() {
-            if in_token {
-                tokens.push(std::mem::take(&mut cur));
-                in_token = false;
-            }
-            i += 1;
-            continue;
-        }
-        in_token = true;
-        if c == '\'' {
-            i += 1;
-            while i < n && chars[i] != '\'' {
-                cur.push(chars[i]);
-                i += 1;
-            }
-            assert!(i < n, "unterminated single quote in {s:?}");
-            i += 1; // skip the closing quote
-        } else if c == '\\' && i + 1 < n && chars[i + 1] == '\'' {
-            // The `'\''` idiom: outside the quoted segment, a literal
-            // backslash-quote stands for one embedded single quote.
-            cur.push('\'');
-            i += 2;
-        } else {
-            cur.push(c);
-            i += 1;
-        }
-    }
-    if in_token {
-        tokens.push(cur);
-    }
-    tokens
-}
-
 /// Take the `mind ...` command a HOOK-106 note or a HOOK-107/HOOK-108 error
 /// offers as its remedy and return it as argv with the leading `mind` dropped,
 /// ready to hand back to [`Sandbox::mind`]. Panics when `text` carries no
@@ -4002,7 +3954,7 @@ fn shell_split(s: &str) -> Vec<String> {
 /// `"..."` presentation frame around the resolved identity's own
 /// `shell_quote`-applied single quotes would re-expose `$`/backtick inside it
 /// when the frame's own quotes are pasted along with the command, so neither
-/// the note (`hooks_cmd.rs`) nor the single-match error arm use one anymore.
+/// the note (`commands/hooks_run.rs`) nor the single-match error arm use one anymore.
 /// Any single-quoted token on that line is unescaped via [`shell_split`]
 /// before being handed back, so the returned argv is exactly what a real
 /// shell would produce, not the raw quoted text.
@@ -6266,7 +6218,7 @@ fn mind_tty_makes_other_verbs_prompts_reachable_and_correct() {
 
 /// Extract the CLI-181 JSON error envelope from a `--json` run's stdout.
 ///
-/// Since CLI-217, `hooks_cmd`'s advisory notes route to stderr under `--json`
+/// Since CLI-217, `hooks_run`'s advisory notes route to stderr under `--json`
 /// (see `hooks_run_json_stdout_is_only_the_envelope`), so stdout is normally
 /// just the envelope already. This helper stays defensive regardless:
 /// `print_json` pretty-prints, so the envelope begins at the first line that

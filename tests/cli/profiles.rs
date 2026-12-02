@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::Value;
 
-use crate::COUNTER;
+use crate::{COUNTER, shell_split};
 
 /// The profile table most tests use: `default` includes `basic`; `full`
 /// includes `basic` plus every agent and `skill:deploy` (which depends on
@@ -236,41 +236,6 @@ fn backticked(text: &str) -> String {
     let rest = &text[start + 1..];
     let end = rest.find('`').expect("a closing backtick");
     rest[..end].to_string()
-}
-
-/// Split a single-quoted shell command line into argv.
-fn shell_split(s: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut cur = String::new();
-    let mut in_token = false;
-    let mut quoted = false;
-    for c in s.chars() {
-        if quoted {
-            if c == '\'' {
-                quoted = false;
-            } else {
-                cur.push(c);
-            }
-            continue;
-        }
-        if c.is_whitespace() {
-            if in_token {
-                tokens.push(std::mem::take(&mut cur));
-                in_token = false;
-            }
-            continue;
-        }
-        in_token = true;
-        if c == '\'' {
-            quoted = true;
-        } else {
-            cur.push(c);
-        }
-    }
-    if in_token {
-        tokens.push(cur);
-    }
-    tokens
 }
 
 /// Run a printed `mind ...` command (possibly `&&`-joined) verbatim.

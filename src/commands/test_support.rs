@@ -8,7 +8,7 @@ pub(super) use crate::kind::ItemKind;
 pub(super) use crate::manifest::InstalledItem;
 // The env lock is crate-wide, not per-module: `std::env::set_var` soundness
 // is a process-wide property, and these tests share a binary with the
-// env-mutating tests in `paths.rs` and `selfupdate.rs`.
+// env-mutating tests in `paths.rs` and `commands/evolve.rs`.
 pub(super) use crate::paths::ENV_LOCK;
 pub(super) use std::path::PathBuf;
 pub(super) use std::sync::atomic::{AtomicU32, Ordering};

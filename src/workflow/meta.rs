@@ -41,7 +41,7 @@
 //! and an empty `description` is the catalog's; conflating either with "absent"
 //! here would throw away the distinction before its reader sees it.
 //!
-//! The consumers are the catalog scan (WF-4, WF-51) and `workflow_check`, which
+//! The consumers are the catalog scan (WF-4, WF-51) and `workflow::check`, which
 //! turns what is read here into the WF-24, WF-29, and WF-30 reports.
 
 use std::path::Path;
@@ -85,7 +85,7 @@ impl WorkflowMeta {
 /// the harness would have skipped it anyway, but an operator may lower it below
 /// the harness's own limit, where a perfectly loadable workflow trips it. That
 /// is why the error is passed up rather than folded into an empty `meta` here:
-/// the caller (`workflow_check::read`) keeps it apart from "the file declares
+/// the caller (`workflow::check::read`) keeps it apart from "the file declares
 /// nothing" and reports it as mind's own cap (WF-56), since only the caller
 /// knows the difference matters.
 pub fn file_meta(file: &Path) -> Result<WorkflowMeta> {
@@ -1970,7 +1970,7 @@ const flaky = await agent('grep CI logs for retry markers', { schema: FLAKY_SCHE
         assert_eq!(m.when_to_use.as_deref(), Some("✔"));
     }
 
-    // spec: WF-5 -- `file_meta` is the entry point `workflow_check` uses (the
+    // spec: WF-5 -- `file_meta` is the entry point `workflow::check` uses (the
     // `review`/`recall`/`learn` reports), so the termination guarantee has to
     // hold through the on-disk path too, not only through `parse`.
     #[test]

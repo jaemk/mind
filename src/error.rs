@@ -198,8 +198,9 @@ pub enum MindError {
 
     /// DSC-91: a hand-authored source-controlled metadata file (`mind.toml`, an
     /// item's frontmatter block, or a Claude plugin/marketplace manifest)
-    /// exceeded the cap in effect ([`metadata_size_limit`]). Refused before the
-    /// whole file is read into memory (see [`read_capped_metadata`]).
+    /// exceeded the cap in effect ([`crate::limits::metadata_size_limit`]).
+    /// Refused before the whole file is read into memory (see
+    /// [`crate::limits::read_capped_metadata`]).
     #[error(
         "'{path}' exceeds the {} size cap for a hand-authored metadata file (mind.toml, an \
          item's frontmatter, or a plugin/marketplace manifest); trim the file, move large \
@@ -855,7 +856,7 @@ pub enum MindError {
     /// downloaded, the URL that failed is the API endpoint rather than the
     /// release page, and the remedy is a token rather than a retry. `reason`
     /// carries the composed status/endpoint line and the token hint, built in
-    /// `selfupdate::auth_refusal` alongside the module's other failure wording.
+    /// `commands::evolve::auth_refusal` alongside the module's other failure wording.
     #[error("{reason}")]
     SelfUpdateRefused { reason: String },
 
@@ -3142,7 +3143,7 @@ mod tests {
     }
 
     /// HOOK-106 Fix 2: the SAME whole-frame-paste proof as
-    /// `hooks_cmd::tests::source_skip_note_whole_framed_remedy_is_inert_when_pasted_with_the_frame`,
+    /// `commands::hooks_run::tests::source_skip_note_whole_framed_remedy_is_inert_when_pasted_with_the_frame`,
     /// for `HooksNotRun`'s single-match arm. On the OLD double-quote
     /// presentation frame, copying the frame's own `"` characters together
     /// with the (already single-quoted) identity re-exposed `$`/backtick
@@ -3250,7 +3251,7 @@ mod tests {
     /// the printf-swap technique `tests/cli/hooks_run.rs` uses. `expected_arg` must
     /// come back in printf's output as one literal argument, proving the
     /// `shell_quote` passed it through unexecuted. Skips (does not fail) when no
-    /// `sh` is on PATH, mirroring `selfupdate.rs`'s `have("sh")` guard.
+    /// `sh` is on PATH, mirroring `commands/evolve.rs`'s `have("sh")` guard.
     fn assert_command_inert(command: &str, verb_prefix: &str, sentinel: &str, expected_arg: &str) {
         assert!(
             command.starts_with(verb_prefix),

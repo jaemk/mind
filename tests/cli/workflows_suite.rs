@@ -1469,7 +1469,7 @@ fn a_pathological_workflow_meta_stalls_no_verb_that_scans() {
         );
     }
 
-    // `recall` reads the STORE copy through `workflow_check`, a second reach
+    // `recall` reads the STORE copy through `workflow::check`, a second reach
     // into the same reader that the source-side scan does not cover.
     let r = sb.mind_bounded(&["recall"]);
     assert!(r.success, "recall: {}\n{}", r.stdout, r.stderr);

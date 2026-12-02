@@ -848,5 +848,5 @@ fn evolve_check_json_includes_target_triple_key() {
 // would make a real network call. What those two tests pinned -- that the
 // "downloading mind ..." progress line is routed by the `--json` guard rather
 // than deleted (CLI-217, STO-47) -- is asserted in
-// `selfupdate::tests::download_banner_is_suppressed_under_json` instead, which
+// `commands::evolve::tests::download_banner_is_suppressed_under_json` instead, which
 // needs no download at all.

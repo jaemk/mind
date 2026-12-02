@@ -1098,7 +1098,7 @@ fn run_item_hook(
 /// Run one batch of an item's lifecycle hooks (HOOK-81, HOOK-86) as the final
 /// step of installing it, in declaration order. Despite the name, `hooks` need
 /// not all be install-event hooks: the callers in `commands/`
-/// (`install_item`) and `hooks_cmd.rs` (`hooks run`) also pass an item's
+/// (`install_item`) and `commands/hooks_run.rs` (`hooks run`) also pass an item's
 /// update-event batch here on `upgrade` (HOOK-120/125), since an update batch
 /// is disclosed, prompted, and recorded exactly like an install one, just
 /// under its own `Event:` line (HOOK-51, HOOK-120). Each entry is disclosed,

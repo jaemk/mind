@@ -1969,7 +1969,7 @@ mod tests {
     fn source_skip_note_command_is_inert_when_pasted_into_a_real_shell() {
         use std::process::Command;
         if Command::new("sh").arg("-c").arg("true").status().is_err() {
-            // No `sh` on PATH (mirrors selfupdate.rs's skip): nothing to prove.
+            // No `sh` on PATH (mirrors evolve.rs's skip): nothing to prove.
             return;
         }
         let sentinel = std::path::Path::new("/tmp/mind-skip-note-rt-pwned");

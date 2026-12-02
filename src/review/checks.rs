@@ -210,7 +210,7 @@ pub(super) fn run_checks(
 
 /// The finding kind for a `mind.toml` that failed to load.
 ///
-/// spec: PROF-30 -- a [profiles] violation (PROF-2..4) is its own finding
+/// spec: PROF-30 -- a `[profiles]` violation (PROF-2..4) is its own finding
 /// kind; `validate_table` prefixes every such message.
 fn mindfile_error_kind(e: &MindError) -> &'static str {
     match e {

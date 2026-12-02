@@ -11,7 +11,7 @@
 //! - do two workflows answer to one name (WF-29)?
 //!
 //! They live together because they share one read and one notion of the
-//! harness-facing name, and apart from `workflow_meta` because that module is a
+//! harness-facing name, and apart from `workflow::meta` because that module is a
 //! reader with no opinion about what it read. Every message is composed here, so
 //! `review`'s finding, `learn`'s warning, and `recall <item>`'s detail line say
 //! the same thing about the same file.

@@ -461,7 +461,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   value) into a RUNNABLE command a reader is invited to copy and paste (`mind
   unmeld ...`, `mind forget ...`, `mind meld ...`, `mind hooks run ...`, or any
   shell command) shell-quotes that identity -- the POSIX single-quote `'\''`
-  idiom (`src/error::shell_quote`) -- before it lands in the command, applied
+  idiom (`sanitize::shell_quote`) -- before it lands in the command, applied
   unconditionally rather than only when the value "looks dangerous". None of
   these identities is restricted against shell metacharacters (`validate_prefix`
   and `is_safe_manifest_path` reject only path traversal, not `;`/`'`/`$`/a
@@ -1802,7 +1802,7 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   The statement binds the verbs that answer `--json` with a document. It does
   not apply where another statement makes stdout a different product: `dump`
   writes TOML (DUMP-9), `completions` and `man` write their script and roff
-  page, and `evolve` writes its own document from `selfupdate.rs` on a path
+  page, and `evolve` writes its own document from `commands/evolve.rs` on a path
   that never goes through this module. `init-source` defines no JSON output at
   all, so it prints its human text on stdout in every mode. CLI-218 states the
   exclusion list this paragraph draws from as a closed boundary rather than an
@@ -1815,7 +1815,7 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   implement. The excluded verbs, and why each is excluded: `dump` writes TOML
   by design (DUMP-9); `completions` and `man` print the artifact itself (a
   shell script, a roff page) as their entire output; `evolve` writes its own
-  result document from `selfupdate.rs` rather than through the CLI-153/CLI-217
+  result document from `commands/evolve.rs` rather than through the CLI-153/CLI-217
   machinery (its document IS JSON, just emitted on a separate path); and
   `init-source` is a maintainer scaffolder that edits the target repo in place
   and has no JSON result to offer. Every other verb answers with a document,

@@ -38,7 +38,7 @@ pub enum HookTarget {
 /// This is the `#`-split heuristic only; it does not know about the registry.
 /// An item-link instance's own source identity carries a `#<path>` suffix
 /// (LNK-4), so its exact identity string would otherwise parse here as an item
-/// ref matching nothing. The caller (`hooks_cmd::resolve_hook_target`) checks
+/// ref matching nothing. The caller (`commands::hooks_run::resolve_hook_target`) checks
 /// for an exact match against a registered source identity BEFORE falling
 /// back to this function, so that case resolves as a source target (HOOK-105).
 /// This function stays a pure string-shape parser.

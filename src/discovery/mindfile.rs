@@ -1122,7 +1122,7 @@ fn validate_version_string(val: &str, field: &str, path: &Path) -> Result<()> {
 /// fourth component), which reads as numerically ABOVE the plain `1.0.0` it
 /// should tie with. Whole-string stripping instead parses `1.0.0-rc.2` as
 /// `[1, 0, 0]`, tying with `1.0.0` in both directions, which is what lets
-/// `selfupdate::decision` treat a dotted prerelease as offering the same-numbered
+/// `commands::evolve::decision` treat a dotted prerelease as offering the same-numbered
 /// release rather than silently reporting up to date.
 pub fn version_at_least(running: &str, required: &str) -> bool {
     let parse = |v: &str| -> Vec<u64> {
