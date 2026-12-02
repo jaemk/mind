@@ -107,9 +107,12 @@ Sources and discovery:
 - `src/discovery/` - what a source offers:
   - `catalog/` - convention scan for `skills/<n>/SKILL.md`, `agents/<n>.md`,
     `rules/<n>.md`, `commands/<n>.md`, `workflows/<n>.js`, `tools/<n>/`,
-    `resources/<entry>` (spec/resources.md), plus `mind.toml` declarations and item links
-    (`mod.rs`); plugin and marketplace scanning (`plugin.rs`); confined globs, no-follow
-    reads, and `item_files`, which lists an item's files (`fs.rs`).
+    `resources/<entry>` (spec/resources.md). `mod.rs` holds `CatalogItem`, the scan entry
+    points, and ignore resolution; `layers.rs` the `mind.toml` layers (`[[items]]`,
+    `[discover]`, `--add-root`); `convention.rs` the convention and glob scans; `build.rs`
+    the single `CatalogItem` constructor; `item_link.rs` item links; `plugin.rs` plugin and
+    marketplace scanning; `safety.rs` name and link-path checks; `fs.rs` confined globs,
+    no-follow reads, and `item_files`, which lists an item's files.
   - `frontmatter.rs` - minimal reader for an item's leading `--- ... ---` block (descriptions).
   - `mindfile.rs` - the optional `mind.toml` a source repo may ship to declare inventory.
   - `plugin_manifest.rs` - Claude plugin manifests (`.claude-plugin/marketplace.json`) read as a source.
