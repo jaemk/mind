@@ -1,6 +1,23 @@
 //! `mind absorb`: claim an unmanaged lobe item into a managed source.
 
-use super::*;
+use std::io::Write;
+
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{is_glob, parse_item_ref};
+use crate::sanitize::{display_path, strip_ansi};
+use crate::source::{Registry, parse_spec};
+
+use super::learn::{Clobber, InstallFlow, learn, learn_collecting};
+use super::meld::{is_melded, meld};
+use super::pin::PinRequest;
+use super::shared::{
+    MutationResult, confirm, expand_tilde, json_confirmation_action, out_ctx, print_json,
+};
+use super::unmeld::unmeld_one;
 
 /// The catalog item matching an installed item by stable identity (source, kind,
 /// bare name), used to read its live uninstall hooks (HOOK-82/86; nothing is
@@ -544,6 +561,7 @@ fn offer_save_absorb_to(paths: &Paths, dest: &std::path::Path, yes: bool) -> Res
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::paths::Paths;
 
     /// convention_path_in_root derives the correct convention path for each kind.
     // spec: ABS-1

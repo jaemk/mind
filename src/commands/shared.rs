@@ -1,6 +1,19 @@
 //! Helpers shared across verbs: result documents, prompts, and output.
 
-use super::*;
+use std::io::Write;
+
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+
+use super::hooks::{HookOutcome, deferred_meld_plan, run_deferred_meld_hooks};
+use super::pin::{BreakingMoveJson, SourceVersionJson};
+use super::tracking::{NewItem, ProfileAddition, ProfileDeparture};
 
 /// Thin output-ctx accessor for code that cannot use the `out` binding directly.
 pub(super) fn out_ctx() -> crate::render::OutputCtx {
@@ -764,6 +777,8 @@ pub(crate) fn confirm_default_yes(prompt: &str) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::discovery::catalog;
+    use crate::error::MindError;
 
     // CLI-153: the mutating-verb JSON result has the stable
     // action/target/outcome shape; optional fields appear only when populated.

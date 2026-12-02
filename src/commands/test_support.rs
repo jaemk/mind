@@ -1,7 +1,9 @@
 //! Fixtures shared by the `commands` unit tests.
 
-use super::*;
+use crate::discovery::catalog::CatalogItem;
+use crate::paths::Paths;
 
+use super::learn::LearnTarget;
 pub(super) use crate::kind::ItemKind;
 pub(super) use crate::manifest::InstalledItem;
 // The env lock is crate-wide, not per-module: `std::env::set_var` soundness

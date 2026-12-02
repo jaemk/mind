@@ -1,6 +1,24 @@
 //! `mind forget` and `mind prune`.
 
-use super::*;
+use std::collections::BTreeSet;
+
+use crate::discovery::catalog;
+use crate::error::{MindError, Result};
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{is_glob, parse_item_ref, select_installed};
+use crate::sanitize::{display_path, strip_ansi};
+use crate::source::Registry;
+
+use super::absorb::item_catalog_match;
+use super::homes::clone_dir_checked;
+use super::init_source::read_item_text;
+use super::learn::uninstall_item;
+use super::profiles::{manifest_graph, profile_leftovers};
+use super::shared::{
+    MutationResult, confirm, item_uninstall_plan, json_confirmation_action, print_json,
+    warn_manifest_save_also_failed,
+};
 
 /// `mind forget <item>` — uninstall one item, or many via a glob.
 ///

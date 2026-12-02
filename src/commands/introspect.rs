@@ -1,6 +1,17 @@
 //! `mind introspect`.
 
-use super::*;
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+use crate::{git, install};
+
+use super::shared::print_json;
 
 /// One diagnostic finding from `introspect`. `kind` is a stable machine tag;
 /// `message` is the human line.

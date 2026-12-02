@@ -12,11 +12,12 @@ use crate::error::{MindError, Result};
 use crate::hook::log::{HookRecord, Outcome};
 use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::{Pin, RecordedEvent, RecordedHook, RecordedSourceHook, Registry, Source};
+
 use crate::resolve::{
     HookTarget, parse_hook_target, parse_item_ref, select_installed, source_matches_glob,
 };
-use crate::sanitize::strip_ansi;
-use crate::source::{Pin, RecordedEvent, RecordedHook, RecordedSourceHook, Registry, Source};
 
 /// Emit a result document through [`crate::commands`]'s `print_json`, which
 /// records it when stdout is reserved (CLI-217) and adds the run's hook

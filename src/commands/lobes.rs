@@ -1,6 +1,14 @@
 //! `mind config lobes` and `mind link-project`.
 
-use super::*;
+use std::collections::HashSet;
+
+use crate::error::{MindError, Result};
+use crate::install;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+
+use super::config::format_lobe;
+use super::shared::{MutationResult, confirm, print_json};
 
 /// Backfill all installed items into `new_lobes`. Called after a lobe is added
 /// so existing items also land in the new home.
@@ -521,6 +529,7 @@ fn lobes_locked_error(action: &str) -> MindError {
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::paths::Paths;
 
     // spec: POL-40
     // The override note is shown only when the env var is set AND actually takes

@@ -1,6 +1,11 @@
 //! `mind review` dispatch and its JSON document.
 
-use super::*;
+use serde::Serialize;
+
+use crate::error::Result;
+use crate::paths::Paths;
+
+use super::shared::{json_mode, print_json};
 
 /// `mind review <target> [--as <prefix>]` — validate a source for publishing.
 ///

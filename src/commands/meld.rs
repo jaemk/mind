@@ -1,6 +1,47 @@
 //! `mind meld`, nested and curated sources, and source namespaces.
 
-use super::*;
+use std::collections::HashSet;
+
+use super::hooks::DEFERRED_MELD_HOOKS;
+use crate::discovery::mindfile::{AuthFailureAction, MindToml};
+use crate::discovery::{catalog, plugin_manifest};
+use crate::error::{MindError, Result};
+use crate::git;
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::policy::Policy;
+use crate::sanitize::strip_ansi;
+use crate::source::{
+    HookOrigin, ManifestOrigin, Pin, RecordedEvent, Registry, parse_spec, parse_spec_quiet,
+};
+
+use super::auto_update::{apply_auto_update_grant, parse_auto_update_grant};
+use super::homes::{clone_dir_checked, move_to_home, relocate_clone};
+use super::hooks::{
+    DeferredMeldHooks, HookOutcome, MeldPlanScope, defers_meld_hooks, meld_aborted, meld_hook_env,
+    record_source_hook_entry, run_install_hooks,
+};
+use super::learn::{
+    Clobber, InstallFlow, apply_local_scope, install_source_items, install_source_items_matching,
+    install_source_items_subset, learn_preview, note_learn_ignores_recursive, set_lobe,
+    validate_learn_patterns,
+};
+use super::link::{is_item_link_spec, parse_link_kind};
+use super::pin::{
+    PinRequest, default_version_pin, filled_version_pin, fit_min_mind_version, honor_full_history,
+    no_matching_release, parse_pin_flags, repin_source, resolve_checkout_pin, resolve_version,
+};
+use super::profiles::{
+    MeldProfiles, ProfileInstall, curated_install_item_patterns, curated_profile_selection,
+    install_source_profiles, meld_uses_profiles, remeld_profile_selection,
+    source_profile_leftovers,
+};
+use super::shared::{
+    MeldSummary, MutationResult, SkippedEntry, ask_plan, confirm, json_mode, print_json,
+    prompt_line, scan_one, short, single, unresolvable_managed_local_entry,
+};
+use super::warnings::{warn_agent_collisions, warn_forged_namespaces, warn_unguarded_references};
 
 /// `mind meld <repo> [--as <prefix>] [--root <dir>] [--follow-branch|--pin-tag|--pin-ref]`
 /// — register and clone a source.
@@ -2970,6 +3011,13 @@ pub fn meld_verb(paths: &Paths, args: crate::cli::MeldArgs, yes: bool, json: boo
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::discovery::mindfile::AuthFailureAction;
+    use crate::discovery::plugin_manifest;
+    use crate::error::MindError;
+    use crate::manifest::Manifest;
+    use crate::paths::Paths;
+    use crate::source::ManifestOrigin;
+    use crate::source::Registry;
 
     #[test]
     fn auth_failure_skip_lines_no_message() {

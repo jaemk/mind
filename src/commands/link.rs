@@ -1,6 +1,18 @@
 //! Item links: a deep tree/blob URL installed as a single-item source (spec/item-link.md).
 
-use super::*;
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::install;
+use crate::kind::ItemKind;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::{Registry, parse_spec, parse_spec_quiet};
+
+use super::homes::move_to_home;
+use super::learn::{InstallFlow, learn, set_lobe};
+use super::meld::{is_melded, meld};
+use super::pin::PinRequest;
 
 /// The set of bare item names belonging to a source, for reference validation.
 /// Every catalog item belonging to `source`, used to validate and expand an
@@ -538,7 +550,12 @@ pub fn is_item_link_spec(repo: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::learn::{exact_index, learn_pattern_targets};
     use crate::commands::test_support::*;
+    use crate::discovery::catalog::CatalogItem;
+    use crate::install;
+    use crate::paths::Paths;
+    use crate::source::Pin;
 
     /// Which `requires` entries a single-item link instance drops, and which
     /// it keeps so install still reports their specific DEP-7 cause.

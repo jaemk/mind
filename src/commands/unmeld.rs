@@ -1,6 +1,22 @@
 //! `mind unmeld`.
 
-use super::*;
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{is_glob, source_matches, source_matches_glob};
+use crate::sanitize::{display_path, strip_ansi};
+use crate::source::Registry;
+
+use super::absorb::item_catalog_match;
+use super::homes::clone_dir_checked;
+use super::hooks::{run_uninstall_hooks, source_uninstall_plan};
+use super::learn::uninstall_item;
+use super::shared::{
+    MutationResult, PlanItems, PlanOutcome, ask_plan, item_uninstall_plan,
+    json_confirmation_action, print_json,
+};
 
 /// Every hook unmelding `source_name` would offer, in teardown order
 /// (HOOK-87, HOOK-186): each installed item's uninstall hooks (unless the

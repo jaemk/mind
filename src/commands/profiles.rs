@@ -1,6 +1,33 @@
 //! Source profiles: enabling, disabling, listing, and installing them (spec/profiles.md).
 
-use super::*;
+use std::collections::{BTreeSet, HashSet};
+
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::MindToml;
+use crate::error::{MindError, Result};
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{is_glob, parse_item_ref, resolve, select_by_bare_refs, source_matches};
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+
+use super::absorb::item_catalog_match;
+use super::forget::preview_removals;
+use super::hooks::meld_hook_env;
+use super::init_source::read_item_text;
+use super::learn::{
+    InstallFlow, LearnTarget, Selection, learn_collecting_selected, learn_plans, learn_selected,
+    learn_targets, uninstall_item,
+};
+use super::shared::{
+    MutationResult, PlanItems, PlanOutcome, ask_plan, confirm, item_install_plan,
+    json_confirmation_action, json_mode, print_json, print_json_envelope, prompt_line, scan_one,
+    single, warn_manifest_save_also_failed,
+};
+use super::upgrade::declares_prune;
 
 /// What [`install_source_profiles`] installs for one registered source
 /// (PROF-9..15): the expansion of the profiles `selection` enables, unioned

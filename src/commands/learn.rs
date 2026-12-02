@@ -1,6 +1,30 @@
 //! `mind learn` and the item install path shared by meld, sync, and curate.
 
-use super::*;
+use std::collections::{BTreeSet, HashSet};
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::install;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{
+    is_glob, parse_item_ref, resolve, select, select_by_bare_refs, source_matches,
+};
+use crate::sanitize::{display_path, strip_ansi};
+use crate::source::Registry;
+
+use super::hooks::{catalog_item_hook_env, item_hook_env};
+use super::init_source::read_item_text;
+use super::link::{link_reconciled, require_link_platform, siblings_of};
+use super::pin::release_version;
+use super::shared::{
+    MutationResult, PlanItems, PlanOutcome, ask_plan, item_install_plan, json_confirmation_action,
+    json_mode, print_json, scan_one, short, single,
+};
+use super::tracking::record_whole_sources;
+use super::upgrade::{SourceScope, UpgradeOpts, policy_identity, upgrade_pass};
+use super::warnings::{agent_collision, warn_forged_namespaces, warn_workflows};
 
 /// The dependency-aware plan for a `learn` selection: the rendered dependency
 /// tree, whether the closure adds items beyond the explicit selection, and how
@@ -1750,6 +1774,7 @@ pub(super) fn uninstall_item(
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::error::MindError;
 
     /// The `<source>#<key>` spelling mind prints for the user to paste survives
     /// the round trip back through `learn`'s own ref grammar.

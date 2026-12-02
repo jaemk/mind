@@ -1,6 +1,9 @@
 //! `mind config show`.
 
-use super::*;
+use crate::error::Result;
+use crate::paths::Paths;
+
+use super::shared::print_json;
 
 /// `mind config show` — print the config file location and its key/value pairs.
 pub fn config_show(paths: &Paths) -> Result<()> {

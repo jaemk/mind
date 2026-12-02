@@ -1,6 +1,16 @@
 //! Source and item hook runs for meld, learn, and forget, and their hook environments.
 
-use super::*;
+use std::collections::{BTreeSet, HashSet};
+
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::{HookEvent, MindToml};
+use crate::error::Result;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::source::{HookOrigin, RecordedEvent, Registry};
+
+use super::meld::stamp_origin;
+use super::pin::pin_description;
 
 /// Whether a recorded hook has already run at `current` (a real commit) FOR
 /// THIS EVENT.

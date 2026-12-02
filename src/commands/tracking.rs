@@ -1,6 +1,26 @@
 //! Items new to a source since the last upgrade, for whole sources and profiles.
 
-use super::*;
+use std::collections::{BTreeSet, HashSet};
+
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::Result;
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+
+use super::learn::{
+    Clobber, InstallFlow, LearnTarget, Selection, learn_collecting_selected, learn_selected,
+};
+use super::profiles::{
+    ProfileInstall, ProfileMember, ProfilePlan, apply_profile_plan, plan_profile_install,
+    source_profile_table,
+};
+use super::upgrade::NewItems;
 
 /// One profile addition an `upgrade` proposes (PROF-21), as the report and the
 /// `--json` result's `profile_additions` carry it.

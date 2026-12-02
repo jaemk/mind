@@ -1,6 +1,42 @@
 //! `mind upgrade`.
 
-use super::*;
+use std::collections::HashSet;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::{HookEvent, MindToml};
+use crate::error::{MindError, Result};
+use crate::install;
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::policy::Policy;
+use crate::resolve::parse_item_ref;
+use crate::sanitize::strip_ansi;
+use crate::source::{HookOrigin, Pin, RecordedEvent, Registry};
+
+use super::absorb::item_catalog_match;
+use super::homes::{HomeMoveJson, clone_dir_checked, follow_declared_homes, item_in_other_home};
+use super::hooks::{hook_ran_at, record_install_hook, source_hook_env};
+use super::init_source::read_item_text;
+use super::learn::{Clobber, InstallFlow, LearnTarget, install_item, learn_plans, uninstall_item};
+use super::link::{link_reconciled, siblings_of};
+use super::pin::{
+    BreakingMoveJson, SourceVersionJson, pin_description, release_version, settle_breaking_moves,
+    source_versions,
+};
+use super::profiles::{apply_profile_plan, manifest_graph, profile_leftovers};
+use super::shared::{
+    MutationResult, PlanItems, PlanOutcome, ask_plan, item_install_plan, item_uninstall_plan,
+    json_confirmation_action, json_mode, multi_source_upgrade_note, print_json, short,
+};
+use super::sync::{select_sources, sync_sources_for_upgrade_scoped};
+use super::tracking::{
+    NewItem, ProfileTracking, WholeTracking, apply_whole_additions, note_unproposed_new_items,
+    print_profile_additions, print_whole_additions, record_whole_sources,
+    track_profiles_for_upgrade, track_whole_for_upgrade,
+};
+use super::warnings::{save_and_warn_workflows, warn_workflows};
 
 /// What an upgrade pass does with an item new to a whole-tracked source
 /// (LIFE-54) or newly in an enabled profile (PROF-21).
@@ -2261,7 +2297,16 @@ fn print_upgrade_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::learn::{Clobber, InstallFlow, learn};
+    use crate::commands::meld::meld;
+    use crate::commands::pin::PinRequest;
     use crate::commands::test_support::*;
+    use crate::discovery::mindfile::HookEvent;
+    use crate::paths::Paths;
+    use crate::resolve::parse_item_ref;
+    use crate::source::HookOrigin;
+    use crate::source::RecordedEvent;
+    use crate::source::Registry;
 
     /// A registry holding exactly the given repo specs, so
     /// `upgrade_item_disposition` can resolve a recorded source name to its

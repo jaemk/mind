@@ -83,8 +83,9 @@ CLI surface and output:
 - `src/cli.rs` - clap command/flag definitions (the `Command` enum). Doc comments here are the `--help` text.
 - `src/commands/` - the per-verb implementations, one submodule per verb (`meld.rs`, `learn.rs`,
   `upgrade.rs`, ...) plus shared helpers (`pin.rs`, `homes.rs`, `hooks.rs`, `link.rs`,
-  `tracking.rs`, `warnings.rs`, `shared.rs`). `mod.rs` re-exports every submodule and each one
-  starts with `use super::*`, so helpers are reachable across verbs without a path. Unit tests
+  `tracking.rs`, `warnings.rs`, `shared.rs`). `mod.rs` re-exports the submodules for `main` and
+  the TUI; inside `commands`, a submodule imports each helper from the sibling that defines it
+  (`use super::pin::PinRequest`). Unit tests
   live in each submodule; fixtures shared between them are in `test_support.rs`. Four verbs are
   self-contained and reached by path instead (`commands::curate::run`, ...):
   - `curate.rs` - `curate`: reconcile the melded state with what the registered curators declare.

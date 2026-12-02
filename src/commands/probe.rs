@@ -1,6 +1,20 @@
 //! `mind probe` in plain-text mode.
 
-use super::*;
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::Result;
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::source_matches_glob;
+use crate::sanitize::display_path;
+use crate::source::Registry;
+
+use super::init_source::read_item_text;
+use super::profiles::{insert_profile_json, print_profile_block};
+use super::shared::{print_json_envelope, short, summary};
 
 /// `mind probe [query] [--kind K] [--source S] [--json]`. A leading `*` marks
 /// installed items; the hash is of the current source content. `--kind` and

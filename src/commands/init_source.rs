@@ -1,6 +1,11 @@
 //! `mind init-source`: the maintainer scaffolder.
 
-use super::*;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::{catalog, plugin_manifest};
+use crate::error::{MindError, Result};
+use crate::git;
+use crate::kind::ItemKind;
+use crate::source::parse_spec;
 
 /// `mind init-source [path] [--template]` — maintainer scaffolding. Discovers the
 /// repo's items, reports the intra-source reference graph, scaffolds a `mind.toml`
@@ -307,6 +312,9 @@ pub(super) fn is_regular_file_nofollow(file: &std::path::Path) -> bool {
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::discovery::mindfile::HookEvent;
+    use crate::discovery::mindfile::MindToml;
+    use crate::error::MindError;
 
     /// `init-source`'s pre-read of an existing `mind.toml` goes through the
     /// metadata cap: over the cap is `MetadataTooLarge`, under it is the text,

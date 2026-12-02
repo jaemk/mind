@@ -1,6 +1,17 @@
 //! Mind homes: where a source's clone lives and moving it between homes (HOME-*).
 
-use super::*;
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::MindToml;
+use crate::error::{MindError, Result};
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+use crate::{git, install};
+
+use super::meld::instance_name;
+use super::upgrade::{SourceScope, UpgradeOpts, upgrade_pass};
 
 /// Resolve a source's clone directory (`Source::clone_dir`) and confine it to
 /// the managed sources tree before any caller mutates it (clone, re-clone, or
@@ -518,6 +529,8 @@ fn move_tree(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::error::MindError;
+    use crate::source::Pin;
 
     /// Build a `Source` directly (bypassing `parse_spec`'s own validation) so a
     /// traversing `host`/`owner`/`repo` part -- the shape a stale or

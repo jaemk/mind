@@ -1,6 +1,16 @@
 //! Source pins and versions: resolving, syncing a clone to a pin, and breaking moves.
 
-use super::*;
+use serde::Serialize;
+
+use crate::discovery::mindfile::MindToml;
+use crate::error::{MindError, Result};
+use crate::git;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::{Pin, Registry};
+
+use super::homes::clone_dir_checked;
+use super::shared::{confirm, short};
 
 /// A consumer's pin intent from the `meld` CLI flags (CLI-17, CLI-200..202),
 /// before it is resolved against the source. Kept distinct from [`Pin`] because a

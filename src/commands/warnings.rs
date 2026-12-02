@@ -1,6 +1,13 @@
 //! warnings
 
-use super::*;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+
+use super::init_source::is_regular_file_nofollow;
+use super::shared::warn_manifest_save_also_failed;
 
 /// Warn when an unprefixed source spelled a namespace into a bare item name
 /// (DSC-99): `commands/acme:deploy.md` from a source with no prefix installs
