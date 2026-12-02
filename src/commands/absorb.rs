@@ -64,7 +64,7 @@ fn convention_path_in_root(
 }
 
 /// Resolve the FIRST effective scan root for a source at `dest_path`.
-/// Mirrors catalog.rs ~:208-219 (DSC-50): `[source].roots` in `mind.toml`, or the
+/// Mirrors catalog/ (DSC-50): `[source].roots` in `mind.toml`, or the
 /// repo root if unset. Consumer `--root` overrides are not relevant here since
 /// the destination may not be melded yet; we use the repo's own declaration.
 ///

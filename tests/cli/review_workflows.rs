@@ -638,7 +638,7 @@ fn an_over_cap_workflow_is_reported_and_review_still_exits_zero() {
 
 /// A workflow past mind's own metadata read cap (DSC-91, 8 MiB) reads as NO
 /// readable `meta` instead of failing the scan (WF-55). The scan is what the
-/// cap used to take down: `catalog.rs` reads every item's metadata through one
+/// cap used to take down: `catalog/` reads every item's metadata through one
 /// capped read, and for a workflow that text IS the whole `.js`, so an oversized
 /// one aborted the scan of the SOURCE before any item existed.
 ///

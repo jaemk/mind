@@ -1107,7 +1107,7 @@ fn fix_keeps_the_frontmatter_of_a_bom_prefixed_file() {
 /// mind itself reads are *structured* and are parsed from the SOURCE file, not
 /// from the expanded store copy:
 ///
-/// * `requires:` is a list of item refs (DEP-4/DEP-5) `catalog.rs` reads from
+/// * `requires:` is a list of item refs (DEP-4/DEP-5) `catalog/` reads from
 ///   the source frontmatter and `install.rs` validates before staging.
 /// * `build:`/`install:` are shell commands run verbatim (HOOK/TOOL) taken from
 ///   the same source frontmatter.

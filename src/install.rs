@@ -2243,7 +2243,7 @@ mod tests {
     /// A `{{ns:name}}` token whose inner text carries an OSC-52 (clipboard
     /// write) payload, naming a sibling that does not exist. The unresolved
     /// name comes straight from `namespace::expand`'s raw `after[..end].trim()`
-    /// (namespace.rs enforces no character class on it), so this is the exact
+    /// (namespace/ enforces no character class on it), so this is the exact
     /// vector M3 describes: an ordinary `mind learn` of a hostile repo could
     /// otherwise write the terminal's clipboard or repaint the screen through
     /// the resulting error message.

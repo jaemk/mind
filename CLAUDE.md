@@ -17,7 +17,9 @@ ALLOWLIST, and when a test cites an ID that the spec does not define. So a new
 spec ID forces a coverage decision - add a citing test or an allowlist entry with
 a reason - and a test cannot cite an undocumented behavior. Only citations in
 test code count: everything under `tests/`, plus the `#[cfg(test)]` regions of
-`src/`. A `// spec:` comment on production code documents the implementation
+`src/`. A test module in its own file (`#[cfg(test)] mod tests;`, e.g.
+`src/tui/app/tests.rs`) must open with `#![cfg(test)]`, or the gate does not
+see its citations. A `// spec:` comment on production code documents the implementation
 site and is fine to write, but it asserts nothing, so it does not satisfy the
 gate. CI is
 `.github/workflows/ci.yml` (runs `make ci`: fmt-check + clippy + test). Locally,
@@ -103,15 +105,17 @@ CLI surface and output:
 Sources and discovery:
 - `src/source.rs` - repo-spec parsing + the melded-source registry (`sources.json`).
 - `src/discovery/` - what a source offers:
-  - `catalog.rs` - convention scan for `skills/<n>/SKILL.md`, `agents/<n>.md`,
+  - `catalog/` - convention scan for `skills/<n>/SKILL.md`, `agents/<n>.md`,
     `rules/<n>.md`, `commands/<n>.md`, `workflows/<n>.js`, `tools/<n>/`,
-    `resources/<entry>` (spec/resources.md); `item_files` lists an item's files.
+    `resources/<entry>` (spec/resources.md), plus `mind.toml` declarations and item links
+    (`mod.rs`); plugin and marketplace scanning (`plugin.rs`); confined globs, no-follow
+    reads, and `item_files`, which lists an item's files (`fs.rs`).
   - `frontmatter.rs` - minimal reader for an item's leading `--- ... ---` block (descriptions).
   - `mindfile.rs` - the optional `mind.toml` a source repo may ship to declare inventory.
   - `plugin_manifest.rs` - Claude plugin manifests (`.claude-plugin/marketplace.json`) read as a source.
 - `src/workflow/` - `meta.rs` reads a workflow's `export const meta` object (description, `whenToUse`, harness name); `check.rs` holds the unloadable / name-divergence / name-collision messages shared by `learn`, `upgrade`, `recall`, and `review`.
 - `src/resolve.rs` - item-ref parsing (`name`, `skill:name`, `owner/repo#name`) + resolution.
-- `src/namespace.rs` - source prefixing and `{{ns:}}` reference expansion.
+- `src/namespace/` - source prefixing and `{{ns:}}` reference expansion (`mod.rs`), path tokens and the hardcoded install-path scan (`paths.rs`), and the markdown structure map that decides what is prose (`structure.rs`).
 - `src/deps.rs` - within-source dependency resolution + the installed-item dependency graph.
 - `src/version.rs` - release versions: the `release-tags` template, semver tags, version ranges.
 
@@ -195,7 +199,7 @@ The frontmatter reader (`frontmatter.rs`) is intentionally minimal: top-level
 scalar keys only, no block scalars. If items grow richer metadata needs, swap in
 a real YAML parser rather than extending the hand-rolled scanner.
 
-## Namespacing (`namespace.rs`)
+## Namespacing (`namespace/`)
 
 Two melded sources can both ship a `review`; they would collide at
 `~/.claude/skills/review`. A *prefix* namespaces a source so every item from it

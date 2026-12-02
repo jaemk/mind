@@ -473,7 +473,7 @@ pub fn sync_with_selector(
                 continue;
             };
             for entry in manifest.into_entries() {
-                // In-repo plugins are scan roots in catalog.rs, not sub-melded. spec: MKT-14
+                // In-repo plugins are scan roots in catalog/, not sub-melded. spec: MKT-14
                 if matches!(entry.source, plugin_manifest::PluginSource::InRepo { .. }) {
                     continue;
                 }

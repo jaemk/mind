@@ -1671,7 +1671,7 @@ fn marketplace_plugin_with_only_commands_installs_them_without_a_skipped_note() 
 fn marketplace_reserved_kind_word_plugin_name_installs_bare() {
     // spec: MKT-5, NS-25
     // When a plugin.json `name` is a reserved kind word (e.g. "skill"), the resilience
-    // path in catalog.rs (NS-25 validate_prefix guard) silently falls through to no
+    // path in catalog/ (NS-25 validate_prefix guard) silently falls through to no
     // prefix, so items install bare rather than making the source un-meldable.
     let sb = Sandbox::bare("reserved-name-plugin");
     sb.write_and_commit(

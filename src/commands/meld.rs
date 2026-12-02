@@ -968,7 +968,7 @@ fn meld_with_direct_sources(
     // MKT-2/MKT-15: when an own-item source-discovery directive is in effect, the
     // plugin-manifest's own-item layer is suppressed. Emit an advisory note so the
     // user is not surprised to find the manifest ignored. Both plugin.json and
-    // marketplace.json trigger the note; catalog.rs stays quiet and leaves
+    // marketplace.json trigger the note; catalog/ stays quiet and leaves
     // reporting here. Three distinct cases:
     //   - authoritative `[[items]]`/`[discover]` globs (MKT-2): the manifest is
     //     wholly ignored (its external curator entries are not walked either).

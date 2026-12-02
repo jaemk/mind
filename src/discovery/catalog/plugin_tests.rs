@@ -1,0 +1,1390 @@
+#![cfg(test)]
+
+use super::*;
+use crate::paths::Paths;
+use crate::source::{Pin, Source};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static PLUGIN_COUNTER: AtomicU32 = AtomicU32::new(0);
+
+struct TmpDir(PathBuf);
+impl TmpDir {
+    fn new() -> Self {
+        let n = PLUGIN_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let p =
+            std::env::temp_dir().join(format!("mind-catalog-plugin-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        TmpDir(p)
+    }
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+impl Drop for TmpDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write_file(path: &std::path::Path, contents: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, contents).unwrap();
+}
+
+fn make_plugin_source(clone: &std::path::Path) -> Source {
+    Source {
+        name: "local/test/plugin-repo".to_string(),
+        url: clone.to_string_lossy().into_owned(),
+        host: "local".to_string(),
+        owner: "test".to_string(),
+        repo: "plugin-repo".to_string(),
+        commit: None,
+        description: None,
+        alias: None,
+        as_alias: None,
+        pin: Pin::default(),
+        roots: None,
+        flat_skills: false,
+        full_history: false,
+        add_roots: None,
+        item_path: None,
+        item_kind: None,
+        curated_by: None,
+        origin: None,
+        plugin_version: None,
+        install_hooks: Vec::new(),
+        items_hooks: Vec::new(),
+        install_hook: None,
+        install_hook_commit: None,
+        profiles: None,
+        profile_snapshot: None,
+        whole_snapshot: None,
+        auto_update: None,
+        lobe: None,
+        chosen_home: false,
+    }
+}
+
+fn paths_for(base: &std::path::Path) -> Paths {
+    Paths::new(base.to_path_buf(), base.join("claude"))
+}
+
+// Plugin.json with skill + agent is discovered; prefix from plugin name (MKT-1, MKT-3, MKT-5).
+// Agent uses NS-40 harness-name from frontmatter. No rules or tools.
+#[test]
+fn plugin_json_discovers_skill_and_agent_with_plugin_name_prefix() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{"name":"acme","version":"1.0","description":"Acme plugin"}"#,
+    );
+    write_file(
+        &clone.join("skills/foo/SKILL.md"),
+        "---\ndescription: foo skill\n---\n# foo\n",
+    );
+    // Agent with a distinct frontmatter name (NS-40 flattening)
+    write_file(
+        &clone.join("agents/bar.md"),
+        "---\nname: bar-agent\ndescription: bar agent\n---\n# bar\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    // Skill: bare name "foo", effective name "acme:foo"
+    let skill = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "foo")
+        .expect("skill 'foo' must be discovered from plugin");
+    assert_eq!(
+        skill.effective_name(),
+        "acme:foo",
+        "skill must carry plugin name as prefix (MKT-5)"
+    );
+    assert_eq!(skill.prefix.as_deref(), Some("acme"));
+
+    // Agent: bare catalog name "bar" (file stem), harness name from frontmatter
+    let agent = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Agent && i.name == "bar")
+        .expect("agent 'bar' must be discovered from plugin");
+    assert_eq!(
+        agent.agent_harness_name(),
+        Some("bar-agent".to_string()),
+        "agent harness name must come from frontmatter `name:` field (NS-40)"
+    );
+
+    // No rules or tools from a plugin (MKT-3)
+    assert!(
+        !items.iter().any(|i| i.kind == ItemKind::Rule),
+        "no rules must be emitted from a plugin (MKT-3)"
+    );
+    assert!(
+        !items.iter().any(|i| i.kind == ItemKind::Tool),
+        "no tools must be emitted from a plugin (MKT-3)"
+    );
+}
+
+// A plugin that ships rules/ and tools/ dirs at its root: those kinds have no
+// plugin equivalent and must NOT be emitted (MKT-3). The existing discovery
+// test asserts "no rules/tools" but its fixture has no such dirs, so it would
+// pass even if the scan wrongly emitted them. This test creates real rules/ and
+// tools/ trees to make the negative assertion load-bearing.
+#[test]
+fn plugin_rules_and_tools_dirs_present_are_not_emitted() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{"name":"acme"}"#,
+    );
+    // A supported skill so the scan produces at least one item.
+    write_file(
+        &clone.join("skills/foo/SKILL.md"),
+        "---\ndescription: foo\n---\n# foo\n",
+    );
+    // A rules/ dir with a well-formed rule that convention discovery WOULD emit.
+    write_file(
+        &clone.join("rules/housestyle.md"),
+        "---\ndescription: a rule\n---\n# housestyle\n",
+    );
+    // A tools/ dir with a tool that convention discovery WOULD emit.
+    write_file(&clone.join("tools/helper/helper"), "#!/bin/sh\n");
+    write_file(
+        &clone.join("tools/helper/TOOL.md"),
+        "---\ndescription: a tool\n---\n# helper\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    assert!(
+        items
+            .iter()
+            .any(|i| i.kind == ItemKind::Skill && i.name == "foo"),
+        "the plugin's skill must still be discovered"
+    );
+    assert!(
+        !items.iter().any(|i| i.kind == ItemKind::Rule),
+        "a rules/ dir at a plugin root must NOT be emitted (MKT-3): {:?}",
+        items
+            .iter()
+            .map(|i| (i.kind, i.name.as_str()))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        !items.iter().any(|i| i.kind == ItemKind::Tool),
+        "a tools/ dir at a plugin root must NOT be emitted (MKT-3): {:?}",
+        items
+            .iter()
+            .map(|i| (i.kind, i.name.as_str()))
+            .collect::<Vec<_>>()
+    );
+}
+
+// A plugin agent WITHOUT a frontmatter `name:` flattens to its file stem as
+// the harness name (NS-40). The existing discovery test only covers an agent
+// that DOES carry a frontmatter name, so the fallback branch on the plugin
+// path was untested.
+#[test]
+fn plugin_agent_without_frontmatter_name_flattens_to_file_stem() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{"name":"acme"}"#,
+    );
+    // Agent file `agents/nameless.md` with NO `name:` key in its frontmatter.
+    write_file(
+        &clone.join("agents/nameless.md"),
+        "---\ndescription: an agent with no name field\n---\n# nameless\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let agent = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Agent && i.name == "nameless")
+        .expect("plugin agent 'nameless' must be discovered");
+    assert_eq!(
+        agent.agent_harness_name(),
+        Some("nameless".to_string()),
+        "an agent with no frontmatter name must flatten to its file stem (NS-40)"
+    );
+}
+
+// Consumer alias overrides the plugin name as the effective prefix (MKT-5).
+#[test]
+fn consumer_alias_overrides_plugin_name_as_prefix() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{"name":"acme"}"#,
+    );
+    write_file(
+        &clone.join("skills/foo/SKILL.md"),
+        "---\ndescription: foo\n---\n# foo\n",
+    );
+
+    let paths = paths_for(base);
+    let mut source = make_plugin_source(&clone);
+    source.alias = Some("z".to_string());
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let skill = items.iter().find(|i| i.name == "foo").unwrap();
+    assert_eq!(
+        skill.effective_name(),
+        "z:foo",
+        "consumer alias must override plugin name as prefix (MKT-5)"
+    );
+}
+
+// Explicitly cleared alias (Some("")) yields no prefix, overriding plugin name (MKT-5).
+#[test]
+fn cleared_alias_yields_no_prefix_overriding_plugin_name() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{"name":"acme"}"#,
+    );
+    write_file(
+        &clone.join("skills/foo/SKILL.md"),
+        "---\ndescription: foo\n---\n# foo\n",
+    );
+
+    let paths = paths_for(base);
+    let mut source = make_plugin_source(&clone);
+    source.alias = Some(String::new()); // explicit empty = clear prefix
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let skill = items.iter().find(|i| i.name == "foo").unwrap();
+    assert_eq!(
+        skill.effective_name(),
+        "foo",
+        "an explicitly-cleared alias must suppress the plugin name prefix"
+    );
+    assert!(
+        skill.prefix.is_none(),
+        "prefix must be None when alias was cleared"
+    );
+}
+
+// A [source]-only mind.toml alongside plugin.json: its prefix participates,
+// and items still come from the plugin (not convention). (MKT-2)
+#[test]
+fn source_only_mind_toml_prefix_participates_with_plugin_json() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{"name":"acme"}"#,
+    );
+    write_file(
+        &clone.join("skills/foo/SKILL.md"),
+        "---\ndescription: foo\n---\n# foo\n",
+    );
+    write_file(
+        &clone.join("agents/bar.md"),
+        "---\ndescription: bar\n---\n# bar\n",
+    );
+    // [source]-only mind.toml: no [[items]] or [discover], just [source].prefix
+    write_file(&clone.join("mind.toml"), "[source]\nprefix = \"mp\"\n");
+    // Also place a conventional rule that would normally be found by convention scan
+    // but must NOT appear (plugin defines the items)
+    write_file(
+        &clone.join("rules/should-not-appear.md"),
+        "---\ndescription: nope\n---\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    // [source].prefix "mp" overrides plugin name "acme"
+    let skill = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "foo")
+        .expect("skill from plugin must be present");
+    assert_eq!(
+        skill.effective_name(),
+        "mp:foo",
+        "mind.toml [source].prefix must win over plugin name"
+    );
+
+    // Convention scan was skipped (rule not present)
+    assert!(
+        !items.iter().any(|i| i.name == "should-not-appear"),
+        "convention scan must be skipped when plugin.json is present"
+    );
+}
+
+// Authoritative mind.toml (with [[items]]) alongside plugin.json: plugin is suppressed (MKT-2).
+#[test]
+fn authoritative_mind_toml_suppresses_plugin_json() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // Plugin with a skill
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{"name":"acme"}"#,
+    );
+    write_file(
+        &clone.join("skills/plugin-skill/SKILL.md"),
+        "---\ndescription: from plugin\n---\n",
+    );
+    // Authoritative mind.toml declares a different item
+    write_file(
+        &clone.join("rules/my-rule.md"),
+        "---\ndescription: my rule\n---\n",
+    );
+    write_file(
+        &clone.join("mind.toml"),
+        concat!(
+            "[[items]]\n",
+            "kind = \"rule\"\n",
+            "name = \"my-rule\"\n",
+            "path = \"rules/my-rule.md\"\n",
+        ),
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    // Only the mind.toml-declared item; plugin skill must NOT appear
+    assert_eq!(
+        items.len(),
+        1,
+        "authoritative mind.toml must suppress plugin.json (MKT-2); got: {:?}",
+        items
+            .iter()
+            .map(|i| (i.kind, i.name.as_str()))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(items[0].name, "my-rule");
+    assert!(
+        items.iter().all(|i| i.kind != ItemKind::Skill),
+        "plugin skill must not appear when authoritative mind.toml is present"
+    );
+}
+
+// Malformed plugin.json is propagated as a MindToml scan error (MKT-9).
+#[test]
+fn malformed_plugin_json_is_scan_error() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{not valid json"#,
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    let err = scan_source(&paths, &source, &mut items).unwrap_err();
+    assert!(
+        matches!(err, MindError::Manifest { .. }),
+        "malformed plugin.json must propagate as a Manifest error (MKT-9): {err:?}"
+    );
+}
+
+// plugin_skipped_components counts the dirs with no mind equivalent (MKT-4),
+// and no longer counts a mapped commands/<name>.md, which now installs as
+// the command kind.
+#[test]
+fn plugin_skipped_components_counts_unsupported_dirs() {
+    // spec: MKT-4 MKT-18
+    let tmp = TmpDir::new();
+    let plugin_root = tmp.path().join("my-plugin");
+
+    write_file(
+        &plugin_root.join("commands/review.md"),
+        "---\ndescription: review\n---\n",
+    );
+    std::fs::create_dir_all(plugin_root.join("hooks")).unwrap();
+    std::fs::write(plugin_root.join(".mcp.json"), "{}").unwrap();
+
+    let skipped = plugin_skipped_components(&plugin_root);
+    assert!(skipped.hooks > 0, "hooks/ dir must be counted as skipped");
+    assert!(
+        skipped.mcp_servers > 0,
+        ".mcp.json must be counted as skipped"
+    );
+    assert_eq!(
+        skipped.total(),
+        2,
+        "a mapped commands/<name>.md must NOT be counted as skipped: {skipped:?}"
+    );
+    assert!(
+        !skipped.summary().unwrap().contains("command"),
+        "the skipped summary must not name commands: {skipped:?}"
+    );
+}
+
+// The other half of MKT-4 for commands: what the flat `.md` scan does not
+// map is still a drop, so it must be counted.
+#[test]
+fn plugin_skipped_components_counts_nested_and_non_md_commands() {
+    // spec: MKT-4 MKT-18
+    let tmp = TmpDir::new();
+    let plugin_root = tmp.path().join("my-plugin");
+
+    // Mapped: installed as command:review, never reported as skipped.
+    write_file(
+        &plugin_root.join("commands/review.md"),
+        "---\ndescription: review\n---\n",
+    );
+    // Unmapped: a nested group directory (a layout the harness allows,
+    // CMD-2) and a non-markdown file.
+    write_file(
+        &plugin_root.join("commands/frontend/component.md"),
+        "---\ndescription: component\n---\n",
+    );
+    write_file(&plugin_root.join("commands/do.sh"), "#!/bin/sh\n");
+    // Not a component anyone meant to publish, so not a reported drop.
+    write_file(&plugin_root.join("commands/.gitkeep"), "");
+
+    let skipped = plugin_skipped_components(&plugin_root);
+    assert_eq!(
+        skipped.commands, 2,
+        "the nested dir and the .sh must both count; the .md and the \
+             dotfile must not: {skipped:?}"
+    );
+    assert_eq!(
+        skipped.total(),
+        2,
+        "nothing else is present to count: {skipped:?}"
+    );
+    let summary = skipped.summary().expect("a drop must be reported");
+    assert!(
+        summary.contains("2 unmapped commands/ entries"),
+        "the summary must name what was left behind: {summary}"
+    );
+}
+
+// `workflows/` is counted by the same rule as `commands/`: a mapped flat
+// `.js` installs and is never named, what the scan leaves is a reported
+// drop.
+#[test]
+fn plugin_skipped_components_counts_nested_and_non_js_workflows() {
+    // spec: MKT-4 WF-40
+    let tmp = TmpDir::new();
+    let plugin_root = tmp.path().join("my-plugin");
+
+    // Mapped: installed as workflow:deploy, never reported as skipped.
+    write_file(
+        &plugin_root.join("workflows/deploy.js"),
+        "export const meta = { name: 'deploy', description: 'd' }\n",
+    );
+    // Unmapped: a nested directory and a file the `.js`-exact scan skips
+    // (WF-3), which the harness would not load either.
+    write_file(&plugin_root.join("workflows/nested/deep.js"), "");
+    write_file(&plugin_root.join("workflows/deploy.ts"), "");
+    write_file(&plugin_root.join("workflows/.gitkeep"), "");
+
+    let skipped = plugin_skipped_components(&plugin_root);
+    assert_eq!(
+        skipped.workflows, 2,
+        "the nested dir and the .ts must both count; the .js and the \
+             dotfile must not: {skipped:?}"
+    );
+    assert_eq!(skipped.total(), 2, "nothing else is present: {skipped:?}");
+    let summary = skipped.summary().expect("a drop must be reported");
+    assert!(
+        summary.contains("2 unmapped workflows/ entries"),
+        "the summary must name what was left behind: {summary}"
+    );
+}
+
+// A symlinked `workflows/<name>.js` is NOT mapped (DSC-108), so it has to be
+// counted as an unmapped entry. Otherwise the one message whose job is to
+// say what was dropped calls it installed, and the entry vanishes in
+// silence -- the failure mode MKT-4 exists to prevent.
+#[cfg(unix)]
+#[test]
+fn plugin_skipped_components_counts_a_symlinked_workflow_as_unmapped() {
+    // spec: MKT-4 DSC-108
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let plugin_root = base.join("my-plugin");
+
+    // A real `.js` OUTSIDE the plugin, linked to from inside it: following
+    // the link would call this mapped while the scan drops it.
+    write_file(
+        &base.join("outside/private.js"),
+        "export const meta = { name: 'private', description: 'd' }\n",
+    );
+    std::fs::create_dir_all(plugin_root.join("workflows")).unwrap();
+    std::os::unix::fs::symlink(
+        base.join("outside/private.js"),
+        plugin_root.join("workflows/leak.js"),
+    )
+    .unwrap();
+
+    let skipped = plugin_skipped_components(&plugin_root);
+    assert_eq!(
+        skipped.workflows, 1,
+        "a symlinked workflow entry is not installed, so it must be reported \
+             as an unmapped entry rather than counted as mapped: {skipped:?}"
+    );
+
+    // And the two halves agree: the scan does not offer it either.
+    let source = make_plugin_source(&plugin_root);
+    let mut items = Vec::new();
+    scan_plugin_components(&plugin_root, &source, &None, &mut items).unwrap();
+    assert!(
+        items.is_empty(),
+        "the symlinked entry must not be discovered: {items:?}"
+    );
+}
+
+// A plugin whose whole `workflows/` folder is a symlink is never scanned
+// (the container is refused), so the report counts the folder as ONE
+// unmapped entry rather than listing the outside directory it points at.
+#[cfg(unix)]
+#[test]
+fn plugin_skipped_components_counts_a_symlinked_workflows_dir_once() {
+    // spec: MKT-4 DSC-108
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let plugin_root = base.join("my-plugin");
+    write_file(
+        &base.join("outside/a.js"),
+        "export const meta = { name: 'a', description: 'd' }\n",
+    );
+    write_file(
+        &base.join("outside/b.js"),
+        "export const meta = { name: 'b', description: 'd' }\n",
+    );
+    std::fs::create_dir_all(&plugin_root).unwrap();
+    std::os::unix::fs::symlink(base.join("outside"), plugin_root.join("workflows")).unwrap();
+
+    let skipped = plugin_skipped_components(&plugin_root);
+    assert_eq!(
+        skipped.workflows, 1,
+        "a symlinked workflows/ folder is one unmapped entry, not a listing of \
+             the directory it points at: {skipped:?}"
+    );
+
+    let source = make_plugin_source(&plugin_root);
+    let mut items = Vec::new();
+    scan_plugin_components(&plugin_root, &source, &None, &mut items).unwrap();
+    assert!(
+        !items.iter().any(|i| i.kind == ItemKind::Workflow),
+        "no workflow may be discovered through a symlinked folder: {items:?}"
+    );
+}
+
+// The plugin layout is not a second answer to "is a symlink an item": a
+// plugin's `skills/<name>/SKILL.md` and `agents/<name>.md` are classified
+// exactly as the convention scan's are.
+#[cfg(unix)]
+#[test]
+fn plugin_component_scan_classifies_symlinks_no_follow() {
+    // spec: DSC-108 MKT-3
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let plugin_root = base.join("my-plugin");
+
+    // Real components outside the plugin, reachable only by link.
+    write_file(
+        &base.join("outside/realskill/SKILL.md"),
+        "---\ndescription: outside skill\n---\n",
+    );
+    write_file(
+        &base.join("outside/agent.md"),
+        "---\ndescription: outside agent\n---\n",
+    );
+    write_file(
+        &base.join("outside/anchor.md"),
+        "---\ndescription: outside anchor\n---\n",
+    );
+    // A linked skill DIRECTORY, a real skill dir with a linked ANCHOR, and a
+    // linked agent file.
+    std::fs::create_dir_all(plugin_root.join("skills/anchored")).unwrap();
+    std::fs::create_dir_all(plugin_root.join("agents")).unwrap();
+    std::os::unix::fs::symlink(
+        base.join("outside/realskill"),
+        plugin_root.join("skills/linked-dir"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        base.join("outside/anchor.md"),
+        plugin_root.join("skills/anchored/SKILL.md"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        base.join("outside/agent.md"),
+        plugin_root.join("agents/linked.md"),
+    )
+    .unwrap();
+    // One genuine component, so an empty result cannot pass by accident.
+    write_file(
+        &plugin_root.join("skills/real/SKILL.md"),
+        "---\ndescription: the plugin's own skill\n---\n",
+    );
+
+    let source = make_plugin_source(&plugin_root);
+    let mut items = Vec::new();
+    scan_plugin_components(&plugin_root, &source, &None, &mut items).unwrap();
+    let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["real"],
+        "only the plugin's own non-symlinked component may be discovered: {items:?}"
+    );
+    assert!(
+        !items
+            .iter()
+            .any(|i| i.description.as_deref().unwrap_or("").contains("outside")),
+        "no linked-to file's description may reach the catalog: {items:?}"
+    );
+}
+
+// The marketplace in-repo route reaches the same shapes through a third
+// scan function, including the `skills` array that names leaf dirs
+// directly rather than reading a directory.
+#[cfg(unix)]
+#[test]
+fn marketplace_in_repo_scan_classifies_symlinks_no_follow() {
+    // spec: DSC-108 MKT-14
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+    write_file(
+        &base.join("outside/realskill/SKILL.md"),
+        "---\ndescription: outside skill\n---\n",
+    );
+    std::fs::create_dir_all(clone.join("plug/skills")).unwrap();
+    // A linked leaf skill dir named by the entry's `skills` array...
+    std::os::unix::fs::symlink(
+        base.join("outside/realskill"),
+        clone.join("plug/skills/listed"),
+    )
+    .unwrap();
+    // ...and the same shape found by the conventional branch of the scan.
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Market",
+                "plugins": [
+                    {"name": "listedplug", "source": "./plug", "skills": ["./skills/listed"]},
+                    {"name": "scannedplug", "source": "./plug"}
+                ]
+            }"#,
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).expect("the scan must not fail");
+    assert!(
+        items.is_empty(),
+        "neither marketplace branch may discover a symlinked skill dir: {items:?}"
+    );
+}
+
+#[test]
+fn plugin_with_no_commands_dir_reports_nothing_skipped() {
+    // spec: MKT-4
+    // The count is dir-based; an absent commands/ is not an error and not a
+    // drop (DSC-13).
+    let tmp = TmpDir::new();
+    let plugin_root = tmp.path().join("my-plugin");
+    write_file(
+        &plugin_root.join("skills/greet/SKILL.md"),
+        "---\ndescription: greet\n---\n",
+    );
+    let skipped = plugin_skipped_components(&plugin_root);
+    assert_eq!(skipped.commands, 0, "no commands/ dir -> nothing unmapped");
+    assert!(
+        skipped.summary().is_none(),
+        "a plugin with only supported components reports nothing: {skipped:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Marketplace in-repo scan tests (MKT-14)
+// ---------------------------------------------------------------------------
+
+// Two in-repo entries with explicit `skills` arrays each discover only their
+// listed skill dirs, namespaced under their respective entry names.
+#[test]
+fn marketplace_in_repo_with_skills_array_scans_explicit_skill_dirs() {
+    // spec: MKT-14
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // marketplace.json: two entries both pointing at "./" (the repo root),
+    // each with an explicit skills array.
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Acme Market",
+                "plugins": [
+                    {"name": "p1", "source": "./", "skills": ["./skills/foo"]},
+                    {"name": "p2", "source": "./", "skills": ["./skills/bar"]}
+                ]
+            }"#,
+    );
+    // Skill dirs at the repo root (plugin_root = clone_root for "./").
+    write_file(
+        &clone.join("skills/foo/SKILL.md"),
+        "---\ndescription: foo skill\n---\n# foo\n",
+    );
+    write_file(
+        &clone.join("skills/bar/SKILL.md"),
+        "---\ndescription: bar skill\n---\n# bar\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    // foo should appear under p1's prefix.
+    let foo = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "foo")
+        .expect("skill 'foo' must be discovered from marketplace entry p1");
+    assert_eq!(
+        foo.effective_name(),
+        "p1:foo",
+        "foo must carry entry name 'p1' as prefix (MKT-14)"
+    );
+
+    // bar should appear under p2's prefix.
+    let bar = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "bar")
+        .expect("skill 'bar' must be discovered from marketplace entry p2");
+    assert_eq!(
+        bar.effective_name(),
+        "p2:bar",
+        "bar must carry entry name 'p2' as prefix (MKT-14)"
+    );
+}
+
+// An in-repo entry with no `skills` array falls back to conventional skills/
+// directory scanning within the plugin root.
+#[test]
+fn marketplace_in_repo_without_skills_array_falls_back_to_convention_scan() {
+    // spec: MKT-14
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // One entry with source "./" and no skills field.
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Acme Market",
+                "plugins": [
+                    {"name": "p1", "source": "./"}
+                ]
+            }"#,
+    );
+    // Skill baz should be discovered via conventional skills/ scan.
+    write_file(
+        &clone.join("skills/baz/SKILL.md"),
+        "---\ndescription: baz skill\n---\n# baz\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let baz = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "baz")
+        .expect("skill 'baz' must be discovered via conventional scan when skills array is absent");
+    assert_eq!(
+        baz.effective_name(),
+        "p1:baz",
+        "baz must carry entry name 'p1' as prefix (MKT-14)"
+    );
+}
+
+// An explicit `skills` array limits scanning to only the listed dirs; skills
+// present in skills/ but not in the array must NOT be discovered (no double-count).
+#[test]
+fn marketplace_in_repo_skills_array_does_not_double_count() {
+    // spec: MKT-14
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // Entry lists only ./skills/foo; skills/qux also exists but must be excluded.
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Acme Market",
+                "plugins": [
+                    {"name": "p1", "source": "./", "skills": ["./skills/foo"]}
+                ]
+            }"#,
+    );
+    write_file(
+        &clone.join("skills/foo/SKILL.md"),
+        "---\ndescription: foo skill\n---\n# foo\n",
+    );
+    // qux is in skills/ but NOT in the skills array.
+    write_file(
+        &clone.join("skills/qux/SKILL.md"),
+        "---\ndescription: qux skill\n---\n# qux\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    // foo is discovered.
+    assert!(
+        items
+            .iter()
+            .any(|i| i.kind == ItemKind::Skill && i.name == "foo"),
+        "skill 'foo' must be discovered (it is in the skills array)"
+    );
+    // qux is NOT discovered (not in the skills array; conventional scan bypassed).
+    assert!(
+        !items
+            .iter()
+            .any(|i| i.kind == ItemKind::Skill && i.name == "qux"),
+        "skill 'qux' must NOT be discovered when it is absent from the skills array (MKT-14)"
+    );
+}
+
+// Plugin whose name is a reserved kind word (e.g. "skill") falls back to no
+// prefix rather than erroring -- resilience over strict enforcement (NS-25, MKT-5).
+#[test]
+fn plugin_with_reserved_kind_name_falls_back_to_no_prefix() {
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // Plugin named "skill" -- a reserved kind word per NS-25
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        r#"{"name":"skill"}"#,
+    );
+    write_file(
+        &clone.join("skills/foo/SKILL.md"),
+        "---\ndescription: foo\n---\n# foo\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    // Must NOT error; reserved kind word is silently skipped as prefix
+    scan_source(&paths, &source, &mut items)
+        .expect("a plugin named with a reserved kind word must not fail scan");
+
+    let skill = items.iter().find(|i| i.name == "foo").unwrap();
+    assert_eq!(
+        skill.effective_name(),
+        "foo",
+        "reserved kind word as plugin name must fall through to no prefix"
+    );
+    assert!(
+        skill.prefix.is_none(),
+        "prefix must be None when plugin name is a reserved kind word"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// H4: Path-traversal guard in scan_marketplace_in_repo_plugins (MKT-14, MKT-9)
+// ---------------------------------------------------------------------------
+
+// A marketplace entry whose `source` path is a symlink that points outside the
+// clone root must be skipped silently -- no items, no error.
+#[test]
+fn marketplace_symlink_outside_clone_is_skipped() {
+    // spec: MKT-14
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // An "outside" directory with a skill that should NOT be discovered.
+    let outside = base.join("outside-clone");
+    write_file(
+        &outside.join("skills/secret/SKILL.md"),
+        "---\ndescription: secret\n---\n",
+    );
+
+    // Create the clone root and a symlink `clone/external` -> `../outside-clone`.
+    std::fs::create_dir_all(clone.join(".claude-plugin")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, clone.join("external")).unwrap();
+    // On non-Unix platforms, skip this test by writing no marketplace.json so
+    // the scan yields zero items but doesn't fail.
+    #[cfg(not(unix))]
+    {
+        return;
+    }
+
+    // marketplace.json declares an in-repo entry pointing at the symlink.
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Acme Market",
+                "plugins": [
+                    {"name": "escape", "source": "external"}
+                ]
+            }"#,
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    // Must not error; must not discover the skill outside the clone.
+    scan_source(&paths, &source, &mut items)
+        .expect("path-traversal via symlink must be skipped, not errored");
+    assert!(
+        !items.iter().any(|i| i.name == "secret"),
+        "skill behind a symlink escaping the clone must NOT be discovered (MKT-14, MKT-9)"
+    );
+}
+
+// A `skills` entry is held to the same containment as the plugin root.
+// `..` and absolute paths are refused by the manifest parser; one that
+// reaches through a symlinked parent outside the clone is skipped here.
+#[test]
+fn marketplace_skills_entry_outside_clone_is_skipped() {
+    // spec: MKT-14
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+    let outside = base.join("outside-clone");
+    write_file(
+        &outside.join("skills/secret/SKILL.md"),
+        "---\ndescription: secret\n---\n",
+    );
+    write_file(
+        &clone.join("skills/ok/SKILL.md"),
+        "---\ndescription: ok\n---\n",
+    );
+    std::fs::create_dir_all(clone.join("linked")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.join("skills"), clone.join("linked/skills")).unwrap();
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Acme Market",
+                "plugins": [
+                    {"name": "p", "source": "./", "skills": [
+                        "./skills/ok",
+                        "./linked/skills/secret"
+                    ]}
+                ]
+            }"#,
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+    assert!(
+        items.iter().any(|i| i.name == "ok"),
+        "the in-clone skill is still offered"
+    );
+    assert!(
+        !items.iter().any(|i| i.name == "secret"),
+        "a skill path escaping the clone must not be offered: {:?}",
+        items.iter().map(|i| &i.path).collect::<Vec<_>>()
+    );
+}
+
+// ---------------------------------------------------------------------------
+// H5 / M13: per-plugin namespacing when has_explicit_prefix=true (MKT-13)
+// ---------------------------------------------------------------------------
+
+// No explicit consumer override: entry name is used as the default prefix (MKT-8).
+// Verifies the pre-existing baseline still passes after the H5 refactor.
+#[test]
+fn marketplace_no_override_uses_entry_name_as_prefix() {
+    // spec: MKT-14 MKT-13
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Market",
+                "plugins": [
+                    {"name": "myplugin", "source": "./", "skills": ["./skills/alpha"]}
+                ]
+            }"#,
+    );
+    write_file(
+        &clone.join("skills/alpha/SKILL.md"),
+        "---\ndescription: alpha\n---\n",
+    );
+
+    // No alias set -> no explicit override.
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let skill = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "alpha")
+        .expect("skill 'alpha' must be discovered");
+    assert_eq!(
+        skill.effective_name(),
+        "myplugin:alpha",
+        "entry name must be the default prefix when no consumer override is set (MKT-8)"
+    );
+}
+
+// Explicit outer prefix set (Some("outer")): items are named outer:entry:skill.
+#[test]
+fn marketplace_outer_prefix_combines_with_entry_name() {
+    // spec: MKT-14 MKT-13
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Market",
+                "plugins": [
+                    {"name": "myplugin", "source": "./", "skills": ["./skills/beta"]}
+                ]
+            }"#,
+    );
+    write_file(
+        &clone.join("skills/beta/SKILL.md"),
+        "---\ndescription: beta\n---\n",
+    );
+
+    // Set alias "outer" -> has_explicit_prefix=true, outer_prefix=Some("outer").
+    let paths = paths_for(base);
+    let mut source = make_plugin_source(&clone);
+    source.alias = Some("outer".to_string());
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let skill = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "beta")
+        .expect("skill 'beta' must be discovered");
+    assert_eq!(
+        skill.effective_name(),
+        "outer:myplugin:beta",
+        "outer prefix and entry name must combine (MKT-13): outer:entry:item"
+    );
+}
+
+// Explicit empty prefix (namespace=""): outer prefix cleared but per-plugin
+// entry-name prefix remains intact (MKT-13).
+#[test]
+fn marketplace_cleared_outer_prefix_keeps_entry_name_prefix() {
+    // spec: MKT-14 MKT-13
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Market",
+                "plugins": [
+                    {"name": "myplugin", "source": "./", "skills": ["./skills/gamma"]}
+                ]
+            }"#,
+    );
+    write_file(
+        &clone.join("skills/gamma/SKILL.md"),
+        "---\ndescription: gamma\n---\n",
+    );
+
+    // alias = Some("") -> has_explicit_prefix=true, outer_prefix=None (cleared).
+    let paths = paths_for(base);
+    let mut source = make_plugin_source(&clone);
+    source.alias = Some(String::new());
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let skill = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "gamma")
+        .expect("skill 'gamma' must be discovered");
+    assert_eq!(
+        skill.effective_name(),
+        "myplugin:gamma",
+        "cleared outer prefix must leave per-plugin entry-name prefix intact (MKT-13)"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// M5a: ANSI stripping of entry.name before use as prefix (MKT-14)
+// ---------------------------------------------------------------------------
+
+// An entry whose name contains ANSI escape sequences must produce a clean prefix.
+#[test]
+fn marketplace_entry_name_with_ansi_produces_clean_prefix() {
+    // spec: MKT-14
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // Entry name with embedded ANSI bold sequence: "\x1b[1mplugin\x1b[0m"
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        "{\"name\":\"Market\",\"plugins\":[{\"name\":\"\\u001b[1mplugin\\u001b[0m\",\"source\":\"./\",\"skills\":[\"./skills/delta\"]}]}",
+    );
+    write_file(
+        &clone.join("skills/delta/SKILL.md"),
+        "---\ndescription: delta\n---\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let skill = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "delta")
+        .expect("skill 'delta' must be discovered");
+    // The effective prefix must be "plugin" with ANSI stripped, not the raw ANSI string.
+    assert_eq!(
+        skill.effective_name(),
+        "plugin:delta",
+        "ANSI sequences in entry.name must be stripped before use as prefix (MKT-14)"
+    );
+    // The raw ANSI sequence must NOT appear in the prefix.
+    assert!(
+        !skill.prefix.as_deref().unwrap_or("").contains('\x1b'),
+        "prefix must not contain raw ANSI escape (\\x1b) after stripping"
+    );
+    // Positive check: prefix is the clean "plugin".
+    assert_eq!(
+        skill.prefix.as_deref(),
+        Some("plugin"),
+        "prefix must be 'plugin' after stripping ANSI escapes"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// M12: Agent scanning in scan_marketplace_in_repo_plugins (MKT-14)
+// ---------------------------------------------------------------------------
+
+// A marketplace in-repo entry with no `skills` array and an agent markdown file
+// must discover the agent as ItemKind::Agent.
+#[test]
+fn marketplace_in_repo_entry_discovers_agents() {
+    // spec: MKT-14
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // Entry points at "./" with no skills array; place an agent file.
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Acme Market",
+                "plugins": [
+                    {"name": "acme", "source": "./"}
+                ]
+            }"#,
+    );
+    write_file(
+        &clone.join("agents/myagent.md"),
+        "---\ndescription: my agent\n---\n# myagent\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let agent = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Agent && i.name == "myagent")
+        .expect("agent 'myagent' must be discovered from marketplace in-repo entry");
+    assert_eq!(
+        agent.effective_name(),
+        "acme:myagent",
+        "agent must be namespaced under its marketplace entry name (MKT-14)"
+    );
+}
+
+#[test]
+fn mkt15_mind_toml_roots_suppress_plugin_manifest_own_items() {
+    // spec: MKT-15
+    // A repo ships a `.claude-plugin/plugin.json` AND a mind.toml declaring a
+    // `[source].roots` scan layout. The roots layout is an own-item directive:
+    // it suppresses the plugin manifest's own-item layer, so convention
+    // discovery under the root supplies the repo's items and the plugin's
+    // components are NOT scanned.
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    // The plugin manifest would (absent MKT-15) contribute skills/greet.
+    write_file(
+        &clone.join(".claude-plugin/plugin.json"),
+        "{\n  \"name\": \"acme-tools\",\n  \"version\": \"1.0.0\"\n}\n",
+    );
+    write_file(
+        &clone.join("skills/greet/SKILL.md"),
+        "---\nname: greet\ndescription: plugin greet\n---\n# greet\n",
+    );
+    // The mind.toml relocates convention to pkg/, where the repo's own skill lives.
+    write_file(&clone.join("mind.toml"), "[source]\nroots = [\"pkg\"]\n");
+    write_file(
+        &clone.join("pkg/skills/own/SKILL.md"),
+        "---\nname: own\ndescription: convention own skill\n---\n# own\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+    assert!(
+        names.contains(&"own"),
+        "convention skill under the declared root must be discovered: {names:?}"
+    );
+    assert!(
+        !names.contains(&"greet"),
+        "the plugin manifest's own items must be suppressed by the roots layout (MKT-15): {names:?}"
+    );
+}
+
+#[test]
+fn mkt15_mind_toml_flat_skills_suppress_marketplace_own_items() {
+    // spec: MKT-15
+    // A repo ships a `.claude-plugin/marketplace.json` (in-repo plugin) AND a
+    // mind.toml declaring `[source].flat-skills`. The flat layout is an
+    // own-item directive: it suppresses the marketplace's in-repo plugin scan,
+    // and flat convention discovery supplies the repo's own skills instead.
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Acme Market",
+                "plugins": [
+                    {"name": "acme", "source": "./plugins/alpha"}
+                ]
+            }"#,
+    );
+    // The in-repo plugin the marketplace would contribute (suppressed).
+    write_file(
+        &clone.join("plugins/alpha/skills/mkt/SKILL.md"),
+        "---\nname: mkt\ndescription: marketplace skill\n---\n# mkt\n",
+    );
+    // Flat convention layout: a bare skill dir at the repo root.
+    write_file(&clone.join("mind.toml"), "[source]\nflat-skills = true\n");
+    write_file(
+        &clone.join("own/SKILL.md"),
+        "---\nname: own\ndescription: flat own skill\n---\n# own\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+    assert!(
+        names.contains(&"own"),
+        "flat convention skill at the repo root must be discovered: {names:?}"
+    );
+    assert!(
+        !names.contains(&"mkt"),
+        "the marketplace's in-repo plugin items must be suppressed by the flat layout (MKT-15): {names:?}"
+    );
+}
+
+#[test]
+fn mkt16_bare_discover_sources_does_not_suppress_marketplace_own_items() {
+    // spec: MKT-16
+    // A repo ships a `.claude-plugin/marketplace.json` (in-repo plugin) AND a
+    // mind.toml whose only discovery content is `[discover].sources` (a curator
+    // directive over OTHER repos, not an own-item directive). The marketplace
+    // still defines the immediate source: its in-repo plugin items ARE
+    // discovered. (The nested curator sources are melded at meld time in
+    // commands/; this scan-level test asserts the compose, i.e. no
+    // suppression of the manifest's own items.)
+    let tmp = TmpDir::new();
+    let base = tmp.path();
+    let clone = base.join("sources/local/test/plugin-repo");
+
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{
+                "name": "Acme Market",
+                "plugins": [
+                    {"name": "acme", "source": "./plugins/alpha"}
+                ]
+            }"#,
+    );
+    write_file(
+        &clone.join("plugins/alpha/skills/mkt/SKILL.md"),
+        "---\nname: mkt\ndescription: marketplace skill\n---\n# mkt\n",
+    );
+    // A bare [discover].sources list: curator only, not an own-item directive.
+    write_file(
+        &clone.join("mind.toml"),
+        "[source]\ndescription = \"marketplace + curator\"\n\n[discover]\nsources = [{ source = \"owner/repo\" }]\n",
+    );
+
+    let paths = paths_for(base);
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    scan_source(&paths, &source, &mut items).unwrap();
+
+    let mkt = items
+        .iter()
+        .find(|i| i.kind == ItemKind::Skill && i.name == "mkt")
+        .expect("the marketplace's in-repo plugin skill must still be discovered (MKT-16)");
+    assert_eq!(
+        mkt.effective_name(),
+        "acme:mkt",
+        "the in-repo plugin skill keeps its marketplace-entry namespace (MKT-8)"
+    );
+}

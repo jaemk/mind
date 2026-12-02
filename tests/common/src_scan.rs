@@ -25,6 +25,11 @@ use std::path::{Path, PathBuf};
 /// ever added, this function must be hardened further rather than trusted
 /// blindly.
 ///
+/// A file-backed test module (`#[cfg(test)] mod tests;` in the parent, the
+/// body in its own file) opens with an inner `#![cfg(test)]` before any code,
+/// after only `//` comments and blank lines; the whole file is then the test
+/// region and this returns `Some(0)`.
+///
 /// If a real test module is ever hidden behind a form this function does not
 /// recognize, this returns `None` for that file and its citations stop
 /// counting. That is loud ONLY when every ID cited from that module has no
@@ -32,6 +37,18 @@ use std::path::{Path, PathBuf};
 /// missed module is usually a silent narrowing, not a build failure.
 pub fn find_test_module(text: &str) -> Option<usize> {
     const ATTR: &str = "#[cfg(test)]";
+    const INNER: &str = "#![cfg(test)]";
+
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        if line == INNER {
+            return Some(0);
+        }
+        break;
+    }
 
     fn line_start(text: &str, at: usize) -> usize {
         text[..at].rfind('\n').map(|i| i + 1).unwrap_or(0)

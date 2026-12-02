@@ -36,7 +36,7 @@ const ALLOWLIST: &[&str] = &[
     "LIFE-3", "LIFE-6", "LIFE-21",
     // Namespacing: install-time application is definitional, exercised by the
     // expansion tests. (NS-10, the token's written form, is now cited directly
-    // by the `sibling_reference_tokens` tests in namespace.rs, which assert the
+    // by the `sibling_reference_tokens` tests in namespace/, which assert the
     // scanner recognizes exactly the literal `{{ns:` spelling `expand` does.)
     "NS-3",
     // A curated super-source adopting an un-onboarded nested source (DSC-59/60/61)
@@ -63,7 +63,7 @@ const ALLOWLIST: &[&str] = &[
     //   unmanaged lobe items (see spec/unmanaged.md): the scan + recall + probe
     //   listing + forget (UNM-1..5) are implemented and cited from src/unmanaged.rs
     //   and tests/cli/; the interactive TUI group node (UNM-6) is implemented
-    //   and cited from src/tui/tree.rs and src/tui/app.rs. Bulk-forget of unmanaged
+    //   and cited from src/tui/tree.rs and src/tui/app/tests.rs. Bulk-forget of unmanaged
     //   items via `forget --unmanaged [glob]` (UNM-7/UNM-8) is now implemented and
     //   cited from src/unmanaged.rs and tests/cli/; removed from the allowlist.
     //   absorb (see spec/absorb.md): claim an unmanaged lobe item into a
@@ -78,11 +78,11 @@ const ALLOWLIST: &[&str] = &[
     //   allowlisted.
     //   explicit item dependencies (see spec/dependencies.md): an optional
     //   `requires:` frontmatter key unioned with the `{{ns:}}`-derived edges
-    //   (DEP-4/5/6) are now implemented and cited from src/discovery/catalog.rs, src/deps.rs,
+    //   (DEP-4/5/6) are now implemented and cited from src/discovery/catalog/, src/deps.rs,
     //   src/install.rs, src/review/, and tests/cli/. Dependency-graph operations
     //   across the verbs (DEP-60/61/62) are now implemented and cited from
     //   tests/cli/; no longer allowlisted. TUI dependency navigation (TUI-50/51)
-    //   is now implemented and cited from src/tui/tree.rs and src/tui/app.rs;
+    //   is now implemented and cited from src/tui/tree.rs and src/tui/app/tests.rs;
     //   no longer allowlisted.
     //   super-source install gating + discovery (DSC-54..57, see spec/discovery.md)
     //   is implemented and cited from tests/cli/: the default gating (DSC-54),
@@ -91,10 +91,10 @@ const ALLOWLIST: &[&str] = &[
     //   version pinning: now implemented; IDs removed from allowlist and cited in tests.
     //   review verb: now implemented; IDs removed from allowlist and cited in tests.
     //   meld no-arg defaults to `.` (CLI-25, cited in tests/cli/) and the
-    //   maintainer `init-source` scaffolder (INIT-1..6; src/namespace.rs +
+    //   maintainer `init-source` scaffolder (INIT-1..6; src/namespace/ +
     //   tests/cli/) are now implemented and cited; no IDs remain allowlisted.
     //   Claude plugin marketplaces (spec/marketplace.md, MKT-1..16): now
-    //   implemented and cited from tests/cli/ and unit tests in src/discovery/catalog.rs
+    //   implemented and cited from tests/cli/ and unit tests in src/discovery/catalog/
     //   and src/discovery/mindfile.rs; no MKT IDs remain allowlisted. This includes the
     //   marketplace + curator compose (MKT-15/16): a co-present mind.toml's
     //   own-item directives (roots/flat-skills/[[items]]/[discover] globs) suppress
@@ -159,7 +159,7 @@ const ALLOWLIST: &[&str] = &[
     //   within-source dependency resolution (a partial `learn` pulls in the
     //   siblings its items reference; see spec/dependencies.md) is fully cited:
     //   the resolution core (DEP-1..23, DEP-31 interaction) from tests in
-    //   src/deps.rs and src/namespace.rs, the `learn` wiring (DEP-30/31/32) and
+    //   src/deps.rs and src/namespace/, the `learn` wiring (DEP-30/31/32) and
     //   the explicit non-goal (DEP-50) from tests/cli/, and the interactive TUI
     //   confirm-and-install of the closure (DEP-40/41) from tests in src/tui/*.rs.
     //   No DEP IDs remain allowlisted.
@@ -175,8 +175,8 @@ const ALLOWLIST: &[&str] = &[
     // current behavior and so no citing test.
     "TUI-3",
     // Resource and helper tooling (spec/tooling.md) is cited: the `tool` kind and
-    // discovery (TOOL-1/2/5/7) from src/discovery/catalog.rs, the path-token expander
-    // (TOOL-10/11/12/14) from src/namespace.rs, and the end-to-end install
+    // discovery (TOOL-1/2/5/7) from src/discovery/catalog/, the path-token expander
+    // (TOOL-10/11/12/14) from src/namespace/, and the end-to-end install
     // behavior (TOOL-3/4/6/13/15) from tests/cli/. Item build hooks: the
     // declaration (HOOK-70), the non-TTY skip (HOOK-72), the run-in-staging +
     // rollback (HOOK-71), the re-run on reinstall/upgrade (HOOK-73), and the
@@ -210,7 +210,7 @@ const ALLOWLIST: &[&str] = &[
     //   `as` stays as a backwards-compatible alias (DSC-78): implemented and cited.
     // Namespace ergonomics: CLI-159 (--namespace flag), NS-30, and CLI-161
     // (namespace mutability lock) are now implemented and cited from tests/cli/.
-    // TUI-53 (TUI namespace edit) is now implemented and cited from src/tui/app.rs.
+    // TUI-53 (TUI namespace edit) is now implemented and cited from src/tui/app/tests.rs.
     // Polished output: CLI-150 (global flags) is cited from unit tests in
     // src/main.rs; the capability gate (CLI-151), glyph/color semantics and the
     // ASCII fallback (CLI-152), the structured JSON result for mutating verbs
@@ -430,6 +430,18 @@ fn find_test_module_recognizes_every_mod_form() {
         (
             "the literal text appears only inside a doc comment, never gating real code",
             "/// Test-only (`#[cfg(test)]`): it must never be reachable from prod.\nfn helper() {}\n// spec: FOO-4\n",
+            None,
+        ),
+        (
+            "a file-backed test module: #![cfg(test)] heads the file",
+            "//! Unit tests for the parent.\n\n#![cfg(test)]\n\nuse super::*;\n// spec: BAR-2\n",
+            Some(
+                "//! Unit tests for the parent.\n\n#![cfg(test)]\n\nuse super::*;\n// spec: BAR-2\n",
+            ),
+        ),
+        (
+            "#![cfg(test)] after code does not make the whole file test code",
+            "fn helper() {}\n// spec: FOO-5\n#![cfg(test)]\n",
             None,
         ),
     ];

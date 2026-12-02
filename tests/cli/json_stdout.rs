@@ -403,7 +403,7 @@ fn unmeld_running_uninstall_hook_is_one_document() {
 #[test]
 fn learn_running_build_hook_is_one_document() {
     // spec: CLI-217 CLI-153
-    // `build` is valid only on a tool item (catalog.rs's `tool_field` gate), so
+    // `build` is valid only on a tool item (catalog/'s `tool_field` gate), so
     // this needs an explicit `mind.toml` [[items]] declaration rather than a
     // skill's frontmatter.
     let sb = Sandbox::new("learn-build-leak");
