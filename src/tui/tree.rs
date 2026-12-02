@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::catalog;
+use crate::discovery::catalog;
 use crate::kind::ItemKind;
 use crate::tui::app::FlatNode;
 use crate::tui::data::Snapshot;

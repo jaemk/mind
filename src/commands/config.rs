@@ -16,8 +16,8 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     // `--hook-log` and `--hook-log-keep` outrank the config keys. When they
     // agree with the keys, the keys are shown as written.
     let config_keep = cfg.hook_log_keep.unwrap_or_default();
-    let flag_logging = crate::hook_log::logging().filter(|(logs, keep, owned)| {
-        *logs != crate::hook_log::config_logs(cfg.hook_log.as_ref(), owned, &paths.mind_home)
+    let flag_logging = crate::hook::log::logging().filter(|(logs, keep, owned)| {
+        *logs != crate::hook::log::config_logs(cfg.hook_log.as_ref(), owned, &paths.mind_home)
             || *keep != config_keep
     });
     let hook_log = match &flag_logging {
@@ -46,7 +46,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
             // overflow on the unlimited cap (held as u64::MAX).
             "max_metadata_size_bytes": limit.min(i64::MAX as u64),
             // spec: HOOK-164 HOOK-165
-            "hook_history": cfg.hook_history.unwrap_or(crate::hook_log::DEFAULT_HISTORY),
+            "hook_history": cfg.hook_history.unwrap_or(crate::hook::log::DEFAULT_HISTORY),
             "hook_log": hook_log,
             // spec: HOOK-170
             "hook_log_keep": keep,
@@ -89,7 +89,8 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     println!(
         "  {} hook-history = {}  (hook results kept for `mind hooks history`)",
         out.dim("·"),
-        cfg.hook_history.unwrap_or(crate::hook_log::DEFAULT_HISTORY)
+        cfg.hook_history
+            .unwrap_or(crate::hook::log::DEFAULT_HISTORY)
     );
     let hook_log = match &hook_log {
         crate::config::HookLogSetting::Enabled(b) => b.to_string(),
@@ -101,8 +102,8 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     );
     // spec: HOOK-170
     let keep = match keep {
-        crate::hook_log::LogKeep::All => "all",
-        crate::hook_log::LogKeep::Failed => "failed",
+        crate::hook::log::LogKeep::All => "all",
+        crate::hook::log::LogKeep::Failed => "failed",
     };
     println!(
         "  {} hook-log-keep = {keep}  (which hook logs to keep: all, or failed only)",

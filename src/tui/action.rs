@@ -90,15 +90,15 @@ fn execute_inner(
 // spec: HOOK-191 HOOK-198
 fn dispatch_settled(paths: &Paths, kind: ActionKind, upgrade_keys: &[String]) -> Result<()> {
     let verb = items_verb(&kind);
-    let _answers = crate::consent::scope();
-    let before = verb.map(|_| crate::items_hook::snapshot(paths));
+    let _answers = crate::hook::consent::scope();
+    let before = verb.map(|_| crate::hook::items::snapshot(paths));
     dispatch(paths, kind, upgrade_keys, false)?;
     if let (Some(verb), Some(before)) = (verb, before) {
-        crate::items_hook::settle(
+        crate::hook::items::settle(
             paths,
             &before,
             verb,
-            &crate::items_hook::Scope::Touched,
+            &crate::hook::items::Scope::Touched,
             crate::hook::Accept::default(),
         )?;
     }
@@ -351,7 +351,7 @@ fn open_capture_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
 // spec: TUI-61
 #[cfg(unix)]
 fn create_capture_file() -> Option<std::fs::File> {
-    let dir = crate::selfupdate::mktemp_dir_prefixed("mind-tui-capture").ok()?;
+    let dir = crate::commands::evolve::mktemp_dir_prefixed("mind-tui-capture").ok()?;
     let path = dir.join("capture");
     let file = open_capture_file(&path).ok();
     if file.is_some() {
@@ -2471,7 +2471,7 @@ mod tests {
         assert!(source.items_hooks[0].applied.is_none(), "and skipped it");
         let manifest = crate::manifest::Manifest::load(&paths).unwrap();
         assert_eq!(
-            crate::items_hook::status(&paths, &manifest, source, "true"),
+            crate::hook::items::status(&paths, &manifest, source, "true"),
             "pending (1 added, 0 updated, 0 removed; 0 items applied)"
         );
     }

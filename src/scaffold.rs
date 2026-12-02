@@ -50,7 +50,10 @@ const SCAFFOLD: &str = concat!(
 /// INIT-3 / INIT-13: the scaffold `init-source` writes for a new `mind.toml`,
 /// with `min-mind-version` set to the running release.
 pub(crate) fn scaffold() -> String {
-    SCAFFOLD.replace("{version}", crate::mindfile::running_release_version())
+    SCAFFOLD.replace(
+        "{version}",
+        crate::discovery::mindfile::running_release_version(),
+    )
 }
 
 /// INIT-11: resolve the effective plugin name from the three-level priority.
@@ -552,7 +555,7 @@ mod tests {
         let out = scaffold();
         let line = format!(
             "min-mind-version = \"{}\"",
-            crate::mindfile::running_release_version()
+            crate::discovery::mindfile::running_release_version()
         );
         assert!(out.contains(&line), "{out}");
         assert!(!out.contains("{version}"), "{out}");
@@ -561,17 +564,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mind-scaffold-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("mind.toml"), &out).unwrap();
-        let loaded = crate::mindfile::MindToml::load(&dir);
+        let loaded = crate::discovery::mindfile::MindToml::load(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         let loaded = loaded.expect("scaffold parses").expect("present");
-        assert!(crate::mindfile::unmet_min_version(Some(&loaded)).is_none());
+        assert!(crate::discovery::mindfile::unmet_min_version(Some(&loaded)).is_none());
     }
 
     #[test]
     fn running_release_version_drops_the_prerelease_suffix() {
         // spec: INIT-13
-        let v = crate::mindfile::running_release_version();
-        assert!(crate::mindfile::is_plausible_version(v), "{v}");
+        let v = crate::discovery::mindfile::running_release_version();
+        assert!(crate::discovery::mindfile::is_plausible_version(v), "{v}");
         assert!(env!("CARGO_PKG_VERSION").starts_with(v));
     }
 

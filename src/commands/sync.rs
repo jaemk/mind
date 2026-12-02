@@ -381,7 +381,7 @@ pub fn sync_with_selector(
             /// Auth-failure policy for this entry (DSC-68). Carried so the re-walk
             /// loop can handle auth failures the same way as meld (DSC-68 requires
             /// the same behavior applies during sync).
-            on_auth_failure: Option<crate::mindfile::OnAuthFailure>,
+            on_auth_failure: Option<crate::discovery::mindfile::OnAuthFailure>,
         }
         let mut nested: Vec<NestedTodo> = Vec::new();
         for s in &registry.sources {

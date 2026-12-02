@@ -15,10 +15,10 @@ use checks::run_checks;
 #[cfg(test)]
 use checks::{referenced_source_files, review_item_files};
 
-use crate::catalog::{CatalogItem, scan_source_reporting};
+use crate::discovery::catalog::{CatalogItem, scan_source_reporting};
+use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::git;
-use crate::mindfile::MindToml;
 use crate::paths::{self, Paths};
 use crate::resolve::source_matches;
 use crate::source::{Registry, Source, parse_spec};
@@ -509,7 +509,7 @@ impl Drop for TempDirGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::{collect_files, item_files};
+    use crate::discovery::catalog::{collect_files, item_files};
     use crate::paths::Paths;
     use crate::source::Pin;
     use std::sync::atomic::{AtomicU32, Ordering};

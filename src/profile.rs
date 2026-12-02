@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::catalog::CatalogItem;
+use crate::discovery::catalog::CatalogItem;
 use crate::error::{BadRefReason, MindError, Result};
 use crate::kind::ItemKind;
 use crate::manifest::InstalledItem;
@@ -259,8 +259,8 @@ impl Selection {
     /// The selection a curator's `[discover].sources` entry directs (PROF-26):
     /// its `profiles` as `--profile`, and `default-profile = false` as
     /// `--no-default-profile`. Names were syntax-checked by
-    /// [`crate::mindfile::NestedSource::validate`].
-    pub fn from_nested(entry: &crate::mindfile::NestedSource) -> Selection {
+    /// [`crate::discovery::mindfile::NestedSource::validate`].
+    pub fn from_nested(entry: &crate::discovery::mindfile::NestedSource) -> Selection {
         Selection {
             include_default: entry.default_profile.unwrap_or(true),
             named: entry.profiles.clone().unwrap_or_default(),

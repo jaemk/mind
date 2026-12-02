@@ -9,10 +9,10 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::{Finding, ReviewResult, build_source};
-use crate::catalog::{CatalogItem, item_files, scan_source_reporting};
+use crate::discovery::catalog::{CatalogItem, item_files, scan_source_reporting};
+use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
-use crate::mindfile::MindToml;
 use crate::namespace::{NsContext, PathCtx, PathSibling};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
@@ -135,10 +135,10 @@ pub(super) fn run_checks(
     // Check 3: version gate and catalog scan. `scan_source_reporting` takes
     // the reviewed dir directly, bypassing `clone_dir()` resolution.
     let source = build_source(source_dir, &mindfile, alias);
-    if let Some(required) = crate::mindfile::unmet_min_version(mindfile.as_ref()) {
+    if let Some(required) = crate::discovery::mindfile::unmet_min_version(mindfile.as_ref()) {
         // The scan only warns on the version (DSC-40); the hard finding is
         // raised here and the scan's own warning is suppressed.
-        crate::catalog::first_version_warning(&source.name);
+        crate::discovery::catalog::first_version_warning(&source.name);
         f.hard(
             "incompatible-version",
             format!(
@@ -470,7 +470,7 @@ fn command_content_findings(items: &[CatalogItem], f: &mut Findings) {
         if item.kind != ItemKind::Command {
             continue;
         }
-        let content = match crate::frontmatter::text_capped(&item.path) {
+        let content = match crate::discovery::frontmatter::text_capped(&item.path) {
             Ok(c) => c,
             Err(err @ MindError::MetadataTooLarge { .. }) => {
                 f.hard("metadata-too-large", format!("{err}"));
@@ -478,7 +478,7 @@ fn command_content_findings(items: &[CatalogItem], f: &mut Findings) {
             }
             Err(_) => continue,
         };
-        let allowed_tools = crate::frontmatter::field(&content, "allowed-tools");
+        let allowed_tools = crate::discovery::frontmatter::field(&content, "allowed-tools");
         let has_bash_directive = content.contains("!`");
         if allowed_tools.is_none() && !has_bash_directive {
             continue;
@@ -1077,10 +1077,10 @@ fn workflow_findings(scan: &Scan, f: &mut Findings) {
         }
         let key = item.key();
         let key = key.as_str();
-        let read = crate::workflow_check::read(&item.path);
+        let read = crate::workflow::check::read(&item.path);
         // spec: WF-56 -- mind's own cap is reported as itself, never as "the
         // harness will not load this".
-        if let Some(notice) = crate::workflow_check::cap_notice(&read) {
+        if let Some(notice) = crate::workflow::check::cap_notice(&read) {
             f.advisory(
                 "workflow-unread",
                 format!(
@@ -1088,7 +1088,7 @@ fn workflow_findings(scan: &Scan, f: &mut Findings) {
                 ),
             );
         }
-        for reason in crate::workflow_check::skip_reasons(&read) {
+        for reason in crate::workflow::check::skip_reasons(&read) {
             f.advisory(
                 "workflow-unloadable",
                 format!("{key}: the harness will not load this workflow: {reason}"),
@@ -1096,7 +1096,7 @@ fn workflow_findings(scan: &Scan, f: &mut Findings) {
         }
         // spec: NS-42 -- predict `meta.name` exactly as installed, including
         // the bare-name rule for agent referents.
-        let Some(harness) = crate::workflow_check::harness_name_with_bare(
+        let Some(harness) = crate::workflow::check::harness_name_with_bare(
             &read.meta,
             &scan.prefix,
             &scan.siblings,
@@ -1106,14 +1106,14 @@ fn workflow_findings(scan: &Scan, f: &mut Findings) {
         };
         // spec: WF-24 -- the remedy names the BARE name.
         if let Some(msg) =
-            crate::workflow_check::divergence(&item.effective_name(), &item.name, Some(&harness))
+            crate::workflow::check::divergence(&item.effective_name(), &item.name, Some(&harness))
         {
             f.advisory("workflow-name", format!("{key}: {msg}"));
         }
         claims.push((harness, key.to_string()));
     }
     // spec: WF-29 WF-59 -- one finding per contested harness name.
-    for (subject, msg) in crate::workflow_check::collisions(&claims) {
+    for (subject, msg) in crate::workflow::check::collisions(&claims) {
         f.advisory("workflow-name-collision", format!("{subject}: {msg}"));
     }
 }

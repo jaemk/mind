@@ -68,7 +68,7 @@ pub(crate) fn fingerprint_bytes(bytes: &[u8]) -> String {
 /// those rules would exclude -- most commonly `.git/`, which every
 /// `path = "."` item has -- hashes differently here forever, and the
 /// comparison reports permanent, unfixable drift (H1). Prefer
-/// [`crate::catalog::CatalogItem::content_hash`], which cannot be called
+/// [`crate::discovery::catalog::CatalogItem::content_hash`], which cannot be called
 /// without the item's own ignore set, for any comparison against a manifest
 /// hash. This is `pub(crate)`, not `pub`: the one remaining caller
 /// (`review.rs`) hashes single files it already knows carry no ignorable

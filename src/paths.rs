@@ -444,7 +444,7 @@ impl Paths {
         };
         // A `mind.toml` that will not load is reported by the verbs that scan
         // it; here it declares no lobe.
-        let lobe = crate::mindfile::MindToml::load(&clone)
+        let lobe = crate::discovery::mindfile::MindToml::load(&clone)
             .ok()
             .flatten()
             .and_then(|m| m.source.lobe);
@@ -1594,7 +1594,7 @@ fn resolve_broken_link_display(
 ///
 /// `std::env::set_var`/`remove_var` soundness is process-wide, not
 /// module-wide: this crate's test binary runs `src/paths.rs`, `src/commands/`,
-/// and `src/selfupdate.rs` tests concurrently on multiple threads, and several
+/// and `src/commands/evolve.rs` tests concurrently on multiple threads, and several
 /// of them spawn a real `git`/`curl` child process, which snapshots `environ` at
 /// spawn time. A per-module lock only protects a module's tests against
 /// themselves, not against a concurrently running test in a different module

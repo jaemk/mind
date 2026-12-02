@@ -7,7 +7,7 @@
 //! - `commands/<name>.md`      -> command `<name>`
 //! - `tools/<name>/`           -> tool    `<name>` (no anchor file required)
 //!
-//! A source may instead ship a `mind.toml` (see [`crate::mindfile`]) declaring
+//! A source may instead ship a `mind.toml` (see [`crate::discovery::mindfile`]) declaring
 //! its inventory explicitly via `[[items]]` or `[discover]` globs; that takes
 //! over discovery for the source. Either way, an item's `description` is read
 //! from its frontmatter unless overridden.
@@ -15,13 +15,15 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use crate::discovery::frontmatter;
+use crate::discovery::mindfile::{
+    Discover, HookEvent, ItemDecl, KindGlobs, MindToml, ResolvedHook,
+};
+use crate::discovery::plugin_manifest;
 use crate::error::{MindError, Result};
-use crate::frontmatter;
 use crate::kind::ItemKind;
-use crate::mindfile::{Discover, HookEvent, ItemDecl, KindGlobs, MindToml, ResolvedHook};
 use crate::namespace;
 use crate::paths::Paths;
-use crate::plugin_manifest;
 use crate::sanitize::ItemKey;
 use crate::source::{Registry, Source};
 
@@ -509,7 +511,7 @@ fn scan_root(clone_root: &Path, source: &Source, out: &mut Vec<CatalogItem>) -> 
     // spec: DSC-40 -- a source that wants a newer `mind` is scanned anyway,
     // with a warning: meld already asked before registering it (DSC-116), and
     // failing every later verb would take the whole lobe down over it.
-    if let Some(required) = crate::mindfile::unmet_min_version(mindfile.as_ref())
+    if let Some(required) = crate::discovery::mindfile::unmet_min_version(mindfile.as_ref())
         && first_version_warning(&source.name)
     {
         crate::render::scan_warn(newer_mind_warning(&source.name, required));
@@ -871,8 +873,8 @@ fn resolve_file_link_kind(source: &Source, item_path: &str, file: &Path) -> Resu
     // spec: LNK-21 step 3 -- the file's own frontmatter `kind:`. DSC-91: read
     // through the size-capped text reader, not a raw `read_to_string`, so a
     // link to a huge attacker-hosted file cannot force an unbounded read here.
-    let text = crate::frontmatter::text_capped(file)?;
-    if let Some(declared) = crate::frontmatter::field(&text, "kind") {
+    let text = crate::discovery::frontmatter::text_capped(file)?;
+    if let Some(declared) = crate::discovery::frontmatter::field(&text, "kind") {
         let kind = ItemKind::parse(declared.trim()).ok_or_else(|| MindError::LinkKindMismatch {
             source_name: source.name.clone(),
             path: item_path.to_string(),
@@ -1709,7 +1711,7 @@ fn item_declared_hooks(
         && !manifest_dir.is_some_and(|dir| same_dir(path, dir))
     {
         let manifest_path = path.join("mind.toml");
-        let loaded = crate::mindfile::ItemToml::load(path)
+        let loaded = crate::discovery::mindfile::ItemToml::load(path)
             .and_then(|m| m.map(|m| m.resolved_hooks(&manifest_path)).transpose());
         match loaded {
             Ok(Some(hooks)) if !hooks.is_empty() => return Ok(Some(hooks)),
@@ -1900,9 +1902,9 @@ fn build_item(
     // `[[items]].description` override still wins, as for every kind (DSC-32),
     // and leaves `whenToUse` standing.
     let wf_meta = if kind == ItemKind::Workflow {
-        crate::workflow_meta::parse(&meta_text)
+        crate::workflow::meta::parse(&meta_text)
     } else {
-        crate::workflow_meta::WorkflowMeta::default()
+        crate::workflow::meta::WorkflowMeta::default()
     };
     let sanitized = |d: String| crate::sanitize::strip_ansi(&namespace::flatten_display(&d));
     let description = match ov.description {
@@ -4554,7 +4556,7 @@ mod tests {
         let tmp = TmpDir::new();
         let root = tmp.path();
         let source = make_source_for(root);
-        let decl = crate::mindfile::ItemDecl {
+        let decl = crate::discovery::mindfile::ItemDecl {
             kind: "rule".to_string(),
             name: "evil".to_string(),
             path: "../escape".to_string(),
@@ -4584,7 +4586,7 @@ mod tests {
         let tmp = TmpDir::new();
         let root = tmp.path();
         let source = make_source_for(root);
-        let decl = crate::mindfile::ItemDecl {
+        let decl = crate::discovery::mindfile::ItemDecl {
             kind: "rule".to_string(),
             name: "evil".to_string(),
             path: "/etc/passwd".to_string(),
@@ -4613,7 +4615,7 @@ mod tests {
         let tmp = TmpDir::new();
         let root = tmp.path();
         let source = make_source_for(root);
-        let decl = crate::mindfile::ItemDecl {
+        let decl = crate::discovery::mindfile::ItemDecl {
             kind: "rule".to_string(),
             name: "style".to_string(),
             path: "sub/dir/style.md".to_string(),

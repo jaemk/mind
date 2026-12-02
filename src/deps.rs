@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::catalog::CatalogItem;
+use crate::discovery::catalog::CatalogItem;
 use crate::namespace;
 
 // ---------------------------------------------------------------------------

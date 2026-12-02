@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use self_update::backends::github;
 
+use crate::discovery::mindfile::version_at_least;
 use crate::error::{MindError, Result};
-use crate::mindfile::version_at_least;
 
 const REPO_OWNER: &str = "jaemk";
 const REPO_NAME: &str = "mind";
@@ -31,7 +31,7 @@ const SHA256SUMS_ASSET: &str = "SHA256SUMS";
 /// The zipsign verifying keys a release archive must be signed by (STO-88).
 /// The release workflow signs with the pair of `release.pub`; during a key
 /// rotation this lists the old key and the new one.
-const KEYS: [self_update::VerifyingKey; 1] = [*include_bytes!("../release.pub")];
+const KEYS: [self_update::VerifyingKey; 1] = [*include_bytes!("../../release.pub")];
 
 /// Whether the running binary needs replacing.
 #[derive(Debug, PartialEq, Eq)]
@@ -567,7 +567,7 @@ fn updater(
 // spec: STO-76 STO-77
 fn validated_target(raw: &str) -> Result<String> {
     let value = raw.strip_prefix('v').unwrap_or(raw).to_string();
-    if !crate::mindfile::is_plausible_release_tag(&value) {
+    if !crate::discovery::mindfile::is_plausible_release_tag(&value) {
         return Err(MindError::SelfUpdateInvalidTarget { value });
     }
     Ok(value)

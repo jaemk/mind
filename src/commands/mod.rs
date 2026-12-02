@@ -3,6 +3,13 @@
 //! Submodules re-export into this module, and each one imports it with
 //! `use super::*`, so a helper is reachable from every verb without a path.
 
+// Verbs with their own entry point, reached by path (`commands::dump::run`)
+// rather than re-exported.
+pub mod curate;
+pub mod dump;
+pub mod evolve;
+pub mod hooks_run;
+
 mod absorb;
 mod auto_update;
 mod config;
@@ -62,17 +69,17 @@ use std::io::Write;
 
 use serde::Serialize;
 
-use crate::catalog::{self, CatalogItem};
+use crate::discovery::catalog::{self, CatalogItem};
+use crate::discovery::mindfile::AuthFailureAction;
+use crate::discovery::mindfile::HookEvent;
+use crate::discovery::mindfile::MindToml;
+use crate::discovery::plugin_manifest;
 use crate::error::{MindError, Result};
 use crate::git;
 use crate::install;
 use crate::kind::ItemKind;
 use crate::manifest::Manifest;
-use crate::mindfile::AuthFailureAction;
-use crate::mindfile::HookEvent;
-use crate::mindfile::MindToml;
 use crate::paths::Paths;
-use crate::plugin_manifest;
 use crate::policy::Policy;
 use crate::resolve::{
     is_glob, parse_item_ref, resolve, select, select_by_bare_refs, select_installed,

@@ -59,7 +59,7 @@ pub(super) fn warn_unguarded_references(items: &[CatalogItem]) {
         .collect();
     for item in items {
         let mut refs: Vec<String> = Vec::new();
-        for file in crate::catalog::item_files(item) {
+        for file in crate::discovery::catalog::item_files(item) {
             // spec: DSC-90 DSC-108 DSC-125 -- the file's full content (the same
             // file install copies) up to the size cap, behind the no-follow
             // regular-file guard.
@@ -247,15 +247,15 @@ pub(super) fn warn_workflows(paths: &Paths, manifest: &Manifest, installed_keys:
     // already expanded, so the harness-facing name is a trim of `meta.name`.
     // One pass, one read per file -- the touched items' warnings below index
     // into this map rather than re-reading and re-parsing their store copies.
-    let mut reads: std::collections::HashMap<&str, crate::workflow_check::WorkflowRead> =
+    let mut reads: std::collections::HashMap<&str, crate::workflow::check::WorkflowRead> =
         std::collections::HashMap::new();
     let mut claimed: Vec<(String, String)> = Vec::new();
     for entry in manifest.items.values() {
         if entry.kind != ItemKind::Workflow {
             continue;
         }
-        let read = crate::workflow_check::read(&paths.mind_home.join(&entry.store));
-        if let Some(name) = crate::workflow_check::harness_name(&read.meta) {
+        let read = crate::workflow::check::read(&paths.mind_home.join(&entry.store));
+        if let Some(name) = crate::workflow::check::harness_name(&read.meta) {
             claimed.push((name, entry.key().as_str().to_string()));
         }
         reads.insert(entry.name.as_str(), read);
@@ -266,7 +266,7 @@ pub(super) fn warn_workflows(paths: &Paths, manifest: &Manifest, installed_keys:
     claimed.extend(unmanaged_workflow_claims(paths, manifest));
     // spec: WF-59 -- one group per colliding name, built once for the whole
     // installed set rather than rebuilt per claimant.
-    let groups = crate::workflow_check::claim_groups(&claimed);
+    let groups = crate::workflow::check::claim_groups(&claimed);
 
     let touched: std::collections::HashSet<&str> =
         installed_keys.iter().map(String::as_str).collect();
@@ -283,7 +283,7 @@ pub(super) fn warn_workflows(paths: &Paths, manifest: &Manifest, installed_keys:
         // spec: WF-56 -- mind's own metadata cap is reported as mind's, not as
         // a verdict about the harness mind never read enough of the file to
         // reach.
-        if let Some(notice) = crate::workflow_check::cap_notice(read) {
+        if let Some(notice) = crate::workflow::check::cap_notice(read) {
             eprintln!(
                 "warning: {}: {notice} Installed anyway.",
                 entry.display_key()
@@ -292,7 +292,7 @@ pub(super) fn warn_workflows(paths: &Paths, manifest: &Manifest, installed_keys:
         // spec: WF-31 -- warn and keep the install. The item is already on disk
         // by the time this runs, which is the point: mind's reader disagreeing
         // with the harness's must not be able to decide an install.
-        for reason in crate::workflow_check::skip_reasons(read) {
+        for reason in crate::workflow::check::skip_reasons(read) {
             eprintln!(
                 "warning: {}: the harness will not load this workflow: {reason}; installed anyway",
                 entry.display_key()
@@ -300,9 +300,9 @@ pub(super) fn warn_workflows(paths: &Paths, manifest: &Manifest, installed_keys:
         }
         // spec: WF-24 -- the remedy token in the message names the BARE name
         // (`entry.bare_name`), the only spelling `{{ns:}}` resolves.
-        let harness = crate::workflow_check::harness_name(&read.meta);
+        let harness = crate::workflow::check::harness_name(&read.meta);
         if let Some(msg) =
-            crate::workflow_check::divergence(&entry.name, &entry.bare_name, harness.as_deref())
+            crate::workflow::check::divergence(&entry.name, &entry.bare_name, harness.as_deref())
         {
             eprintln!("warning: {}: {msg}", entry.display_key());
         }
@@ -327,7 +327,7 @@ pub(super) fn warn_workflows(paths: &Paths, manifest: &Manifest, installed_keys:
         eprintln!(
             "warning: {}: {}",
             crate::sanitize::strip_ansi(subject),
-            crate::workflow_check::collision(&name, &others)
+            crate::workflow::check::collision(&name, &others)
         );
     }
 }
@@ -357,11 +357,11 @@ pub(super) fn workflow_detail(
     found: &crate::manifest::InstalledItem,
 ) -> WorkflowDetail {
     let store = paths.mind_home.join(&found.store);
-    let read = crate::workflow_check::read(&store);
-    let harness_name = crate::workflow_check::harness_name(&read.meta);
+    let read = crate::workflow::check::read(&store);
+    let harness_name = crate::workflow::check::harness_name(&read.meta);
     let mut findings: Vec<String> = Vec::new();
     // spec: WF-56 -- mind's own cap, reported as mind's own.
-    if let Some(notice) = crate::workflow_check::cap_notice(&read) {
+    if let Some(notice) = crate::workflow::check::cap_notice(&read) {
         findings.push(notice);
     }
     // spec: WF-30 WF-60 -- why the harness would not load it, the same reasons
@@ -370,14 +370,14 @@ pub(super) fn workflow_detail(
     // nothing about what the file declares, so it yields no finding rather
     // than a "no `meta`" verdict about bytes mind never saw.
     if store_copy_was_read(&store, &read) {
-        for reason in crate::workflow_check::skip_reasons(&read) {
+        for reason in crate::workflow::check::skip_reasons(&read) {
             findings.push(format!("the harness will not load this workflow: {reason}"));
         }
     }
     // spec: WF-24 -- the remedy names the bare name, the only spelling a
     // `{{ns:}}` token resolves (NS-11).
     if let Some(msg) =
-        crate::workflow_check::divergence(&found.name, &found.bare_name, harness_name.as_deref())
+        crate::workflow::check::divergence(&found.name, &found.bare_name, harness_name.as_deref())
     {
         findings.push(msg);
     }
@@ -389,8 +389,8 @@ pub(super) fn workflow_detail(
             .values()
             .filter(|e| e.kind == ItemKind::Workflow && e.name != found.name)
             .filter(|e| {
-                let other = crate::workflow_check::read(&paths.mind_home.join(&e.store));
-                crate::workflow_check::harness_name(&other.meta).as_deref()
+                let other = crate::workflow::check::read(&paths.mind_home.join(&e.store));
+                crate::workflow::check::harness_name(&other.meta).as_deref()
                     == Some(harness.as_str())
             })
             .map(|e| e.display_key())
@@ -403,7 +403,7 @@ pub(super) fn workflow_detail(
                 .map(|(_, key)| key),
         );
         if !others.is_empty() {
-            findings.push(crate::workflow_check::collision(harness, &others));
+            findings.push(crate::workflow::check::collision(harness, &others));
         }
     }
     WorkflowDetail {
@@ -414,7 +414,7 @@ pub(super) fn workflow_detail(
 }
 
 /// Whether mind actually read `store`'s text: the capped read either parsed
-/// it, or refused it for size (WF-56, which [`crate::workflow_check::cap_notice`]
+/// it, or refused it for size (WF-56, which [`crate::workflow::check::cap_notice`]
 /// reports and `skip_reasons` already handles). A file that is gone, is not a
 /// regular file, or is not UTF-8 was not read, so nothing is known about what
 /// it declares.
@@ -423,7 +423,7 @@ pub(super) fn workflow_detail(
 /// ordinary path costs no second read.
 fn store_copy_was_read(
     store: &std::path::Path,
-    read: &crate::workflow_check::WorkflowRead,
+    read: &crate::workflow::check::WorkflowRead,
 ) -> bool {
     if read.over_mind_cap.is_some() || !read.meta.is_empty() {
         return true;
@@ -458,8 +458,8 @@ fn unmanaged_workflow_claims(paths: &Paths, manifest: &Manifest) -> Vec<(String,
             if !std::fs::metadata(file).is_ok_and(|m| m.is_file()) {
                 return None;
             }
-            let read = crate::workflow_check::read(file);
-            let name = crate::workflow_check::harness_name(&read.meta)?;
+            let read = crate::workflow::check::read(file);
+            let name = crate::workflow::check::harness_name(&read.meta)?;
             Some((name, format!("{} (unmanaged)", u.display_key())))
         })
         .collect()
@@ -474,7 +474,7 @@ pub(super) fn installed_when_to_use(
     if m.kind != ItemKind::Workflow {
         return None;
     }
-    crate::workflow_check::read(&paths.mind_home.join(&m.store))
+    crate::workflow::check::read(&paths.mind_home.join(&m.store))
         .meta
         .when_to_use
         .as_deref()

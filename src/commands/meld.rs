@@ -164,7 +164,7 @@ pub fn maybe_probe_hint(paths: &Paths, source_name: &str) -> Result<()> {
 /// A no-op for an ordinary declared hook.
 pub(super) fn stamp_origin(
     source: &mut crate::source::Source,
-    hook: &crate::mindfile::ResolvedHook,
+    hook: &crate::discovery::mindfile::ResolvedHook,
     event: RecordedEvent,
     origin: Option<HookOrigin>,
 ) {
@@ -179,7 +179,7 @@ pub(super) fn stamp_origin(
 /// before recursing; the pin is always applied (DSC-65, authoritative); roots,
 /// add-roots, flat-skills, and hooks are gated (DSC-60): applied only while
 /// the nested source's own `mind.toml`, if any, declares no discovery or hooks
-/// ([`crate::mindfile::MindToml::gates_curated_config`]).
+/// ([`crate::discovery::mindfile::MindToml::gates_curated_config`]).
 #[derive(Default)]
 pub(crate) struct CuratedConfig {
     /// The curator's `mind-home` for this entry (HOME-10). Not gated: it picks
@@ -200,7 +200,7 @@ pub(crate) struct CuratedConfig {
     pub(super) flat_skills: bool,
     /// The curator `[[discover.sources.hooks]]`, resolved in declaration order.
     /// Gated by DSC-60.
-    pub(super) hooks: Vec<crate::mindfile::ResolvedHook>,
+    pub(super) hooks: Vec<crate::discovery::mindfile::ResolvedHook>,
 }
 
 impl CuratedConfig {
@@ -230,7 +230,7 @@ impl CuratedConfig {
 /// (DSC-3). Routed through `CuratedConfig` (not the consumer `--add-root`
 /// slot) so `meld_recursive` applies it only while the DSC-60 gate is open.
 pub(crate) fn curated_config_for(
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
     toml_path: &std::path::Path,
 ) -> Result<CuratedConfig> {
     Ok(CuratedConfig {
@@ -727,9 +727,9 @@ fn meld_with_direct_sources(
                     let _ = std::fs::remove_dir_all(dir);
                 }
             };
-            let meta = mindfile
-                .as_ref()
-                .map(|m| crate::mindfile::ReleaseMeta::from_source(&m.source, &toml_path));
+            let meta = mindfile.as_ref().map(|m| {
+                crate::discovery::mindfile::ReleaseMeta::from_source(&m.source, &toml_path)
+            });
             let meta = match meta.transpose() {
                 Ok(m) => m.unwrap_or_default(),
                 Err(e) => {
@@ -898,7 +898,7 @@ fn meld_with_direct_sources(
     // spec: DSC-116 -- a source that declares a newer `min-mind-version` may
     // not work under this binary. Warn and ask before registering it; with no
     // terminal to ask on, only an explicit `--yes` carries on.
-    if let Some(required) = crate::mindfile::unmet_min_version(mindfile.as_ref()) {
+    if let Some(required) = crate::discovery::mindfile::unmet_min_version(mindfile.as_ref()) {
         let required = required.to_string();
         // `--json` is non-interactive (LIFE-45): a prompt would corrupt its stdout.
         let interactive = !yes && !json_mode() && crate::hook::is_tty();
@@ -1838,7 +1838,7 @@ pub(super) fn marketplace_entry_spec(
 /// is the second line, shown immediately after.
 pub(super) fn auth_failure_lines(
     entry_name: &str,
-    cfg: &crate::mindfile::OnAuthFailure,
+    cfg: &crate::discovery::mindfile::OnAuthFailure,
 ) -> Vec<String> {
     // spec: DSC-69
     let is_skip = cfg.action == AuthFailureAction::Skip;
@@ -2624,7 +2624,7 @@ pub(crate) fn meld_curated_entry(
     registry: &mut Registry,
     curator: &str,
     toml_path: &std::path::Path,
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
     policy: Option<&Policy>,
     prefer_ssh: bool,
     accept: crate::hook::Accept,
@@ -2974,7 +2974,7 @@ mod tests {
     #[test]
     fn auth_failure_skip_lines_no_message() {
         // spec: DSC-69 -- skip action produces standard line + " (skipping)"
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Skip,
             message: None,
@@ -2996,7 +2996,7 @@ mod tests {
     #[test]
     fn auth_failure_skip_lines_with_message() {
         // spec: DSC-69 -- message is printed on the line immediately following
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Skip,
             message: Some("Configure credentials: https://example.com/auth".into()),
@@ -3010,7 +3010,7 @@ mod tests {
     #[test]
     fn auth_failure_error_lines_no_skipping_suffix() {
         // spec: DSC-69 -- error action does NOT have " (skipping)" in the message
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Error,
             message: None,
@@ -3032,7 +3032,7 @@ mod tests {
     #[test]
     fn auth_failure_error_lines_with_message_included() {
         // spec: DSC-69 -- message is printed before the process exits non-zero
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Error,
             message: Some("Contact admin for access.".into()),
@@ -3049,7 +3049,7 @@ mod tests {
     #[test]
     fn auth_failure_lines_strips_ansi_escape() {
         // spec: DSC-69 -- ANSI escape bytes in message are stripped before output
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Skip,
             message: Some("\x1b[2J hello\x1b[0m".into()),

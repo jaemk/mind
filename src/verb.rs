@@ -7,7 +7,7 @@
 use std::io::IsTerminal;
 
 use crate::cli::{AutoUpdateCmd, Command, ConfigCmd, HooksCmd, LobesCmd};
-use crate::items_hook;
+use crate::hook::items;
 
 /// The lock a command must hold before it touches persisted state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,8 +205,8 @@ pub(crate) fn verb_name(command: &Command) -> &'static str {
 /// hooks (HOOK-192), and so is not listed.
 pub(crate) fn items_settle(
     command: &Command,
-) -> Option<(&'static str, items_hook::Scope, crate::hook::Accept)> {
-    use items_hook::Scope;
+) -> Option<(&'static str, items::Scope, crate::hook::Accept)> {
+    use items::Scope;
     Some(match command {
         Command::Meld(args) => ("meld", Scope::Touched, args.accept.accept()),
         Command::Learn {

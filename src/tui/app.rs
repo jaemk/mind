@@ -4985,10 +4985,10 @@ mod tests {
     fn hook_record(
         item: Option<&str>,
         label: &str,
-        outcome: crate::hook_log::Outcome,
+        outcome: crate::hook::log::Outcome,
         at: &str,
-    ) -> crate::hook_log::HookRecord {
-        crate::hook_log::HookRecord {
+    ) -> crate::hook::log::HookRecord {
+        crate::hook::log::HookRecord {
             at: at.to_string(),
             run: "r".into(),
             verb: "meld".into(),
@@ -5011,7 +5011,7 @@ mod tests {
     #[test]
     fn dialogs_show_the_newest_hook_result_for_what_they_describe() {
         // spec: TUI-83
-        use crate::hook_log::Outcome;
+        use crate::hook::log::Outcome;
         let mut snap = make_snapshot();
         snap.hook_results = vec![
             hook_record(None, "setup", Outcome::Ok, "2026-10-27T10:00:00Z"),

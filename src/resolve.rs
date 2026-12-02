@@ -1,6 +1,6 @@
 //! Parsing and resolving item refs against a catalog.
 
-use crate::catalog::CatalogItem;
+use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
 use crate::manifest::InstalledItem;

@@ -1,7 +1,7 @@
 //! Hermetic tests for `resources/install.sh`, the Linux/macOS one-line
 //! installer. No network: `curl`, `uname`, and `gh` are stubbed by putting
 //! fake scripts earlier on `PATH` (the fake-curl pattern established for
-//! `evolve` in `src/selfupdate.rs`), while the rest of `PATH` still resolves
+//! `evolve` in `src/commands/evolve.rs`), while the rest of `PATH` still resolves
 //! to the real `sh`/`tar`/`sha256sum`/`mkdir`/`cp`/`chmod`/`install`/
 //! `basename`/`cat`/`mktemp` utilities install.sh itself shells out to.
 //!

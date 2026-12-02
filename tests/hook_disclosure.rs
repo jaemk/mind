@@ -7,7 +7,7 @@
 //! local/file paths return no URL). That case is verified here end-to-end via
 //! the non-TTY skip path, which prints the "skipped install hook" note without
 //! prompting. The URL-present case (GitHub-shaped https remote) is covered by
-//! the unit tests in src/hook.rs and src/source.rs, which together prove the
+//! the unit tests in src/hook/mod.rs and src/source.rs, which together prove the
 //! full derivation and sanitization logic without requiring network access.
 
 use std::io::Write as _;

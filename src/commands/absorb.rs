@@ -57,7 +57,7 @@ fn convention_path_in_root(
 /// normalizer otherwise (so the check catches escapes even for a not-yet-created
 /// scan root directory).
 fn first_scan_root(dest_path: &std::path::Path) -> Result<std::path::PathBuf> {
-    let mindfile = crate::mindfile::MindToml::load(dest_path)?;
+    let mindfile = crate::discovery::mindfile::MindToml::load(dest_path)?;
     let root_rel = mindfile
         .as_ref()
         .and_then(|m| m.source.roots.as_ref())
@@ -123,7 +123,7 @@ fn dest_source_prefix(dest_path: &std::path::Path, registry: &Registry) -> Optio
     {
         return Some(alias.to_string());
     }
-    let mindfile = crate::mindfile::MindToml::load(dest_path).unwrap_or_default();
+    let mindfile = crate::discovery::mindfile::MindToml::load(dest_path).unwrap_or_default();
     mindfile
         .as_ref()
         .and_then(|m| m.source.prefix.clone())

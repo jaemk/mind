@@ -10,10 +10,10 @@ use std::path::PathBuf;
 
 use serde::Serialize;
 
-use crate::catalog;
+use crate::discovery::catalog;
+use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
-use crate::mindfile::MindToml;
 use crate::paths::Paths;
 use crate::source::{Registry, Source};
 
@@ -321,7 +321,7 @@ fn build_link_url(source: &Source) -> Option<String> {
     let item_path = source.item_path.as_deref()?;
     let commit = source.commit.as_deref()?;
     // spec: LNK-23 -- a file link is a blob URL, a skill link a tree URL.
-    let marker = if crate::catalog::is_file_link(item_path) {
+    let marker = if crate::discovery::catalog::is_file_link(item_path) {
         "blob"
     } else {
         "tree"
@@ -1229,7 +1229,7 @@ mod tests {
     fn emit_tracked(
         source: &Source,
         manifest: &Manifest,
-    ) -> (String, crate::mindfile::NestedSource) {
+    ) -> (String, crate::discovery::mindfile::NestedSource) {
         let (profiles, default_profile, extras) = profile_directive(source, manifest);
         let entry = DumpEntry {
             source: source.url.clone(),

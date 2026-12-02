@@ -14,11 +14,11 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::catalog;
 use crate::commands::{self, InstallFlow, PinRequest, SkippedEntry};
+use crate::discovery::catalog;
+use crate::discovery::mindfile::{MindToml, NestedSource};
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
-use crate::mindfile::{MindToml, NestedSource};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use crate::source::{Pin, Registry, Source, parse_spec_quiet};
@@ -429,7 +429,7 @@ fn sync_scope(paths: &Paths, registry: &Registry) -> HashSet<String> {
         }
         let clone = source.clone_dir(paths);
         if clone.join("mind.toml").is_file()
-            || crate::plugin_manifest::find_marketplace_manifest(&clone).is_some()
+            || crate::discovery::plugin_manifest::find_marketplace_manifest(&clone).is_some()
         {
             scope.insert(source.name.clone());
         }

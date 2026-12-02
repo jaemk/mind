@@ -205,7 +205,8 @@ fn auto_update_hold_reason(
             || cat.hooks.iter().any(|h| {
                 matches!(
                     h.event,
-                    crate::mindfile::HookEvent::Install | crate::mindfile::HookEvent::Update
+                    crate::discovery::mindfile::HookEvent::Install
+                        | crate::discovery::mindfile::HookEvent::Update
                 )
             });
         if has_hook && cat.content_hash()? != installed.hash {

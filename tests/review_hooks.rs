@@ -748,7 +748,7 @@ fn review_does_not_flag_allowed_tools_on_a_non_command_item() {
 ///
 /// Built as a sparse file (`set_len`, no content written) so the test itself
 /// never allocates the oversized buffer, mirroring the DSC-91 tests in
-/// `src/frontmatter.rs` and `src/limits.rs`.
+/// `src/discovery/frontmatter.rs` and `src/limits.rs`.
 /// spec: CLI-237, DSC-91
 #[test]
 fn review_oversized_command_file_is_a_hard_finding_not_an_unbounded_read() {

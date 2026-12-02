@@ -3190,7 +3190,7 @@ mod tests {
         // spec: POL-53 -- the pin-mismatch case names the pin and the conflict.
         // `--to` is the flag's current name (`--version` is now a hidden
         // deprecated alias, src/cli.rs); this pins the message shape the
-        // real `src/selfupdate.rs` pin-conflict path produces.
+        // real `src/commands/evolve.rs` pin-conflict path produces.
         let mismatch = MindError::SelfUpdatePolicy {
             detail: "managed policy pins self-update to 0.14.0; --to 0.15.0 conflicts with the pin"
                 .into(),

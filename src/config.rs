@@ -186,7 +186,7 @@ pub struct Config {
 
     /// How many hook results `~/.mind/hooks/history.jsonl` keeps (HOOK-163);
     /// `0` turns the history off. Absent means
-    /// [`crate::hook_log::DEFAULT_HISTORY`].
+    /// [`crate::hook::log::DEFAULT_HISTORY`].
     // spec: HOOK-164
     #[serde(
         rename = "hook-history",
@@ -217,7 +217,7 @@ pub struct Config {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub hook_log_keep: Option<crate::hook_log::LogKeep>,
+    pub hook_log_keep: Option<crate::hook::log::LogKeep>,
 
     /// Additional mind homes a source may be melded into (HOME-2), on top of
     /// the default `~/.mind` and `$MIND_HOMES`. `~` is expanded at use, and a

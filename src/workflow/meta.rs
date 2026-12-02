@@ -74,7 +74,7 @@ impl WorkflowMeta {
 /// Read a workflow file's `meta`, size-capped like every other metadata read
 /// (DSC-91).
 ///
-/// Only the size cap is an error, matching [`crate::frontmatter::text_capped`].
+/// Only the size cap is an error, matching [`crate::discovery::frontmatter::text_capped`].
 /// An absent, unreadable, or non-UTF-8 file yields an empty [`WorkflowMeta`],
 /// because a reader that cannot read is exactly the "yields nothing" case WF-5
 /// describes, not a reason to fail a scan.

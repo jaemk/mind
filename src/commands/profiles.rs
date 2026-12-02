@@ -727,23 +727,23 @@ fn source_keys_plan(
     source_name: &str,
     keys: &[String],
     accept: crate::hook::Accept,
-) -> Result<Vec<crate::consent::PlannedHook>> {
+) -> Result<Vec<crate::hook::consent::PlannedHook>> {
     let registry = Registry::load(paths)?;
     let Some(source) = registry.find(source_name) else {
         return Ok(Vec::new());
     };
     let items = catalog::scan(paths, &single(source))?;
-    let mut plan: Vec<crate::consent::PlannedHook> = keys
+    let mut plan: Vec<crate::hook::consent::PlannedHook> = keys
         .iter()
         .filter_map(|k| items.iter().find(|it| it.key().as_str() == k))
         .flat_map(|it| item_install_plan(paths, &registry, it, false, accept))
         .collect();
     // spec: HOOK-198
-    plan.extend(crate::items_hook::planned(
+    plan.extend(crate::hook::items::planned(
         paths,
         &registry,
         [source_name],
-        crate::items_hook::PlanWhen::Touched,
+        crate::hook::items::PlanWhen::Touched,
         accept,
     ));
     Ok(plan)
@@ -880,7 +880,7 @@ pub fn forget_source_profile(
         let Some(item) = manifest.items.remove(key) else {
             continue;
         };
-        let uninstall_hooks: Vec<&crate::mindfile::ResolvedHook> =
+        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
             item_catalog_match(&catalog, &item)
                 .map(|c| c.uninstall_hooks())
                 .unwrap_or_default();
@@ -1415,7 +1415,7 @@ pub(super) fn remeld_profile_selection(
 pub(super) fn curated_profile_selection(
     paths: &Paths,
     registry: &Registry,
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
     nested_name: &str,
     curator: &str,
 ) -> Result<Option<crate::profile::Selection>> {
@@ -1433,7 +1433,7 @@ pub(super) fn curated_profile_selection(
 pub(crate) fn curated_profile_route(
     paths: &Paths,
     source: &crate::source::Source,
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
     curator: &str,
 ) -> Result<Option<(crate::profile::Selection, Vec<String>)>> {
     let table = source_profile_table(paths, source)?;
@@ -1452,7 +1452,7 @@ pub(crate) fn curated_profile_route(
 /// with `default-profile = false`), else `None`.
 fn curated_route_selection(
     table: Option<&crate::profile::ProfileTable>,
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
 ) -> Option<crate::profile::Selection> {
     let names_profiles = entry.profiles.as_ref().is_some_and(|p| !p.is_empty());
     let has_default = table.is_some_and(|t| t.contains_key(crate::profile::DEFAULT));
@@ -1478,7 +1478,7 @@ pub(crate) enum MeldProfiles<'a> {
         picked: Option<crate::profile::Selection>,
     },
     /// A curator's `[discover].sources` entry (PROF-26).
-    Curated(&'a crate::mindfile::NestedSource),
+    Curated(&'a crate::discovery::mindfile::NestedSource),
 }
 
 impl MeldProfiles<'_> {

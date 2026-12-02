@@ -5,12 +5,12 @@
 
 use serde::Serialize;
 
-use crate::catalog::CatalogItem;
 use crate::cli::HookEventArg;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::{HookEvent, MindToml, ResolvedHook};
 use crate::error::{MindError, Result};
-use crate::hook_log::{HookRecord, Outcome};
+use crate::hook::log::{HookRecord, Outcome};
 use crate::manifest::{InstalledItem, Manifest};
-use crate::mindfile::{HookEvent, MindToml, ResolvedHook};
 use crate::paths::Paths;
 use crate::resolve::{
     HookTarget, parse_hook_target, parse_item_ref, select_installed, source_matches_glob,
@@ -399,14 +399,15 @@ fn run_source_hooks(
                 browse_url.as_deref(),
             );
 
-            let site = crate::hook_log::Site {
+            let site = crate::hook::log::Site {
                 item: None,
                 commit: current.as_deref(),
                 replaced: replaced_here,
             };
             // `hooks run` is outside the unified plan (HOOK-180): no plan ever
             // lists these, so each is prompted on its own (HOOK-185).
-            let key = crate::consent::HookKey::source_hook(&source_name, h.event.as_str(), &h.run);
+            let key =
+                crate::hook::consent::HookKey::source_hook(&source_name, h.event.as_str(), &h.run);
             match crate::hook::decide(&key, &disclosure, h.optional, accept.event(h.event))? {
                 crate::hook::HookAct::Run => {
                     ran += 1;
@@ -455,7 +456,7 @@ fn run_source_hooks(
                 }
                 crate::hook::HookAct::Skip => {
                     // spec: HOOK-160
-                    crate::hook_log::not_run(&source_name, site, event_name, h.label(), &h.run);
+                    crate::hook::log::not_run(&source_name, site, event_name, h.label(), &h.run);
                     // spec: HOOK-106 -- when the skip was for want of consent (a
                     // non-TTY run), name the cause and print the exact,
                     // copy-pasteable command to re-run it unattended, instead of
@@ -487,7 +488,7 @@ fn run_source_hooks(
                     }
                 }
                 crate::hook::HookAct::Abort => {
-                    crate::hook_log::aborted(&source_name, site, event_name, h.label(), &h.run);
+                    crate::hook::log::aborted(&source_name, site, event_name, h.label(), &h.run);
                     // spec: HOOK-100 -- a required hook's abort is a non-zero exit.
                     if registry_dirty {
                         let _ = registry.save(paths);
@@ -566,7 +567,7 @@ fn run_items_hooks(
     let mut contributors: Vec<String> = Vec::new();
     for name in &names {
         let source = registry.find(name).expect("matched above");
-        if crate::items_hook::effective_hooks(paths, source).is_empty() {
+        if crate::hook::items::effective_hooks(paths, source).is_empty() {
             // spec: CLI-217, DSC-95
             crate::render::note(format!(
                 "note: no items hooks declared for source {}",
@@ -574,7 +575,7 @@ fn run_items_hooks(
             ));
             continue;
         }
-        let t = crate::items_hook::offer(paths, name, "hooks run", accept, force)?;
+        let t = crate::hook::items::offer(paths, name, "hooks run", accept, force)?;
         if t.existed > 0 {
             contributors.push(name.clone());
         } else if t.settled > 0 {
@@ -756,7 +757,7 @@ fn run_item_build(paths: &Paths, installed: &InstalledItem, accept_build: bool) 
         })?;
 
     let mut catalog_items = Vec::new();
-    crate::catalog::scan_source(paths, source, &mut catalog_items)?;
+    crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
 
     let catalog_item = catalog_items
         .iter()
@@ -825,7 +826,7 @@ fn run_item_lifecycle_hooks(
         })?;
 
     let mut catalog_items: Vec<CatalogItem> = Vec::new();
-    crate::catalog::scan_source(paths, source, &mut catalog_items)?;
+    crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
 
     let catalog_item = catalog_items
         .iter()
@@ -872,7 +873,7 @@ fn run_item_lifecycle_hooks(
             // of its recorded commit), mirroring `run_source_hooks`'s
             // `!force && hook_already_ran(...)` guard on the source side.
             let current = Some(commit.as_str());
-            let hooks: Vec<&crate::mindfile::ResolvedHook> = all_hooks
+            let hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = all_hooks
                 .into_iter()
                 .filter(|h| force || !item_hook_already_ran(installed, &h.run, current))
                 .collect();
@@ -962,7 +963,7 @@ fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> Result<()> 
         // source, which has no `mind.toml` to declare them.
         if mindfile.is_none() {
             resolved.extend(
-                crate::items_hook::effective_hooks(paths, source)
+                crate::hook::items::effective_hooks(paths, source)
                     .into_iter()
                     .map(|h| ResolvedHook {
                         name: Some(h.label),
@@ -990,7 +991,7 @@ fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> Result<()> 
                 // pending/last-ran status; an uninstall hook records nothing.
                 // spec: HOOK-196 -- an items hook's status is its applied set.
                 let status = if h.event == HookEvent::Items {
-                    Some(crate::items_hook::status(paths, &manifest, source, &h.run))
+                    Some(crate::hook::items::status(paths, &manifest, source, &h.run))
                 } else {
                     recorded_event(h.event)
                         .map(|rec_event| install_hook_status(source, &h.run, rec_event, current))
@@ -1025,7 +1026,7 @@ fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> Result<()> 
         let mut items_json: Vec<ItemHooksJson> = Vec::new();
         if !source_items.is_empty() {
             let mut catalog_items = Vec::new();
-            let _ = crate::catalog::scan_source(paths, source, &mut catalog_items);
+            let _ = crate::discovery::catalog::scan_source(paths, source, &mut catalog_items);
 
             for installed in source_items {
                 let item_hooks: Vec<_> = if let Some(c) = catalog_items
@@ -1120,7 +1121,7 @@ fn list_item_hooks(paths: &Paths, target: &str, item_ref: &crate::resolve::ItemR
         let source = registry.sources.iter().find(|s| s.name == installed.source);
         let hooks: Vec<ResolvedHook> = if let Some(src) = source {
             let mut catalog_items = Vec::new();
-            let _ = crate::catalog::scan_source(paths, src, &mut catalog_items);
+            let _ = crate::discovery::catalog::scan_source(paths, src, &mut catalog_items);
             catalog_items
                 .iter()
                 .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
@@ -1228,8 +1229,8 @@ impl HistoryQuery {
 /// hook results from the history file, oldest first (HOOK-167).
 // spec: HOOK-167 HOOK-169 CLI-253 CLI-254
 pub fn history(paths: &Paths, q: &HistoryQuery) -> Result<()> {
-    let path = crate::hook_log::history_file(&paths.mind_home);
-    let all = crate::hook_log::read_history(&path).map_err(|e| MindError::io(&path, e))?;
+    let path = crate::hook::log::history_file(&paths.mind_home);
+    let all = crate::hook::log::read_history(&path).map_err(|e| MindError::io(&path, e))?;
     let filter = q
         .target
         .as_deref()
@@ -1258,7 +1259,7 @@ pub fn history(paths: &Paths, q: &HistoryQuery) -> Result<()> {
         .config()
         .ok()
         .and_then(|c| c.hook_history)
-        .unwrap_or(crate::hook_log::DEFAULT_HISTORY);
+        .unwrap_or(crate::hook::log::DEFAULT_HISTORY);
     // spec: HOOK-164 -- say the history is off even when an older file still
     // holds records, so they are not read as current. Under `--json` the note
     // goes to stderr, outside the document.
@@ -1373,7 +1374,7 @@ fn since_cutoff(value: &str) -> Result<String> {
     let v = value.trim();
     if let Ok(secs) = crate::auto_update::parse_duration(v) {
         let now = crate::auto_update::now();
-        return Ok(crate::hook_log::rfc3339(now.saturating_sub(secs)));
+        return Ok(crate::hook::log::rfc3339(now.saturating_sub(secs)));
     }
     let bad = || MindError::BadHistorySince {
         value: value.to_string(),
@@ -1528,7 +1529,7 @@ fn last_result_text(r: &HookRecord, command: &str) -> String {
 
 /// The history for `hooks list`, empty when it cannot be read.
 fn load_history(paths: &Paths) -> Vec<HookRecord> {
-    crate::hook_log::read_history(&crate::hook_log::history_file(&paths.mind_home))
+    crate::hook::log::read_history(&crate::hook::log::history_file(&paths.mind_home))
         .unwrap_or_default()
 }
 

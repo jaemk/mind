@@ -566,7 +566,7 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
 - `STO-88` Before extracting a release archive, `evolve` verifies that it
   carries a zipsign (ed25519) signature, over its bytes with its file name as
   the context, by a key whose verifying key is built into `mind` (`release.pub`
-  at the repo root, embedded as `KEYS` in `src/selfupdate.rs`). It is the
+  at the repo root, embedded as `KEYS` in `src/commands/evolve.rs`). It is the
   updater's `verifying_keys` check, run after the digest checks (STO-47) and
   inside the same download-and-swap step (STO-46). A missing or bad signature
   is `SignatureVerificationFailed` (`--json` kind

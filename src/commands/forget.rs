@@ -178,11 +178,11 @@ pub(super) fn preview_removals(
             "dependents": graph.dependents(key).iter().map(|d| strip_ansi(d)).collect::<Vec<_>>(), "managed": true}));
     }
     for source in &sources {
-        hooks.extend(crate::items_hook::planned(
+        hooks.extend(crate::hook::items::planned(
             paths,
             &registry,
             [source.as_str()],
-            crate::items_hook::PlanWhen::Touched,
+            crate::hook::items::PlanWhen::Touched,
             accept,
         ));
     }
@@ -238,7 +238,7 @@ pub(super) fn preview_removals(
             }
         }
         if !hooks.is_empty() {
-            print!("{}", crate::consent::render(&hooks));
+            print!("{}", crate::hook::consent::render(&hooks));
         }
         Ok(())
     }
@@ -555,7 +555,7 @@ fn forget_keys(
     let mut removed_sources: BTreeSet<String> = BTreeSet::new();
     for key in keys {
         let item = manifest.items.remove(&key).expect("key from manifest");
-        let uninstall_hooks: Vec<&crate::mindfile::ResolvedHook> =
+        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
             item_catalog_match(&catalog, &item)
                 .map(|c| c.uninstall_hooks())
                 .unwrap_or_default();

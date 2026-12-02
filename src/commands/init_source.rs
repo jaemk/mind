@@ -167,7 +167,7 @@ pub fn init_source(
                 .unwrap_or_default();
             // Read the current mind.toml (after any writes) for the prefix.
             let mindfile_prefix =
-                crate::mindfile::MindToml::load(&root)?.and_then(|mt| mt.source.prefix);
+                crate::discovery::mindfile::MindToml::load(&root)?.and_then(|mt| mt.source.prefix);
             let name = crate::scaffold::plugin_name(
                 &dir_basename,
                 mindfile_prefix.as_deref(),
@@ -176,7 +176,7 @@ pub fn init_source(
 
             // Description: from [source].description in the pre-existing mind.toml
             // (preserved through patch), else placeholder.
-            let description = crate::mindfile::MindToml::load(&root)
+            let description = crate::discovery::mindfile::MindToml::load(&root)
                 .ok()
                 .flatten()
                 .and_then(|mt| mt.source.description)
@@ -218,7 +218,7 @@ pub fn init_source(
             // Exclude the item's own name so a self-mention is not wrapped.
             let mut sibs = siblings.clone();
             sibs.remove(&it.name);
-            for file in crate::catalog::item_files(it) {
+            for file in crate::discovery::catalog::item_files(it) {
                 // {{ns:}} is a prose reference (NS-24); only markdown carries
                 // prose. Never templatize scripts/data, where every word is code.
                 //
@@ -270,7 +270,7 @@ pub fn init_source(
 /// defense in depth, by [`is_regular_file_nofollow`] here.
 pub(super) fn read_item_text(item: &CatalogItem) -> String {
     let mut buf = String::new();
-    for file in crate::catalog::item_files(item) {
+    for file in crate::discovery::catalog::item_files(item) {
         if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
             continue;
         }

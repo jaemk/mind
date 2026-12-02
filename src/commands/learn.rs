@@ -33,20 +33,20 @@ impl LearnPlan {
         &self,
         paths: &Paths,
         accept: crate::hook::Accept,
-    ) -> Result<Vec<crate::consent::PlannedHook>> {
+    ) -> Result<Vec<crate::hook::consent::PlannedHook>> {
         let registry = Registry::load(paths)?;
-        let mut plan: Vec<crate::consent::PlannedHook> = self
+        let mut plan: Vec<crate::hook::consent::PlannedHook> = self
             .items
             .iter()
             .flat_map(|it| item_install_plan(paths, &registry, it, false, accept))
             .collect();
         // spec: HOOK-198 -- then the items hooks of the sources it installs into.
         let sources: Vec<&str> = self.items.iter().map(|it| it.source.as_str()).collect();
-        plan.extend(crate::items_hook::planned(
+        plan.extend(crate::hook::items::planned(
             paths,
             &registry,
             &sources,
-            crate::items_hook::PlanWhen::Touched,
+            crate::hook::items::PlanWhen::Touched,
             accept,
         ));
         Ok(plan)
@@ -59,8 +59,8 @@ fn union_plan_hooks(
     paths: &Paths,
     plans: &[LearnPlan],
     accept: crate::hook::Accept,
-) -> Result<Vec<crate::consent::PlannedHook>> {
-    let mut seen: HashSet<crate::consent::HookKey> = HashSet::new();
+) -> Result<Vec<crate::hook::consent::PlannedHook>> {
+    let mut seen: HashSet<crate::hook::consent::HookKey> = HashSet::new();
     let mut hooks = Vec::new();
     for plan in plans {
         for h in plan.hooks(paths, accept)? {
@@ -596,7 +596,7 @@ pub(super) fn learn_selected(
         accept,
     } = flow;
     // spec: HOOK-181 -- the plan's answer lasts for this verb only.
-    let _answers = crate::consent::scope();
+    let _answers = crate::hook::consent::scope();
     // POL-3: load the managed policy once (fail closed on Err; None = inert).
     let policy = paths.settings().policy()?;
     let out = crate::render::ctx();
@@ -724,17 +724,17 @@ pub(super) fn learn_selected(
     // `learn` that asks nothing today (no closure question, no hook to ask
     // about) still asks nothing.
     if !out.json {
-        let mut hooks: Vec<crate::consent::PlannedHook> = closure
+        let mut hooks: Vec<crate::hook::consent::PlannedHook> = closure
             .iter()
             .flat_map(|t| item_install_plan(paths, &registry, t, false, accept))
             .collect();
         // spec: HOOK-198 -- then the items hooks of the sources it installs into.
         let sources: Vec<&str> = closure.iter().map(|t| t.source.as_str()).collect();
-        hooks.extend(crate::items_hook::planned(
+        hooks.extend(crate::hook::items::planned(
             paths,
             &registry,
             &sources,
-            crate::items_hook::PlanWhen::Touched,
+            crate::hook::items::PlanWhen::Touched,
             accept,
         ));
         let question = if asks_closure {
@@ -1725,7 +1725,7 @@ pub(super) fn install_item(
 pub(super) fn uninstall_item(
     paths: &Paths,
     item: &crate::manifest::InstalledItem,
-    uninstall_hooks: &[&crate::mindfile::ResolvedHook],
+    uninstall_hooks: &[&crate::discovery::mindfile::ResolvedHook],
     commit: &str,
     accept: crate::hook::Accept,
 ) -> Result<()> {

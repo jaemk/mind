@@ -73,12 +73,12 @@ const ALLOWLIST: &[&str] = &[
     //   DUMP-1..8), the nested-source `install_items` subset directive
     //   (DSC-62/63/64, discovery.md) that dump emits and the install flow honors,
     //   and the authoritative nested-entry pin (DSC-65) dump relies on are now
-    //   implemented and cited from src/dump.rs, src/mindfile.rs, src/commands/,
+    //   implemented and cited from src/commands/dump.rs, src/discovery/mindfile.rs, src/commands/,
     //   tests/cli_install_items.rs, tests/cli_dump.rs, and tests/cli/; no longer
     //   allowlisted.
     //   explicit item dependencies (see spec/dependencies.md): an optional
     //   `requires:` frontmatter key unioned with the `{{ns:}}`-derived edges
-    //   (DEP-4/5/6) are now implemented and cited from src/catalog.rs, src/deps.rs,
+    //   (DEP-4/5/6) are now implemented and cited from src/discovery/catalog.rs, src/deps.rs,
     //   src/install.rs, src/review/, and tests/cli/. Dependency-graph operations
     //   across the verbs (DEP-60/61/62) are now implemented and cited from
     //   tests/cli/; no longer allowlisted. TUI dependency navigation (TUI-50/51)
@@ -94,8 +94,8 @@ const ALLOWLIST: &[&str] = &[
     //   maintainer `init-source` scaffolder (INIT-1..6; src/namespace.rs +
     //   tests/cli/) are now implemented and cited; no IDs remain allowlisted.
     //   Claude plugin marketplaces (spec/marketplace.md, MKT-1..16): now
-    //   implemented and cited from tests/cli/ and unit tests in src/catalog.rs
-    //   and src/mindfile.rs; no MKT IDs remain allowlisted. This includes the
+    //   implemented and cited from tests/cli/ and unit tests in src/discovery/catalog.rs
+    //   and src/discovery/mindfile.rs; no MKT IDs remain allowlisted. This includes the
     //   marketplace + curator compose (MKT-15/16): a co-present mind.toml's
     //   own-item directives (roots/flat-skills/[[items]]/[discover] globs) suppress
     //   the manifest's own-item layer, while [discover].sources composes a curator
@@ -103,7 +103,7 @@ const ALLOWLIST: &[&str] = &[
     //   self-update `evolve` verb: in-place upgrade of the mind binary using the
     //   same native curl/wget downloader as resources/install.sh (no external
     //   crate). The pure logic (platform triple, version compare/decision, the
-    //   --check report) is cited from src/selfupdate.rs and tests/cli/
+    //   --check report) is cited from src/commands/evolve.rs and tests/cli/
     //   (CLI-140, CLI-141). CLI-142 is artifact *selection*, which is pure and
     //   is now cited from the asset-name and unsupported-platform tests. The
     //   binary swap (CLI-143) needs a real release and a writable install path,
@@ -140,14 +140,14 @@ const ALLOWLIST: &[&str] = &[
     "STO-66",
     //   evolve locking (STO-46): the serialization behavior needs two concurrent
     //   processes and a real binary swap, so it has no headless test. The lock
-    //   acquisition site in src/selfupdate.rs carries a `// spec:` comment for
+    //   acquisition site in src/commands/evolve.rs carries a `// spec:` comment for
     //   the reader, but a production-code comment is not coverage, so the
     //   decision is recorded here.
     "STO-46",
     //   install hooks (source-declared or user-supplied build command gated by a
     //   safety prompt; see spec/install-hooks.md) is fully cited: the core
-    //   (parse/resolve/disclosure/run) from src/hook.rs, the data/error/parse
-    //   pieces from src/source.rs, src/error.rs, src/mindfile.rs, the `review`
+    //   (parse/resolve/disclosure/run) from src/hook/mod.rs, the data/error/parse
+    //   pieces from src/source.rs, src/error.rs, src/discovery/mindfile.rs, the `review`
     //   advisory from src/review/, the meld/upgrade wiring (run/skip/abort,
     //   re-run gating, recording) from tests/cli/ and src/commands/. No HOOK
     //   IDs remain allowlisted.
@@ -175,7 +175,7 @@ const ALLOWLIST: &[&str] = &[
     // current behavior and so no citing test.
     "TUI-3",
     // Resource and helper tooling (spec/tooling.md) is cited: the `tool` kind and
-    // discovery (TOOL-1/2/5/7) from src/catalog.rs, the path-token expander
+    // discovery (TOOL-1/2/5/7) from src/discovery/catalog.rs, the path-token expander
     // (TOOL-10/11/12/14) from src/namespace.rs, and the end-to-end install
     // behavior (TOOL-3/4/6/13/15) from tests/cli/. Item build hooks: the
     // declaration (HOOK-70), the non-TTY skip (HOOK-72), the run-in-staging +
@@ -221,7 +221,7 @@ const ALLOWLIST: &[&str] = &[
     // and integration tests in tests/cli/.
     //   `mind hooks run` / `hooks list` (HOOK-100..104, CLI-194..196) are now
     //   implemented and cited from tests/cli_hooks.rs and unit tests in
-    //   src/main.rs, src/resolve.rs, and src/hooks_cmd.rs.
+    //   src/main.rs, src/resolve.rs, and src/commands/hooks_run.rs.
     // Release versions (spec/versions.md): VER-45 states a limitation (a moved
     // non-resolved tag is not detected), which no test can observe.
     "VER-45",

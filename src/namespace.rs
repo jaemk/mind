@@ -69,7 +69,7 @@ pub fn expands_tokens(path: &std::path::Path, kind: crate::kind::ItemKind) -> bo
 ///
 /// spec: NS-57
 pub fn item_lists_file(
-    item: &crate::catalog::CatalogItem,
+    item: &crate::discovery::catalog::CatalogItem,
     root: &std::path::Path,
     file: &std::path::Path,
 ) -> bool {
@@ -96,7 +96,7 @@ pub fn item_lists_file(
 ///
 /// spec: NS-53 NS-57 WF-25
 pub fn item_expands_tokens(
-    item: &crate::catalog::CatalogItem,
+    item: &crate::discovery::catalog::CatalogItem,
     root: &std::path::Path,
     file: &std::path::Path,
 ) -> bool {

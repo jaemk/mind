@@ -13,9 +13,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::discovery::mindfile::{HookEvent, MindToml};
 use crate::error::Result;
 use crate::manifest::Manifest;
-use crate::mindfile::{HookEvent, MindToml};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use crate::source::{HookOrigin, RecordedItemsHook, Registry, Source};
@@ -208,7 +208,7 @@ pub fn effective_hooks(paths: &Paths, source: &Source) -> Vec<ItemsHook> {
 
 /// Record a curator's items hooks on `source` at `meld` (HOOK-190, HOOK-127),
 /// keeping the applied set of a hook that is already recorded.
-pub fn record_curated(source: &mut Source, hooks: &[crate::mindfile::ResolvedHook]) {
+pub fn record_curated(source: &mut Source, hooks: &[crate::discovery::mindfile::ResolvedHook]) {
     for h in hooks.iter().filter(|h| h.event == HookEvent::Items) {
         let rec = record_mut(source, &h.run);
         rec.name = h.name.clone();
@@ -319,19 +319,19 @@ pub fn offer(
             None,
             browse_url.as_deref(),
         );
-        let site = crate::hook_log::Site {
+        let site = crate::hook::log::Site {
             item: None,
             commit: source.commit.as_deref(),
             replaced: &[],
         };
-        let key = crate::consent::HookKey::source_hook(&source.name, EVENT, &hook.run);
+        let key = crate::hook::consent::HookKey::source_hook(&source.name, EVENT, &hook.run);
         // spec: TUI-44 HOOK-198 -- a captured probe action cannot prompt here:
         // the refusal would come after the run's items changed, and the rerun
         // on the terminal changes nothing to offer it for. A hook no plan
         // answered stays pending instead.
         let planned = matches!(
-            crate::consent::answer_for(&key),
-            Some(crate::consent::Answer::RunAll | crate::consent::Answer::SkipAll)
+            crate::hook::consent::answer_for(&key),
+            Some(crate::hook::consent::Answer::RunAll | crate::hook::consent::Answer::SkipAll)
         );
         let unasked = crate::prompt::captured() && !accept.items && !planned;
         let act = if unasked {
@@ -341,19 +341,19 @@ pub fn offer(
         };
         if act != crate::hook::HookAct::Run {
             if act == crate::hook::HookAct::Abort {
-                crate::hook_log::aborted(&source.name, site, EVENT, &hook.label, &hook.run);
+                crate::hook::log::aborted(&source.name, site, EVENT, &hook.label, &hook.run);
             } else if unasked {
                 // Nobody was asked, so it is a skip, not a decline (HOOK-160).
-                crate::hook_log::file(crate::hook_log::base(
+                crate::hook::log::file(crate::hook::log::base(
                     &source.name,
                     site,
                     EVENT,
                     &hook.label,
                     &hook.run,
-                    crate::hook_log::Outcome::Skipped,
+                    crate::hook::log::Outcome::Skipped,
                 ));
             } else {
-                crate::hook_log::not_run(&source.name, site, EVENT, &hook.label, &hook.run);
+                crate::hook::log::not_run(&source.name, site, EVENT, &hook.label, &hook.run);
             }
             if crate::hook::is_tty() && !unasked {
                 crate::render::note(format!(
@@ -480,7 +480,7 @@ pub fn planned<S: AsRef<str>>(
     sources: impl IntoIterator<Item = S>,
     when: PlanWhen,
     accept: crate::hook::Accept,
-) -> Vec<crate::consent::PlannedHook> {
+) -> Vec<crate::hook::consent::PlannedHook> {
     let manifest = match when {
         PlanWhen::Pending => Manifest::load(paths).ok(),
         PlanWhen::Touched | PlanWhen::Emptied => None,
@@ -516,8 +516,8 @@ pub fn planned<S: AsRef<str>>(
                     continue;
                 }
             }
-            plan.push(crate::consent::PlannedHook {
-                key: crate::consent::HookKey::source_hook(name, EVENT, &hook.run),
+            plan.push(crate::hook::consent::PlannedHook {
+                key: crate::hook::consent::HookKey::source_hook(name, EVENT, &hook.run),
                 label: hook.label,
                 optional: hook.optional,
                 commit: commit.clone(),
@@ -575,8 +575,8 @@ pub fn settle(
         // and runs if it is still pending.
         let listed = || {
             effective_hooks(paths, source).iter().any(|h| {
-                let key = crate::consent::HookKey::source_hook(&source.name, EVENT, &h.run);
-                crate::consent::answer_for(&key).is_some()
+                let key = crate::hook::consent::HookKey::source_hook(&source.name, EVENT, &h.run);
+                crate::hook::consent::answer_for(&key).is_some()
             })
         };
         if !touched && !in_scope && !listed() {

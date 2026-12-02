@@ -1208,7 +1208,7 @@ fn hooks_run_source_install_runs_with_accept_hooks() {
 // `--accept-hooks=install,update,uninstall` to reach without a TTY.
 // ---------------------------------------------------------------------------
 
-/// `src/hooks_cmd.rs:run_source_hooks`'s `println!("running {event} hook
+/// `src/commands/hooks_run.rs:run_source_hooks`'s `println!("running {event} hook
 /// '{}' for {}", ...)` (the progress announcement right before a hook actually
 /// executes) polluted `--json` stdout when a later hook in the same run failed:
 /// the first hook's announcement was already on stdout before the second
@@ -1264,7 +1264,7 @@ fn hooks_run_running_hook_note_is_one_document() {
     );
 }
 
-/// `src/hooks_cmd.rs:run_item_build`'s `println!("rebuilding {} via
+/// `src/commands/hooks_run.rs:run_item_build`'s `println!("rebuilding {} via
 /// transactional reinstall", ...)` polluted `--json` stdout the same way, when
 /// the transactional reinstall that follows it failed.
 #[test]
@@ -3773,7 +3773,7 @@ fn hooks_run_interactive_accept_runs_the_hook() {
 /// while `hook::decide` is soliciting an interactive answer
 /// (`--accept-hooks` is not passed here, and `MIND_TTY=1` forces the
 /// prompting branch). The disclosure and the prompt text are `print!`/
-/// `println!` in src/hook.rs, exactly as exposed to the redirect as anything
+/// `println!` in src/hook/mod.rs, exactly as exposed to the redirect as anything
 /// else on this path -- this confirms they still reach the user (on stderr)
 /// and that reading the answer from stdin still works with fd 1 no longer
 /// pointing at the real stdout.

@@ -600,7 +600,7 @@ fn parse_str(text: &str, path: &Path) -> Result<Policy> {
     let probe: RawPolicyProbe = toml::from_str(text).unwrap_or_default();
     if let Some(v) = &probe.min_mind_version {
         // spec: POL-63 -- invalid version string fails closed at policy parse.
-        if !crate::mindfile::is_plausible_version(v) {
+        if !crate::discovery::mindfile::is_plausible_version(v) {
             return Err(MindError::InvalidPolicy {
                 path: path.display().to_string(),
                 reason: format!(
@@ -612,7 +612,7 @@ fn parse_str(text: &str, path: &Path) -> Result<Policy> {
         // spec: POL-62 -- version gate: give a clear error instead of an opaque
         // "unknown field" when the policy was written for a newer binary.
         let running = env!("CARGO_PKG_VERSION");
-        if !crate::mindfile::version_at_least(running, v) {
+        if !crate::discovery::mindfile::version_at_least(running, v) {
             return Err(MindError::InvalidPolicy {
                 path: path.display().to_string(),
                 reason: format!(
@@ -640,7 +640,7 @@ fn parse_str(text: &str, path: &Path) -> Result<Policy> {
         Some(RawSelfUpdate::Bool(false)) => SelfUpdateControl::Disabled,
         Some(RawSelfUpdate::Pin(v)) => {
             let v = v.strip_prefix('v').unwrap_or(&v).to_string();
-            if !crate::mindfile::is_plausible_version(&v) {
+            if !crate::discovery::mindfile::is_plausible_version(&v) {
                 return Err(MindError::InvalidPolicy {
                     path: path.display().to_string(),
                     reason: format!(

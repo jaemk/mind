@@ -876,8 +876,8 @@ fn reject_refspec_syntax(name: &str) -> Result<()> {
 /// the scan that follows reports the file's error.
 fn declares_full_history(dir: &Path) -> bool {
     matches!(
-        crate::mindfile::MindToml::load(dir),
-        Ok(Some(t)) if t.source.history == Some(crate::mindfile::History::Full)
+        crate::discovery::mindfile::MindToml::load(dir),
+        Ok(Some(t)) if t.source.history == Some(crate::discovery::mindfile::History::Full)
     )
 }
 

@@ -471,7 +471,7 @@ fn learn_running_item_install_hook_is_one_document() {
     );
 }
 
-/// `src/hooks_cmd.rs`'s `println!("running {event} hook '{}' for {}", ...)`
+/// `src/commands/hooks_run.rs`'s `println!("running {event} hook '{}' for {}", ...)`
 /// (in `run_source_hooks`), demonstrated end-to-end here too (see
 /// `tests/cli_hooks.rs::hooks_run_running_hook_note_is_one_document` for the
 /// canonical, more detailed version of this same site).
@@ -648,7 +648,7 @@ fn absorb_json_answers_with_absorb_not_meld() {
 // stderr via `eprintln!`; `completions`/`man` print the artifact itself;
 // `evolve` writes its own document from `selfupdate.rs` on a separate path
 // (untested here: it needs a real or faked release endpoint, already covered
-// hermetically in `src/selfupdate.rs`'s fake-`curl`/`gh` tests); `init-source`
+// hermetically in `src/commands/evolve.rs`'s fake-`curl`/`gh` tests); `init-source`
 // has no JSON output at all. `recall`/`probe`/`introspect` are exercised by
 // `tests/cli/output.rs::json_stdout_is_exactly_one_document_across_the_verb_surface`.
 // ---------------------------------------------------------------------------
@@ -877,7 +877,7 @@ fn cli_218_every_driven_verb_is_json_or_a_named_exclusion() {
     }
     // `evolve` and `init-source` are also named CLI-218 exclusions but are not
     // driven here: `evolve` needs a real or faked release endpoint (covered
-    // hermetically by `src/selfupdate.rs`'s fake-`curl`/`gh` unit tests, not
+    // hermetically by `src/commands/evolve.rs`'s fake-`curl`/`gh` unit tests, not
     // this end-to-end file), and `init-source` mutates the target repo's
     // working tree in a way orthogonal to this file's fixtures.
     //

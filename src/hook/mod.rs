@@ -3,6 +3,13 @@
 //! install, update, or uninstall, plus the per-item `build` step. Because each
 //! is arbitrary code from the source, `mind` discloses it and prompts before
 //! running (see spec/install-hooks.md).
+//!
+//! Submodules: [`consent`] (the unified install plan's answer), [`items`]
+//! (items hooks), and [`log`] (hook result records).
+
+pub mod consent;
+pub mod items;
+pub mod log;
 
 #[cfg(test)]
 use std::io::BufRead;
@@ -75,8 +82,8 @@ impl Accept {
     };
 
     /// Whether a lifecycle hook for `event` runs without the prompt.
-    pub fn event(self, event: crate::mindfile::HookEvent) -> bool {
-        use crate::mindfile::HookEvent;
+    pub fn event(self, event: crate::discovery::mindfile::HookEvent) -> bool {
+        use crate::discovery::mindfile::HookEvent;
         match event {
             HookEvent::Install => self.install,
             HookEvent::Update => self.update,
@@ -361,7 +368,7 @@ pub enum HookAct {
 /// the plan's answer decides it without a prompt (HOOK-181), unless that
 /// answer was to review each hook. An unlisted hook is prompted (HOOK-185).
 pub fn decide(
-    key: &crate::consent::HookKey,
+    key: &crate::hook::consent::HookKey,
     disclosure: &str,
     optional: bool,
     accepted: bool,
@@ -373,10 +380,10 @@ pub fn decide(
         return Ok(HookAct::Skip);
     }
     // spec: HOOK-181 HOOK-185
-    match crate::consent::answer_for(key) {
-        Some(crate::consent::Answer::RunAll) => return Ok(HookAct::Run),
-        Some(crate::consent::Answer::SkipAll) => return Ok(HookAct::Skip),
-        Some(crate::consent::Answer::Review) | None => {}
+    match crate::hook::consent::answer_for(key) {
+        Some(crate::hook::consent::Answer::RunAll) => return Ok(HookAct::Run),
+        Some(crate::hook::consent::Answer::SkipAll) => return Ok(HookAct::Skip),
+        Some(crate::hook::consent::Answer::Review) | None => {}
     }
     if optional {
         return Ok(match prompt_choice_optional(disclosure)? {
@@ -545,11 +552,14 @@ fn disclosure_body(
 /// loud override note). `meld --install-hook` uses `Install`; `unmeld
 /// --uninstall-hook` uses `Uninstall`.
 pub fn apply_hook_override(
-    resolved: Vec<crate::mindfile::ResolvedHook>,
+    resolved: Vec<crate::discovery::mindfile::ResolvedHook>,
     supplied: Option<&str>,
-    event: crate::mindfile::HookEvent,
-) -> (Vec<crate::mindfile::ResolvedHook>, Option<Vec<String>>) {
-    use crate::mindfile::ResolvedHook;
+    event: crate::discovery::mindfile::HookEvent,
+) -> (
+    Vec<crate::discovery::mindfile::ResolvedHook>,
+    Option<Vec<String>>,
+) {
+    use crate::discovery::mindfile::ResolvedHook;
 
     // Treat empty/whitespace as absent.
     let effective = match supplied.map(str::trim).filter(|s| !s.is_empty()) {
@@ -590,10 +600,17 @@ pub fn apply_hook_override(
 /// Apply a `meld --install-hook` override to a source's resolved hooks (HOOK-56):
 /// `apply_hook_override` specialized to the install event.
 pub fn apply_install_override(
-    resolved: Vec<crate::mindfile::ResolvedHook>,
+    resolved: Vec<crate::discovery::mindfile::ResolvedHook>,
     supplied: Option<&str>,
-) -> (Vec<crate::mindfile::ResolvedHook>, Option<Vec<String>>) {
-    apply_hook_override(resolved, supplied, crate::mindfile::HookEvent::Install)
+) -> (
+    Vec<crate::discovery::mindfile::ResolvedHook>,
+    Option<Vec<String>>,
+) {
+    apply_hook_override(
+        resolved,
+        supplied,
+        crate::discovery::mindfile::HookEvent::Install,
+    )
 }
 
 /// Run `command` via the shell (`sh -c <command>`) in `clone_dir` (HOOK-30).
@@ -631,7 +648,7 @@ pub fn apply_install_override(
 ///
 /// `env` carries the profile variables the child runs with (HOOK-140).
 ///
-/// Every call files one [`crate::hook_log::HookRecord`] (HOOK-160): `ok` on a
+/// Every call files one [`crate::hook::log::HookRecord`] (HOOK-160): `ok` on a
 /// zero exit, `failed` otherwise, with the exit code or signal and the run
 /// time. The closing frame line carries the same status (HOOK-162). When
 /// output logging is on (HOOK-165) the streams are piped instead of inherited
@@ -647,7 +664,7 @@ pub fn run_hook(
     event: &'static str,
     label: &str,
     env: &HookEnv,
-    site: crate::hook_log::Site,
+    site: crate::hook::log::Site,
 ) -> Result<()> {
     // spec: LIFE-62 -- the transaction notes the hook, so an interruption
     // while it runs is reported: its effects are outside the journal.
@@ -667,14 +684,14 @@ fn run_hook_framed(
     event: &'static str,
     label: &str,
     env: &HookEnv,
-    site: crate::hook_log::Site,
+    site: crate::hook::log::Site,
 ) -> Result<()> {
-    use crate::hook_log::Outcome;
+    use crate::hook::log::Outcome;
 
     let label = crate::sanitize::strip_ansi(label);
     let command_clean = crate::sanitize::strip_ansi(command);
-    let mut record = crate::hook_log::base(identity, site, event, &label, command, Outcome::Ok);
-    let log = crate::hook_log::open_log(identity, site, event, &label, command);
+    let mut record = crate::hook::log::base(identity, site, event, &label, command, Outcome::Ok);
+    let log = crate::hook::log::open_log(identity, site, event, &label, command);
     record.log = log.as_ref().map(|l| l.path.display().to_string());
 
     // Flush mind's own buffered output first so it does not interleave with
@@ -727,7 +744,7 @@ fn run_hook_framed(
             }
             record.outcome = Outcome::Failed;
             record.error = Some(e.to_string());
-            crate::hook_log::file(record);
+            crate::hook::log::file(record);
             return Err(MindError::HookFailed {
                 event,
                 label: label.clone(),
@@ -752,10 +769,10 @@ fn run_hook_framed(
     }
     // spec: HOOK-170 -- a successful hook's log goes when only failures are kept.
     if record.outcome == Outcome::Ok
-        && crate::hook_log::keeps_failed_only()
+        && crate::hook::log::keeps_failed_only()
         && let Some(path) = record.log.take()
     {
-        crate::hook_log::discard_log(Path::new(&path));
+        crate::hook::log::discard_log(Path::new(&path));
     }
     println!(
         "====== (end hook: {label}, {}) ======",
@@ -764,7 +781,7 @@ fn run_hook_framed(
     if let Some(path) = &record.log {
         crate::render::note(format!("note: hook output saved to {path}"));
     }
-    crate::hook_log::file(record);
+    crate::hook::log::file(record);
 
     if interrupted {
         // spec: HOOK-171 -- stop the verb, whatever the hook's exit: the user
@@ -817,7 +834,7 @@ const TEE_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 /// reached the terminal. That is why logging is opt-in.
 fn run_teed(
     cmd: &mut Command,
-    log: crate::hook_log::Log,
+    log: crate::hook::log::Log,
     started: std::time::Instant,
 ) -> std::io::Result<(std::process::ExitStatus, std::time::Duration)> {
     use std::io::Read;
@@ -1030,7 +1047,7 @@ mod tests {
     // spec: HOOK-22, HOOK-23
     #[test]
     fn decide_accepted_runs_and_non_tty_skips() {
-        let key = crate::consent::HookKey::source_hook("s", "install", "make");
+        let key = crate::hook::consent::HookKey::source_hook("s", "install", "make");
         // accepted => Run regardless of optionality (no prompt).
         assert_eq!(decide(&key, "d", false, true).unwrap(), HookAct::Run);
         assert_eq!(decide(&key, "d", true, true).unwrap(), HookAct::Run);
@@ -1045,7 +1062,7 @@ mod tests {
     // spec: HOOK-150
     #[test]
     fn accept_gates_each_event_on_its_own() {
-        use crate::mindfile::HookEvent;
+        use crate::discovery::mindfile::HookEvent;
         let none = Accept::default();
         for e in [HookEvent::Install, HookEvent::Update, HookEvent::Uninstall] {
             assert!(!none.event(e));
@@ -1746,7 +1763,7 @@ mod tests {
     // spec: HOOK-56
     #[test]
     fn apply_install_override_none_supplied_returns_unchanged() {
-        use crate::mindfile::{HookEvent, ResolvedHook};
+        use crate::discovery::mindfile::{HookEvent, ResolvedHook};
         let hooks = vec![ResolvedHook {
             run: "make install".into(),
             name: None,
@@ -1761,7 +1778,7 @@ mod tests {
     // spec: HOOK-56
     #[test]
     fn apply_install_override_empty_supplied_returns_unchanged() {
-        use crate::mindfile::{HookEvent, ResolvedHook};
+        use crate::discovery::mindfile::{HookEvent, ResolvedHook};
         let hooks = vec![ResolvedHook {
             run: "make install".into(),
             name: None,
@@ -1780,7 +1797,7 @@ mod tests {
     // spec: HOOK-56
     #[test]
     fn apply_install_override_replaces_declared_install_and_returns_them() {
-        use crate::mindfile::{HookEvent, ResolvedHook};
+        use crate::discovery::mindfile::{HookEvent, ResolvedHook};
         let hooks = vec![
             ResolvedHook {
                 run: "make build".into(),
@@ -1810,7 +1827,7 @@ mod tests {
     // spec: HOOK-56
     #[test]
     fn apply_install_override_uninstall_hooks_survive_in_order() {
-        use crate::mindfile::{HookEvent, ResolvedHook};
+        use crate::discovery::mindfile::{HookEvent, ResolvedHook};
         let hooks = vec![
             ResolvedHook {
                 run: "make install".into(),
@@ -1849,7 +1866,7 @@ mod tests {
     // When the source declared no install hooks, supplied adds one, and replaced is None.
     #[test]
     fn apply_install_override_no_declared_install_adds_hook_replaced_is_none() {
-        use crate::mindfile::{HookEvent, ResolvedHook};
+        use crate::discovery::mindfile::{HookEvent, ResolvedHook};
         let hooks = vec![ResolvedHook {
             run: "teardown.sh".into(),
             name: None,
@@ -1873,7 +1890,7 @@ mod tests {
     // spec: HOOK-59
     #[test]
     fn apply_hook_override_uninstall_replaces_uninstall_and_keeps_install() {
-        use crate::mindfile::{HookEvent, ResolvedHook};
+        use crate::discovery::mindfile::{HookEvent, ResolvedHook};
         let hooks = vec![
             ResolvedHook {
                 run: "build".into(),
@@ -1945,7 +1962,7 @@ mod tests {
             "install",
             evil_label,
             &HookEnv::default(),
-            crate::hook_log::Site::default(),
+            crate::hook::log::Site::default(),
         );
         let err = result.expect_err("a non-zero exit must produce HookFailed");
         let msg = err.to_string();
@@ -2009,7 +2026,7 @@ mod tests {
             "install",
             "spawn-fail",
             &HookEnv::default(),
-            crate::hook_log::Site::default(),
+            crate::hook::log::Site::default(),
         );
         match result {
             Err(MindError::HookFailed {
@@ -2048,7 +2065,7 @@ mod tests {
             "install",
             "test-label",
             &HookEnv::default(),
-            crate::hook_log::Site::default(),
+            crate::hook::log::Site::default(),
         );
         assert!(result.is_ok(), "expected Ok, got: {result:?}");
         assert!(
@@ -2079,7 +2096,7 @@ mod tests {
             "install",
             "env",
             &env,
-            crate::hook_log::Site::default(),
+            crate::hook::log::Site::default(),
         )
         .unwrap();
         let got = std::fs::read_to_string(&out).unwrap();
@@ -2126,7 +2143,7 @@ mod tests {
             "install",
             "test-label",
             &HookEnv::default(),
-            crate::hook_log::Site::default(),
+            crate::hook::log::Site::default(),
         );
         match result {
             Err(
@@ -2194,7 +2211,7 @@ mod tests {
             "install",
             "test-label",
             &HookEnv::default(),
-            crate::hook_log::Site::default(),
+            crate::hook::log::Site::default(),
         );
         match result {
             Err(
@@ -2236,7 +2253,7 @@ mod tests {
             "install",
             "test-label",
             &HookEnv::default(),
-            crate::hook_log::Site::default(),
+            crate::hook::log::Site::default(),
         );
         match result {
             Err(ref e @ MindError::HookFailed { streamed, .. }) => {
@@ -2281,7 +2298,7 @@ mod tests {
             "install",
             "my-hook",
             &HookEnv::default(),
-            crate::hook_log::Site::default(),
+            crate::hook::log::Site::default(),
         );
         match result {
             Err(MindError::HookFailed {

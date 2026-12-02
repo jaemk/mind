@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use cached::Cached as _;
 
-use crate::catalog;
+use crate::discovery::catalog;
 use crate::error::Result;
 use crate::kind::ItemKind;
 use crate::lock;
@@ -67,7 +67,7 @@ pub struct Snapshot {
     /// The hook history (HOOK-163), oldest first, for each dialog's last hook
     /// result (TUI-83). Empty when there is none or it cannot be read.
     // spec: TUI-83
-    pub hook_results: Vec<crate::hook_log::HookRecord>,
+    pub hook_results: Vec<crate::hook::log::HookRecord>,
 }
 
 /// One source's profiles for the details dialog (TUI-78).
@@ -596,7 +596,7 @@ fn sanitize_dep_keys(keys: Vec<String>) -> Vec<String> {
 /// `commands/`) so data.rs stays independent of that module.
 fn read_item_text(item: &catalog::CatalogItem) -> String {
     let mut buf = String::new();
-    for file in crate::catalog::item_files(item) {
+    for file in crate::discovery::catalog::item_files(item) {
         if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
             continue;
         }
@@ -849,7 +849,7 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
             .collect(),
         source_profiles,
         // spec: TUI-83
-        hook_results: crate::hook_log::read_history(&crate::hook_log::history_file(
+        hook_results: crate::hook::log::read_history(&crate::hook::log::history_file(
             &paths.mind_home,
         ))
         .unwrap_or_default(),

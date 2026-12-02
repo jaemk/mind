@@ -528,9 +528,9 @@ fn meld_json_stdout_is_only_the_result_object_when_a_hook_actually_runs() {
     // that was consented to. Three sites on this one path wrote to stdout
     // unconditionally:
     //   src/commands/hooks.rs  `println!("running install hook '{}' for {}", ...)`
-    //   src/hook.rs      `println!("====== (hook-stdout: {label}) ======")`
+    //   src/hook/mod.rs      `println!("====== (hook-stdout: {label}) ======")`
     //                    plus `print!("{stdout_str}")` -- the hook's own output
-    //   src/hook.rs      the same pair for the hook's stderr, also on stdout
+    //   src/hook/mod.rs      the same pair for the hook's stderr, also on stdout
     // `hook::decide` returns `Run` in a non-TTY only when
     // `--accept-hooks=install,update,uninstall` is passed, so this is exactly the
     // unattended/CI invocation the flag exists for, and it is also the one that

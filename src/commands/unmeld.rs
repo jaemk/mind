@@ -12,7 +12,7 @@ fn unmeld_plan(
     keep_items: bool,
     uninstall_hook: Option<&str>,
     accept: crate::hook::Accept,
-) -> Result<Vec<crate::consent::PlannedHook>> {
+) -> Result<Vec<crate::hook::consent::PlannedHook>> {
     let Some(source) = registry.find(source_name) else {
         return Ok(Vec::new());
     };
@@ -27,7 +27,7 @@ fn unmeld_plan(
             .values()
             .filter(|it| it.source == source_name)
         {
-            let hooks: Vec<&crate::mindfile::ResolvedHook> =
+            let hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
                 item_catalog_match(&item_catalog, item)
                     .map(|c| c.uninstall_hooks())
                     .unwrap_or_default();
@@ -35,11 +35,11 @@ fn unmeld_plan(
         }
         // spec: HOOK-198 HOOK-192 -- the items hooks run between the items'
         // uninstall hooks and the source's, with the emptied set.
-        plan.extend(crate::items_hook::planned(
+        plan.extend(crate::hook::items::planned(
             paths,
             registry,
             [source_name],
-            crate::items_hook::PlanWhen::Emptied,
+            crate::hook::items::PlanWhen::Emptied,
             accept,
         ));
     }
@@ -94,7 +94,7 @@ fn unmeld_inner(
     preview: bool,
 ) -> Result<()> {
     // spec: HOOK-186 -- the plan's answer lasts for this verb only.
-    let _answers = crate::consent::scope();
+    let _answers = crate::hook::consent::scope();
     let out = crate::render::ctx();
     let registry = Registry::load(paths)?;
 
@@ -198,7 +198,7 @@ fn unmeld_inner(
                 println!("Installed items will be kept.");
             }
             if !hooks.is_empty() {
-                print!("{}", crate::consent::render(&hooks));
+                print!("{}", crate::hook::consent::render(&hooks));
             }
         }
         return Ok(());
@@ -453,7 +453,7 @@ pub(super) fn unmeld_one(
     let mut forgotten = 0;
     for key in &item_keys {
         if let Some(item) = manifest.items.remove(key) {
-            let uninstall_hooks: Vec<&crate::mindfile::ResolvedHook> =
+            let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
                 item_catalog_match(&item_catalog, &item)
                     .map(|c| c.uninstall_hooks())
                     .unwrap_or_default();
@@ -474,7 +474,7 @@ pub(super) fn unmeld_one(
     // items' own uninstall hooks and before the source's. Offered even when
     // this unmeld removed nothing: an earlier skipped run's removals are
     // still pending, and this is the hook's last chance to see them.
-    crate::items_hook::offer(paths, &source_name, "unmeld", accept, false)?;
+    crate::hook::items::offer(paths, &source_name, "unmeld", accept, false)?;
     // `offer` saved its records through its own registry load; carry them
     // into this one, which the abort path below saves.
     if let Some(saved) = Registry::load(paths)?.find(&source_name) {

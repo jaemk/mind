@@ -24,7 +24,7 @@ use std::path::Path;
 
 use crate::error::MindError;
 use crate::sanitize::{has_blocked_chars, strip_ansi};
-use crate::workflow_meta::WorkflowMeta;
+use crate::workflow::meta::WorkflowMeta;
 
 /// The harness's workflow file size cap: it skips a larger file (WF-7).
 ///
@@ -68,7 +68,7 @@ pub struct WorkflowRead {
 /// (WF-56). The size is `None` only when the file's metadata cannot be read at
 /// all.
 pub fn read(file: &Path) -> WorkflowRead {
-    let (meta, over_mind_cap) = match crate::workflow_meta::file_meta(file) {
+    let (meta, over_mind_cap) = match crate::workflow::meta::file_meta(file) {
         Ok(meta) => (meta, None),
         // spec: WF-56 -- mind's cap, carried through instead of collapsed.
         Err(MindError::MetadataTooLarge { limit, .. }) => (WorkflowMeta::default(), Some(limit)),
