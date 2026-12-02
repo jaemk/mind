@@ -2511,6 +2511,209 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    // ---- NS-28: effective-name safety ------------------------------------------
+
+    /// An effective name that is empty, absolute, traverses upward, or carries a
+    /// NUL is refused before any path is built.
+    #[test]
+    fn install_refuses_unsafe_effective_names() {
+        // spec: NS-28
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let base =
+            std::env::temp_dir().join(format!("mind-unsafe-name-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mind_home = base.join("mind");
+        let lobe = base.join("lobe");
+        std::fs::create_dir_all(&mind_home).unwrap();
+        std::fs::create_dir_all(&lobe).unwrap();
+        let src_file = base.join("x.md");
+        std::fs::write(&src_file, b"# X\n").unwrap();
+        let paths = Paths::new(mind_home.clone(), lobe);
+
+        for bad in ["", "../evil", "/abs", "a/../b", "a\0b"] {
+            let item = agent_item_at(bad, src_file.clone());
+            let err = install(
+                &paths,
+                &item,
+                "abc",
+                std::slice::from_ref(&item),
+                false,
+                false,
+                &crate::hook::HookEnv::default(),
+            )
+            .unwrap_err();
+            assert!(
+                matches!(&err, MindError::UnsafeName { name } if name == bad),
+                "{bad:?} must be refused as UnsafeName, got {err:?}"
+            );
+        }
+        assert!(
+            !mind_home.join("store").exists(),
+            "a refused name must not touch the store"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // ---- LOBE-6: an unreadable lobe is skipped, not fatal ---------------------
+
+    /// A lobe whose `agents` directory denies all access (mode 0), with the
+    /// store copy and an `InstalledItem` recording a link inside it.
+    #[cfg(unix)]
+    struct DeniedLobe {
+        base: std::path::PathBuf,
+        paths: Paths,
+        item: CatalogItem,
+        link: std::path::PathBuf,
+        agents: std::path::PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl DeniedLobe {
+        fn new(tag: &str) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let n = N.fetch_add(1, Ordering::SeqCst);
+            let base = std::env::temp_dir().join(format!("mind-{tag}-{}-{n}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&base);
+            let mind_home = base.join("mind");
+            let lobe = base.join("lobe");
+            let agents = lobe.join("agents");
+            std::fs::create_dir_all(&mind_home).unwrap();
+            std::fs::create_dir_all(&agents).unwrap();
+            let src_file = base.join("myagent.md");
+            std::fs::write(&src_file, b"# My Agent\n").unwrap();
+            let link = agents.join("myagent.md");
+            let paths = Paths::new(mind_home, lobe);
+            let item = agent_item_at("myagent", src_file);
+            let denied = Self {
+                base,
+                paths,
+                item,
+                link,
+                agents,
+            };
+            std::fs::set_permissions(&denied.agents, std::fs::Permissions::from_mode(0o000))
+                .unwrap();
+            denied
+        }
+
+        fn allow(&self) {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&self.agents, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for DeniedLobe {
+        fn drop(&mut self) {
+            self.allow();
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+
+    #[cfg(unix)]
+    fn running_as_root() -> bool {
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        unsafe { libc::geteuid() == 0 }
+    }
+
+    #[cfg(unix)]
+    fn installed_for(d: &DeniedLobe, links: Vec<String>) -> InstalledItem {
+        InstalledItem {
+            kind: ItemKind::Agent,
+            name: "myagent".to_string(),
+            bare_name: "myagent".to_string(),
+            source: "local/test".to_string(),
+            commit: "abc".to_string(),
+            hash: "deadbeef".to_string(),
+            store: "store/agent/myagent".to_string(),
+            links,
+            description: None,
+            install_hooks: Vec::new(),
+            dropped_requires: Vec::new(),
+            profiles: Vec::new(),
+            explicit: false,
+            version: None,
+            lobe: Some(d.paths.claude_home.to_string_lossy().into_owned()),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_skips_a_lobe_it_cannot_read_and_still_installs() {
+        // spec: LOBE-6
+        if running_as_root() {
+            return;
+        }
+        let d = DeniedLobe::new("denied-install");
+        let item = &d.item;
+        for force in [false, true] {
+            let got = install(
+                &d.paths,
+                item,
+                "abc",
+                std::slice::from_ref(item),
+                force,
+                false,
+                &crate::hook::HookEnv::default(),
+            )
+            .unwrap_or_else(|e| panic!("force={force}: an unreadable lobe must be skipped: {e:?}"));
+            assert!(
+                got.links.is_empty(),
+                "force={force}: no link is recorded for the skipped lobe: {:?}",
+                got.links
+            );
+            assert!(
+                d.paths
+                    .mind_home
+                    .join("store")
+                    .join("agent")
+                    .join("myagent")
+                    .exists(),
+                "force={force}: the store copy is still installed"
+            );
+        }
+        d.allow();
+        assert!(
+            std::fs::symlink_metadata(&d.link).is_err(),
+            "no link was created in the skipped lobe"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relink_skips_a_link_it_cannot_check() {
+        // spec: LOBE-6
+        if running_as_root() {
+            return;
+        }
+        let d = DeniedLobe::new("denied-relink");
+        let store = d.paths.mind_home.join("store/agent/myagent");
+        std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+        std::fs::write(&store, b"# My Agent\n").unwrap();
+        let item = installed_for(&d, vec![d.link.to_string_lossy().into_owned()]);
+        let fixed = relink(&d.paths, &item).expect("an unwritable lobe is skipped, not an error");
+        assert_eq!(fixed, 0, "nothing could be repaired in the denied lobe");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_leaves_a_link_it_cannot_reach_and_removes_the_store() {
+        // spec: LOBE-6
+        if running_as_root() {
+            return;
+        }
+        let d = DeniedLobe::new("denied-uninstall");
+        let store = d.paths.mind_home.join("store/agent/myagent");
+        std::fs::create_dir_all(store.parent().unwrap()).unwrap();
+        std::fs::write(&store, b"# My Agent\n").unwrap();
+        let item = installed_for(&d, vec![d.link.to_string_lossy().into_owned()]);
+        uninstall(&d.paths, &item).expect("an unwritable lobe is skipped, not an error");
+        assert!(
+            std::fs::symlink_metadata(&store).is_err(),
+            "the store copy is removed even when a link cannot be"
+        );
+    }
+
     // ---- LIFE-44: uninstall path confinement checks --------------------------
 
     /// The bug this fix closes: canonicalizing a recorded link straight
