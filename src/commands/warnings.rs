@@ -59,7 +59,7 @@ pub(super) fn warn_unguarded_references(items: &[CatalogItem]) {
         .collect();
     for item in items {
         let mut refs: Vec<String> = Vec::new();
-        for file in crate::review::item_files(item) {
+        for file in crate::catalog::item_files(item) {
             // spec: DSC-90 DSC-108 DSC-125 -- the file's full content (the same
             // file install copies) up to the size cap, behind the no-follow
             // regular-file guard.

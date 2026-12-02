@@ -595,7 +595,7 @@ fn sanitize_dep_keys(keys: Vec<String>) -> Vec<String> {
 /// `commands/`) so data.rs stays independent of that module.
 fn read_item_text(item: &catalog::CatalogItem) -> String {
     let mut buf = String::new();
-    for file in crate::review::item_files(item) {
+    for file in crate::catalog::item_files(item) {
         if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
             continue;
         }

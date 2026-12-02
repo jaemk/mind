@@ -652,7 +652,7 @@ fn prune_unreferenced_resources(
 /// no-follow (DSC-108). The input to dependency edges at scan time (RES-3).
 fn read_expanding_text(item: &CatalogItem) -> String {
     let mut buf = String::new();
-    for file in crate::review::item_files(item) {
+    for file in item_files(item) {
         if !namespace::item_expands_tokens(item, &item.path, &file) {
             continue;
         }
@@ -2892,6 +2892,68 @@ fn file_name(p: &Path) -> String {
     p.file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// All text files for an item: every file under a skill dir, or the single
+/// agent/rule/command/workflow file. The full list for every kind, including an
+/// over-cap workflow; `review`'s own content checks drop that one (WF-55).
+pub(crate) fn item_files(item: &CatalogItem) -> Vec<PathBuf> {
+    if item.path.is_dir() {
+        let mut files = Vec::new();
+        collect_files(&item.path, &mut files);
+        files.sort();
+        // spec: IGN-11 -- a file the ignore set excludes is not part of the
+        // item, so it is invisible to every pass that reads an item's tree:
+        // token expansion and its NS-57 `expand:` list, the reference scans,
+        // `review`'s findings, and the duplicate-tooling advisory. mind will
+        // not install it, so it cannot be a source of references mind resolves,
+        // and a finding against a file the user never receives is noise.
+        //
+        // A set that fails to compile cannot happen after a scan (`catalog`
+        // validates every pattern there, IGN-4), but falling back to the
+        // built-ins rather than to nothing keeps `.git/` out of the listing on
+        // any path that reached here another way.
+        let ignore = item
+            .ignore_set()
+            .unwrap_or_else(|_| crate::ignore::IgnoreSet::builtin());
+        files.retain(|f| {
+            let rel = f.strip_prefix(&item.path).unwrap_or(f);
+            !ignore.is_under_ignored(rel)
+        });
+        files
+    } else {
+        vec![item.path.clone()]
+    }
+}
+
+/// Recursively collect every file under `dir`.
+pub(crate) fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    collect_files_at(dir, out, 0);
+}
+
+// spec: DSC-124 -- classified no-follow and depth-capped: the tree is the
+// source's, so a link must not loop the walk or reach outside the item.
+fn collect_files_at(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > crate::install::MAX_ITEM_TREE_DEPTH {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in rd.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
+            collect_files_at(&path, out, depth + 1);
+        } else {
+            out.push(path);
+        }
+    }
 }
 
 #[cfg(test)]

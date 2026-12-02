@@ -218,7 +218,7 @@ pub fn init_source(
             // Exclude the item's own name so a self-mention is not wrapped.
             let mut sibs = siblings.clone();
             sibs.remove(&it.name);
-            for file in crate::review::item_files(it) {
+            for file in crate::catalog::item_files(it) {
                 // {{ns:}} is a prose reference (NS-24); only markdown carries
                 // prose. Never templatize scripts/data, where every word is code.
                 //
@@ -270,7 +270,7 @@ pub fn init_source(
 /// defense in depth, by [`is_regular_file_nofollow`] here.
 pub(super) fn read_item_text(item: &CatalogItem) -> String {
     let mut buf = String::new();
-    for file in crate::review::item_files(item) {
+    for file in crate::catalog::item_files(item) {
         if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
             continue;
         }
