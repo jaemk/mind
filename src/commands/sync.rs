@@ -1,6 +1,32 @@
 //! `mind sync`.
 
-use super::*;
+use std::collections::HashSet;
+use std::io::Write;
+
+use crate::discovery::mindfile::{AuthFailureAction, MindToml};
+use crate::discovery::plugin_manifest;
+use crate::error::{MindError, Result};
+use crate::git;
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::parse_item_ref;
+use crate::sanitize::strip_ansi;
+use crate::source::{Registry, parse_spec_quiet};
+
+use super::learn::install_provisioned_items;
+use super::meld::{
+    CuratedConfig, MeldRequest, MeldState, auth_failure_lines, clone_failure_lines,
+    curated_config_for, marketplace_entry_spec, meld_recursive, nested_skip_reason,
+};
+use super::pin::{
+    BreakingMoveJson, PinRequest, pin_description, same_declared_pin, source_versions,
+};
+use super::profiles::MeldProfiles;
+use super::refresh::refresh_sources;
+use super::shared::{MutationResult, SkippedEntry, print_json, short};
+use super::tracking::record_whole_sources;
+use super::upgrade::{NewItems, SourceScope, UpgradeOpts, upgrade_pass};
 
 /// `mind sync [--upgrade] [--accept-hooks[=EVENTS]]` — fetch every source and
 /// refresh its recorded commit. With `--upgrade`, an `upgrade` pass runs after
@@ -381,7 +407,7 @@ pub fn sync_with_selector(
             /// Auth-failure policy for this entry (DSC-68). Carried so the re-walk
             /// loop can handle auth failures the same way as meld (DSC-68 requires
             /// the same behavior applies during sync).
-            on_auth_failure: Option<crate::mindfile::OnAuthFailure>,
+            on_auth_failure: Option<crate::discovery::mindfile::OnAuthFailure>,
         }
         let mut nested: Vec<NestedTodo> = Vec::new();
         for s in &registry.sources {
@@ -447,7 +473,7 @@ pub fn sync_with_selector(
                 continue;
             };
             for entry in manifest.into_entries() {
-                // In-repo plugins are scan roots in catalog.rs, not sub-melded. spec: MKT-14
+                // In-repo plugins are scan roots in catalog/, not sub-melded. spec: MKT-14
                 if matches!(entry.source, plugin_manifest::PluginSource::InRepo { .. }) {
                     continue;
                 }
@@ -733,7 +759,7 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::commands::refresh::parse_max_parallel_fetches;
 
     #[test]
     fn max_parallel_fetches_parses_a_positive_integer_else_defaults() {

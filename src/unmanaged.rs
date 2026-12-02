@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
 use crate::resolve::ItemRef;
@@ -147,7 +148,7 @@ pub fn scan(paths: &Paths, manifest: &Manifest) -> Result<Vec<UnmanagedItem>> {
 /// path (`Paths::store_rel`), and a staging/backup path, escaping every one of
 /// them. So every derived name, regardless of kind, goes through the very same
 /// predicate the catalog scan applies to a source-declared name,
-/// [`crate::catalog::is_safe_item_name`] (empty, `.`, `..`, a path separator,
+/// [`crate::discovery::catalog::is_safe_item_name`] (empty, `.`, `..`, a path separator,
 /// NUL, or a blocked Unicode code point -- DSC-96). One definition, not a
 /// mirrored copy: a name that fails it is returned as `Err(UnsafeName)` rather
 /// than surfaced as a resolvable, absorbable item; the caller (`scan`) turns
@@ -181,7 +182,7 @@ fn item_name(kind: ItemKind, entry: &std::fs::DirEntry) -> Result<Option<String>
     let Some(derived) = derived else {
         return Ok(None);
     };
-    if !crate::catalog::is_safe_item_name(&derived) {
+    if !crate::discovery::catalog::is_safe_item_name(&derived) {
         // spec: UNM-9
         return Err(MindError::UnsafeName { name: derived });
     }

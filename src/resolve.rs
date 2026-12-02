@@ -1,7 +1,8 @@
 //! Parsing and resolving item refs against a catalog.
 
-use crate::catalog::CatalogItem;
-use crate::error::{ItemKind, MindError, Result};
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 use crate::manifest::InstalledItem;
 
 /// A parsed item ref, before it is matched against a catalog.
@@ -37,7 +38,7 @@ pub enum HookTarget {
 /// This is the `#`-split heuristic only; it does not know about the registry.
 /// An item-link instance's own source identity carries a `#<path>` suffix
 /// (LNK-4), so its exact identity string would otherwise parse here as an item
-/// ref matching nothing. The caller (`hooks_cmd::resolve_hook_target`) checks
+/// ref matching nothing. The caller (`commands::hooks_run::resolve_hook_target`) checks
 /// for an exact match against a registered source identity BEFORE falling
 /// back to this function, so that case resolves as a source target (HOOK-105).
 /// This function stays a pure string-shape parser.
@@ -304,7 +305,7 @@ pub fn select_by_bare_refs<'a>(
     bare_refs: &[String],
 ) -> Vec<&'a CatalogItem> {
     // Parse each ref into (kind, bare_name); skip unparseable entries.
-    let pairs: Vec<(crate::error::ItemKind, String)> = bare_refs
+    let pairs: Vec<(crate::kind::ItemKind, String)> = bare_refs
         .iter()
         .filter_map(|r| {
             let (kind, name) = split_kind(r).ok()?;

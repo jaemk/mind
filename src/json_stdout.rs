@@ -138,7 +138,7 @@ pub fn flush_pending() {
 /// each building the member itself.
 // spec: HOOK-161
 pub fn with_hooks(doc: String) -> String {
-    let records = crate::hook_log::records();
+    let records = crate::hook::log::records();
     if records.is_empty() {
         return doc;
     }
@@ -196,7 +196,7 @@ pub fn build_error_envelope(kind: &str, message: &str) -> serde_json::Value {
     }
     // spec: HOOK-161 -- a failed run reports the hooks it considered too,
     // the failing one last.
-    let records = crate::hook_log::records();
+    let records = crate::hook::log::records();
     if !records.is_empty()
         && let Ok(hooks) = serde_json::to_value(&records)
     {

@@ -1,6 +1,16 @@
 //! Source pins and versions: resolving, syncing a clone to a pin, and breaking moves.
 
-use super::*;
+use serde::Serialize;
+
+use crate::discovery::mindfile::MindToml;
+use crate::error::{MindError, Result};
+use crate::git;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::{Pin, Registry};
+
+use super::homes::clone_dir_checked;
+use super::shared::{confirm, short};
 
 /// A consumer's pin intent from the `meld` CLI flags (CLI-17, CLI-200..202),
 /// before it is resolved against the source. Kept distinct from [`Pin`] because a
@@ -152,7 +162,7 @@ pub(super) fn version_pin_hint(paths: &Paths, source: &crate::source::Source) ->
         "hint: {} follows release tag {}; to take compatible releases, run `mind meld {} --pin version={range}`",
         strip_ansi(&source.name),
         strip_ansi(tag),
-        crate::error::shell_quote(&strip_ansi(&source.name))
+        crate::sanitize::shell_quote(&strip_ansi(&source.name))
     ))
 }
 
@@ -297,7 +307,7 @@ pub(super) fn version_marks(source: &crate::source::Source) -> Vec<String> {
             .unwrap_or_default();
         lines.push(format!(
             "note: {shown}: breaking release {to} available{nudge}; take it with `mind upgrade --allow-breaking --source {}`",
-            crate::error::shell_quote(&shown)
+            crate::sanitize::shell_quote(&shown)
         ));
     }
     if vp.yanked
@@ -316,7 +326,7 @@ pub(super) fn version_marks(source: &crate::source::Source) -> Vec<String> {
     {
         lines.push(format!(
             "note: {shown} asks to update automatically, including breaking releases; allow it with `mind meld {} --auto-update=breaking`",
-            crate::error::shell_quote(&shown)
+            crate::sanitize::shell_quote(&shown)
         ));
     }
     lines
@@ -458,7 +468,7 @@ fn release_needs_newer_mind(
     };
     let required = text
         .as_deref()
-        .and_then(crate::mindfile::unmet_min_version_in_text)?;
+        .and_then(crate::discovery::mindfile::unmet_min_version_in_text)?;
     crate::progress::suspend(|| {
         eprintln!(
             "{shown}: skipped {}: needs mind {}",
@@ -591,7 +601,7 @@ pub(super) fn settle_breaking_moves(
                 println!(
                     "{} {shown} {from} -> {to} (breaking, not applied{nudge}; take it with `mind upgrade --allow-breaking --source {}`)",
                     out.warn(),
-                    crate::error::shell_quote(&shown)
+                    crate::sanitize::shell_quote(&shown)
                 );
             }
             moves.push(record);
@@ -731,8 +741,10 @@ fn sync_clone_to_pin_inner(
     // spec: VER-3 -- the template and yanked list come from the default
     // branch tip, not from the release the clone is on.
     let meta = match git::default_branch_mind_toml(&source.url, dir)? {
-        Some(text) => crate::mindfile::release_meta_from_text(&text, &dir.join("mind.toml"))?,
-        None => crate::mindfile::ReleaseMeta::default(),
+        Some(text) => {
+            crate::discovery::mindfile::release_meta_from_text(&text, &dir.join("mind.toml"))?
+        }
+        None => crate::discovery::mindfile::ReleaseMeta::default(),
     };
     let yanked = meta.yanked;
     let template = meta.template.unwrap_or(crate::version::Template::Default);
@@ -884,17 +896,20 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
         Pin::Version(vp) => {
             let meta = if target.join(".git").is_dir() {
                 match git::default_branch_mind_toml(&url, &target)? {
-                    Some(text) => {
-                        crate::mindfile::release_meta_from_text(&text, &target.join("mind.toml"))?
-                    }
-                    None => crate::mindfile::ReleaseMeta::default(),
+                    Some(text) => crate::discovery::mindfile::release_meta_from_text(
+                        &text,
+                        &target.join("mind.toml"),
+                    )?,
+                    None => crate::discovery::mindfile::ReleaseMeta::default(),
                 }
             } else {
                 let root = std::path::Path::new(&url);
                 let toml_path = root.join("mind.toml");
                 match MindToml::load(root)? {
-                    Some(m) => crate::mindfile::ReleaseMeta::from_source(&m.source, &toml_path)?,
-                    None => crate::mindfile::ReleaseMeta::default(),
+                    Some(m) => {
+                        crate::discovery::mindfile::ReleaseMeta::from_source(&m.source, &toml_path)?
+                    }
+                    None => crate::discovery::mindfile::ReleaseMeta::default(),
                 }
             };
             let template = meta.template.unwrap_or(crate::version::Template::Default);

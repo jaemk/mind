@@ -1,6 +1,16 @@
 //! Source and item hook runs for meld, learn, and forget, and their hook environments.
 
-use super::*;
+use std::collections::{BTreeSet, HashSet};
+
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::{HookEvent, MindToml};
+use crate::error::Result;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::source::{HookOrigin, RecordedEvent, Registry};
+
+use super::meld::stamp_origin;
+use super::pin::pin_description;
 
 /// Whether a recorded hook has already run at `current` (a real commit) FOR
 /// THIS EVENT.
@@ -59,7 +69,7 @@ pub(super) fn record_install_hook(
 /// later baseline.
 pub(super) fn record_source_hook_entry(
     source: &mut crate::source::Source,
-    hook: &crate::mindfile::ResolvedHook,
+    hook: &crate::discovery::mindfile::ResolvedHook,
     event: RecordedEvent,
     ran_at: Option<String>,
     origin: Option<crate::source::HookOrigin>,
@@ -126,7 +136,7 @@ pub(super) fn run_install_hooks(
     install_override: Option<&str>,
     accept: crate::hook::Accept,
     force_rerun: bool,
-    extra_hooks: Vec<crate::mindfile::ResolvedHook>,
+    extra_hooks: Vec<crate::discovery::mindfile::ResolvedHook>,
     hook_env: &crate::hook::HookEnv,
     defer: bool,
 ) -> Result<HookOutcome> {
@@ -145,7 +155,7 @@ pub(super) fn run_install_hooks(
     let override_cmd: Option<&str> = install_override.map(str::trim).filter(|s| !s.is_empty());
     // HOOK-56, HOOK-127: where each hook came from, when it is not one the
     // source's own manifest declares. Determines what is stamped on the record.
-    let origin_of = |h: &crate::mindfile::ResolvedHook| -> Option<HookOrigin> {
+    let origin_of = |h: &crate::discovery::mindfile::ResolvedHook| -> Option<HookOrigin> {
         if h.event == HookEvent::Install && override_cmd == Some(h.run.as_str()) {
             Some(HookOrigin::Override)
         } else if curated_keys.contains(&(h.run.clone(), h.event.as_str())) {
@@ -201,12 +211,12 @@ pub(super) fn run_install_hooks(
             Some(cmds) if override_cmd == Some(h.run.as_str()) => cmds,
             _ => &[],
         };
-        let site = crate::hook_log::Site {
+        let site = crate::hook::log::Site {
             item: None,
             commit: current.as_deref(),
             replaced: replaced_here,
         };
-        let key = crate::consent::HookKey::source_hook(&name, h.event.as_str(), &h.run);
+        let key = crate::hook::consent::HookKey::source_hook(&name, h.event.as_str(), &h.run);
         match crate::hook::decide(&key, &disclosure, h.optional, accept.event(h.event))? {
             crate::hook::HookAct::Run => {
                 // HOOK-60: indicate the running hook. A progress line, not an
@@ -235,12 +245,12 @@ pub(super) fn run_install_hooks(
                     h.label(),
                     name
                 ));
-                crate::hook_log::not_run(&name, site, "install", h.label(), &h.run);
+                crate::hook::log::not_run(&name, site, "install", h.label(), &h.run);
                 record_install_hook(source, &h.run, RecordedEvent::Install, None);
                 stamp_origin(source, h, RecordedEvent::Install, origin_of(h));
             }
             crate::hook::HookAct::Abort => {
-                crate::hook_log::aborted(&name, site, "install", h.label(), &h.run);
+                crate::hook::log::aborted(&name, site, "install", h.label(), &h.run);
                 return Ok(HookOutcome::Abort);
             }
         }
@@ -266,12 +276,12 @@ pub(super) fn run_install_hooks(
     // spec: HOOK-190 -- a curator's items hooks are recorded on the source, the
     // only place a later command can read them from (HOOK-127). They run at
     // the end of the command, with the installed set (HOOK-191).
-    let curated_items: Vec<crate::mindfile::ResolvedHook> = hooks
+    let curated_items: Vec<crate::discovery::mindfile::ResolvedHook> = hooks
         .iter()
         .filter(|h| h.event == HookEvent::Items && origin_of(h) == Some(HookOrigin::Curated))
         .cloned()
         .collect();
-    crate::items_hook::record_curated(source, &curated_items);
+    crate::hook::items::record_curated(source, &curated_items);
 
     Ok(HookOutcome::Proceed)
 }
@@ -284,8 +294,11 @@ fn meld_hook_set(
     mindfile: &Option<MindToml>,
     toml_path: &std::path::Path,
     install_override: Option<&str>,
-    extra_hooks: Vec<crate::mindfile::ResolvedHook>,
-) -> Result<(Vec<crate::mindfile::ResolvedHook>, Option<Vec<String>>)> {
+    extra_hooks: Vec<crate::discovery::mindfile::ResolvedHook>,
+) -> Result<(
+    Vec<crate::discovery::mindfile::ResolvedHook>,
+    Option<Vec<String>>,
+)> {
     let mut resolved = mindfile
         .as_ref()
         .map(|m| m.resolved_hooks(toml_path))
@@ -307,7 +320,7 @@ pub(super) struct DeferredMeldHooks {
     pub(super) install_override: Option<String>,
     pub(super) accept: crate::hook::Accept,
     pub(super) force_rerun: bool,
-    pub(super) extra_hooks: Vec<crate::mindfile::ResolvedHook>,
+    pub(super) extra_hooks: Vec<crate::discovery::mindfile::ResolvedHook>,
     pub(super) hook_env: crate::hook::HookEnv,
     /// A fresh meld registered the source only so the plan could be shown: an
     /// abort or a failed hook unregisters it again (HOOK-21, HOOK-53). A
@@ -327,7 +340,7 @@ thread_local! {
 
 /// The deferral state of one `meld` (HOOK-183), cleared again when dropped.
 pub(super) struct MeldPlanScope {
-    pub(super) _answers: crate::consent::Scope,
+    pub(super) _answers: crate::hook::consent::Scope,
 }
 
 impl MeldPlanScope {
@@ -337,7 +350,7 @@ impl MeldPlanScope {
         DEFERRED_MELD_HOOKS.with(|d| d.borrow_mut().take());
         MELD_ABORTED.with(|a| a.set(false));
         MeldPlanScope {
-            _answers: crate::consent::scope(),
+            _answers: crate::hook::consent::scope(),
         }
     }
 }
@@ -364,7 +377,7 @@ pub(super) fn defers_meld_hooks(accept: crate::hook::Accept) -> bool {
 
 /// The plan entries for the deferred meld hooks (HOOK-180), in run order. Empty
 /// when nothing is deferred.
-pub(super) fn deferred_meld_plan(paths: &Paths) -> Result<Vec<crate::consent::PlannedHook>> {
+pub(super) fn deferred_meld_plan(paths: &Paths) -> Result<Vec<crate::hook::consent::PlannedHook>> {
     let Some((name, dir, install_override, force_rerun, extra)) = DEFERRED_MELD_HOOKS.with(|d| {
         d.borrow().as_ref().map(|d| {
             (
@@ -406,8 +419,8 @@ pub(super) fn deferred_meld_plan(paths: &Paths) -> Result<Vec<crate::consent::Pl
                     source.commit.as_deref(),
                 )
         })
-        .map(|h| crate::consent::PlannedHook {
-            key: crate::consent::HookKey::source_hook(&name, h.event.as_str(), &h.run),
+        .map(|h| crate::hook::consent::PlannedHook {
+            key: crate::hook::consent::HookKey::source_hook(&name, h.event.as_str(), &h.run),
             label: h.label().to_string(),
             optional: h.optional,
             commit: commit.clone(),
@@ -548,12 +561,12 @@ pub(super) fn run_uninstall_hooks(
             (Some(cmds), Some(cmd)) if h.run == cmd => cmds,
             _ => &[],
         };
-        let site = crate::hook_log::Site {
+        let site = crate::hook::log::Site {
             item: None,
             commit: Some(commit.as_str()),
             replaced: replaced_here,
         };
-        let key = crate::consent::HookKey::source_hook(source_name, h.event.as_str(), &h.run);
+        let key = crate::hook::consent::HookKey::source_hook(source_name, h.event.as_str(), &h.run);
         match crate::hook::decide(&key, &disclosure, h.optional, accept.event(h.event))? {
             crate::hook::HookAct::Run => {
                 // HOOK-60: indicate the running hook. Same as the install-hook
@@ -580,10 +593,10 @@ pub(super) fn run_uninstall_hooks(
                     h.label(),
                     source_name
                 ));
-                crate::hook_log::not_run(source_name, site, "uninstall", h.label(), &h.run);
+                crate::hook::log::not_run(source_name, site, "uninstall", h.label(), &h.run);
             }
             crate::hook::HookAct::Abort => {
-                crate::hook_log::aborted(source_name, site, "uninstall", h.label(), &h.run);
+                crate::hook::log::aborted(source_name, site, "uninstall", h.label(), &h.run);
                 println!("aborted; source left in place");
                 return Ok(false);
             }
@@ -600,7 +613,7 @@ pub(super) fn source_uninstall_plan(
     source: &crate::source::Source,
     uninstall_hook: Option<&str>,
     accept: crate::hook::Accept,
-) -> Result<Vec<crate::consent::PlannedHook>> {
+) -> Result<Vec<crate::hook::consent::PlannedHook>> {
     let clone_dir = source.clone_dir(paths);
     let mindfile = MindToml::load(&clone_dir).unwrap_or_default();
     let resolved = mindfile
@@ -615,8 +628,8 @@ pub(super) fn source_uninstall_plan(
     Ok(resolved
         .iter()
         .filter(|h| h.event == HookEvent::Uninstall)
-        .map(|h| crate::consent::PlannedHook {
-            key: crate::consent::HookKey::source_hook(&source.name, "uninstall", &h.run),
+        .map(|h| crate::hook::consent::PlannedHook {
+            key: crate::hook::consent::HookKey::source_hook(&source.name, "uninstall", &h.run),
             label: h.label().to_string(),
             optional: h.optional,
             commit: commit.clone(),

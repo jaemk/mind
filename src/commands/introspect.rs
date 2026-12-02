@@ -1,6 +1,17 @@
 //! `mind introspect`.
 
-use super::*;
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+use crate::{git, install};
+
+use super::shared::print_json;
 
 /// One diagnostic finding from `introspect`. `kind` is a stable machine tag;
 /// `message` is the human line.
@@ -128,8 +139,8 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
                          '.devin/skills' first. To move: `mind config lobes remove {}` \
                          then `mind link-project {}`",
                         entry.path(),
-                        crate::error::shell_quote(entry.path()),
-                        crate::error::shell_quote(&project.to_string_lossy())
+                        crate::sanitize::shell_quote(entry.path()),
+                        crate::sanitize::shell_quote(&project.to_string_lossy())
                     ),
                 });
             }

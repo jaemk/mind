@@ -9,7 +9,7 @@ use crate::error::{MindError, Result};
 static CTX: OnceLock<OutputCtx> = OnceLock::new();
 
 /// Serialize `value` as pretty JSON to stdout (for the `--json` flags). Shared by
-/// every verb that emits structured output and by `evolve` (selfupdate.rs).
+/// every verb that emits structured output and by `evolve` (`commands/evolve.rs`).
 pub(crate) fn print_json<T: Serialize>(value: &T) -> Result<()> {
     let s = serde_json::to_string_pretty(value).map_err(|e| MindError::json("json output", e))?;
     println!("{s}");

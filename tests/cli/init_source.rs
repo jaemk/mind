@@ -33,7 +33,7 @@ fn init_source_reports_refs_scaffolds_toml_and_templates() {
     );
     // INIT-9: this fixture declares no prefix, so the bare `dev` mention is NOT
     // flagged (an unprefixed source's bare references resolve as written). The
-    // prefix-gated advisory is covered in tests/item_lifecycle.rs.
+    // prefix-gated advisory is covered in tests/cli/item_lifecycle.rs.
     assert!(
         !r.stdout.contains("advisory [unguarded-reference]"),
         "no prefix => no unguarded-reference advisory (INIT-9): {}",

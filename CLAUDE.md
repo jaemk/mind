@@ -17,7 +17,9 @@ ALLOWLIST, and when a test cites an ID that the spec does not define. So a new
 spec ID forces a coverage decision - add a citing test or an allowlist entry with
 a reason - and a test cannot cite an undocumented behavior. Only citations in
 test code count: everything under `tests/`, plus the `#[cfg(test)]` regions of
-`src/`. A `// spec:` comment on production code documents the implementation
+`src/`. A test module in its own file (`#[cfg(test)] mod tests;`, e.g.
+`src/tui/app/tests.rs`) must open with `#![cfg(test)]`, or the gate does not
+see its citations. A `// spec:` comment on production code documents the implementation
 site and is fine to write, but it asserts nothing, so it does not satisfy the
 gate. CI is
 `.github/workflows/ci.yml` (runs `make ci`: fmt-check + clippy + test). Locally,
@@ -77,58 +79,65 @@ maintained by hand.
 
 ## Layout
 
-Grouped by concern. Each verb starts in `src/commands/` (or `dump.rs`/`review.rs`/
-`curate.rs`/`hooks_cmd.rs`) and fans out to the modules below.
+Grouped by concern. Each verb starts in `src/commands/` and fans out to the modules below.
 
 CLI surface and output:
 - `src/cli.rs` - clap command/flag definitions (the `Command` enum). Doc comments here are the `--help` text.
 - `src/commands/` - the per-verb implementations, one submodule per verb (`meld.rs`, `learn.rs`,
   `upgrade.rs`, ...) plus shared helpers (`pin.rs`, `homes.rs`, `hooks.rs`, `link.rs`,
-  `tracking.rs`, `warnings.rs`, `shared.rs`). `mod.rs` re-exports every submodule and each one
-  starts with `use super::*`, so helpers are reachable across verbs without a path. Unit tests
-  live in each submodule; fixtures shared between them are in `test_support.rs`.
-- `src/hooks_cmd.rs` - `hooks run`/`hooks list`: on-demand hook execution and inspection, outside meld/learn/forget/upgrade.
+  `tracking.rs`, `warnings.rs`, `shared.rs`). `mod.rs` re-exports the submodules for `main` and
+  the TUI; inside `commands`, a submodule imports each helper from the sibling that defines it
+  (`use super::pin::PinRequest`). Unit tests
+  live in each submodule; fixtures shared between them are in `test_support.rs`. Four verbs are
+  self-contained and reached by path instead (`commands::curate::run`, ...):
+  - `curate.rs` - `curate`: reconcile the melded state with what the registered curators declare.
+  - `dump.rs` - `dump`: emit a pinned super-source `mind.toml` from the installed set.
+  - `evolve.rs` - `evolve`: in-place upgrade of the `mind` binary; checks the archive's signature against `release.pub` (STO-88).
+  - `hooks_run.rs` - `hooks run`/`hooks list`/`hooks history`: on-demand hook execution and inspection, outside meld/learn/forget/upgrade.
 - `src/main.rs` - entrypoint: parse, acquire the lock, dispatch (`match cli.command`) to `commands`, map errors to exit codes.
 - `src/verb.rs` - per-verb classification `main` reads before dispatch: lock mode, `--json` stdout reservation, dry run, hook verb name, items hooks settle scope. Classify a new verb here.
 - `src/json_stdout.rs` - the `--json` stdout reservation: one recorded result document, or the error envelope instead (CLI-217).
 - `src/render.rs` - output context: color, Unicode glyphs, and the `--json` emitter.
-- `src/sanitize.rs` - ANSI/control/bidi stripping for source-derived strings (shared by CLI and TUI).
+- `src/sanitize.rs` - ANSI/control/bidi stripping for source-derived strings (shared by CLI and TUI), and `shell_quote` for pasteable remedies.
 - `src/tui/` - the interactive `probe` TUI (`app`, `event`, `render`, `tree`, `preview`, ...).
+- `src/review/` - `review`: author/consumer-side source validation. `mod.rs` resolves the target and runs the release-tag checks; `checks.rs` holds one function per check, run in order by `run_checks`.
 
 Sources and discovery:
 - `src/source.rs` - repo-spec parsing + the melded-source registry (`sources.json`).
-- `src/catalog.rs` - convention scan for `skills/<n>/SKILL.md`, `agents/<n>.md`,
-  `rules/<n>.md`, `commands/<n>.md`, `workflows/<n>.js`, `tools/<n>/`,
-  `resources/<entry>` (spec/resources.md).
-- `src/frontmatter.rs` - minimal reader for an item's leading `--- ... ---` block (descriptions).
-- `src/workflow_meta.rs` - minimal reader for a workflow's `export const meta` object (description, `whenToUse`, harness name).
-- `src/mindfile.rs` - the optional `mind.toml` a source repo may ship to declare inventory.
-- `src/plugin_manifest.rs` - Claude plugin manifests (`.claude-plugin/marketplace.json`) read as a source.
+- `src/discovery/` - what a source offers:
+  - `catalog/` - convention scan for `skills/<n>/SKILL.md`, `agents/<n>.md`,
+    `rules/<n>.md`, `commands/<n>.md`, `workflows/<n>.js`, `tools/<n>/`,
+    `resources/<entry>` (spec/resources.md), plus `mind.toml` declarations and item links
+    (`mod.rs`); plugin and marketplace scanning (`plugin.rs`); confined globs, no-follow
+    reads, and `item_files`, which lists an item's files (`fs.rs`).
+  - `frontmatter.rs` - minimal reader for an item's leading `--- ... ---` block (descriptions).
+  - `mindfile.rs` - the optional `mind.toml` a source repo may ship to declare inventory.
+  - `plugin_manifest.rs` - Claude plugin manifests (`.claude-plugin/marketplace.json`) read as a source.
+- `src/workflow/` - `meta.rs` reads a workflow's `export const meta` object (description, `whenToUse`, harness name); `check.rs` holds the unloadable / name-divergence / name-collision messages shared by `learn`, `upgrade`, `recall`, and `review`.
 - `src/resolve.rs` - item-ref parsing (`name`, `skill:name`, `owner/repo#name`) + resolution.
-- `src/namespace.rs` - source prefixing and `{{ns:}}` reference expansion.
+- `src/namespace/` - source prefixing and `{{ns:}}` reference expansion (`mod.rs`), path tokens and the hardcoded install-path scan (`paths.rs`), and the markdown structure map that decides what is prose (`structure.rs`).
 - `src/deps.rs` - within-source dependency resolution + the installed-item dependency graph.
+- `src/version.rs` - release versions: the `release-tags` template, semver tags, version ranges.
 
 Install, lifecycle, and state:
 - `src/install.rs` - transactional copy into the store + symlink into each lobe; `{{ns:}}` expansion.
 - `src/manifest.rs` - installed-item manifest (`manifest.json`), keyed `kind:name`, with the file registry.
-- `src/hook.rs` - source/item lifecycle hooks (install, update, uninstall) plus tool build hooks (the safety-prompted shell commands).
+- `src/hook/` - source/item lifecycle hooks (install, update, uninstall) plus tool build hooks (the safety-prompted shell commands) in `mod.rs`; `consent.rs` (the unified install plan's answer), `items.rs` (items hooks), `log.rs` (hook result records).
 - `src/unmanaged.rs` - lobe items `mind` did not install (surfaced in `recall`/`probe`, removable via `forget`).
-- `src/workflow_check.rs` - the workflow unloadable / name-divergence / name-collision messages shared by `learn`, `upgrade`, `recall`, and `review`.
 - `src/hash.rs` - content hashing (drift detection). `src/git.rs` - the git CLI wrapper.
-- `src/selfupdate.rs` - `evolve`: in-place upgrade of the `mind` binary; checks the archive's signature against `release.pub` (STO-88).
 - `xtask/` - release tasks (`cargo xtask gen-key`, `cargo xtask sign`): the signing key pair and archive signing the release workflow runs.
 - `src/scaffold.rs` - pure helpers for `init-source` scaffolding.
 
 Foundations and cross-cutting:
 - `src/error.rs` - structured errors (`thiserror`). No `anyhow`; every fallible path returns `MindError`.
+- `src/kind.rs` - `ItemKind`, the item kinds `mind` installs.
+- `src/limits.rs` - size caps on reading source files: the configurable metadata cap (DSC-103) and the fixed content cap (DSC-125), with the bounded readers.
 - `src/settings.rs` - every settings read: `Env` (one method per environment variable, plus the home dir) and `Settings` (`paths.settings()`: `config()`, `save_config()`, `policy()`, `policy_path()`). Reads are live, not cached. `tests/settings_reads.rs` fails on a direct `std::env::var*`, `dirs::home_dir`, or config/policy load elsewhere in production code; add a method here instead.
 - `src/paths.rs` - `~/.mind` and `~/.claude` roots (overridable via `MIND_HOME` / `CLAUDE_HOME`, used for test isolation).
 - `src/config.rs` - the `config.toml` schema (`lobes`, `ssh`, `absorb-to`, `max-metadata-size`); read and written through `Settings`.
 - `src/lock.rs` - advisory file-lock + atomic registry writes guarding all persisted state.
 - `src/policy.rs` - enterprise managed policy (trusted sources, pins, lobe lock, self-update control).
-- `src/curate.rs` - `curate`: reconcile the melded state with what the registered curators declare.
-- `src/dump.rs` - `dump`: emit a pinned super-source `mind.toml` from the installed set.
-- `src/review.rs` - `review`: author/consumer-side source validation.
+- `src/auto_update.rs` - per-source auto-update: the level a source updates at unattended, the run's state and report.
 
 ## Inventory & discovery
 
@@ -190,7 +199,7 @@ The frontmatter reader (`frontmatter.rs`) is intentionally minimal: top-level
 scalar keys only, no block scalars. If items grow richer metadata needs, swap in
 a real YAML parser rather than extending the hand-rolled scanner.
 
-## Namespacing (`namespace.rs`)
+## Namespacing (`namespace/`)
 
 Two melded sources can both ship a `review`; they would collide at
 `~/.claude/skills/review`. A *prefix* namespaces a source so every item from it
@@ -274,12 +283,14 @@ automation, say so explicitly and explain why.
   melded by filesystem path, with `MIND_HOME`/`CLAUDE_HOME` pointed at a temp
   dir. No network. `tests/cli/` is one test crate: `main.rs` holds the shared
   `Sandbox` fixture and each sibling module covers one spec topic (`meld.rs`,
-  `upgrade.rs`, `discovery.rs`, `policy.rs`, `output.rs`, ...). Other topical
-  suites are their own crates (`cli_absorb.rs`, `cli_dump.rs`, `cli_lobes.rs`,
-  `cli_install_items.rs`, `cli_build_hooks.rs`, `review_hooks.rs`,
-  `item_lifecycle.rs`, ...). Add a new assertion to the matching topical file, or
-  to `tests/cli/output.rs` if none fits. `tests/common/` holds helpers shared
-  across crates (`fixture_dir`, `write`, `git`); include it with `mod common;`.
+  `upgrade.rs`, `lobes.rs`, `dump_suite.rs`, `review_hooks.rs`, `output.rs`,
+  ...); some modules carry a fixture of their own. Add a new assertion to the
+  matching topical module, or to `tests/cli/output.rs` if none fits. Name temp
+  dirs from the crate-wide `COUNTER` so two modules' fixtures never collide.
+  The only other test crates are the repo-level checks (`spec_coverage.rs`,
+  `doc_claims.rs`, `changelog.rs`, `settings_reads.rs`, `install_sh.rs`).
+  `tests/common/` holds helpers shared across crates (`fixture_dir`, `write`,
+  `git`); `tests/cli` includes it once as `crate::common`.
   `Sandbox::from_example(<name>)` drives a shipped `examples/<name>` the same way.
 
 Run everything with `cargo test`.

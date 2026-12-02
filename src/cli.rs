@@ -110,7 +110,7 @@ impl AcceptHooksArgs {
     }
 }
 
-use crate::error::ItemKind;
+use crate::kind::ItemKind;
 
 /// An item kind as accepted on the command line
 /// (`--kind skill|agent|rule|command|workflow|tool|resource`).
@@ -272,7 +272,7 @@ pub struct Cli {
         value_name = "WHICH",
         help_heading = "Global options"
     )]
-    pub hook_log_keep: Option<crate::hook_log::LogKeep>,
+    pub hook_log_keep: Option<crate::hook::log::LogKeep>,
 
     #[command(subcommand)]
     pub command: Command,
@@ -1629,7 +1629,7 @@ EXAMPLES:
         /// Only hooks with these outcomes, comma-separated.
         // spec: CLI-254
         #[arg(long, value_enum, value_delimiter = ',', value_name = "OUTCOMES")]
-        outcome: Vec<crate::hook_log::Outcome>,
+        outcome: Vec<crate::hook::log::Outcome>,
 
         /// Only hooks for these events, comma-separated.
         // spec: CLI-254

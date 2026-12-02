@@ -1,6 +1,23 @@
 //! `mind absorb`: claim an unmanaged lobe item into a managed source.
 
-use super::*;
+use std::io::Write;
+
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{is_glob, parse_item_ref};
+use crate::sanitize::{display_path, strip_ansi};
+use crate::source::{Registry, parse_spec};
+
+use super::learn::{Clobber, InstallFlow, learn, learn_collecting};
+use super::meld::{is_melded, meld};
+use super::pin::PinRequest;
+use super::shared::{
+    MutationResult, confirm, expand_tilde, json_confirmation_action, out_ctx, print_json,
+};
+use super::unmeld::unmeld_one;
 
 /// The catalog item matching an installed item by stable identity (source, kind,
 /// bare name), used to read its live uninstall hooks (HOOK-82/86; nothing is
@@ -47,7 +64,7 @@ fn convention_path_in_root(
 }
 
 /// Resolve the FIRST effective scan root for a source at `dest_path`.
-/// Mirrors catalog.rs ~:208-219 (DSC-50): `[source].roots` in `mind.toml`, or the
+/// Mirrors catalog/ (DSC-50): `[source].roots` in `mind.toml`, or the
 /// repo root if unset. Consumer `--root` overrides are not relevant here since
 /// the destination may not be melded yet; we use the repo's own declaration.
 ///
@@ -57,7 +74,7 @@ fn convention_path_in_root(
 /// normalizer otherwise (so the check catches escapes even for a not-yet-created
 /// scan root directory).
 fn first_scan_root(dest_path: &std::path::Path) -> Result<std::path::PathBuf> {
-    let mindfile = crate::mindfile::MindToml::load(dest_path)?;
+    let mindfile = crate::discovery::mindfile::MindToml::load(dest_path)?;
     let root_rel = mindfile
         .as_ref()
         .and_then(|m| m.source.roots.as_ref())
@@ -123,7 +140,7 @@ fn dest_source_prefix(dest_path: &std::path::Path, registry: &Registry) -> Optio
     {
         return Some(alias.to_string());
     }
-    let mindfile = crate::mindfile::MindToml::load(dest_path).unwrap_or_default();
+    let mindfile = crate::discovery::mindfile::MindToml::load(dest_path).unwrap_or_default();
     mindfile
         .as_ref()
         .and_then(|m| m.source.prefix.clone())
@@ -544,6 +561,7 @@ fn offer_save_absorb_to(paths: &Paths, dest: &std::path::Path, yes: bool) -> Res
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::paths::Paths;
 
     /// convention_path_in_root derives the correct convention path for each kind.
     // spec: ABS-1

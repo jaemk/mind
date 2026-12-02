@@ -796,7 +796,7 @@ mod tests {
             display_key: "skill:review".to_string(),
             name: "review".to_string(),
             source: "local/agents".to_string(),
-            kind: crate::error::ItemKind::Skill,
+            kind: crate::kind::ItemKind::Skill,
             commit: "abc12345".to_string(),
             description: None,
             deps: vec![],

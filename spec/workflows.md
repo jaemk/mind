@@ -370,7 +370,7 @@ that mind depends on is called out at the requirement that depends on it.
   usable harness name: mind treats it as absent (no WF-24 divergence, no WF-29
   claim) and WF-30 reports it as its own reason.
 
-  This is the same rule `catalog.rs` already applies to an item name (DSC-95's
+  This is the same rule `catalog/` already applies to an item name (DSC-95's
   character class), applied at the one other place a source-controlled name
   enters mind's model. It has to be, because the WF-29 comparison is exact while
   every message prints the name sanitized: `revi<U+200B>ew` prints as `review`,

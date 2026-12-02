@@ -1,6 +1,22 @@
 //! `mind auto-update` and the auto-update state shown by other verbs.
 
-use super::*;
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::MindToml;
+use crate::error::{MindError, Result};
+use crate::git;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::policy::Policy;
+use crate::sanitize::strip_ansi;
+use crate::source::{Pin, Registry, parse_spec_quiet};
+
+use super::homes::{clone_dir_checked, home_family, move_would_skip_build};
+use super::pin::{BreakingMoveJson, recommended_for_breaking, sync_clone_to_pin};
+use super::shared::{MutationResult, confirm, confirm_default_yes, print_json};
+use super::upgrade::{SourceScope, UpgradeOpts, pending_update_hooks, upgrade_pass};
 
 /// The auto-update level in `recall`'s source header (AUP-11):
 /// ` auto-update compatible`. Empty when the level is `off`.
@@ -205,7 +221,8 @@ fn auto_update_hold_reason(
             || cat.hooks.iter().any(|h| {
                 matches!(
                     h.event,
-                    crate::mindfile::HookEvent::Install | crate::mindfile::HookEvent::Update
+                    crate::discovery::mindfile::HookEvent::Install
+                        | crate::discovery::mindfile::HookEvent::Update
                 )
             });
         if has_hook && cat.content_hash()? != installed.hash {

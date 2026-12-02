@@ -20,9 +20,10 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use crate::catalog::CatalogItem;
+use crate::discovery::catalog::CatalogItem;
 use crate::error::BadRefReason::NoMatch;
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 use crate::manifest::InstalledItem;
 use crate::namespace;
 use crate::paths::{Paths, mkdir_p};
@@ -611,7 +612,7 @@ fn note_unreachable_lobe_once(path: &Path) {
         // spec: CLI-225 -- the lobe path comes from user config (`~/.mind/config.toml`),
         // not restricted against shell metacharacters, and lands in a pasteable
         // `mind config lobes remove <path>` remedy, so it is shell-quoted first.
-        let quoted_path = crate::error::shell_quote(&path.display().to_string());
+        let quoted_path = crate::sanitize::shell_quote(&path.display().to_string());
         crate::render::note(format!(
             "note: lobe '{}' is unreachable (its parent directory does not exist); \
              create the missing directory, or run `mind config lobes remove {quoted_path}` to drop it",
@@ -847,7 +848,7 @@ fn expand_references(
             continue;
         }
         // Skip anything that is not valid UTF-8 text.
-        let Ok(content) = crate::error::read_text_capped(&file) else {
+        let Ok(content) = crate::limits::read_text_capped(&file) else {
             continue;
         };
         if !content.contains("{{") {
@@ -898,14 +899,14 @@ fn run_build_hook(
 ) -> Result<()> {
     // spec: HOOK-72 HOOK-74
     let key = item.key();
-    let site = crate::hook_log::Site {
+    let site = crate::hook::log::Site {
         item: Some(key.as_str()),
         commit: Some(commit),
         replaced: &[],
     };
     // spec: HOOK-181 HOOK-185 -- the unified plan's answer, when it listed
     // this build hook.
-    let planned = crate::consent::answer_for(&crate::consent::HookKey::item_hook(
+    let planned = crate::hook::consent::answer_for(&crate::hook::consent::HookKey::item_hook(
         &item.source,
         &item.display_key(),
         "build",
@@ -921,10 +922,10 @@ fn run_build_hook(
         ));
         false
     } else if let Some(
-        answer @ (crate::consent::Answer::RunAll | crate::consent::Answer::SkipAll),
+        answer @ (crate::hook::consent::Answer::RunAll | crate::hook::consent::Answer::SkipAll),
     ) = planned
     {
-        answer == crate::consent::Answer::RunAll
+        answer == crate::hook::consent::Answer::RunAll
     } else {
         let disclosure = crate::hook::disclosure_text(
             &item.source,
@@ -964,7 +965,7 @@ fn run_build_hook(
             ));
         }
         // spec: HOOK-160
-        crate::hook_log::not_run(&item.source, site, "build", "build", build);
+        crate::hook::log::not_run(&item.source, site, "build", "build", build);
     }
     Ok(())
 }
@@ -1000,7 +1001,7 @@ fn hook_cwd(store: &Path) -> std::path::PathBuf {
 /// (e.g. [`CatalogItem::display_key`]/[`InstalledItem::display_key`]), never a
 /// raw item key.
 ///
-/// `label` and `optional` are the hook's own [`crate::mindfile::ResolvedHook`]
+/// `label` and `optional` are the hook's own [`crate::discovery::mindfile::ResolvedHook`]
 /// fields (its declared `name`/`run`, HOOK-51, and its `optional` flag), routed
 /// through `hook::hook_disclosure_text` so the disclosure names the hook and
 /// its lifecycle event on dedicated `Hook:`/`Event:` lines (HOOK-51, HOOK-120)
@@ -1027,7 +1028,7 @@ fn run_item_hook(
     let cwd = hook_cwd(store);
     // spec: HOOK-181 HOOK-185 -- the unified plan's answer, when it listed
     // this hook.
-    let planned = crate::consent::answer_for(&crate::consent::HookKey::item_hook(
+    let planned = crate::hook::consent::answer_for(&crate::hook::consent::HookKey::item_hook(
         source,
         display_key,
         event,
@@ -1042,10 +1043,10 @@ fn run_item_hook(
         ));
         false
     } else if let Some(
-        answer @ (crate::consent::Answer::RunAll | crate::consent::Answer::SkipAll),
+        answer @ (crate::hook::consent::Answer::RunAll | crate::hook::consent::Answer::SkipAll),
     ) = planned
     {
-        answer == crate::consent::Answer::RunAll
+        answer == crate::hook::consent::Answer::RunAll
     } else {
         // spec: HOOK-120, HOOK-51 -- name the hook and its own lifecycle event
         // on dedicated lines, mirroring the source-hook disclosure, rather than
@@ -1070,7 +1071,7 @@ fn run_item_hook(
     };
     // The frame and the record are headed with the event, as the frame always
     // was for an item hook (`HookFailed.label`).
-    let site = crate::hook_log::Site {
+    let site = crate::hook::log::Site {
         item: Some(display_key),
         commit: Some(commit),
         replaced: &[],
@@ -1089,7 +1090,7 @@ fn run_item_hook(
             ));
         }
         // spec: HOOK-160
-        crate::hook_log::not_run(source, site, event, event, cmd);
+        crate::hook::log::not_run(source, site, event, event, cmd);
     }
     Ok(run)
 }
@@ -1097,7 +1098,7 @@ fn run_item_hook(
 /// Run one batch of an item's lifecycle hooks (HOOK-81, HOOK-86) as the final
 /// step of installing it, in declaration order. Despite the name, `hooks` need
 /// not all be install-event hooks: the callers in `commands/`
-/// (`install_item`) and `hooks_cmd.rs` (`hooks run`) also pass an item's
+/// (`install_item`) and `commands/hooks_run.rs` (`hooks run`) also pass an item's
 /// update-event batch here on `upgrade` (HOOK-120/125), since an update batch
 /// is disclosed, prompted, and recorded exactly like an install one, just
 /// under its own `Event:` line (HOOK-51, HOOK-120). Each entry is disclosed,
@@ -1123,7 +1124,7 @@ fn run_item_hook(
 /// [`run_item_install_hooks_partial`] for that shape.
 pub fn run_item_install_hooks(
     item: &CatalogItem,
-    hooks: &[&crate::mindfile::ResolvedHook],
+    hooks: &[&crate::discovery::mindfile::ResolvedHook],
     store: &Path,
     commit: &str,
     accept: crate::hook::Accept,
@@ -1145,7 +1146,7 @@ pub fn run_item_install_hooks(
 /// (HOOK-110).
 pub fn run_item_install_hooks_partial(
     item: &CatalogItem,
-    hooks: &[&crate::mindfile::ResolvedHook],
+    hooks: &[&crate::discovery::mindfile::ResolvedHook],
     store: &Path,
     commit: &str,
     accept: crate::hook::Accept,
@@ -1172,7 +1173,7 @@ pub fn run_item_install_hooks_partial(
 /// even though this function returns early via `?`.
 fn run_item_install_hooks_recording(
     item: &CatalogItem,
-    hooks: &[&crate::mindfile::ResolvedHook],
+    hooks: &[&crate::discovery::mindfile::ResolvedHook],
     store: &Path,
     commit: &str,
     accept: crate::hook::Accept,
@@ -1208,7 +1209,7 @@ fn run_item_install_hooks_recording(
 /// leaves the item installed. An empty list is a no-op.
 pub fn run_item_uninstall_hooks(
     item: &InstalledItem,
-    hooks: &[&crate::mindfile::ResolvedHook],
+    hooks: &[&crate::discovery::mindfile::ResolvedHook],
     store: &Path,
     commit: &str,
     accept: crate::hook::Accept,
@@ -1550,9 +1551,9 @@ fn symlink(target: &Path, link: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ItemKind;
     use crate::hash::hash_path_ignoring;
     use crate::ignore::IgnoreSet;
+    use crate::kind::ItemKind;
     use crate::paths::Lobe;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -2242,7 +2243,7 @@ mod tests {
     /// A `{{ns:name}}` token whose inner text carries an OSC-52 (clipboard
     /// write) payload, naming a sibling that does not exist. The unresolved
     /// name comes straight from `namespace::expand`'s raw `after[..end].trim()`
-    /// (namespace.rs enforces no character class on it), so this is the exact
+    /// (namespace/ enforces no character class on it), so this is the exact
     /// vector M3 describes: an ordinary `mind learn` of a hostile repo could
     /// otherwise write the terminal's clipboard or repaint the screen through
     /// the resulting error message.

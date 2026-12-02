@@ -1,6 +1,25 @@
 //! `mind recall`.
 
-use super::*;
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{parse_item_ref, source_matches_glob};
+use crate::sanitize::{display_path, strip_ansi};
+use crate::source::Registry;
+
+use super::auto_update::{
+    auto_update_cap, auto_update_json, auto_update_token, policy_for_display,
+};
+use super::hooks::hook_token;
+use super::init_source::read_item_text;
+use super::meld::origin_label;
+use super::pin::{version_json, version_marks, version_pin_hint, version_token};
+use super::profiles::{insert_profile_json, print_profile_block};
+use super::shared::{print_json, print_json_envelope, short};
+use super::warnings::{insert_when_to_use, installed_when_to_use, workflow_detail};
 
 /// `mind recall [--sources] [item] [--kind K] [--source S] [--json] [--tree]`. The
 /// `--kind` and `--source` filters narrow the installed-items listing; they do

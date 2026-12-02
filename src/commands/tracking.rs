@@ -1,6 +1,26 @@
 //! Items new to a source since the last upgrade, for whole sources and profiles.
 
-use super::*;
+use std::collections::{BTreeSet, HashSet};
+
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::Result;
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+
+use super::learn::{
+    Clobber, InstallFlow, LearnTarget, Selection, learn_collecting_selected, learn_selected,
+};
+use super::profiles::{
+    ProfileInstall, ProfileMember, ProfilePlan, apply_profile_plan, plan_profile_install,
+    source_profile_table,
+};
+use super::upgrade::NewItems;
 
 /// One profile addition an `upgrade` proposes (PROF-21), as the report and the
 /// `--json` result's `profile_additions` carry it.
@@ -150,7 +170,7 @@ pub(super) fn track_profiles_for_upgrade(
             let to_prune = entry.is_some_and(|e| leftovers.iter().any(|k| *k == e.key().as_str()));
             let forget = entry
                 .filter(|e| !e.is_explicit() && !to_prune)
-                .map(|_| format!("mind forget {}", crate::error::shell_quote(&safe_key)));
+                .map(|_| format!("mind forget {}", crate::sanitize::shell_quote(&safe_key)));
             let mut line = format!(
                 "{safe_key} left profile {} of {safe_source}",
                 profiles.join(", ")
@@ -554,7 +574,7 @@ pub(super) fn note_unproposed_new_items(skipped: usize, ignored: &[NewItem], pre
             "note: {action} new item {} from {} (--ignore-new); run `mind learn {}` to install it",
             i.key,
             i.source,
-            crate::error::shell_quote(&format!("{}#{}", i.source, i.key))
+            crate::sanitize::shell_quote(&format!("{}#{}", i.source, i.key))
         ));
     }
 }

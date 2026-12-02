@@ -1,6 +1,30 @@
 //! `mind learn` and the item install path shared by meld, sync, and curate.
 
-use super::*;
+use std::collections::{BTreeSet, HashSet};
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::install;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{
+    is_glob, parse_item_ref, resolve, select, select_by_bare_refs, source_matches,
+};
+use crate::sanitize::{display_path, strip_ansi};
+use crate::source::Registry;
+
+use super::hooks::{catalog_item_hook_env, item_hook_env};
+use super::init_source::read_item_text;
+use super::link::{link_reconciled, require_link_platform, siblings_of};
+use super::pin::release_version;
+use super::shared::{
+    MutationResult, PlanItems, PlanOutcome, ask_plan, item_install_plan, json_confirmation_action,
+    json_mode, print_json, scan_one, short, single,
+};
+use super::tracking::record_whole_sources;
+use super::upgrade::{SourceScope, UpgradeOpts, policy_identity, upgrade_pass};
+use super::warnings::{agent_collision, warn_forged_namespaces, warn_workflows};
 
 /// The dependency-aware plan for a `learn` selection: the rendered dependency
 /// tree, whether the closure adds items beyond the explicit selection, and how
@@ -33,20 +57,20 @@ impl LearnPlan {
         &self,
         paths: &Paths,
         accept: crate::hook::Accept,
-    ) -> Result<Vec<crate::consent::PlannedHook>> {
+    ) -> Result<Vec<crate::hook::consent::PlannedHook>> {
         let registry = Registry::load(paths)?;
-        let mut plan: Vec<crate::consent::PlannedHook> = self
+        let mut plan: Vec<crate::hook::consent::PlannedHook> = self
             .items
             .iter()
             .flat_map(|it| item_install_plan(paths, &registry, it, false, accept))
             .collect();
         // spec: HOOK-198 -- then the items hooks of the sources it installs into.
         let sources: Vec<&str> = self.items.iter().map(|it| it.source.as_str()).collect();
-        plan.extend(crate::items_hook::planned(
+        plan.extend(crate::hook::items::planned(
             paths,
             &registry,
             &sources,
-            crate::items_hook::PlanWhen::Touched,
+            crate::hook::items::PlanWhen::Touched,
             accept,
         ));
         Ok(plan)
@@ -59,8 +83,8 @@ fn union_plan_hooks(
     paths: &Paths,
     plans: &[LearnPlan],
     accept: crate::hook::Accept,
-) -> Result<Vec<crate::consent::PlannedHook>> {
-    let mut seen: HashSet<crate::consent::HookKey> = HashSet::new();
+) -> Result<Vec<crate::hook::consent::PlannedHook>> {
+    let mut seen: HashSet<crate::hook::consent::HookKey> = HashSet::new();
     let mut hooks = Vec::new();
     for plan in plans {
         for h in plan.hooks(paths, accept)? {
@@ -596,7 +620,7 @@ pub(super) fn learn_selected(
         accept,
     } = flow;
     // spec: HOOK-181 -- the plan's answer lasts for this verb only.
-    let _answers = crate::consent::scope();
+    let _answers = crate::hook::consent::scope();
     // POL-3: load the managed policy once (fail closed on Err; None = inert).
     let policy = paths.settings().policy()?;
     let out = crate::render::ctx();
@@ -614,7 +638,7 @@ pub(super) fn learn_selected(
             // --all <query>` remedies below, so it is shell-quoted once here
             // before printing, matching the rule applied to source/item
             // identities elsewhere.
-            let quoted_query = crate::error::shell_quote(query);
+            let quoted_query = crate::sanitize::shell_quote(query);
             if sources > 0 {
                 eprintln!("hint: run `mind probe {quoted_query}` to search available items");
             }
@@ -724,17 +748,17 @@ pub(super) fn learn_selected(
     // `learn` that asks nothing today (no closure question, no hook to ask
     // about) still asks nothing.
     if !out.json {
-        let mut hooks: Vec<crate::consent::PlannedHook> = closure
+        let mut hooks: Vec<crate::hook::consent::PlannedHook> = closure
             .iter()
             .flat_map(|t| item_install_plan(paths, &registry, t, false, accept))
             .collect();
         // spec: HOOK-198 -- then the items hooks of the sources it installs into.
         let sources: Vec<&str> = closure.iter().map(|t| t.source.as_str()).collect();
-        hooks.extend(crate::items_hook::planned(
+        hooks.extend(crate::hook::items::planned(
             paths,
             &registry,
             &sources,
-            crate::items_hook::PlanWhen::Touched,
+            crate::hook::items::PlanWhen::Touched,
             accept,
         ));
         let question = if asks_closure {
@@ -1074,7 +1098,7 @@ pub(crate) fn install_source_items(
     // spec: CLI-225 -- `item_ref` embeds the source-influenced `source_name`
     // and lands in pasteable `mind learn` remedies below, so it is
     // shell-quoted once here rather than framed in bare single quotes.
-    let quoted_item_ref = crate::error::shell_quote(&item_ref);
+    let quoted_item_ref = crate::sanitize::shell_quote(&item_ref);
 
     // Resolve what would install (excludes already-installed items, DEP-23). A
     // source that offers nothing matching is an ItemNotFound here; treat it as
@@ -1337,7 +1361,7 @@ pub(crate) fn install_source_items_matching(
     // stops at the first failure rather than continuing past it.
     let quoted = fresh
         .iter()
-        .map(|t| format!("mind learn {}", crate::error::shell_quote(&t.display())))
+        .map(|t| format!("mind learn {}", crate::sanitize::shell_quote(&t.display())))
         .collect::<Vec<_>>()
         .join(" && ");
     let install_all = |flow: InstallFlow| -> Result<()> {
@@ -1474,7 +1498,7 @@ pub(crate) fn install_source_items_subset(
         } else {
             format!("{source_name}#*")
         };
-        let quoted_ref = crate::error::shell_quote(&ref_str);
+        let quoted_ref = crate::sanitize::shell_quote(&ref_str);
         println!(
             "note: registered only, nothing installed (not a TTY); {source_name} has {count} item(s) to install; run `mind learn {quoted_ref}` (or re-meld with --yes)"
         );
@@ -1508,7 +1532,7 @@ pub(crate) fn install_source_items_subset(
         PlanOutcome::Cancel => {
             // spec: CLI-225 -- same rationale as above: shell-quote before
             // printing.
-            let quoted_ref = crate::error::shell_quote(&format!("{source_name}#*"));
+            let quoted_ref = crate::sanitize::shell_quote(&format!("{source_name}#*"));
             println!("skipped; run `mind learn {quoted_ref}` to install later");
         }
         PlanOutcome::Abort => {}
@@ -1725,7 +1749,7 @@ pub(super) fn install_item(
 pub(super) fn uninstall_item(
     paths: &Paths,
     item: &crate::manifest::InstalledItem,
-    uninstall_hooks: &[&crate::mindfile::ResolvedHook],
+    uninstall_hooks: &[&crate::discovery::mindfile::ResolvedHook],
     commit: &str,
     accept: crate::hook::Accept,
 ) -> Result<()> {
@@ -1750,6 +1774,7 @@ pub(super) fn uninstall_item(
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::error::MindError;
 
     /// The `<source>#<key>` spelling mind prints for the user to paste survives
     /// the round trip back through `learn`'s own ref grammar.

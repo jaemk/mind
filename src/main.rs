@@ -1,29 +1,22 @@
 mod auto_update;
-mod catalog;
 mod cli;
 mod commands;
 mod config;
-mod consent;
-mod curate;
 mod deps;
-mod dump;
+mod discovery;
 mod error;
-mod frontmatter;
 mod git;
 mod hash;
 mod hook;
-mod hook_log;
-mod hooks_cmd;
 mod ignore;
 mod install;
-mod items_hook;
 mod json_stdout;
+mod kind;
+mod limits;
 mod lock;
 mod manifest;
-mod mindfile;
 mod namespace;
 mod paths;
-mod plugin_manifest;
 mod policy;
 mod profile;
 mod progress;
@@ -33,7 +26,6 @@ mod resolve;
 mod review;
 mod sanitize;
 mod scaffold;
-mod selfupdate;
 mod settings;
 mod source;
 #[cfg(test)]
@@ -43,8 +35,7 @@ mod tui;
 mod unmanaged;
 mod verb;
 mod version;
-mod workflow_check;
-mod workflow_meta;
+mod workflow;
 
 use clap::{CommandFactory, Parser};
 
@@ -231,13 +222,13 @@ fn configure_hook_log(cli: &Cli, paths: &Paths) {
         }
         config::Config::default()
     });
-    let cap = cfg.hook_history.unwrap_or(hook_log::DEFAULT_HISTORY);
+    let cap = cfg.hook_history.unwrap_or(hook::log::DEFAULT_HISTORY);
     // Anchored like a named directory, so a relative `MIND_HOME` still gives
     // absolute log paths (HOOK-165) and the ownership check compares like with
     // like (HOOK-166).
     let owned = owned_dir(paths);
     let owned_logs = owned.clone();
-    let history = hook_log::anchor(&hook_log::history_file(&paths.mind_home));
+    let history = hook::log::anchor(&hook::log::history_file(&paths.mind_home));
     // Clap refuses an empty `--hook-log=`.
     let logs = match &cli.hook_log {
         // spec: CLI-256
@@ -245,10 +236,10 @@ fn configure_hook_log(cli: &Cli, paths: &Paths) {
         Some(None) => Some(owned),
         // `--hook-log=~/x` needs the `=`, and the shell leaves a `~` after
         // one unexpanded, so expand it here as the config key is (CLI-252).
-        Some(Some(dir)) => Some(hook_log::anchor(&commands::expand_tilde(
+        Some(Some(dir)) => Some(hook::log::anchor(&commands::expand_tilde(
             &dir.to_string_lossy(),
         ))),
-        None => hook_log::config_logs(cfg.hook_log.as_ref(), &owned, &paths.mind_home),
+        None => hook::log::config_logs(cfg.hook_log.as_ref(), &owned, &paths.mind_home),
     };
     // spec: HOOK-170 -- the flag names logs to keep, so it also turns logging
     // on (to the owned directory) when nothing else did; the config key only
@@ -258,7 +249,7 @@ fn configure_hook_log(cli: &Cli, paths: &Paths) {
         (logs, _) => logs,
     };
     let keep = cli.hook_log_keep.or(cfg.hook_log_keep).unwrap_or_default();
-    hook_log::configure(hook_log::RunConfig {
+    hook::log::configure(hook::log::RunConfig {
         verb: verb_name(&cli.command).to_string(),
         history: (cap > 0).then_some((history, cap)),
         logs,
@@ -269,7 +260,7 @@ fn configure_hook_log(cli: &Cli, paths: &Paths) {
 
 /// The owned log directory, anchored (HOOK-165, HOOK-166).
 fn owned_dir(paths: &Paths) -> std::path::PathBuf {
-    hook_log::anchor(&hook_log::owned_logs_dir(&paths.mind_home))
+    hook::log::anchor(&hook::log::owned_logs_dir(&paths.mind_home))
 }
 
 /// Resolve this run's metadata cap from the flag, the environment, and the
@@ -318,7 +309,7 @@ fn install_metadata_limit(cli: &Cli, paths: &Paths) -> Result<()> {
         env.as_deref(),
         configured.as_deref(),
     )?;
-    error::set_metadata_size_limit(limit);
+    limits::set_metadata_size_limit(limit);
     // spec: DSC-110 -- a zero spelling is "no ceiling", which is more often a
     // typo for a small cap than a choice; say so on stderr (never stdout, so a
     // `--json` document stays parseable) and keep going. The words `unlimited`
@@ -354,11 +345,11 @@ fn dispatch(mut cli: Cli, paths: &Paths) -> Result<()> {
     let settle = items_settle(&cli.command);
     // spec: HOOK-198 -- the verb's plan answer covers the items hooks the
     // settle below offers, so the answers outlive the verb's own scope.
-    let _answers = settle.as_ref().map(|_| consent::scope());
-    let before = settle.as_ref().map(|_| items_hook::snapshot(paths));
+    let _answers = settle.as_ref().map(|_| hook::consent::scope());
+    let before = settle.as_ref().map(|_| hook::items::snapshot(paths));
     dispatch_verb(cli, paths)?;
     if let (Some((verb, scope, accept)), Some(before)) = (settle, before) {
-        items_hook::settle(paths, &before, verb, &scope, accept)?;
+        hook::items::settle(paths, &before, verb, &scope, accept)?;
     }
     Ok(())
 }
@@ -648,7 +639,7 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
                 },
             )
         }
-        Command::Evolve { check, version } => selfupdate::run(paths, check, yes, version),
+        Command::Evolve { check, version } => commands::evolve::run(paths, check, yes, version),
         Command::Recall {
             sources,
             item,
@@ -795,8 +786,8 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
                 event,
                 force,
                 accept,
-            } => hooks_cmd::run(paths, &target, event, force, accept.accept()),
-            HooksCmd::List { target } => hooks_cmd::list(paths, &target),
+            } => commands::hooks_run::run(paths, &target, event, force, accept.accept()),
+            HooksCmd::List { target } => commands::hooks_run::list(paths, &target),
             HooksCmd::History {
                 target,
                 failed,
@@ -805,9 +796,9 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
                 since,
                 limit,
                 show,
-            } => hooks_cmd::history(
+            } => commands::hooks_run::history(
                 paths,
-                &hooks_cmd::HistoryQuery {
+                &commands::hooks_run::HistoryQuery {
                     target,
                     failed,
                     outcomes: outcome,
@@ -825,9 +816,9 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
             no_sync,
             adopt,
             accept,
-        } => curate::run(
+        } => commands::curate::run(
             paths,
-            curate::CurateFlags {
+            commands::curate::CurateFlags {
                 check,
                 // spec: CUR-9 -- the global `--yes` is the apply gate, as it is
                 // for every other prompting verb.
@@ -842,7 +833,7 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
             output,
             whole_sources,
             ranges,
-        } => dump::run(paths, output, whole_sources, ranges),
+        } => commands::dump::run(paths, output, whole_sources, ranges),
         Command::Completions { shell } => {
             commands::completions(shell);
             Ok(())

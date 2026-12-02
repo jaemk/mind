@@ -1,6 +1,47 @@
 //! `mind meld`, nested and curated sources, and source namespaces.
 
-use super::*;
+use std::collections::HashSet;
+
+use super::hooks::DEFERRED_MELD_HOOKS;
+use crate::discovery::mindfile::{AuthFailureAction, MindToml};
+use crate::discovery::{catalog, plugin_manifest};
+use crate::error::{MindError, Result};
+use crate::git;
+use crate::kind::ItemKind;
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::policy::Policy;
+use crate::sanitize::strip_ansi;
+use crate::source::{
+    HookOrigin, ManifestOrigin, Pin, RecordedEvent, Registry, parse_spec, parse_spec_quiet,
+};
+
+use super::auto_update::{apply_auto_update_grant, parse_auto_update_grant};
+use super::homes::{clone_dir_checked, move_to_home, relocate_clone};
+use super::hooks::{
+    DeferredMeldHooks, HookOutcome, MeldPlanScope, defers_meld_hooks, meld_aborted, meld_hook_env,
+    record_source_hook_entry, run_install_hooks,
+};
+use super::learn::{
+    Clobber, InstallFlow, apply_local_scope, install_source_items, install_source_items_matching,
+    install_source_items_subset, learn_preview, note_learn_ignores_recursive, set_lobe,
+    validate_learn_patterns,
+};
+use super::link::{is_item_link_spec, parse_link_kind};
+use super::pin::{
+    PinRequest, default_version_pin, filled_version_pin, fit_min_mind_version, honor_full_history,
+    no_matching_release, parse_pin_flags, repin_source, resolve_checkout_pin, resolve_version,
+};
+use super::profiles::{
+    MeldProfiles, ProfileInstall, curated_install_item_patterns, curated_profile_selection,
+    install_source_profiles, meld_uses_profiles, remeld_profile_selection,
+    source_profile_leftovers,
+};
+use super::shared::{
+    MeldSummary, MutationResult, SkippedEntry, ask_plan, confirm, json_mode, print_json,
+    prompt_line, scan_one, short, single, unresolvable_managed_local_entry,
+};
+use super::warnings::{warn_agent_collisions, warn_forged_namespaces, warn_unguarded_references};
 
 /// `mind meld <repo> [--as <prefix>] [--root <dir>] [--follow-branch|--pin-tag|--pin-ref]`
 /// — register and clone a source.
@@ -164,7 +205,7 @@ pub fn maybe_probe_hint(paths: &Paths, source_name: &str) -> Result<()> {
 /// A no-op for an ordinary declared hook.
 pub(super) fn stamp_origin(
     source: &mut crate::source::Source,
-    hook: &crate::mindfile::ResolvedHook,
+    hook: &crate::discovery::mindfile::ResolvedHook,
     event: RecordedEvent,
     origin: Option<HookOrigin>,
 ) {
@@ -179,7 +220,7 @@ pub(super) fn stamp_origin(
 /// before recursing; the pin is always applied (DSC-65, authoritative); roots,
 /// add-roots, flat-skills, and hooks are gated (DSC-60): applied only while
 /// the nested source's own `mind.toml`, if any, declares no discovery or hooks
-/// ([`crate::mindfile::MindToml::gates_curated_config`]).
+/// ([`crate::discovery::mindfile::MindToml::gates_curated_config`]).
 #[derive(Default)]
 pub(crate) struct CuratedConfig {
     /// The curator's `mind-home` for this entry (HOME-10). Not gated: it picks
@@ -200,7 +241,7 @@ pub(crate) struct CuratedConfig {
     pub(super) flat_skills: bool,
     /// The curator `[[discover.sources.hooks]]`, resolved in declaration order.
     /// Gated by DSC-60.
-    pub(super) hooks: Vec<crate::mindfile::ResolvedHook>,
+    pub(super) hooks: Vec<crate::discovery::mindfile::ResolvedHook>,
 }
 
 impl CuratedConfig {
@@ -230,7 +271,7 @@ impl CuratedConfig {
 /// (DSC-3). Routed through `CuratedConfig` (not the consumer `--add-root`
 /// slot) so `meld_recursive` applies it only while the DSC-60 gate is open.
 pub(crate) fn curated_config_for(
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
     toml_path: &std::path::Path,
 ) -> Result<CuratedConfig> {
     Ok(CuratedConfig {
@@ -658,7 +699,7 @@ fn meld_with_direct_sources(
             format!(
                 "; to apply add-roots yourself, run `mind meld {} --add-root <dir>` \
                  (that flag is not gated by a nested mind.toml)",
-                crate::error::shell_quote(&source.name)
+                crate::sanitize::shell_quote(&source.name)
             )
         } else {
             String::new()
@@ -727,9 +768,9 @@ fn meld_with_direct_sources(
                     let _ = std::fs::remove_dir_all(dir);
                 }
             };
-            let meta = mindfile
-                .as_ref()
-                .map(|m| crate::mindfile::ReleaseMeta::from_source(&m.source, &toml_path));
+            let meta = mindfile.as_ref().map(|m| {
+                crate::discovery::mindfile::ReleaseMeta::from_source(&m.source, &toml_path)
+            });
             let meta = match meta.transpose() {
                 Ok(m) => m.unwrap_or_default(),
                 Err(e) => {
@@ -898,7 +939,7 @@ fn meld_with_direct_sources(
     // spec: DSC-116 -- a source that declares a newer `min-mind-version` may
     // not work under this binary. Warn and ask before registering it; with no
     // terminal to ask on, only an explicit `--yes` carries on.
-    if let Some(required) = crate::mindfile::unmet_min_version(mindfile.as_ref()) {
+    if let Some(required) = crate::discovery::mindfile::unmet_min_version(mindfile.as_ref()) {
         let required = required.to_string();
         // `--json` is non-interactive (LIFE-45): a prompt would corrupt its stdout.
         let interactive = !yes && !json_mode() && crate::hook::is_tty();
@@ -927,7 +968,7 @@ fn meld_with_direct_sources(
     // MKT-2/MKT-15: when an own-item source-discovery directive is in effect, the
     // plugin-manifest's own-item layer is suppressed. Emit an advisory note so the
     // user is not surprised to find the manifest ignored. Both plugin.json and
-    // marketplace.json trigger the note; catalog.rs stays quiet and leaves
+    // marketplace.json trigger the note; catalog/ stays quiet and leaves
     // reporting here. Three distinct cases:
     //   - authoritative `[[items]]`/`[discover]` globs (MKT-2): the manifest is
     //     wholly ignored (its external curator entries are not walked either).
@@ -1094,7 +1135,7 @@ fn meld_with_direct_sources(
         let mut conflicts: Vec<(String, String, String)> = Vec::new();
         for entry in manifest.items.values() {
             // Agents are handled separately by NS-41.
-            if entry.kind == crate::error::ItemKind::Agent {
+            if entry.kind == crate::kind::ItemKind::Agent {
                 continue;
             }
             // Skip items from the same source (re-meld / upgrade).
@@ -1838,7 +1879,7 @@ pub(super) fn marketplace_entry_spec(
 /// is the second line, shown immediately after.
 pub(super) fn auth_failure_lines(
     entry_name: &str,
-    cfg: &crate::mindfile::OnAuthFailure,
+    cfg: &crate::discovery::mindfile::OnAuthFailure,
 ) -> Vec<String> {
     // spec: DSC-69
     let is_skip = cfg.action == AuthFailureAction::Skip;
@@ -2078,7 +2119,7 @@ pub fn remeld(
             // alias) and lands in a pasteable `mind unmeld <name>` remedy, so
             // it is shell-quoted before printing (same rule as the
             // `HooksNotRun`/`AmbiguousHookTarget` remedies in error.rs).
-            let quoted_source = crate::error::shell_quote(&source_name);
+            let quoted_source = crate::sanitize::shell_quote(&source_name);
             println!(
                 "note: {flags} ignored; {source_name} is already melded (re-melding \
                  does not change a source's discovery configuration). To apply \
@@ -2555,7 +2596,7 @@ pub(super) fn source_status(paths: &Paths, source_name: &str) -> Result<()> {
                 "  {} {}  not installed (run `mind learn {}`)",
                 out.available(),
                 it.display_key(),
-                crate::error::shell_quote(&it.display_key())
+                crate::sanitize::shell_quote(&it.display_key())
             ),
         }
     }
@@ -2624,7 +2665,7 @@ pub(crate) fn meld_curated_entry(
     registry: &mut Registry,
     curator: &str,
     toml_path: &std::path::Path,
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
     policy: Option<&Policy>,
     prefer_ssh: bool,
     accept: crate::hook::Accept,
@@ -2970,11 +3011,18 @@ pub fn meld_verb(paths: &Paths, args: crate::cli::MeldArgs, yes: bool, json: boo
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::discovery::mindfile::AuthFailureAction;
+    use crate::discovery::plugin_manifest;
+    use crate::error::MindError;
+    use crate::manifest::Manifest;
+    use crate::paths::Paths;
+    use crate::source::ManifestOrigin;
+    use crate::source::Registry;
 
     #[test]
     fn auth_failure_skip_lines_no_message() {
         // spec: DSC-69 -- skip action produces standard line + " (skipping)"
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Skip,
             message: None,
@@ -2996,7 +3044,7 @@ mod tests {
     #[test]
     fn auth_failure_skip_lines_with_message() {
         // spec: DSC-69 -- message is printed on the line immediately following
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Skip,
             message: Some("Configure credentials: https://example.com/auth".into()),
@@ -3010,7 +3058,7 @@ mod tests {
     #[test]
     fn auth_failure_error_lines_no_skipping_suffix() {
         // spec: DSC-69 -- error action does NOT have " (skipping)" in the message
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Error,
             message: None,
@@ -3032,7 +3080,7 @@ mod tests {
     #[test]
     fn auth_failure_error_lines_with_message_included() {
         // spec: DSC-69 -- message is printed before the process exits non-zero
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Error,
             message: Some("Contact admin for access.".into()),
@@ -3049,7 +3097,7 @@ mod tests {
     #[test]
     fn auth_failure_lines_strips_ansi_escape() {
         // spec: DSC-69 -- ANSI escape bytes in message are stripped before output
-        use crate::mindfile::OnAuthFailure;
+        use crate::discovery::mindfile::OnAuthFailure;
         let cfg = OnAuthFailure {
             action: AuthFailureAction::Skip,
             message: Some("\x1b[2J hello\x1b[0m".into()),

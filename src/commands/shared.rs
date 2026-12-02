@@ -1,6 +1,19 @@
 //! Helpers shared across verbs: result documents, prompts, and output.
 
-use super::*;
+use std::io::Write;
+
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::error::{MindError, Result};
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+
+use super::hooks::{HookOutcome, deferred_meld_plan, run_deferred_meld_hooks};
+use super::pin::{BreakingMoveJson, SourceVersionJson};
+use super::tracking::{NewItem, ProfileAddition, ProfileDeparture};
 
 /// Thin output-ctx accessor for code that cannot use the `out` binding directly.
 pub(super) fn out_ctx() -> crate::render::OutputCtx {
@@ -485,38 +498,38 @@ pub(crate) struct PlanItems<'a> {
 }
 
 /// The replies of the four-way plan prompt (HOOK-181, CLI-257).
-const PLAN_CHOICES: [crate::prompt::Choice<(PlanOutcome, crate::consent::Answer)>; 4] = [
+const PLAN_CHOICES: [crate::prompt::Choice<(PlanOutcome, crate::hook::consent::Answer)>; 4] = [
     crate::prompt::Choice {
         keys: &["y", "yes"],
-        value: (PlanOutcome::Proceed, crate::consent::Answer::RunAll),
+        value: (PlanOutcome::Proceed, crate::hook::consent::Answer::RunAll),
     },
     crate::prompt::Choice {
         keys: &["s", "skip"],
-        value: (PlanOutcome::Proceed, crate::consent::Answer::SkipAll),
+        value: (PlanOutcome::Proceed, crate::hook::consent::Answer::SkipAll),
     },
     crate::prompt::Choice {
         keys: &["r", "review"],
-        value: (PlanOutcome::Proceed, crate::consent::Answer::Review),
+        value: (PlanOutcome::Proceed, crate::hook::consent::Answer::Review),
     },
     crate::prompt::Choice {
         keys: &["n", "no"],
-        value: (PlanOutcome::Cancel, crate::consent::Answer::SkipAll),
+        value: (PlanOutcome::Cancel, crate::hook::consent::Answer::SkipAll),
     },
 ];
 
 /// The replies of the hooks-only prompt (HOOK-182, CLI-257).
-const PLAN_HOOK_CHOICES: [crate::prompt::Choice<crate::consent::Answer>; 3] = [
+const PLAN_HOOK_CHOICES: [crate::prompt::Choice<crate::hook::consent::Answer>; 3] = [
     crate::prompt::Choice {
         keys: &["y", "yes"],
-        value: crate::consent::Answer::RunAll,
+        value: crate::hook::consent::Answer::RunAll,
     },
     crate::prompt::Choice {
         keys: &["n", "no"],
-        value: crate::consent::Answer::SkipAll,
+        value: crate::hook::consent::Answer::SkipAll,
     },
     crate::prompt::Choice {
         keys: &["r", "review"],
-        value: crate::consent::Answer::Review,
+        value: crate::hook::consent::Answer::Review,
     },
 ];
 
@@ -533,12 +546,12 @@ const PLAN_HOOK_CHOICES: [crate::prompt::Choice<crate::consent::Answer>; 3] = [
 pub(crate) fn ask_plan(
     paths: &Paths,
     items: Option<PlanItems<'_>>,
-    hooks: Vec<crate::consent::PlannedHook>,
+    hooks: Vec<crate::hook::consent::PlannedHook>,
 ) -> Result<PlanOutcome> {
     let interactive = crate::hook::is_tty() && !json_mode();
     let mut listed = deferred_meld_plan(paths)?;
     listed.extend(hooks);
-    listed.retain(|h| crate::consent::answer_for(&h.key).is_none());
+    listed.retain(|h| crate::hook::consent::answer_for(&h.key).is_none());
     let asking = interactive && listed.iter().any(|h| !h.accepted);
 
     let (outcome, answer) = if asking {
@@ -549,7 +562,7 @@ pub(crate) fn ask_plan(
                     println!("{line}");
                 }
             }
-            print!("{}", crate::consent::render(&listed));
+            print!("{}", crate::hook::consent::render(&listed));
         });
         let prompting = listed.iter().filter(|h| !h.accepted).count();
         match &items {
@@ -580,7 +593,7 @@ pub(crate) fn ask_plan(
                 let answer = crate::prompt::ask(
                     &format!("run these {prompting} hook(s)? [Y/n/r] "),
                     &PLAN_HOOK_CHOICES,
-                    crate::consent::Answer::RunAll,
+                    crate::hook::consent::Answer::RunAll,
                     "running the listed hooks",
                 )?;
                 (PlanOutcome::Proceed, Some(answer))
@@ -593,7 +606,7 @@ pub(crate) fn ask_plan(
             for line in &it.listing {
                 println!("{line}");
             }
-            print!("{}", crate::consent::render(&listed));
+            print!("{}", crate::hook::consent::render(&listed));
         }
         let yes = if it.default_yes {
             confirm_default_yes(it.question)?
@@ -611,16 +624,16 @@ pub(crate) fn ask_plan(
     };
 
     if let Some(answer) = answer {
-        crate::consent::grant(listed.iter().map(|h| &h.key), answer);
+        crate::hook::consent::grant(listed.iter().map(|h| &h.key), answer);
     }
     // spec: HOOK-183 -- the deferred meld hooks run now, before any item: under
     // the answer (a cancel skips and records them, so a re-meld re-offers them,
     // HOOK-60).
     if outcome == PlanOutcome::Cancel {
         let deferred = deferred_meld_plan(paths)?;
-        crate::consent::grant(
+        crate::hook::consent::grant(
             deferred.iter().map(|h| &h.key),
-            crate::consent::Answer::SkipAll,
+            crate::hook::consent::Answer::SkipAll,
         );
     }
     if matches!(run_deferred_meld_hooks(paths)?, HookOutcome::Abort) {
@@ -640,7 +653,7 @@ pub(super) fn item_install_plan(
     item: &CatalogItem,
     is_update: bool,
     accept: crate::hook::Accept,
-) -> Vec<crate::consent::PlannedHook> {
+) -> Vec<crate::hook::consent::PlannedHook> {
     let commit = registry
         .find(&item.source)
         .and_then(|s| s.commit.clone())
@@ -650,8 +663,13 @@ pub(super) fn item_install_plan(
     let inspect = Some(item.path.display().to_string());
     let mut plan = Vec::new();
     if let Some(build) = &item.build {
-        plan.push(crate::consent::PlannedHook {
-            key: crate::consent::HookKey::item_hook(&item.source, &display_key, "build", build),
+        plan.push(crate::hook::consent::PlannedHook {
+            key: crate::hook::consent::HookKey::item_hook(
+                &item.source,
+                &display_key,
+                "build",
+                build,
+            ),
             label: "build".to_string(),
             // A build hook offers run or skip, never abort (HOOK-72).
             optional: true,
@@ -678,8 +696,8 @@ pub(super) fn item_install_plan(
             .unwrap_or(store)
     };
     for h in item.install_time_hooks(is_update) {
-        plan.push(crate::consent::PlannedHook {
-            key: crate::consent::HookKey::item_hook(
+        plan.push(crate::hook::consent::PlannedHook {
+            key: crate::hook::consent::HookKey::item_hook(
                 &item.source,
                 &display_key,
                 h.event.as_str(),
@@ -705,10 +723,10 @@ pub(super) fn item_install_plan(
 pub(super) fn item_uninstall_plan(
     paths: &Paths,
     item: &crate::manifest::InstalledItem,
-    hooks: &[&crate::mindfile::ResolvedHook],
+    hooks: &[&crate::discovery::mindfile::ResolvedHook],
     commit: &str,
     accept: crate::hook::Accept,
-) -> Vec<crate::consent::PlannedHook> {
+) -> Vec<crate::hook::consent::PlannedHook> {
     let store = paths.mind_home.join(&item.store);
     if !store.exists() {
         return Vec::new();
@@ -724,8 +742,8 @@ pub(super) fn item_uninstall_plan(
     let display_key = item.display_key();
     hooks
         .iter()
-        .map(|h| crate::consent::PlannedHook {
-            key: crate::consent::HookKey::item_hook(
+        .map(|h| crate::hook::consent::PlannedHook {
+            key: crate::hook::consent::HookKey::item_hook(
                 &item.source,
                 &display_key,
                 "uninstall",
@@ -759,6 +777,8 @@ pub(crate) fn confirm_default_yes(prompt: &str) -> Result<bool> {
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::discovery::catalog;
+    use crate::error::MindError;
 
     // CLI-153: the mutating-verb JSON result has the stable
     // action/target/outcome shape; optional fields appear only when populated.

@@ -1,6 +1,33 @@
 //! Source profiles: enabling, disabling, listing, and installing them (spec/profiles.md).
 
-use super::*;
+use std::collections::{BTreeSet, HashSet};
+
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::MindToml;
+use crate::error::{MindError, Result};
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{is_glob, parse_item_ref, resolve, select_by_bare_refs, source_matches};
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+
+use super::absorb::item_catalog_match;
+use super::forget::preview_removals;
+use super::hooks::meld_hook_env;
+use super::init_source::read_item_text;
+use super::learn::{
+    InstallFlow, LearnTarget, Selection, learn_collecting_selected, learn_plans, learn_selected,
+    learn_targets, uninstall_item,
+};
+use super::shared::{
+    MutationResult, PlanItems, PlanOutcome, ask_plan, confirm, item_install_plan,
+    json_confirmation_action, json_mode, print_json, print_json_envelope, prompt_line, scan_one,
+    single, warn_manifest_save_also_failed,
+};
+use super::upgrade::declares_prune;
 
 /// What [`install_source_profiles`] installs for one registered source
 /// (PROF-9..15): the expansion of the profiles `selection` enables, unioned
@@ -452,7 +479,7 @@ fn print_profile_header(source_name: &str, plan: &ProfilePlan) {
         .collect();
     if !others.is_empty() {
         // spec: PROF-34 -- name commands that still work after the meld.
-        let quoted = crate::error::shell_quote(&strip_ansi(source_name));
+        let quoted = crate::sanitize::shell_quote(&strip_ansi(source_name));
         println!(
             "  not enabled: {}; list their items with `mind recall --profiles {quoted}`, \
              enable one with `mind learn {quoted} --profile <name>` (or --all-profiles)",
@@ -494,7 +521,7 @@ fn print_profile_progress(paths: &Paths, source_name: &str, selection: &crate::p
 
 /// The pasteable command that installs `plan` later (PROF-9, PROF-10).
 fn profile_remedy(source_name: &str, plan: &ProfilePlan) -> String {
-    let quoted_source = crate::error::shell_quote(&strip_ansi(source_name));
+    let quoted_source = crate::sanitize::shell_quote(&strip_ansi(source_name));
     let mut steps: Vec<String> = Vec::new();
     if plan.enabled.is_empty() {
         if plan.members.is_empty() {
@@ -509,7 +536,7 @@ fn profile_remedy(source_name: &str, plan: &ProfilePlan) -> String {
     for m in plan.fresh().filter(|m| m.profiles.is_empty()) {
         steps.push(format!(
             "mind learn {}",
-            crate::error::shell_quote(&m.target.display())
+            crate::sanitize::shell_quote(&m.target.display())
         ));
     }
     steps.join(" && ")
@@ -606,7 +633,7 @@ pub(crate) fn note_profile_leftovers(paths: &Paths, source_name: &str) {
             .map(|k| strip_ansi(k))
             .collect::<Vec<_>>()
             .join(", "),
-        crate::error::shell_quote(&safe)
+        crate::sanitize::shell_quote(&safe)
     );
 }
 
@@ -727,23 +754,23 @@ fn source_keys_plan(
     source_name: &str,
     keys: &[String],
     accept: crate::hook::Accept,
-) -> Result<Vec<crate::consent::PlannedHook>> {
+) -> Result<Vec<crate::hook::consent::PlannedHook>> {
     let registry = Registry::load(paths)?;
     let Some(source) = registry.find(source_name) else {
         return Ok(Vec::new());
     };
     let items = catalog::scan(paths, &single(source))?;
-    let mut plan: Vec<crate::consent::PlannedHook> = keys
+    let mut plan: Vec<crate::hook::consent::PlannedHook> = keys
         .iter()
         .filter_map(|k| items.iter().find(|it| it.key().as_str() == k))
         .flat_map(|it| item_install_plan(paths, &registry, it, false, accept))
         .collect();
     // spec: HOOK-198
-    plan.extend(crate::items_hook::planned(
+    plan.extend(crate::hook::items::planned(
         paths,
         &registry,
         [source_name],
-        crate::items_hook::PlanWhen::Touched,
+        crate::hook::items::PlanWhen::Touched,
         accept,
     ));
     Ok(plan)
@@ -880,7 +907,7 @@ pub fn forget_source_profile(
         let Some(item) = manifest.items.remove(key) else {
             continue;
         };
-        let uninstall_hooks: Vec<&crate::mindfile::ResolvedHook> =
+        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
             item_catalog_match(&catalog, &item)
                 .map(|c| c.uninstall_hooks())
                 .unwrap_or_default();
@@ -1415,7 +1442,7 @@ pub(super) fn remeld_profile_selection(
 pub(super) fn curated_profile_selection(
     paths: &Paths,
     registry: &Registry,
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
     nested_name: &str,
     curator: &str,
 ) -> Result<Option<crate::profile::Selection>> {
@@ -1433,7 +1460,7 @@ pub(super) fn curated_profile_selection(
 pub(crate) fn curated_profile_route(
     paths: &Paths,
     source: &crate::source::Source,
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
     curator: &str,
 ) -> Result<Option<(crate::profile::Selection, Vec<String>)>> {
     let table = source_profile_table(paths, source)?;
@@ -1452,7 +1479,7 @@ pub(crate) fn curated_profile_route(
 /// with `default-profile = false`), else `None`.
 fn curated_route_selection(
     table: Option<&crate::profile::ProfileTable>,
-    entry: &crate::mindfile::NestedSource,
+    entry: &crate::discovery::mindfile::NestedSource,
 ) -> Option<crate::profile::Selection> {
     let names_profiles = entry.profiles.as_ref().is_some_and(|p| !p.is_empty());
     let has_default = table.is_some_and(|t| t.contains_key(crate::profile::DEFAULT));
@@ -1478,7 +1505,7 @@ pub(crate) enum MeldProfiles<'a> {
         picked: Option<crate::profile::Selection>,
     },
     /// A curator's `[discover].sources` entry (PROF-26).
-    Curated(&'a crate::mindfile::NestedSource),
+    Curated(&'a crate::discovery::mindfile::NestedSource),
 }
 
 impl MeldProfiles<'_> {
@@ -1753,7 +1780,7 @@ pub fn list_profiles(paths: &Paths, source_ref: Option<&str>, json: bool) -> Res
             println!();
         }
         println!("profiles of {}:", strip_ansi(&listing.source));
-        let quoted = crate::error::shell_quote(&strip_ansi(&listing.source));
+        let quoted = crate::sanitize::shell_quote(&strip_ansi(&listing.source));
         let names: Vec<String> = listing
             .profiles
             .iter()

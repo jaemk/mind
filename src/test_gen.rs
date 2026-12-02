@@ -1,5 +1,5 @@
 //! Deterministic generators for the property tests of the hand-written
-//! parsers (`version`, `frontmatter`, `workflow_meta`, `scaffold`, `source`).
+//! parsers (`version`, `frontmatter`, `workflow::meta`, `scaffold`, `source`).
 //!
 //! A seeded SplitMix64 stream, so every run checks the same cases and a
 //! failure names the case that reproduces it. No dependency: the parsers are

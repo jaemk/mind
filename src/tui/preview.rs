@@ -11,10 +11,10 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::catalog::{self, CatalogItem};
+use crate::discovery::catalog::{self, CatalogItem};
+use crate::discovery::mindfile::MindToml;
 use crate::error::Result;
 use crate::git;
-use crate::mindfile::MindToml;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use crate::source::{Registry, parse_spec};

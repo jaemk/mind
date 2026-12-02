@@ -190,7 +190,7 @@ curated super-source, so it reuses that machinery.
 
 - `MKT-14` In-repo marketplace entries (those whose `source` field resolves to a
   repo-relative path) are scanned as scan roots within the catalog repo, handled
-  directly in `catalog.rs` without sub-melding. When an entry declares a non-empty
+  directly in `catalog/` without sub-melding. When an entry declares a non-empty
   `skills` array, each element is a leaf skill directory path (relative to the
   plugin root) that contains a `SKILL.md`; only those explicit paths are scanned
   for skills. When the `skills` array is absent or empty, the plugin root's
@@ -198,7 +198,7 @@ curated super-source, so it reuses that machinery.
   scanned conventionally from the plugin root's `agents/` directory (DSC-11). A
   `marketplace.json` is authoritative for its source: when found, convention
   discovery is skipped (same as a `plugin.json` per MKT-2). External entries in the
-  marketplace are not scanned by `catalog.rs`; they are sub-melded by `commands/`.
+  marketplace are not scanned by `catalog/`; they are sub-melded by `commands/`.
   A plugin root, and each explicit `skills` path, whose canonical path (symlinks
   resolved) falls outside the clone is skipped without error.
 

@@ -989,7 +989,7 @@ field lets the curator opt in to named handling.
 - `DSC-125` Reading an item's own content file as text (token expansion at
   install and at scan time, the meld warnings, `review`, the `learn` item-link
   check, the `probe` preview) is capped at 16 MiB per file
-  (`error::CONTENT_SIZE_LIMIT`, via `error::read_text_capped`). It is a fixed
+  (`limits::CONTENT_SIZE_LIMIT`, via `limits::read_text_capped`). It is a fixed
   limit, not the metadata knob (DSC-103): a lowered metadata cap does not hide a
   token. A file over it is skipped like a non-UTF-8 file: install copies it
   unexpanded, the reference scans see no tokens in it, and `review` does not

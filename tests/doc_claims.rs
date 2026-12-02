@@ -140,7 +140,7 @@ fn stub_git(bin_dir: &Path, log: &Path) -> PathBuf {
 /// github.com. `review` must read it as the local directory, print the note
 /// naming the reading it took, and make no clone attempt at all.
 ///
-/// The existing unit test for this (`src/review.rs`
+/// The existing unit test for this (`src/review/mod.rs`
 /// `resolve_target_prefers_an_existing_absolute_directory`) passes an
 /// ABSOLUTE path, which `parse_spec` already resolves locally; it therefore
 /// never exercises the branch that fixes the reported bug.
@@ -228,7 +228,7 @@ fn review_relative_path_to_a_clean_local_source_exits_zero_without_cloning() {
 /// CLI-214's own wording, the check sits BETWEEN the registry-selector match
 /// and repo-spec parsing, so a registered source whose identity the target
 /// matches (by exact or suffix match) wins over an identically named directory
-/// in the cwd. `src/review.rs:165` states the real precedence:
+/// in the cwd. `resolve_target` in `src/review/mod.rs` states the real precedence:
 /// "exact/suffix registry match > existing local directory > remote spec".
 ///
 /// This test pins that precedence so the behavior cannot drift, and stands as
@@ -561,8 +561,8 @@ fn config_lobes_add_creates_target_dir_only_on_the_managed_path() {
 // docs/src/lobes.md -- "a workflow links into ... any lobe whose
 // `kinds` names `workflow`", shown as the hand-written
 // `{ path = "./.claude", kinds = ["workflow"] }` recipe. The no-filter and
-// skills-only halves of WF-12 are covered elsewhere (cli_lobes.rs,
-// cli_workflows.rs); the recipe the docs actually tell a reader to WRITE is the
+// skills-only halves of WF-12 are covered elsewhere (tests/cli/lobes.rs,
+// tests/cli/workflows_suite.rs); the recipe the docs actually tell a reader to WRITE is the
 // positive filter, which nothing exercised.
 // ---------------------------------------------------------------------------
 

@@ -1,6 +1,11 @@
 //! `mind init-source`: the maintainer scaffolder.
 
-use super::*;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::{catalog, plugin_manifest};
+use crate::error::{MindError, Result};
+use crate::git;
+use crate::kind::ItemKind;
+use crate::source::parse_spec;
 
 /// `mind init-source [path] [--template]` — maintainer scaffolding. Discovers the
 /// repo's items, reports the intra-source reference graph, scaffolds a `mind.toml`
@@ -28,7 +33,7 @@ pub fn init_source(
 
     // Read the pre-existing mind.toml content (if any) for the scaffold patching
     // step and for extracting description/prefix for the marketplace manifest.
-    let pre_toml = read_existing_mind_toml(&toml_path, crate::error::metadata_size_limit())?;
+    let pre_toml = read_existing_mind_toml(&toml_path, crate::limits::metadata_size_limit())?;
 
     // Discover items exactly as melding would (INIT-2): build a local Source for
     // the directory and scan it (honors convention + mind.toml + min-mind-version).
@@ -107,7 +112,7 @@ pub fn init_source(
         // restricted against shell metacharacters, and lands in a pasteable
         // `mind init-source <dir> --template` remedy, so it is shell-quoted
         // before printing (same rule as source/item identities elsewhere).
-        let quoted_dir = crate::error::shell_quote(dir);
+        let quoted_dir = crate::sanitize::shell_quote(dir);
         println!(
             "run `mind init-source {quoted_dir} --template` to wrap the bare references as {{{{ns:name}}}}"
         );
@@ -167,7 +172,7 @@ pub fn init_source(
                 .unwrap_or_default();
             // Read the current mind.toml (after any writes) for the prefix.
             let mindfile_prefix =
-                crate::mindfile::MindToml::load(&root)?.and_then(|mt| mt.source.prefix);
+                crate::discovery::mindfile::MindToml::load(&root)?.and_then(|mt| mt.source.prefix);
             let name = crate::scaffold::plugin_name(
                 &dir_basename,
                 mindfile_prefix.as_deref(),
@@ -176,7 +181,7 @@ pub fn init_source(
 
             // Description: from [source].description in the pre-existing mind.toml
             // (preserved through patch), else placeholder.
-            let description = crate::mindfile::MindToml::load(&root)
+            let description = crate::discovery::mindfile::MindToml::load(&root)
                 .ok()
                 .flatten()
                 .and_then(|mt| mt.source.description)
@@ -218,7 +223,7 @@ pub fn init_source(
             // Exclude the item's own name so a self-mention is not wrapped.
             let mut sibs = siblings.clone();
             sibs.remove(&it.name);
-            for file in crate::review::item_files(it) {
+            for file in crate::discovery::catalog::item_files(it) {
                 // {{ns:}} is a prose reference (NS-24); only markdown carries
                 // prose. Never templatize scripts/data, where every word is code.
                 //
@@ -270,7 +275,7 @@ pub fn init_source(
 /// defense in depth, by [`is_regular_file_nofollow`] here.
 pub(super) fn read_item_text(item: &CatalogItem) -> String {
     let mut buf = String::new();
-    for file in crate::review::item_files(item) {
+    for file in crate::discovery::catalog::item_files(item) {
         if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
             continue;
         }
@@ -292,7 +297,7 @@ fn read_existing_mind_toml(path: &std::path::Path, limit: u64) -> Result<Option<
     if !path.exists() {
         return Ok(None);
     }
-    crate::error::read_capped_metadata_with(path, limit).map(Some)
+    crate::limits::read_capped_metadata_with(path, limit).map(Some)
 }
 
 /// Whether `file` is a regular file, judged WITHOUT following a final
@@ -307,6 +312,9 @@ pub(super) fn is_regular_file_nofollow(file: &std::path::Path) -> bool {
 mod tests {
     use super::*;
     use crate::commands::test_support::*;
+    use crate::discovery::mindfile::HookEvent;
+    use crate::discovery::mindfile::MindToml;
+    use crate::error::MindError;
 
     /// `init-source`'s pre-read of an existing `mind.toml` goes through the
     /// metadata cap: over the cap is `MetadataTooLarge`, under it is the text,
@@ -324,7 +332,7 @@ mod tests {
         let err = read_existing_mind_toml(&toml, 8).expect_err("over the cap must be refused");
         assert!(matches!(err, MindError::MetadataTooLarge { .. }), "{err:?}");
         assert_eq!(
-            read_existing_mind_toml(&toml, crate::error::METADATA_SIZE_LIMIT)
+            read_existing_mind_toml(&toml, crate::limits::METADATA_SIZE_LIMIT)
                 .unwrap()
                 .as_deref(),
             Some(body)

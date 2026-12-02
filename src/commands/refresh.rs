@@ -1,10 +1,11 @@
 //! Refresh source clones concurrently while preserving registry order.
 
-use super::{clone_dir_checked, sync_clone_to_pin};
 use crate::error::{MindError, Result};
 use crate::git;
 use crate::paths::Paths;
 use crate::source::Pin;
+
+use super::{clone_dir_checked, sync_clone_to_pin};
 
 /// Bring one source's clone up to date for `sync` / the `upgrade` pre-pass and
 /// return its new HEAD with the pin to record. A linked (no-pin) local source

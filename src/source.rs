@@ -136,13 +136,14 @@ impl RecordedEvent {
 
     /// The recorded counterpart of a lifecycle event, or `None` for an event
     /// that carries no run state (uninstall, HOOK-55).
-    pub fn of(event: crate::mindfile::HookEvent) -> Option<RecordedEvent> {
+    pub fn of(event: crate::discovery::mindfile::HookEvent) -> Option<RecordedEvent> {
         match event {
-            crate::mindfile::HookEvent::Install => Some(RecordedEvent::Install),
-            crate::mindfile::HookEvent::Update => Some(RecordedEvent::Update),
+            crate::discovery::mindfile::HookEvent::Install => Some(RecordedEvent::Install),
+            crate::discovery::mindfile::HookEvent::Update => Some(RecordedEvent::Update),
             // The items event's run state is the applied set (HOOK-195),
             // recorded apart from the commit-keyed records.
-            crate::mindfile::HookEvent::Uninstall | crate::mindfile::HookEvent::Items => None,
+            crate::discovery::mindfile::HookEvent::Uninstall
+            | crate::discovery::mindfile::HookEvent::Items => None,
         }
     }
 }
@@ -223,7 +224,7 @@ pub struct RecordedItemsHook {
     pub command: String,
     /// The installed set this hook last applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub applied: Option<Vec<crate::items_hook::AppliedItem>>,
+    pub applied: Option<Vec<crate::hook::items::AppliedItem>>,
     /// A curated hook's declared `name` (HOOK-127): there is no manifest in
     /// the clone to read it back from. `None` for a declared hook.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -385,7 +386,7 @@ pub struct Source {
     /// frontmatter), which is also how a source registered before this field
     /// reads back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item_kind: Option<crate::error::ItemKind>,
+    pub item_kind: Option<crate::kind::ItemKind>,
     /// The manifest origin of this source's items (MKT-10), when they came from
     /// a Claude plugin manifest (`.claude-plugin/plugin.json` or
     /// `marketplace.json`). `None` for a convention- or `mind.toml`-discovered
@@ -1140,7 +1141,7 @@ fn parse_link_tail(spec: &str, marker: &str, rest: &str) -> Result<(Pin, String)
     let item_path = parts.join("/");
     // spec: LNK-10 -- safe relative path and a valid git ref value, rejected
     // before any clone.
-    if !crate::plugin_manifest::is_safe_manifest_path(&item_path) {
+    if !crate::discovery::plugin_manifest::is_safe_manifest_path(&item_path) {
         return Err(bad("the item path is not a safe repo-relative path"));
     }
     // spec: LNK-16 -- the same collision STO-64 closes for `repo`, one segment
