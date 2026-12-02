@@ -92,7 +92,7 @@ The rest of this document states these rules normatively.
   `[source].prefix` declared in a melded repo's `mind.toml`, that carries one
   of these characters is refused with a structured `UnsafePrefix` error rather
   than being accepted as a prefix that would carry a spoofing mark into every
-  namespaced ref (tests/cli_prefix_guard.rs). The catalog's entry-name path is
+  namespaced ref (tests/cli/prefix_guard.rs). The catalog's entry-name path is
   NOT where this guard bites in practice: `catalog.rs` already runs
   `strip_ansi` on a marketplace/catalog entry name before offering it as a
   prefix candidate, so by the time `is_safe_prefix_component` sees that name

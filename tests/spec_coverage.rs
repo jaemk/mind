@@ -56,10 +56,10 @@ const ALLOWLIST: &[&str] = &[
     // with stable IDs ahead of implementation. Each must move to a citing test
     // when built, at which point it is removed from this allowlist.
     //   items hooks (spec/install-hooks.md, HOOK-190..198) are now implemented
-    //   and cited from tests/cli_items_hooks.rs and unit tests; no longer
+    //   and cited from tests/cli/items_hooks.rs and unit tests; no longer
     //   allowlisted.
     //   ignored files (spec/ignore.md, IGN-1..21) are now implemented and cited
-    //   from src/ignore.rs and tests/cli_ignore.rs.
+    //   from src/ignore.rs and tests/cli/ignore.rs.
     //   unmanaged lobe items (see spec/unmanaged.md): the scan + recall + probe
     //   listing + forget (UNM-1..5) are implemented and cited from src/unmanaged.rs
     //   and tests/cli/; the interactive TUI group node (UNM-6) is implemented
@@ -69,12 +69,12 @@ const ALLOWLIST: &[&str] = &[
     //   absorb (see spec/absorb.md): claim an unmanaged lobe item into a
     //   version-controlled source and install it managed (ABS-1..10) is now
     //   implemented and cited from src/commands/, src/git.rs, and
-    //   tests/cli_absorb.rs; no longer allowlisted. `dump` (spec/dump.md,
+    //   tests/cli/absorb_suite.rs; no longer allowlisted. `dump` (spec/dump.md,
     //   DUMP-1..8), the nested-source `install_items` subset directive
     //   (DSC-62/63/64, discovery.md) that dump emits and the install flow honors,
     //   and the authoritative nested-entry pin (DSC-65) dump relies on are now
     //   implemented and cited from src/commands/dump.rs, src/discovery/mindfile.rs, src/commands/,
-    //   tests/cli_install_items.rs, tests/cli_dump.rs, and tests/cli/; no longer
+    //   tests/cli/install_items.rs, tests/cli/dump_suite.rs, and tests/cli/; no longer
     //   allowlisted.
     //   explicit item dependencies (see spec/dependencies.md): an optional
     //   `requires:` frontmatter key unioned with the `{{ns:}}`-derived edges
@@ -181,23 +181,23 @@ const ALLOWLIST: &[&str] = &[
     // declaration (HOOK-70), the non-TTY skip (HOOK-72), the run-in-staging +
     // rollback (HOOK-71), the re-run on reinstall/upgrade (HOOK-73), and the
     // headless flag (HOOK-74) are all cited from src/install.rs and
-    // tests/cli_build_hooks.rs.
+    // tests/cli/build_hooks.rs.
     //   cross-harness lobes (spec/harness-lobes.md) are implemented and cited:
-    //   HARN-1 (kinds filter) from src/config.rs + src/paths.rs + tests/cli_lobes.rs,
-    //   HARN-2/HARN-3 (link filtering / rules Claude-only) from tests/cli_lobes.rs,
-    //   HARN-4 (presets) from src/paths.rs + tests/cli_lobes.rs, HARN-5
-    //   (auto-detect-and-prompt) from src/paths.rs + tests/cli_lobes.rs, and
-    //   HARN-6 (verbatim link, no frontmatter rewrite) from tests/cli_lobes.rs.
+    //   HARN-1 (kinds filter) from src/config.rs + src/paths.rs + tests/cli/lobes.rs,
+    //   HARN-2/HARN-3 (link filtering / rules Claude-only) from tests/cli/lobes.rs,
+    //   HARN-4 (presets) from src/paths.rs + tests/cli/lobes.rs, HARN-5
+    //   (auto-detect-and-prompt) from src/paths.rs + tests/cli/lobes.rs, and
+    //   HARN-6 (verbatim link, no frontmatter rewrite) from tests/cli/lobes.rs.
     //   HARN-7 (backfill on lobe-add), HARN-8 (introspect --fix missing-lobe
-    //   coverage), and HARN-9 are cited from tests/cli_lobes.rs. HARN-15 (create
+    //   coverage), and HARN-9 are cited from tests/cli/lobes.rs. HARN-15 (create
     //   the resolved lobe path immediately), HARN-16 (one-time unreachable-lobe
     //   note), HARN-17 (unconditional fan-out backfill, with the foreign-target
     //   guard), and HARN-18 (a repaired vanished-lobe finding is dropped from
-    //   introspect's exit summary) are also cited from tests/cli_lobes.rs.
+    //   introspect's exit summary) are also cited from tests/cli/lobes.rs.
     //   HARN-19: umbrella statement for the selective/local lobe mode; its
     //   sub-behaviors HARN-20 (`--local` scoping) and HARN-21 (project-lobe
     //   detection) carry the citations (src/paths.rs, src/main.rs,
-    //   tests/cli_lobes.rs). HARN-19 itself names no independently testable
+    //   tests/cli/lobes.rs). HARN-19 itself names no independently testable
     //   behavior beyond what HARN-20/HARN-21 already assert, so it stays
     //   allowlisted rather than duplicating a citation.
     "HARN-19",
@@ -220,7 +220,7 @@ const ALLOWLIST: &[&str] = &[
     // CLI-162 (--verbose global flag) is cited from unit tests in src/main.rs
     // and integration tests in tests/cli/.
     //   `mind hooks run` / `hooks list` (HOOK-100..104, CLI-194..196) are now
-    //   implemented and cited from tests/cli_hooks.rs and unit tests in
+    //   implemented and cited from tests/cli/hooks_run.rs and unit tests in
     //   src/main.rs, src/resolve.rs, and src/commands/hooks_run.rs.
     // Release versions (spec/versions.md): VER-45 states a limitation (a moved
     // non-resolved tag is not detected), which no test can observe.

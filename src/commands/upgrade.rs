@@ -439,7 +439,7 @@ fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<UpgradePlan> {
     // a re-run that found nothing pending, or any `--yes` run, never
     // disclosed the multi-source blast radius at all). Fires whenever the
     // scope spans more than one source, independent of `pending`/`yes`.
-    // `--json`'s stdout carries exactly one JSON document (tests/json_stdout.rs),
+    // `--json`'s stdout carries exactly one JSON document (tests/cli/json_stdout.rs),
     // so the disclosure goes to stderr there instead of stdout (also covers
     // `--json --yes`, which has no `ConfirmationRequired` to carry it at
     // all); text mode prints it directly. The `!yes` `--json` refusal further

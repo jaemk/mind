@@ -2140,7 +2140,7 @@ mod tests {
         // rejected too, so a user-supplied `meld --namespace`/`-N` prefix or a
         // repo's declared `[source].prefix` (the live paths this guard
         // affects via `validate_prefix`; end-to-end coverage in
-        // tests/cli_prefix_guard.rs) cannot carry a spoofing or invisibly
+        // tests/cli/prefix_guard.rs) cannot carry a spoofing or invisibly
         // smuggled payload.
         for ok in ["plugin", "my-plugin", "caf\u{00e9}"] {
             assert!(is_safe_prefix_component(ok), "{ok:?} should be accepted");

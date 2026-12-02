@@ -561,8 +561,8 @@ fn config_lobes_add_creates_target_dir_only_on_the_managed_path() {
 // docs/src/lobes.md -- "a workflow links into ... any lobe whose
 // `kinds` names `workflow`", shown as the hand-written
 // `{ path = "./.claude", kinds = ["workflow"] }` recipe. The no-filter and
-// skills-only halves of WF-12 are covered elsewhere (cli_lobes.rs,
-// cli_workflows.rs); the recipe the docs actually tell a reader to WRITE is the
+// skills-only halves of WF-12 are covered elsewhere (tests/cli/lobes.rs,
+// tests/cli/workflows_suite.rs); the recipe the docs actually tell a reader to WRITE is the
 // positive filter, which nothing exercised.
 // ---------------------------------------------------------------------------
 

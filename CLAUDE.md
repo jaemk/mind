@@ -279,12 +279,14 @@ automation, say so explicitly and explain why.
   melded by filesystem path, with `MIND_HOME`/`CLAUDE_HOME` pointed at a temp
   dir. No network. `tests/cli/` is one test crate: `main.rs` holds the shared
   `Sandbox` fixture and each sibling module covers one spec topic (`meld.rs`,
-  `upgrade.rs`, `discovery.rs`, `policy.rs`, `output.rs`, ...). Other topical
-  suites are their own crates (`cli_absorb.rs`, `cli_dump.rs`, `cli_lobes.rs`,
-  `cli_install_items.rs`, `cli_build_hooks.rs`, `review_hooks.rs`,
-  `item_lifecycle.rs`, ...). Add a new assertion to the matching topical file, or
-  to `tests/cli/output.rs` if none fits. `tests/common/` holds helpers shared
-  across crates (`fixture_dir`, `write`, `git`); include it with `mod common;`.
+  `upgrade.rs`, `lobes.rs`, `dump_suite.rs`, `review_hooks.rs`, `output.rs`,
+  ...); some modules carry a fixture of their own. Add a new assertion to the
+  matching topical module, or to `tests/cli/output.rs` if none fits. Name temp
+  dirs from the crate-wide `COUNTER` so two modules' fixtures never collide.
+  The only other test crates are the repo-level checks (`spec_coverage.rs`,
+  `doc_claims.rs`, `changelog.rs`, `settings_reads.rs`, `install_sh.rs`).
+  `tests/common/` holds helpers shared across crates (`fixture_dir`, `write`,
+  `git`); `tests/cli` includes it once as `crate::common`.
   `Sandbox::from_example(<name>)` drives a shipped `examples/<name>` the same way.
 
 Run everything with `cargo test`.

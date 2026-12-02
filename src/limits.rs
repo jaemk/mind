@@ -371,7 +371,7 @@ mod tests {
     // limit: every test in this binary shares that one atomic, so a test that
     // set it would change the cap under whatever else is running concurrently.
     // The wiring from flag/env/config into the atomic is covered end-to-end
-    // through the real binary in tests/cli_install_items.rs (the metadata-cap
+    // through the real binary in tests/cli/install_items.rs (the metadata-cap
     // cluster: the flag, `MIND_MAX_METADATA_SIZE`, the config key, their
     // precedence, and the zero/unlimited spellings).
 

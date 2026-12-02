@@ -1,6 +1,7 @@
 //! Shared helpers for isolated CLI integration fixtures.
 //!
-//! Each test crate includes this with `mod common;` and uses only some of it.
+//! `tests/cli` and the standalone test crates include this with `mod common;`
+//! and use only some of it.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -9,7 +10,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 pub mod src_scan;
 
-static COUNTER: AtomicU32 = AtomicU32::new(0);
+/// The per-process fixture counter. `tests/cli` names every temp dir from it,
+/// so two modules' fixtures never share a path.
+pub static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 /// Reserve a per-process path for a fixture. The owning sandbox removes it on drop.
 pub fn fixture_dir(label: &str) -> PathBuf {

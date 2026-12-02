@@ -471,7 +471,7 @@ mod tests {
         // verb actually printed that text. State-based assertions (manifest,
         // filesystem, `Display` of the error type) are the only sound
         // in-process proof; the prose itself is certified out-of-process by
-        // `tests/cli_lobes.rs::harn17_backfill_reports_foreign_target_without_clobbering`,
+        // `tests/cli/lobes.rs::harn17_backfill_reports_foreign_target_without_clobbering`,
         // which spawns the compiled binary and reads its real, unintercepted
         // stdout.
         //
@@ -2169,7 +2169,7 @@ mod tests {
         // the verb's real stdout, which under `cargo test` is intercepted by
         // libtest's own per-test capture before the TUI's fd-level
         // `with_captured_stdout` ever sees it, so it is not observable via
-        // the returned summary string in-process; `tests/cli_lobes.rs`'s
+        // the returned summary string in-process; `tests/cli/lobes.rs`'s
         // `harn17_backfill_reports_foreign_target_without_clobbering` already
         // certifies that prose end-to-end against the compiled binary.)
         let foreign_target_str = foreign_target.to_string_lossy().into_owned();

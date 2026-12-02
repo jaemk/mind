@@ -101,7 +101,7 @@ prefix).
 
 `tests/cli/discovery.rs::example_starter_convention_discovery` melds this directory and
 asserts the items are discovered with their descriptions, so the example stays
-correct as the code changes. `tests/cli_examples_commands.rs` melds it and
+correct as the code changes. `tests/cli/examples_commands.rs` melds it and
 asserts the `ship` command installs and links at `commands/ship.md`, that
 `hello` installs and links at `workflows/hello.js`, that its `meta` object is
 really read, and that its `meta.name` token expands to `hello` unprefixed and

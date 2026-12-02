@@ -292,7 +292,7 @@ fn curator_add_roots_warning_shell_quotes_a_metachar_nested_source_name() {
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // The nested source's identity is `local/<base>/<name>` (see `link_name`
-    // in tests/cli_item_link.rs for the same pattern); locate it from the
+    // in tests/cli/item_link.rs for the same pattern); locate it from the
     // warning text itself rather than reconstructing it, since only the
     // fixture's own temp-dir basename is not under our control.
     assert!(

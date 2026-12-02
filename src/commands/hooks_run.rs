@@ -418,7 +418,7 @@ fn run_source_hooks(
                     // run's fd 1 points at stderr (main.rs's `json_stdout`).
                     // Same for install.rs's `running build hook for ...` and
                     // commands/hooks.rs's `running install hook '...' for ...`. See
-                    // `tests/cli_hooks.rs::hooks_run_running_hook_note_is_one_document`.
+                    // `tests/cli/hooks_run.rs::hooks_run_running_hook_note_is_one_document`.
                     // spec: CLI-217
                     println!(
                         "running {event_name} hook '{}' for {}",
@@ -771,7 +771,7 @@ fn run_item_build(paths: &Paths, installed: &InstalledItem, accept_build: bool) 
     // A progress line, not an aside, so it stays a `println!`: stdout in text
     // mode, and unreachable from `--json` stdout because the run's fd 1 points
     // at stderr (main.rs's `json_stdout`). See
-    // `tests/cli_hooks.rs::hooks_run_build_rebuilding_note_is_one_document`.
+    // `tests/cli/hooks_run.rs::hooks_run_build_rebuilding_note_is_one_document`.
     // spec: CLI-217
     println!(
         "rebuilding {} via transactional reinstall",

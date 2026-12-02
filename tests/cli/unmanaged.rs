@@ -350,7 +350,7 @@ fn forget_unmanaged_bulk_refuses_non_tty_without_yes() {
 }
 
 // ---- B1/LIFE-45: `--json` is always non-interactive for a destructive
-// confirmation, even on a simulated TTY (MIND_TTY=1). Model: cli_absorb.rs
+// confirmation, even on a simulated TTY (MIND_TTY=1). Model: absorb_suite.rs
 // "json is always non-interactive" (ABS-7). ----------------------------------
 
 /// A ref that matches no unmanaged item exits NotInstalled.

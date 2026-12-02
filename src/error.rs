@@ -3247,7 +3247,7 @@ mod tests {
     /// `<verb_prefix>` binary invocation for `printf '%s\n'` so an injected
     /// `;`/`$(...)`/backtick would fire its embedded `touch` (dropping
     /// `sentinel`) instead of being handed to the command as inert data, exactly
-    /// the printf-swap technique `tests/cli_hooks.rs` uses. `expected_arg` must
+    /// the printf-swap technique `tests/cli/hooks_run.rs` uses. `expected_arg` must
     /// come back in printf's output as one literal argument, proving the
     /// `shell_quote` passed it through unexecuted. Skips (does not fail) when no
     /// `sh` is on PATH, mirroring `selfupdate.rs`'s `have("sh")` guard.

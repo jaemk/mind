@@ -9,43 +9,90 @@
 //! shared `Sandbox` fixture.
 
 mod absorb;
+mod absorb_suite;
+mod auto_update;
+mod build_hooks;
+mod clone_confinement;
+mod clone_depth;
+mod commands;
 mod config;
 mod curate;
+mod curate_suite;
 mod deps;
 mod discovery;
 mod dump;
+mod dump_suite;
 mod evolve;
+mod examples_commands;
 mod forget;
+mod help_force;
+mod hook_disclosure;
+mod hook_results;
 mod hooks;
+mod hooks_run;
+mod ignore;
 mod init_source;
+mod install_items;
+mod install_recovery;
 mod introspect;
+mod item_lifecycle;
+mod item_link;
+mod items_hooks;
+mod json_stdout;
+mod kind_word_alias;
 mod learn;
 mod lifecycle;
+mod lobes;
+mod malformed_config;
+mod manifest_recovery;
 mod marketplace;
 mod meld;
+mod mind_homes;
 mod namespace;
 mod output;
 mod policy;
+mod policy_identities;
+mod prefix_guard;
 mod probe;
+mod profiles;
+mod profiles_curate;
+mod profiles_track;
+mod progress;
 mod recall;
+mod recall_hash;
+mod relative_home;
+mod release_recovery;
+mod resources;
 mod review;
+mod review_fix_ns;
+mod review_hooks;
+mod review_ignore;
+mod review_profiles;
+mod review_workflows;
+mod scan_hardening;
+mod source_lobes;
 mod storage;
 mod sync;
 mod tools;
+mod unified_prompt;
 mod unmanaged;
 mod unmeld;
+mod update_hooks;
 mod upgrade;
+mod upgrade_new_items;
+mod upgrade_preview;
+mod versions;
 mod workflows;
+mod workflows_suite;
+mod workflows_upgrade;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 
 #[path = "../common/mod.rs"]
 mod common;
-use common::{git, write};
-
-static COUNTER: AtomicU32 = AtomicU32::new(0);
+use common::{COUNTER, git, write};
 
 /// A throwaway environment: a source git repo plus isolated MIND_HOME/CLAUDE_HOME.
 struct Sandbox {
@@ -361,9 +408,9 @@ fn melded() -> Sandbox {
 // ---------------------------------------------------------------------------
 // CLI-225: printed-remedy shell-quoting helpers, reproduced here (not
 // imported) since an integration test is a separate crate from the binary
-// and cannot reach `crate::error::shell_quote` (`pub(crate)`). Kept a
-// byte-for-byte mirror of the production algorithm in `src/error.rs` and the
-// `shell_split`/round-trip technique `tests/cli_hooks.rs` uses for the
+// and cannot reach `crate::sanitize::shell_quote` (`pub(crate)`). Kept a
+// byte-for-byte mirror of the production algorithm in `src/sanitize.rs` and the
+// `shell_split`/round-trip technique `tests/cli/hooks_run.rs` uses for the
 // HOOK-106 family, applied here to the CLI-225 sites in `commands/`/
 // `install.rs`.
 // ---------------------------------------------------------------------------
@@ -377,7 +424,7 @@ fn shell_quote(s: &str) -> String {
 /// A minimal shell tokenizer understanding only what `mind`'s CLI-225 remedies
 /// ever emit: whitespace-separated words and a `shell_quote`d single-quoted
 /// segment (including the `'\''` embedded-quote idiom). See
-/// `tests/cli_hooks.rs`'s `shell_split` for the original.
+/// `tests/cli/hooks_run.rs`'s `shell_split` for the original.
 fn shell_split(s: &str) -> Vec<String> {
     let chars: Vec<char> = s.chars().collect();
     let n = chars.len();

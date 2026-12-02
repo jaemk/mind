@@ -3556,7 +3556,7 @@ mod tests {
         .unwrap();
 
         // A source whose single skill IS the repo root (mirrors
-        // tests/cli_ignore.rs's `root_skill_sandbox`): `.git/` is part of the
+        // tests/cli/ignore.rs's `root_skill_sandbox`): `.git/` is part of the
         // item's tree, and the built-in ignore set (IGN-2) is what keeps it
         // out of both the store copy and the recorded hash.
         let src = base.join("root-skill-source");

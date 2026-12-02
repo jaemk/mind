@@ -48,7 +48,7 @@ fn review_json_answers_with_a_document_not_the_text_output() {
 }
 
 /// The `init-source` twin of the test above (CLI-217's fourth "no --json
-/// output" verb along with `hooks list`, covered in tests/cli_hooks.rs).
+/// output" verb along with `hooks list`, covered in tests/cli/hooks_run.rs).
 #[test]
 fn init_source_json_flag_is_ignored_and_still_prints_plain_text() {
     // spec: CLI-217
@@ -344,7 +344,7 @@ fn json_does_not_swallow_the_stdout_of_verbs_whose_output_is_not_json() {
     // wrapper script that always passes it), and it fails quietly.
     //
     // `dump` is the third such verb and has its own coverage
-    // (cli_dump.rs::dump_json_flag_prints_stderr_note, DUMP-9).
+    // (dump_suite.rs::dump_json_flag_prints_stderr_note, DUMP-9).
     let sb = Sandbox::new();
 
     let comp = sb.mind(&["--json", "completions", "bash"]);
