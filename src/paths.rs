@@ -40,7 +40,8 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 use crate::settings::Env;
 
 thread_local! {

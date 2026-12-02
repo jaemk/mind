@@ -63,9 +63,10 @@ use std::io::Write;
 use serde::Serialize;
 
 use crate::catalog::{self, CatalogItem};
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
 use crate::git;
 use crate::install;
+use crate::kind::ItemKind;
 use crate::manifest::Manifest;
 use crate::mindfile::AuthFailureAction;
 use crate::mindfile::HookEvent;

@@ -385,7 +385,7 @@ pub struct Source {
     /// frontmatter), which is also how a source registered before this field
     /// reads back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub item_kind: Option<crate::error::ItemKind>,
+    pub item_kind: Option<crate::kind::ItemKind>,
     /// The manifest origin of this source's items (MKT-10), when they came from
     /// a Claude plugin manifest (`.claude-plugin/plugin.json` or
     /// `marketplace.json`). `None` for a convention- or `mind.toml`-discovered

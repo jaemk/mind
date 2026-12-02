@@ -38,13 +38,13 @@ use crate::error::{MindError, Result};
 /// pass the result to [`field`] per key. `catalog::build_item` is that caller,
 /// and it wants six keys, so a read per key was six reads per item per scan.
 ///
-/// A file above the cap in effect ([`crate::error::metadata_size_limit`]) is refused with
+/// A file above the cap in effect ([`crate::limits::metadata_size_limit`]) is refused with
 /// [`MindError::MetadataTooLarge`] rather than read in full. An absent or
 /// otherwise unreadable file yields `Ok(String::new())`, which [`field`] reads
 /// as "no frontmatter" (a tool's `TOOL.md` is optional, so this is the common
 /// case, not an edge). Only the size cap is a hard error.
 pub fn text_capped(file: &Path) -> Result<String> {
-    match crate::error::read_capped_metadata(file) {
+    match crate::limits::read_capped_metadata(file) {
         Ok(text) => Ok(text),
         Err(err @ MindError::MetadataTooLarge { .. }) => Err(err),
         Err(_) => Ok(String::new()),
@@ -858,7 +858,8 @@ mod tests {
         // allocate the whole oversized buffer.
         let path = tmp("big");
         let file = std::fs::File::create(&path).unwrap();
-        file.set_len(crate::error::METADATA_SIZE_LIMIT + 1).unwrap();
+        file.set_len(crate::limits::METADATA_SIZE_LIMIT + 1)
+            .unwrap();
         drop(file);
         let err = text_capped(&path).expect_err("oversized frontmatter must be refused");
         match &err {

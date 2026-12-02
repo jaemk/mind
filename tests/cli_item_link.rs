@@ -1513,7 +1513,7 @@ fn learn_pattern_no_match_shell_quotes_a_hostile_link_identity_end_to_end() {
     );
 }
 
-/// Mirrors `crate::error::shell_quote` (HOOK-106/CLI-225). Reproduced here
+/// Mirrors `crate::sanitize::shell_quote` (HOOK-106/CLI-225). Reproduced here
 /// (not imported) because an integration test is a separate crate from the
 /// binary and cannot reach a `pub(crate)` item.
 fn shell_quote(s: &str) -> String {

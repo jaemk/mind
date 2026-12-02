@@ -1044,7 +1044,7 @@ pub fn default_branch_mind_toml(url: &str, dir: &Path) -> Result<Option<String>>
     let Ok(size) = run(url, Some(dir), &["cat-file", "-s", "FETCH_HEAD:mind.toml"]) else {
         return Ok(None);
     };
-    let limit = crate::error::metadata_size_limit();
+    let limit = crate::limits::metadata_size_limit();
     if size.parse::<u64>().map_or(true, |n| n > limit) {
         return Err(MindError::MetadataTooLarge {
             path: Path::new(url).join("mind.toml"),
@@ -1075,7 +1075,7 @@ pub fn tag_annotation(url: &str, dir: &Path, tag: &str) -> Result<Option<String>
     if run(url, Some(dir), &["cat-file", "-t", &tag_ref])? != "tag" {
         return Ok(None);
     }
-    let limit = crate::error::metadata_size_limit();
+    let limit = crate::limits::metadata_size_limit();
     let size = run(url, Some(dir), &["cat-file", "-s", &tag_ref])?;
     if size.parse::<u64>().map_or(true, |n| n > limit) {
         return Err(MindError::MetadataTooLarge {
@@ -1114,7 +1114,7 @@ pub fn tag_mind_toml(url: &str, dir: &Path, tag: &str, fetch: bool) -> Result<Op
     let Ok(size) = run(url, Some(dir), &["cat-file", "-s", &spec]) else {
         return Ok(None);
     };
-    let limit = crate::error::metadata_size_limit();
+    let limit = crate::limits::metadata_size_limit();
     if size.parse::<u64>().map_or(true, |n| n > limit) {
         return Err(MindError::MetadataTooLarge {
             path: Path::new(url).join(&spec),
@@ -1961,7 +1961,7 @@ mod tests {
         let base = tmpdir("mind-toml-cap");
         let (remote, ..) = make_remote(&base);
         let url = format!("file://{}", remote.display());
-        let limit = crate::error::metadata_size_limit() as usize;
+        let limit = crate::limits::metadata_size_limit() as usize;
         let commit_with = |bytes: usize, tag: &str| {
             fs::write(remote.join("mind.toml"), "x".repeat(bytes)).unwrap();
             git(&remote, &["add", "mind.toml"]);
@@ -1991,7 +1991,7 @@ mod tests {
         let base = tmpdir("tag-annotation");
         let (remote, ..) = make_remote(&base);
         let url = format!("file://{}", remote.display());
-        let limit = crate::error::metadata_size_limit() as usize;
+        let limit = crate::limits::metadata_size_limit() as usize;
         let message = remote.join("message.txt");
         let tag_size = |dir: &Path, tag: &str| -> usize {
             git_out(dir, &["cat-file", "-s", &format!("refs/tags/{tag}")])

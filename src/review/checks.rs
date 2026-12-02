@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use super::{Finding, ReviewResult, build_source};
 use crate::catalog::{CatalogItem, item_files, scan_source_reporting};
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 use crate::mindfile::MindToml;
 use crate::namespace::{NsContext, PathCtx, PathSibling};
 use crate::paths::Paths;
@@ -534,7 +535,7 @@ fn ns_token_findings(scan: &Scan, f: &mut Findings) {
     let no_bare = HashSet::<String>::new();
     for item in scan.items {
         for file in review_item_files(item) {
-            let Ok(content) = crate::error::read_text_capped(&file) else {
+            let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue;
             };
             let expands = crate::namespace::item_expands_tokens(item, &item.path, &file);
@@ -634,7 +635,7 @@ fn unguarded_reference_findings(scan: &Scan, f: &mut Findings) {
     for item in scan.items {
         let mut refs: Vec<String> = Vec::new();
         for file in review_item_files(item) {
-            let Ok(content) = crate::error::read_text_capped(&file) else {
+            let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue;
             };
             for r in crate::namespace::unguarded_refs(&content, &scan.siblings) {
@@ -681,7 +682,7 @@ fn item_file_findings(scan: &Scan, item: &CatalogItem, f: &mut Findings) {
     let ctx = scan.path_ctx(item);
     let mut bare_tools: Vec<String> = Vec::new();
     for file in review_item_files(item) {
-        let Ok(content) = crate::error::read_text_capped(&file) else {
+        let Ok(content) = crate::limits::read_text_capped(&file) else {
             continue;
         };
         // A non-markdown file expands no token (NS-24, NS-53) unless the item
@@ -978,7 +979,7 @@ fn untracked_reference_findings(scan: &Scan, f: &mut Findings) {
     let mut seen: HashSet<(String, PathBuf)> = HashSet::new();
     for item in scan.items {
         for file in review_item_files(item) {
-            let Ok(content) = crate::error::read_text_capped(&file) else {
+            let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue;
             };
             for (token, target, owner) in referenced_source_files(&content, item, &scan.own) {
@@ -1023,7 +1024,7 @@ fn ns_tool_reference_findings(scan: &Scan, f: &mut Findings) {
     for item in scan.items {
         let mut flagged: HashSet<String> = HashSet::new();
         for file in review_item_files(item) {
-            let Ok(content) = crate::error::read_text_capped(&file) else {
+            let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue;
             };
             for name in crate::namespace::referenced_names(&content) {
@@ -1137,7 +1138,7 @@ fn apply_fix(scan: &Scan, f: &mut Findings) -> Result<Vec<String>> {
             if !crate::namespace::is_markdown(&file) {
                 continue;
             }
-            let Ok(content) = crate::error::read_text_capped(&file) else {
+            let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue;
             };
             let (s1, n1) = crate::namespace::rewrite_hardcoded_paths(&content, &ctx);
@@ -1245,10 +1246,10 @@ pub(crate) fn duplicate_tooling_findings(items: &[CatalogItem]) -> Vec<Finding> 
 /// semantics, so an over-cap workflow's `{{ns:}}` references still pull their
 /// referents.
 pub(super) fn review_item_files(item: &CatalogItem) -> Vec<PathBuf> {
-    if item.kind == crate::error::ItemKind::Workflow
+    if item.kind == crate::kind::ItemKind::Workflow
         && !item.path.is_dir()
         && std::fs::metadata(&item.path)
-            .is_ok_and(|m| m.len() > crate::error::metadata_size_limit())
+            .is_ok_and(|m| m.len() > crate::limits::metadata_size_limit())
     {
         return Vec::new();
     }
@@ -1313,7 +1314,7 @@ pub(super) fn referenced_source_files<'a>(
         } else if let Some(reference) = inner.strip_prefix("path:") {
             let reference = reference.trim();
             let (want_kind, name) = match reference.split_once(':') {
-                Some((k, n)) => (crate::error::ItemKind::parse(k), n.trim()),
+                Some((k, n)) => (crate::kind::ItemKind::parse(k), n.trim()),
                 None => (None, reference),
             };
             source_items

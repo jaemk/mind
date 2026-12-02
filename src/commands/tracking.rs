@@ -150,7 +150,7 @@ pub(super) fn track_profiles_for_upgrade(
             let to_prune = entry.is_some_and(|e| leftovers.iter().any(|k| *k == e.key().as_str()));
             let forget = entry
                 .filter(|e| !e.is_explicit() && !to_prune)
-                .map(|_| format!("mind forget {}", crate::error::shell_quote(&safe_key)));
+                .map(|_| format!("mind forget {}", crate::sanitize::shell_quote(&safe_key)));
             let mut line = format!(
                 "{safe_key} left profile {} of {safe_source}",
                 profiles.join(", ")
@@ -554,7 +554,7 @@ pub(super) fn note_unproposed_new_items(skipped: usize, ignored: &[NewItem], pre
             "note: {action} new item {} from {} (--ignore-new); run `mind learn {}` to install it",
             i.key,
             i.source,
-            crate::error::shell_quote(&format!("{}#{}", i.source, i.key))
+            crate::sanitize::shell_quote(&format!("{}#{}", i.source, i.key))
         ));
     }
 }

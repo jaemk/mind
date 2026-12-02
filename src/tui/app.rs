@@ -3,7 +3,7 @@
 //! Pure state; no I/O, no ratatui. All state transitions are through methods so
 //! the logic is unit-testable without a terminal.
 
-use crate::error::ItemKind;
+use crate::kind::ItemKind;
 use crate::tui::data::Snapshot;
 use crate::tui::event::Intent;
 use crate::tui::preview::SourcePreview;
@@ -1926,7 +1926,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ItemKind;
+    use crate::kind::ItemKind;
     use crate::tui::data::{Snapshot, SnapshotAvailable, SnapshotInstalled};
 
     fn make_snapshot() -> Snapshot {

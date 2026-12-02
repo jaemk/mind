@@ -658,7 +658,7 @@ fn meld_with_direct_sources(
             format!(
                 "; to apply add-roots yourself, run `mind meld {} --add-root <dir>` \
                  (that flag is not gated by a nested mind.toml)",
-                crate::error::shell_quote(&source.name)
+                crate::sanitize::shell_quote(&source.name)
             )
         } else {
             String::new()
@@ -1094,7 +1094,7 @@ fn meld_with_direct_sources(
         let mut conflicts: Vec<(String, String, String)> = Vec::new();
         for entry in manifest.items.values() {
             // Agents are handled separately by NS-41.
-            if entry.kind == crate::error::ItemKind::Agent {
+            if entry.kind == crate::kind::ItemKind::Agent {
                 continue;
             }
             // Skip items from the same source (re-meld / upgrade).
@@ -2078,7 +2078,7 @@ pub fn remeld(
             // alias) and lands in a pasteable `mind unmeld <name>` remedy, so
             // it is shell-quoted before printing (same rule as the
             // `HooksNotRun`/`AmbiguousHookTarget` remedies in error.rs).
-            let quoted_source = crate::error::shell_quote(&source_name);
+            let quoted_source = crate::sanitize::shell_quote(&source_name);
             println!(
                 "note: {flags} ignored; {source_name} is already melded (re-melding \
                  does not change a source's discovery configuration). To apply \
@@ -2555,7 +2555,7 @@ pub(super) fn source_status(paths: &Paths, source_name: &str) -> Result<()> {
                 "  {} {}  not installed (run `mind learn {}`)",
                 out.available(),
                 it.display_key(),
-                crate::error::shell_quote(&it.display_key())
+                crate::sanitize::shell_quote(&it.display_key())
             ),
         }
     }

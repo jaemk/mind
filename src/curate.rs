@@ -1161,13 +1161,13 @@ fn build_plan(paths: &Paths, registry: &Registry) -> Result<(Vec<Change>, Vec<Sk
                                 .effective_alias()
                                 .map(|a| format!("'{}'", strip_ansi(&a)))
                                 .unwrap_or_else(|| "none".to_string()),
-                            crate::error::shell_quote(&strip_ansi(&existing.name)),
-                            crate::error::shell_quote(&strip_ansi(&existing.url)),
+                            crate::sanitize::shell_quote(&strip_ansi(&existing.name)),
+                            crate::sanitize::shell_quote(&strip_ansi(&existing.url)),
                             entry
                                 .effective_alias()
                                 .map(|a| format!(
                                     "--namespace {} ",
-                                    crate::error::shell_quote(&strip_ansi(&a))
+                                    crate::sanitize::shell_quote(&strip_ansi(&a))
                                 ))
                                 .unwrap_or_default(),
                         ),
@@ -1554,7 +1554,7 @@ fn adopt_detail(curator: &str, identity: &str) -> String {
     format!(
         "{} lists this source but does not own it; run `mind curate --adopt {}` to let it manage it",
         strip_ansi(curator),
-        crate::error::shell_quote(&strip_ansi(identity))
+        crate::sanitize::shell_quote(&strip_ansi(identity))
     )
 }
 
@@ -1661,7 +1661,7 @@ fn outdated_count(
         return Ok(None);
     };
     let items = catalog::scan(paths, &commands::single(source))?;
-    let by_identity: HashMap<(crate::error::ItemKind, &str), &catalog::CatalogItem> = items
+    let by_identity: HashMap<(crate::kind::ItemKind, &str), &catalog::CatalogItem> = items
         .iter()
         .map(|it| ((it.kind, it.name.as_str()), it))
         .collect();

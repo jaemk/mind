@@ -110,7 +110,7 @@ impl AcceptHooksArgs {
     }
 }
 
-use crate::error::ItemKind;
+use crate::kind::ItemKind;
 
 /// An item kind as accepted on the command line
 /// (`--kind skill|agent|rule|command|workflow|tool|resource`).

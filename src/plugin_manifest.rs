@@ -115,7 +115,7 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest> {
     // spec: DSC-91 -- size-capped read: refuses an oversized plugin.json before
     // allocating the whole file, instead of the earlier unconditional
     // `std::fs::read_to_string`.
-    let text = crate::error::read_capped_metadata(path)?;
+    let text = crate::limits::read_capped_metadata(path)?;
     let manifest: PluginManifest =
         serde_json::from_str(&text).map_err(|e| MindError::Manifest {
             path: path.to_path_buf(),
@@ -354,7 +354,7 @@ enum RawSource {
 /// failure. I/O failures return `MindError::Io`.
 pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
     // spec: DSC-91 -- size-capped read, matching load_plugin_manifest.
-    let text = crate::error::read_capped_metadata(path)?;
+    let text = crate::limits::read_capped_metadata(path)?;
     let raw: RawMarketplace = serde_json::from_str(&text).map_err(|e| MindError::Manifest {
         path: path.to_path_buf(),
         msg: format!("invalid marketplace.json: {e}"),
@@ -821,7 +821,8 @@ mod tests {
         let path =
             std::env::temp_dir().join(format!("mind-pm-oversized-{}-{n}.json", std::process::id()));
         let file = std::fs::File::create(&path).unwrap();
-        file.set_len(crate::error::METADATA_SIZE_LIMIT + 1).unwrap();
+        file.set_len(crate::limits::METADATA_SIZE_LIMIT + 1)
+            .unwrap();
         drop(file);
         let err = load_plugin_manifest(&path).expect_err("oversized plugin.json must be refused");
         match &err {
@@ -848,7 +849,8 @@ mod tests {
             std::process::id()
         ));
         let file = std::fs::File::create(&path).unwrap();
-        file.set_len(crate::error::METADATA_SIZE_LIMIT + 1).unwrap();
+        file.set_len(crate::limits::METADATA_SIZE_LIMIT + 1)
+            .unwrap();
         drop(file);
         let err = load_marketplace_manifest(&path)
             .expect_err("oversized marketplace.json must be refused");

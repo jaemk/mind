@@ -89,7 +89,7 @@ impl WorkflowMeta {
 /// nothing" and reports it as mind's own cap (WF-56), since only the caller
 /// knows the difference matters.
 pub fn file_meta(file: &Path) -> Result<WorkflowMeta> {
-    match crate::error::read_capped_metadata(file) {
+    match crate::limits::read_capped_metadata(file) {
         Ok(text) => Ok(parse(&text)),
         Err(err @ MindError::MetadataTooLarge { .. }) => Err(err),
         Err(_) => Ok(WorkflowMeta::default()),

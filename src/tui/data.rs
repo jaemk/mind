@@ -18,7 +18,8 @@ use std::path::PathBuf;
 use cached::Cached as _;
 
 use crate::catalog;
-use crate::error::{ItemKind, Result};
+use crate::error::Result;
+use crate::kind::ItemKind;
 use crate::lock;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
@@ -599,7 +600,7 @@ fn read_item_text(item: &catalog::CatalogItem) -> String {
         if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
             continue;
         }
-        if let Ok(content) = crate::error::read_text_capped(&file) {
+        if let Ok(content) = crate::limits::read_text_capped(&file) {
             buf.push_str(&content);
             buf.push('\n');
         }

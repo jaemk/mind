@@ -28,7 +28,7 @@ pub fn init_source(
 
     // Read the pre-existing mind.toml content (if any) for the scaffold patching
     // step and for extracting description/prefix for the marketplace manifest.
-    let pre_toml = read_existing_mind_toml(&toml_path, crate::error::metadata_size_limit())?;
+    let pre_toml = read_existing_mind_toml(&toml_path, crate::limits::metadata_size_limit())?;
 
     // Discover items exactly as melding would (INIT-2): build a local Source for
     // the directory and scan it (honors convention + mind.toml + min-mind-version).
@@ -107,7 +107,7 @@ pub fn init_source(
         // restricted against shell metacharacters, and lands in a pasteable
         // `mind init-source <dir> --template` remedy, so it is shell-quoted
         // before printing (same rule as source/item identities elsewhere).
-        let quoted_dir = crate::error::shell_quote(dir);
+        let quoted_dir = crate::sanitize::shell_quote(dir);
         println!(
             "run `mind init-source {quoted_dir} --template` to wrap the bare references as {{{{ns:name}}}}"
         );
@@ -292,7 +292,7 @@ fn read_existing_mind_toml(path: &std::path::Path, limit: u64) -> Result<Option<
     if !path.exists() {
         return Ok(None);
     }
-    crate::error::read_capped_metadata_with(path, limit).map(Some)
+    crate::limits::read_capped_metadata_with(path, limit).map(Some)
 }
 
 /// Whether `file` is a regular file, judged WITHOUT following a final
@@ -324,7 +324,7 @@ mod tests {
         let err = read_existing_mind_toml(&toml, 8).expect_err("over the cap must be refused");
         assert!(matches!(err, MindError::MetadataTooLarge { .. }), "{err:?}");
         assert_eq!(
-            read_existing_mind_toml(&toml, crate::error::METADATA_SIZE_LIMIT)
+            read_existing_mind_toml(&toml, crate::limits::METADATA_SIZE_LIMIT)
                 .unwrap()
                 .as_deref(),
             Some(body)

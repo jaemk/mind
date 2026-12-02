@@ -1043,7 +1043,7 @@ impl InstalledGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ItemKind;
+    use crate::kind::ItemKind;
     use std::collections::HashMap;
     use std::path::PathBuf;
 

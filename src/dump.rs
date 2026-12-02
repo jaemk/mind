@@ -615,7 +615,7 @@ fn compute_install_directive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ItemKind;
+    use crate::kind::ItemKind;
     use crate::manifest::InstalledItem;
     use crate::source::Source;
 

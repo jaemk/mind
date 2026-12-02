@@ -22,7 +22,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::catalog::CatalogItem;
 use crate::error::BadRefReason::NoMatch;
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 use crate::manifest::InstalledItem;
 use crate::namespace;
 use crate::paths::{Paths, mkdir_p};
@@ -611,7 +612,7 @@ fn note_unreachable_lobe_once(path: &Path) {
         // spec: CLI-225 -- the lobe path comes from user config (`~/.mind/config.toml`),
         // not restricted against shell metacharacters, and lands in a pasteable
         // `mind config lobes remove <path>` remedy, so it is shell-quoted first.
-        let quoted_path = crate::error::shell_quote(&path.display().to_string());
+        let quoted_path = crate::sanitize::shell_quote(&path.display().to_string());
         crate::render::note(format!(
             "note: lobe '{}' is unreachable (its parent directory does not exist); \
              create the missing directory, or run `mind config lobes remove {quoted_path}` to drop it",
@@ -847,7 +848,7 @@ fn expand_references(
             continue;
         }
         // Skip anything that is not valid UTF-8 text.
-        let Ok(content) = crate::error::read_text_capped(&file) else {
+        let Ok(content) = crate::limits::read_text_capped(&file) else {
             continue;
         };
         if !content.contains("{{") {
@@ -1550,9 +1551,9 @@ fn symlink(target: &Path, link: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ItemKind;
     use crate::hash::hash_path_ignoring;
     use crate::ignore::IgnoreSet;
+    use crate::kind::ItemKind;
     use crate::paths::Lobe;
     use std::sync::atomic::{AtomicU32, Ordering};
 

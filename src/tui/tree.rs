@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use crate::catalog;
-use crate::error::ItemKind;
+use crate::kind::ItemKind;
 use crate::tui::app::FlatNode;
 use crate::tui::data::Snapshot;
 
@@ -937,7 +937,7 @@ fn truncate(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ItemKind;
+    use crate::kind::ItemKind;
     use crate::tui::data::{Snapshot, SnapshotAvailable, SnapshotInstalled};
     use std::collections::HashSet;
 

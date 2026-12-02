@@ -79,7 +79,7 @@ const ALLOWLIST: &[&str] = &[
     //   explicit item dependencies (see spec/dependencies.md): an optional
     //   `requires:` frontmatter key unioned with the `{{ns:}}`-derived edges
     //   (DEP-4/5/6) are now implemented and cited from src/catalog.rs, src/deps.rs,
-    //   src/install.rs, src/review.rs, and tests/cli/. Dependency-graph operations
+    //   src/install.rs, src/review/, and tests/cli/. Dependency-graph operations
     //   across the verbs (DEP-60/61/62) are now implemented and cited from
     //   tests/cli/; no longer allowlisted. TUI dependency navigation (TUI-50/51)
     //   is now implemented and cited from src/tui/tree.rs and src/tui/app.rs;
@@ -148,14 +148,14 @@ const ALLOWLIST: &[&str] = &[
     //   safety prompt; see spec/install-hooks.md) is fully cited: the core
     //   (parse/resolve/disclosure/run) from src/hook.rs, the data/error/parse
     //   pieces from src/source.rs, src/error.rs, src/mindfile.rs, the `review`
-    //   advisory from src/review.rs, the meld/upgrade wiring (run/skip/abort,
+    //   advisory from src/review/, the meld/upgrade wiring (run/skip/abort,
     //   re-run gating, recording) from tests/cli/ and src/commands/. No HOOK
     //   IDs remain allowlisted.
     //   enterprise managed policy (see spec/policy.md) is fully cited: the core
     //   (parse/locate/allow_matches/validate) from src/policy.rs, the enforcement
     //   (lock/pinned refusal, learn/sync/evolve gating, auto-meld provisioning,
     //   lobe lock) from tests/cli/ and src/paths.rs, and `mind review --policy`
-    //   from src/review.rs. No POL IDs remain allowlisted.
+    //   from src/review/. No POL IDs remain allowlisted.
     //   within-source dependency resolution (a partial `learn` pulls in the
     //   siblings its items reference; see spec/dependencies.md) is fully cited:
     //   the resolution core (DEP-1..23, DEP-31 interaction) from tests in

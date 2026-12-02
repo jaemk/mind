@@ -77,7 +77,7 @@ pub fn upgrade_target(
         eprintln!(
             "note: {} also names a melded source; `mind upgrade --source {}` upgrades that source",
             strip_ansi(target),
-            crate::error::shell_quote(target)
+            crate::sanitize::shell_quote(target)
         );
         return Ok((item, source));
     }

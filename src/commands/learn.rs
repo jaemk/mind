@@ -614,7 +614,7 @@ pub(super) fn learn_selected(
             // --all <query>` remedies below, so it is shell-quoted once here
             // before printing, matching the rule applied to source/item
             // identities elsewhere.
-            let quoted_query = crate::error::shell_quote(query);
+            let quoted_query = crate::sanitize::shell_quote(query);
             if sources > 0 {
                 eprintln!("hint: run `mind probe {quoted_query}` to search available items");
             }
@@ -1074,7 +1074,7 @@ pub(crate) fn install_source_items(
     // spec: CLI-225 -- `item_ref` embeds the source-influenced `source_name`
     // and lands in pasteable `mind learn` remedies below, so it is
     // shell-quoted once here rather than framed in bare single quotes.
-    let quoted_item_ref = crate::error::shell_quote(&item_ref);
+    let quoted_item_ref = crate::sanitize::shell_quote(&item_ref);
 
     // Resolve what would install (excludes already-installed items, DEP-23). A
     // source that offers nothing matching is an ItemNotFound here; treat it as
@@ -1337,7 +1337,7 @@ pub(crate) fn install_source_items_matching(
     // stops at the first failure rather than continuing past it.
     let quoted = fresh
         .iter()
-        .map(|t| format!("mind learn {}", crate::error::shell_quote(&t.display())))
+        .map(|t| format!("mind learn {}", crate::sanitize::shell_quote(&t.display())))
         .collect::<Vec<_>>()
         .join(" && ");
     let install_all = |flow: InstallFlow| -> Result<()> {
@@ -1474,7 +1474,7 @@ pub(crate) fn install_source_items_subset(
         } else {
             format!("{source_name}#*")
         };
-        let quoted_ref = crate::error::shell_quote(&ref_str);
+        let quoted_ref = crate::sanitize::shell_quote(&ref_str);
         println!(
             "note: registered only, nothing installed (not a TTY); {source_name} has {count} item(s) to install; run `mind learn {quoted_ref}` (or re-meld with --yes)"
         );
@@ -1508,7 +1508,7 @@ pub(crate) fn install_source_items_subset(
         PlanOutcome::Cancel => {
             // spec: CLI-225 -- same rationale as above: shell-quote before
             // printing.
-            let quoted_ref = crate::error::shell_quote(&format!("{source_name}#*"));
+            let quoted_ref = crate::sanitize::shell_quote(&format!("{source_name}#*"));
             println!("skipped; run `mind learn {quoted_ref}` to install later");
         }
         PlanOutcome::Abort => {}

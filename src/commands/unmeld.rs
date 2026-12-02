@@ -428,7 +428,7 @@ pub(super) fn unmeld_one(
             // spec: CLI-225 -- `source_name` is source-influenced and lands
             // in a pasteable `mind forget` remedy, so it is shell-quoted
             // before printing rather than framed in bare single quotes.
-            let quoted_ref = crate::error::shell_quote(&format!("{source_name}#*"));
+            let quoted_ref = crate::sanitize::shell_quote(&format!("{source_name}#*"));
             println!("run `mind forget {quoted_ref}` to remove them");
         }
         return Ok(());

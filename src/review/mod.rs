@@ -415,7 +415,7 @@ fn shadow_note(target: &str) -> Option<String> {
     // reaches this note; framed in a bare single-quote frame it would break out.
     // Route the whole `github:<target>` argument through `shell_quote` (and use
     // the house `\`mind ...\`` presentation frame) so a verbatim paste is inert.
-    let quoted = crate::error::shell_quote(&format!("github:{target}"));
+    let quoted = crate::sanitize::shell_quote(&format!("github:{target}"));
     Some(format!(
         "note: '{target}' is also a valid repo spec, but a directory named '{target}' exists \
          here, so it is reviewed as that local path; to review the remote repo instead, run \
@@ -582,7 +582,7 @@ mod tests {
 
     // --- review_item_files: the over-cap workflow exclusion is review-only ---
 
-    fn file_item(kind: crate::error::ItemKind, path: PathBuf) -> CatalogItem {
+    fn file_item(kind: crate::kind::ItemKind, path: PathBuf) -> CatalogItem {
         CatalogItem {
             kind,
             name: "x".to_string(),
@@ -613,7 +613,8 @@ mod tests {
     /// spec: WF-55
     #[test]
     fn review_item_files_drops_only_a_workflow_strictly_over_the_cap() {
-        use crate::error::{ItemKind, METADATA_SIZE_LIMIT};
+        use crate::kind::ItemKind;
+        use crate::limits::METADATA_SIZE_LIMIT;
         let tmp = TmpDir::new();
         let over = tmp.path().join("over.js");
         sparse(&over, METADATA_SIZE_LIMIT + 1);
@@ -642,7 +643,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn item_files_does_not_follow_symlinks_inside_the_item() {
-        use crate::error::ItemKind;
+        use crate::kind::ItemKind;
         let tmp = TmpDir::new();
         let item_dir = tmp.path().join("skills/s");
         let outside = tmp.path().join("outside");
@@ -665,7 +666,7 @@ mod tests {
     /// spec: CLI-266
     #[test]
     fn referenced_source_files_stays_inside_the_owning_item() {
-        use crate::error::ItemKind;
+        use crate::kind::ItemKind;
         let tmp = TmpDir::new();
         let item = file_item(ItemKind::Skill, tmp.path().join("skills/s"));
         let content = "run {{self}}/scripts/ok.sh, \
@@ -684,7 +685,7 @@ mod tests {
     /// spec: CLI-191
     #[test]
     fn referenced_source_files_resolves_path_tokens_by_name_and_kind() {
-        use crate::error::ItemKind;
+        use crate::kind::ItemKind;
         let named = |kind, name: &str, path: &str| {
             let mut it = file_item(kind, PathBuf::from(path));
             it.name = name.to_string();
@@ -747,7 +748,7 @@ mod tests {
         for (rel, body) in files {
             write_file(&dir.join(rel), body);
         }
-        let mut it = file_item(crate::error::ItemKind::Skill, dir);
+        let mut it = file_item(crate::kind::ItemKind::Skill, dir);
         it.name = name.to_string();
         it
     }

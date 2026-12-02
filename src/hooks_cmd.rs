@@ -579,7 +579,7 @@ fn run_items_hooks(
             contributors.push(name.clone());
         } else if t.settled > 0 {
             // spec: HOOK-126 CLI-217 -- say why nothing ran.
-            let quoted = crate::error::shell_quote(&strip_ansi(name));
+            let quoted = crate::sanitize::shell_quote(&strip_ansi(name));
             crate::render::note(format!(
                 "note: nothing pending for {}: its items hooks already applied the installed \
                  set; use --force to run them anyway:\n  mind hooks run {quoted} --event items --force",
@@ -1653,7 +1653,7 @@ fn record_hook_run(
 /// carries the SAME injection surface: `source_name` is attacker-influenced (a
 /// source name, marketplace alias, or item-link path segment, none restricted
 /// against shell metacharacters), so the identity that lands inside the runnable
-/// command is passed through [`crate::error::shell_quote`] (HOOK-106) exactly as
+/// command is passed through [`crate::sanitize::shell_quote`] (HOOK-106) exactly as
 /// the error's remedy is. The runnable command is printed on its own indented
 /// line with no surrounding shell-quote character, exactly like
 /// `error::hooks_not_run_message`'s single-match arm: a DOUBLE-quote
@@ -1669,7 +1669,7 @@ fn source_skip_note(event_name: &str, label: &str, source_name: &str) -> String 
     // disclosure is about to be drawn. Strip each field before composing.
     let label = strip_ansi(label);
     let source_name = strip_ansi(source_name);
-    let quoted = crate::error::shell_quote(&source_name);
+    let quoted = crate::sanitize::shell_quote(&source_name);
     format!(
         "note: skipped {event_name} hook '{label}' for {source_name} (not a terminal); \
          re-run unattended with:\n  mind hooks run {quoted} --event {event_name} \
@@ -1692,7 +1692,7 @@ fn nothing_pending_note(
     current: Option<&str>,
 ) -> String {
     let safe_name = strip_ansi(source_name);
-    let quoted = crate::error::shell_quote(&safe_name);
+    let quoted = crate::sanitize::shell_quote(&safe_name);
     let at = match current {
         Some(c) => format!("already ran at {}", strip_ansi(c)),
         None => "already ran".to_string(),
@@ -1947,7 +1947,7 @@ mod tests {
         // The runnable command carries the shell-quoted identity, never the bare
         // injected text spliced straight into the command.
         assert!(
-            note.contains(&crate::error::shell_quote(evil)),
+            note.contains(&crate::sanitize::shell_quote(evil)),
             "the note's command must carry the shell-quoted identity: {note}"
         );
         assert!(

@@ -452,7 +452,7 @@ fn print_profile_header(source_name: &str, plan: &ProfilePlan) {
         .collect();
     if !others.is_empty() {
         // spec: PROF-34 -- name commands that still work after the meld.
-        let quoted = crate::error::shell_quote(&strip_ansi(source_name));
+        let quoted = crate::sanitize::shell_quote(&strip_ansi(source_name));
         println!(
             "  not enabled: {}; list their items with `mind recall --profiles {quoted}`, \
              enable one with `mind learn {quoted} --profile <name>` (or --all-profiles)",
@@ -494,7 +494,7 @@ fn print_profile_progress(paths: &Paths, source_name: &str, selection: &crate::p
 
 /// The pasteable command that installs `plan` later (PROF-9, PROF-10).
 fn profile_remedy(source_name: &str, plan: &ProfilePlan) -> String {
-    let quoted_source = crate::error::shell_quote(&strip_ansi(source_name));
+    let quoted_source = crate::sanitize::shell_quote(&strip_ansi(source_name));
     let mut steps: Vec<String> = Vec::new();
     if plan.enabled.is_empty() {
         if plan.members.is_empty() {
@@ -509,7 +509,7 @@ fn profile_remedy(source_name: &str, plan: &ProfilePlan) -> String {
     for m in plan.fresh().filter(|m| m.profiles.is_empty()) {
         steps.push(format!(
             "mind learn {}",
-            crate::error::shell_quote(&m.target.display())
+            crate::sanitize::shell_quote(&m.target.display())
         ));
     }
     steps.join(" && ")
@@ -606,7 +606,7 @@ pub(crate) fn note_profile_leftovers(paths: &Paths, source_name: &str) {
             .map(|k| strip_ansi(k))
             .collect::<Vec<_>>()
             .join(", "),
-        crate::error::shell_quote(&safe)
+        crate::sanitize::shell_quote(&safe)
     );
 }
 
@@ -1753,7 +1753,7 @@ pub fn list_profiles(paths: &Paths, source_ref: Option<&str>, json: bool) -> Res
             println!();
         }
         println!("profiles of {}:", strip_ansi(&listing.source));
-        let quoted = crate::error::shell_quote(&strip_ansi(&listing.source));
+        let quoted = crate::sanitize::shell_quote(&strip_ansi(&listing.source));
         let names: Vec<String> = listing
             .profiles
             .iter()

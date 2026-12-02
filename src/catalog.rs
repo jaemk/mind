@@ -15,8 +15,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
 use crate::frontmatter;
+use crate::kind::ItemKind;
 use crate::mindfile::{Discover, HookEvent, ItemDecl, KindGlobs, MindToml, ResolvedHook};
 use crate::namespace;
 use crate::paths::Paths;
@@ -660,10 +661,10 @@ fn read_expanding_text(item: &CatalogItem) -> String {
             continue;
         }
         // DSC-125: the item's total text is bounded too, not just each file.
-        if buf.len() as u64 > crate::error::CONTENT_SIZE_LIMIT {
+        if buf.len() as u64 > crate::limits::CONTENT_SIZE_LIMIT {
             break;
         }
-        if let Ok(content) = crate::error::read_text_capped(&file) {
+        if let Ok(content) = crate::limits::read_text_capped(&file) {
             buf.push_str(&content);
             buf.push('\n');
         }
@@ -1019,7 +1020,7 @@ fn scan_source_layers(
             // its paths are always repo-root-relative.
             // spec: DSC-53 — (kind, bare_name) uniqueness applies to [[items]]
             // declarations: two entries with the same kind+name are a DuplicateItem.
-            let mut seen: std::collections::HashSet<(crate::error::ItemKind, String)> =
+            let mut seen: std::collections::HashSet<(crate::kind::ItemKind, String)> =
                 std::collections::HashSet::new();
             for decl in &mt.items {
                 // spec: DSC-98 -- a dropped item is simply not offered; the
@@ -1179,7 +1180,7 @@ fn scan_source_layers(
             }
             // Check for duplicates among items contributed by this source.
             let new_items = &out[pre_scan_len..];
-            let mut seen: std::collections::HashSet<(crate::error::ItemKind, String)> =
+            let mut seen: std::collections::HashSet<(crate::kind::ItemKind, String)> =
                 std::collections::HashSet::new();
             for item in new_items {
                 let key = (item.kind, item.name.clone());
@@ -2959,7 +2960,7 @@ fn collect_files_at(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::ItemKind;
+    use crate::kind::ItemKind;
     use crate::paths::Paths;
     use crate::source::{Pin, Source};
     use std::path::PathBuf;
@@ -4748,7 +4749,8 @@ mod tests {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         let mut file = std::fs::File::create(&p).unwrap();
         file.write_all(b"---\nname: other\n---\n").unwrap();
-        file.set_len(crate::error::METADATA_SIZE_LIMIT + 1).unwrap();
+        file.set_len(crate::limits::METADATA_SIZE_LIMIT + 1)
+            .unwrap();
         drop(file);
         let item = agent_item(p, "coder");
         assert_eq!(item.agent_harness_name(), Some("coder".to_string()));

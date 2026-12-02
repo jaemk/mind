@@ -66,7 +66,7 @@ pub(super) fn warn_unguarded_references(items: &[CatalogItem]) {
             if !is_regular_file_nofollow(&file) {
                 continue;
             }
-            let Ok(content) = crate::error::read_text_capped(&file) else {
+            let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue; // skip non-UTF-8 / unreadable files
             };
             for r in crate::namespace::unguarded_refs(&content, &siblings) {
@@ -144,7 +144,7 @@ pub(super) fn warn_agent_collisions(paths: &Paths, items: &[CatalogItem]) {
                 // metacharacters OR ANSI/control/bidi code points, and lands in a
                 // pasteable `mind forget` remedy, so it is sanitized (DSC-95) and
                 // then shell-quoted before printing.
-                let quoted_key = crate::error::shell_quote(&entry.display_key());
+                let quoted_key = crate::sanitize::shell_quote(&entry.display_key());
                 eprintln!(
                     "warning: agent '{harness_name}' from '{}' would collide with the installed \
                      agent from '{}' at agents/{harness_name}.md -- run `mind forget {quoted_key}` to \
@@ -430,7 +430,7 @@ fn store_copy_was_read(
     }
     // `file_meta` folds a read failure into an empty `meta` (WF-5), so the
     // question "could mind read it" is asked of the capped reader directly.
-    is_regular_file_nofollow(store) && crate::error::read_capped_metadata(store).is_ok()
+    is_regular_file_nofollow(store) && crate::limits::read_capped_metadata(store).is_ok()
 }
 
 /// The WF-29 claims of every UNMANAGED lobe workflow (WF-61): `(harness name,

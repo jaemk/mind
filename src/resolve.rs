@@ -1,7 +1,8 @@
 //! Parsing and resolving item refs against a catalog.
 
 use crate::catalog::CatalogItem;
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 use crate::manifest::InstalledItem;
 
 /// A parsed item ref, before it is matched against a catalog.
@@ -304,7 +305,7 @@ pub fn select_by_bare_refs<'a>(
     bare_refs: &[String],
 ) -> Vec<&'a CatalogItem> {
     // Parse each ref into (kind, bare_name); skip unparseable entries.
-    let pairs: Vec<(crate::error::ItemKind, String)> = bare_refs
+    let pairs: Vec<(crate::kind::ItemKind, String)> = bare_refs
         .iter()
         .filter_map(|r| {
             let (kind, name) = split_kind(r).ok()?;

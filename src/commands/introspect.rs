@@ -128,8 +128,8 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
                          '.devin/skills' first. To move: `mind config lobes remove {}` \
                          then `mind link-project {}`",
                         entry.path(),
-                        crate::error::shell_quote(entry.path()),
-                        crate::error::shell_quote(&project.to_string_lossy())
+                        crate::sanitize::shell_quote(entry.path()),
+                        crate::sanitize::shell_quote(&project.to_string_lossy())
                     ),
                 });
             }

@@ -18,6 +18,8 @@ mod ignore;
 mod install;
 mod items_hook;
 mod json_stdout;
+mod kind;
+mod limits;
 mod lock;
 mod manifest;
 mod mindfile;
@@ -318,7 +320,7 @@ fn install_metadata_limit(cli: &Cli, paths: &Paths) -> Result<()> {
         env.as_deref(),
         configured.as_deref(),
     )?;
-    error::set_metadata_size_limit(limit);
+    limits::set_metadata_size_limit(limit);
     // spec: DSC-110 -- a zero spelling is "no ceiling", which is more often a
     // typo for a small cap than a choice; say so on stderr (never stdout, so a
     // `--json` document stays parseable) and keep going. The words `unlimited`

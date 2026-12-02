@@ -10,8 +10,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
 use crate::git::validate_ref_value;
+use crate::kind::ItemKind;
 use crate::source::Pin;
 use crate::version::{Template, Version};
 
@@ -519,7 +520,7 @@ impl ItemToml {
     /// where the message is composed, rather than at each print site.
     pub fn load(item_dir: &Path) -> Result<Option<ItemToml>> {
         let file = item_dir.join("mind.toml");
-        let text = match crate::error::read_capped_metadata(&file) {
+        let text = match crate::limits::read_capped_metadata(&file) {
             Ok(text) => text,
             Err(MindError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(None);
@@ -1238,7 +1239,7 @@ impl MindToml {
         // spec: DSC-91 -- size-capped read: refuses an oversized mind.toml with
         // MindError::MetadataTooLarge before allocating the whole file, instead
         // of the earlier unconditional `std::fs::read_to_string`.
-        let text = match crate::error::read_capped_metadata(&file) {
+        let text = match crate::limits::read_capped_metadata(&file) {
             Ok(text) => text,
             Err(MindError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(None);
@@ -2040,7 +2041,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let toml_path = dir.join("mind.toml");
         let file = std::fs::File::create(&toml_path).unwrap();
-        file.set_len(crate::error::METADATA_SIZE_LIMIT + 1).unwrap();
+        file.set_len(crate::limits::METADATA_SIZE_LIMIT + 1)
+            .unwrap();
         drop(file);
         let err = MindToml::load(&dir).expect_err("oversized mind.toml must be refused");
         match &err {

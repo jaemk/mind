@@ -147,9 +147,9 @@ fn link_meld_remedy(
     // the unmeld half would fail with `no melded source matches ...` and the
     // whole remedy would stop at its first command. Escaping is a no-op for an
     // identity with no metacharacters, so the ordinary form is unchanged.
-    let identity = crate::error::shell_quote(&glob::Pattern::escape(&strip_ansi(identity)));
-    let url = crate::error::shell_quote(&strip_ansi(url));
-    let pattern = crate::error::shell_quote(&format!(
+    let identity = crate::sanitize::shell_quote(&glob::Pattern::escape(&strip_ansi(identity)));
+    let url = crate::sanitize::shell_quote(&strip_ansi(url));
+    let pattern = crate::sanitize::shell_quote(&format!(
         "{}:{}",
         kind.as_str(),
         glob::Pattern::escape(&strip_ansi(item_name))
@@ -157,7 +157,12 @@ fn link_meld_remedy(
     // spec: CLI-225 -- the root is derived from the source-controlled link path,
     // so it is sanitized and shell-quoted like every other value in this command.
     let add_root = add_root
-        .map(|r| format!(" --add-root {}", crate::error::shell_quote(&strip_ansi(r))))
+        .map(|r| {
+            format!(
+                " --add-root {}",
+                crate::sanitize::shell_quote(&strip_ansi(r))
+            )
+        })
         .unwrap_or_default();
     // `--yes` on both halves: without it a non-TTY run (a script, CI, anything
     // piping output) unmelds and then installs NOTHING while exiting 0, so the
@@ -338,7 +343,7 @@ pub(super) fn link_reconciled<'a>(
     // A token naming anything but the linked skill is a hard stop. Scan exactly
     // the files install expands (markdown plus `expand:`-listed, NS-53/NS-57).
     for file in expandable_files(item)? {
-        let Ok(text) = crate::error::read_text_capped(&file) else {
+        let Ok(text) = crate::limits::read_text_capped(&file) else {
             continue;
         };
         for r in crate::namespace::sibling_reference_tokens(&text) {

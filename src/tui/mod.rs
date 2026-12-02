@@ -28,7 +28,8 @@ pub mod tree;
 mod action;
 mod render;
 
-use crate::error::{ItemKind, Result};
+use crate::error::Result;
+use crate::kind::ItemKind;
 use crate::paths::Paths;
 
 /// Entry point: run the interactive TUI with optional seed state. Returns when
@@ -642,7 +643,7 @@ mod tests {
     //! `apply_intent` directly). That routing is exactly where the search-focus
     //! and confirm-modal-Esc bugs lived.
     use super::*;
-    use crate::error::ItemKind;
+    use crate::kind::ItemKind;
     use crate::tui::app::{ActionKind, App, PendingAction};
     use crate::tui::data::{Snapshot, SnapshotAvailable, SnapshotInstalled};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::catalog::CatalogItem;
-use crate::error::{BadRefReason, ItemKind, MindError, Result};
+use crate::error::{BadRefReason, MindError, Result};
+use crate::kind::ItemKind;
 use crate::manifest::InstalledItem;
 use crate::sanitize::strip_ansi;
 use crate::source::Source;

@@ -748,7 +748,7 @@ fn review_does_not_flag_allowed_tools_on_a_non_command_item() {
 ///
 /// Built as a sparse file (`set_len`, no content written) so the test itself
 /// never allocates the oversized buffer, mirroring the DSC-91 tests in
-/// `src/frontmatter.rs` and `src/error.rs`.
+/// `src/frontmatter.rs` and `src/limits.rs`.
 /// spec: CLI-237, DSC-91
 #[test]
 fn review_oversized_command_file_is_a_hard_finding_not_an_unbounded_read() {
@@ -756,7 +756,7 @@ fn review_oversized_command_file_is_a_hard_finding_not_an_unbounded_read() {
     let command_path = sb.source.join("commands/huge.md");
     std::fs::create_dir_all(command_path.parent().unwrap()).unwrap();
     let file = std::fs::File::create(&command_path).unwrap();
-    // METADATA_SIZE_LIMIT (src/error.rs) is 8 MiB; one byte past it must be
+    // METADATA_SIZE_LIMIT (src/limits.rs) is 8 MiB; one byte past it must be
     // refused rather than read in full.
     let metadata_size_limit: u64 = 8 * 1024 * 1024;
     file.set_len(metadata_size_limit + 1).unwrap();

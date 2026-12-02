@@ -1836,7 +1836,7 @@ fn install_items_governs_when_present_regardless_of_install_flag() {
 
 // ----- DSC-91: metadata size cap -----
 //
-// Mirrors the documented cap in src/error.rs (`METADATA_SIZE_LIMIT`, 8 MiB):
+// Mirrors the documented cap in src/limits.rs (`METADATA_SIZE_LIMIT`, 8 MiB):
 // this integration suite hardcodes the same number rather than importing the
 // binary's internal constant (an integration test only has the compiled
 // binary to drive, not the crate's internals). If the cap is ever tuned, this

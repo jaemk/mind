@@ -54,8 +54,8 @@ pub fn is_markdown(path: &std::path::Path) -> bool {
 /// callers that confused the two silently skipped `expand:`-listed files.
 ///
 /// spec: NS-53 WF-25
-pub fn expands_tokens(path: &std::path::Path, kind: crate::error::ItemKind) -> bool {
-    is_markdown(path) || kind == crate::error::ItemKind::Workflow
+pub fn expands_tokens(path: &std::path::Path, kind: crate::kind::ItemKind) -> bool {
+    is_markdown(path) || kind == crate::kind::ItemKind::Workflow
 }
 
 /// Whether `file`, a file of `item` rooted at `root`, is on the item's NS-57
@@ -398,7 +398,7 @@ pub fn validate_prefix(prefix: &str) -> crate::error::Result<()> {
         });
     }
     // NS-25: reject reserved item-kind words.
-    if crate::error::ItemKind::parse(prefix).is_some() {
+    if crate::kind::ItemKind::parse(prefix).is_some() {
         return Err(crate::error::MindError::ReservedPrefix {
             prefix: prefix.to_string(),
         });
@@ -417,12 +417,12 @@ pub fn validate_prefix(prefix: &str) -> crate::error::Result<()> {
 /// these expands bare even under a prefix. The one definition shared by
 /// install (`expand_references`), `review`, and meld's unguarded-reference scan.
 pub(crate) fn bare_agent_names<'a>(
-    siblings: impl IntoIterator<Item = (crate::error::ItemKind, &'a str)>,
+    siblings: impl IntoIterator<Item = (crate::kind::ItemKind, &'a str)>,
 ) -> HashSet<String> {
     let mut agents: HashSet<String> = HashSet::new();
     let mut others: HashSet<String> = HashSet::new();
     for (kind, name) in siblings {
-        if kind == crate::error::ItemKind::Agent {
+        if kind == crate::kind::ItemKind::Agent {
             agents.insert(name.to_string());
         } else {
             others.insert(name.to_string());
@@ -479,7 +479,7 @@ pub fn expand(
 /// A sibling item the path-token expander can resolve a store path for.
 #[derive(Debug, Clone)]
 pub struct PathSibling {
-    pub kind: crate::error::ItemKind,
+    pub kind: crate::kind::ItemKind,
     /// Bare name as it appears in the source.
     pub name: String,
     /// Entrypoint relative to the item dir, used by `{{tools:name}}`. Only tools
@@ -497,7 +497,7 @@ pub struct PathCtx<'a> {
     /// The source's effective prefix, applied to every referent's effective name.
     pub prefix: &'a Option<String>,
     /// The installing item's own kind and bare name (for `{{self}}`).
-    pub self_kind: crate::error::ItemKind,
+    pub self_kind: crate::kind::ItemKind,
     pub self_name: &'a str,
     /// Every item in the same source (including self), for sibling lookups.
     pub siblings: &'a [PathSibling],
@@ -506,7 +506,7 @@ pub struct PathCtx<'a> {
 impl PathCtx<'_> {
     /// The store directory of an item of `kind` with bare name `bare`, rendered
     /// with a leading `~` when it lies under `home` (TOOL-16).
-    fn store_path(&self, kind: crate::error::ItemKind, bare: &str) -> String {
+    fn store_path(&self, kind: crate::kind::ItemKind, bare: &str) -> String {
         let abs = self
             .store_root
             .join(kind.as_str())
@@ -598,11 +598,11 @@ fn resolve_token(inner: &str, ctx: &PathCtx) -> Token {
         return match ctx
             .siblings
             .iter()
-            .find(|s| s.kind == crate::error::ItemKind::Tool && s.name == name)
+            .find(|s| s.kind == crate::kind::ItemKind::Tool && s.name == name)
         {
             Some(tool) => match &tool.bin {
                 Some(bin) => Token::Path(
-                    std::path::Path::new(&ctx.store_path(crate::error::ItemKind::Tool, name))
+                    std::path::Path::new(&ctx.store_path(crate::kind::ItemKind::Tool, name))
                         .join(bin)
                         .to_string_lossy()
                         .into_owned(),
@@ -621,16 +621,16 @@ fn resolve_token(inner: &str, ctx: &PathCtx) -> Token {
         return match ctx
             .siblings
             .iter()
-            .any(|s| s.kind == crate::error::ItemKind::Resource && s.name == name)
+            .any(|s| s.kind == crate::kind::ItemKind::Resource && s.name == name)
         {
-            true => Token::Path(ctx.store_path(crate::error::ItemKind::Resource, name)),
+            true => Token::Path(ctx.store_path(crate::kind::ItemKind::Resource, name)),
             false => Token::Bad(crate::error::BadRefReason::NoMatch),
         };
     }
     if let Some(reference) = inner.strip_prefix("path:") {
         let reference = reference.trim();
         let (want_kind, name) = match reference.split_once(':') {
-            Some((k, n)) => match crate::error::ItemKind::parse(k) {
+            Some((k, n)) => match crate::kind::ItemKind::parse(k) {
                 Some(kind) => (Some(kind), n.trim()),
                 None => return Token::Bad(crate::error::BadRefReason::NoMatch),
             },
@@ -729,17 +729,17 @@ fn is_path_terminator(c: char) -> bool {
 /// is the remainder after the item name (no leading slash). Recognizes the
 /// `~/.mind/store/<kind>/...`, `~/.claude/<kinddir>/...`, and `~/.agents/<kinddir>/...`
 /// layouts. Returns `None` for anything that does not name a kind + item.
-fn parse_install_path(path: &str) -> Option<(crate::error::ItemKind, String, String)> {
+fn parse_install_path(path: &str) -> Option<(crate::kind::ItemKind, String, String)> {
     let after_kind = if let Some(rest) = path.strip_prefix("~/.mind/store/") {
         let mut it = rest.splitn(2, '/');
-        let kind = crate::error::ItemKind::parse(it.next()?)?;
+        let kind = crate::kind::ItemKind::parse(it.next()?)?;
         (kind, it.next()?.to_string())
     } else {
         let rest = path
             .strip_prefix("~/.claude/")
             .or_else(|| path.strip_prefix("~/.agents/"))?;
         let mut it = rest.splitn(2, '/');
-        let kind = crate::error::ItemKind::from_dir(it.next()?)?;
+        let kind = crate::kind::ItemKind::from_dir(it.next()?)?;
         (kind, it.next()?.to_string())
     };
     let (kind, tail) = after_kind;
@@ -750,11 +750,11 @@ fn parse_install_path(path: &str) -> Option<(crate::error::ItemKind, String, Str
     // store copies either as a bare `<name>`, so stripping the kind's extension
     // is correct for both layouts and a no-op for the store form.
     let name = match kind {
-        crate::error::ItemKind::Agent
-        | crate::error::ItemKind::Rule
-        | crate::error::ItemKind::Command => first.strip_suffix(".md").unwrap_or(first).to_string(),
+        crate::kind::ItemKind::Agent
+        | crate::kind::ItemKind::Rule
+        | crate::kind::ItemKind::Command => first.strip_suffix(".md").unwrap_or(first).to_string(),
         // spec: WF-10
-        crate::error::ItemKind::Workflow => first.strip_suffix(".js").unwrap_or(first).to_string(),
+        crate::kind::ItemKind::Workflow => first.strip_suffix(".js").unwrap_or(first).to_string(),
         _ => first.to_string(),
     };
     if name.is_empty() {
@@ -766,7 +766,7 @@ fn parse_install_path(path: &str) -> Option<(crate::error::ItemKind, String, Str
 /// [`parse_install_path`] with the source's own prefix taken off the item
 /// name: an installed item's directory carries the effective name
 /// (`jk:review`), which is what an author copying the path from disk writes.
-fn parse_ctx_path(path: &str, ctx: &PathCtx) -> Option<(crate::error::ItemKind, String, String)> {
+fn parse_ctx_path(path: &str, ctx: &PathCtx) -> Option<(crate::kind::ItemKind, String, String)> {
     let (kind, name, rest) = parse_install_path(path)?;
     let name = match ctx.prefix.as_deref().filter(|p| !p.is_empty()) {
         Some(p) => name
@@ -800,7 +800,7 @@ fn token_for_path(path: &str, ctx: &PathCtx) -> Option<String> {
         .siblings
         .iter()
         .find(|s| s.kind == kind && s.name == name)?;
-    if kind == crate::error::ItemKind::Tool {
+    if kind == crate::kind::ItemKind::Tool {
         // A tool's entrypoint -> {{tools:name}}; anything else in the tool dir ->
         // {{path:tool:name}}/rest.
         if let Some(bin) = &sib.bin
@@ -811,7 +811,7 @@ fn token_for_path(path: &str, ctx: &PathCtx) -> Option<String> {
         return Some(join_token(&format!("{{{{path:tool:{name}}}}}"), &rest));
     }
     // spec: RES-13 -- a resource has its own token family.
-    if kind == crate::error::ItemKind::Resource {
+    if kind == crate::kind::ItemKind::Resource {
         return Some(join_token(&format!("{{{{resources:{name}}}}}"), &rest));
     }
     Some(join_token(
@@ -828,7 +828,7 @@ fn classify_path(canonical: &str, ctx: &PathCtx) -> (HardcodedKind, Option<Strin
         Some((k, name, _)) => {
             if k == ctx.self_kind && name == ctx.self_name {
                 HardcodedKind::OwnResource
-            } else if k == crate::error::ItemKind::Tool
+            } else if k == crate::kind::ItemKind::Tool
                 && ctx.siblings.iter().any(|s| s.kind == k && s.name == name)
             {
                 HardcodedKind::SharedTool
@@ -1006,7 +1006,7 @@ pub fn bare_tool_refs(content: &str, siblings: &[PathSibling]) -> Vec<String> {
     let stripped = strip_braced(content);
     let mut found: Vec<String> = siblings
         .iter()
-        .filter(|s| s.kind == crate::error::ItemKind::Tool)
+        .filter(|s| s.kind == crate::kind::ItemKind::Tool)
         .map(|s| s.name.clone())
         .filter(|name| whole_word_present(&stripped, name))
         .collect();
@@ -1052,7 +1052,7 @@ pub struct SiblingRef {
     /// `{{resources:}}`, the named kind
     /// for a qualified `{{path:kind:name}}`, `None` when the token matches any
     /// kind (`{{ns:}}`, bare `{{path:name}}`).
-    pub kind: Option<crate::error::ItemKind>,
+    pub kind: Option<crate::kind::ItemKind>,
 }
 
 /// Every token in `content` that resolves against a SIBLING: `{{ns:name}}`
@@ -1093,17 +1093,17 @@ pub fn sibling_reference_tokens(content: &str) -> Vec<SiblingRef> {
         let raw = &after[..end];
         let inner = raw.trim();
         let token = rest[pos..pos + 2 + end + 2].to_string();
-        let parsed: Option<(String, Option<crate::error::ItemKind>)> = if inner == "self" {
+        let parsed: Option<(String, Option<crate::kind::ItemKind>)> = if inner == "self" {
             None
         } else if let Some(name) = raw.strip_prefix("ns:") {
             Some((name.trim().to_string(), None))
         } else if let Some(name) = inner.strip_prefix("tools:") {
-            Some((name.trim().to_string(), Some(crate::error::ItemKind::Tool)))
+            Some((name.trim().to_string(), Some(crate::kind::ItemKind::Tool)))
         } else if let Some(name) = inner.strip_prefix("resources:") {
             // spec: RES-10
             Some((
                 name.trim().to_string(),
-                Some(crate::error::ItemKind::Resource),
+                Some(crate::kind::ItemKind::Resource),
             ))
         } else if let Some(reference) = inner.strip_prefix("path:") {
             let reference = reference.trim();
@@ -1116,7 +1116,7 @@ pub fn sibling_reference_tokens(content: &str) -> Vec<SiblingRef> {
             // agree the token cannot resolve -- only the internal rationale for
             // "why not" differs, which is cosmetic for this scanner's purpose.
             match reference.split_once(':') {
-                Some((k, n)) => match crate::error::ItemKind::parse(k) {
+                Some((k, n)) => match crate::kind::ItemKind::parse(k) {
                     Some(kind) => Some((n.trim().to_string(), Some(kind))),
                     None => Some((reference.to_string(), None)),
                 },
@@ -1654,7 +1654,7 @@ mod tests {
     #[test]
     fn bare_agent_names_excludes_names_shadowed_by_non_agents() {
         // spec: NS-42
-        use crate::error::ItemKind;
+        use crate::kind::ItemKind;
         let got = bare_agent_names([
             (ItemKind::Agent, "a"),
             (ItemKind::Agent, "b"),
@@ -1721,7 +1721,7 @@ mod tests {
         // spec: NS-53 WF-25 -- the gate is a markdown extension OR the
         // `workflow` kind. A workflow item IS one `.js` file, so the kind test
         // names exactly that file.
-        use crate::error::ItemKind;
+        use crate::kind::ItemKind;
         let js = std::path::Path::new("review.js");
         assert!(
             expands_tokens(js, ItemKind::Workflow),
@@ -1771,7 +1771,7 @@ mod tests {
     fn parse_install_path_strips_a_workflow_js_extension() {
         // spec: WF-10 -- the link form carries `.js`, the store form is bare;
         // both must read back as the same item name.
-        use crate::error::ItemKind;
+        use crate::kind::ItemKind;
         assert_eq!(
             parse_install_path("~/.claude/workflows/review.js"),
             Some((ItemKind::Workflow, "review".to_string(), String::new()))
@@ -2182,7 +2182,7 @@ mod tests {
 
     // ---- path-reference tokens ({{self}}, {{tools:}}, {{path:}}) -------------
 
-    use crate::error::ItemKind;
+    use crate::kind::ItemKind;
     use std::path::Path;
 
     fn psib(kind: ItemKind, name: &str, bin: Option<&str>) -> PathSibling {

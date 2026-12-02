@@ -1452,7 +1452,7 @@ fn harn16_unreachable_lobe_prints_note_once_per_process() {
     );
 }
 
-/// Mirrors `crate::error::shell_quote` (HOOK-106/CLI-225). Reproduced here
+/// Mirrors `crate::sanitize::shell_quote` (HOOK-106/CLI-225). Reproduced here
 /// (not imported) because an integration test is a separate crate from the
 /// binary and cannot reach a `pub(crate)` item.
 fn shell_quote(s: &str) -> String {

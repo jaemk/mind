@@ -93,7 +93,7 @@ pub fn cap_notice(read: &WorkflowRead) -> Option<String> {
          so mind read none of it. That cap is mind's, not the harness's, and says nothing about \
          whether the harness loads the file; raise it with `--max-metadata-size` to have mind read \
          this workflow.",
-        crate::error::format_metadata_size(limit)
+        crate::limits::format_metadata_size(limit)
     ))
 }
 

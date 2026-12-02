@@ -1754,7 +1754,7 @@ mod tests {
             .clone();
         let mut manifest = Manifest::load(paths).unwrap();
         manifest.insert(InstalledItem {
-            kind: crate::error::ItemKind::Skill,
+            kind: crate::kind::ItemKind::Skill,
             name: "build".to_string(),
             bare_name: "build".to_string(),
             source: source_name.clone(),

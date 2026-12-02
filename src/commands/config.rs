@@ -11,7 +11,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     // spec: CLI-241 -- the effective cap, not the config key: the flag and the
     // environment outrank it (DSC-104), so reporting the key alone would name a
     // value that is not the one in force.
-    let limit = crate::error::metadata_size_limit();
+    let limit = crate::limits::metadata_size_limit();
     // spec: CLI-241 HOOK-165 HOOK-170 -- likewise the hook logging in force:
     // `--hook-log` and `--hook-log-keep` outrank the config keys. When they
     // agree with the keys, the keys are shown as written.
@@ -40,7 +40,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
             "lobes": cfg.lobes,
             "default_lobe": paths.claude_home.display().to_string(),
             "ssh": cfg.ssh,
-            "max_metadata_size": crate::error::format_metadata_size(limit),
+            "max_metadata_size": crate::limits::format_metadata_size(limit),
             // spec: CLI-242 -- every integer mind produces in JSON fits an
             // i64, so a consumer that parses numbers as signed 64-bit does not
             // overflow on the unlimited cap (held as u64::MAX).
@@ -83,7 +83,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     println!(
         "  {} max-metadata-size = {}  (cap on every metadata file read from a source)",
         out.dim("·"),
-        crate::error::format_metadata_size(limit)
+        crate::limits::format_metadata_size(limit)
     );
     // spec: HOOK-164 HOOK-165
     println!(

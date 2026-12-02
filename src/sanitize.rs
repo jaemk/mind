@@ -315,9 +315,178 @@ pub(crate) fn has_blocked_chars(s: &str) -> bool {
     s.chars().any(|c| is_control(c) || is_blocked_unicode(c))
 }
 
+/// Single-quote `s` for safe interpolation into a POSIX shell command line
+/// (HOOK-106): every embedded single quote is closed, escaped with a
+/// backslash-quoted literal quote, and reopened -- the standard `'\''` idiom.
+/// A resolved source or item identity is attacker-influenced (a source name,
+/// marketplace alias, or item-link path segment; see `validate_prefix` /
+/// `is_safe_manifest_path`, which allow shell metacharacters) and is placed
+/// verbatim into a "copy this and run it" remedy, so every such identity must
+/// pass through here before it reaches a formatted command string. Quoting
+/// even a value with no metacharacters is harmless (`'plain'` behaves
+/// identically to `plain` once past the shell), so this is applied
+/// unconditionally rather than only when something "looks dangerous".
+///
+/// `pub(crate)` so the non-error skip NOTE `hooks_cmd.rs` prints during the hook
+/// loop (which interpolates the same attacker-influenced identity into a
+/// pasteable `mind hooks run <id> ...` command) reuses this exact quoting rather
+/// than re-deriving it, keeping the note and the [`MindError::HooksNotRun`] error
+/// consistent (HOOK-106).
+pub(crate) fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
+
+    /// `shell_quote` round-trips a malicious identity through a real `sh -c`
+    /// invocation byte-for-byte (HOOK-106): the same technique `hook.rs::run_hook`
+    /// uses to run declared hooks, applied here in the other direction to prove
+    /// the quoting is what actually protects the pasteable remedy. A source
+    /// name, marketplace alias, or item-link path segment is not restricted
+    /// against shell metacharacters (`validate_prefix`/`is_safe_manifest_path`
+    /// allow them), so an identity carrying `;`, `$(...)`, a backtick, and an
+    /// embedded single quote must survive quoting unexecuted and unexpanded.
+    /// Interpolating the same identity BARE (no quoting) would instead run the
+    /// injected `touch`/`echo`/backtick commands, which is exactly the defect
+    /// this test would catch on the unfixed code.
+    #[test]
+    fn shell_quote_round_trips_a_malicious_identity_through_a_real_shell() {
+        // spec: HOOK-106
+        if Command::new("sh").arg("-c").arg("true").status().is_err() {
+            // No `sh` on PATH in this environment (mirrors selfupdate.rs's
+            // `have("sh")` skip): nothing to prove here, so skip rather than
+            // fail on an environment gap unrelated to the fix.
+            return;
+        }
+        let evil = "x; touch /tmp/mind-hook-106-pwned; echo $(id) `whoami` it's-evil";
+        let quoted = shell_quote(evil);
+
+        // The quoted form must never contain the same run of characters that
+        // would let a shell parse it as anything other than one literal
+        // argument: no closing quote leaves an unquoted `;`/`$(`/backtick
+        // stretch reachable.
+        let output = Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf '%s' {quoted}"))
+            .output()
+            .expect("sh -c must run");
+        assert!(
+            output.status.success(),
+            "the quoted identity must parse as a single shell argument: {quoted:?}\nstderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            evil,
+            "the shell must see the identity back EXACTLY as given, proving none of \
+             ';', '$(...)', backtick, or the embedded quote were interpreted rather \
+             than passed through literally: quoted form was {quoted:?}"
+        );
+
+        // Belt-and-braces: the injected commands must not have actually run.
+        let sentinel = std::path::Path::new("/tmp/mind-hook-106-pwned");
+        assert!(
+            !sentinel.exists(),
+            "the embedded 'touch' must not have executed"
+        );
+        let _ = std::fs::remove_file(sentinel);
+    }
+
+    /// P2 boundary coverage: every awkward identity a source name could carry
+    /// must survive `shell_quote` as one literal argument through a real shell --
+    /// a lone single quote, a trailing backslash, an embedded newline, and the
+    /// characters a DOUBLE-quoted frame would NOT neutralize on its own (`"`,
+    /// `$`, and a backtick command substitution). `shell_quote` single-quotes,
+    /// so all of these are inert; this proves it directly rather than by
+    /// inspection. If any escaped through, the injected `touch` would drop the
+    /// per-case sentinel.
+    #[test]
+    fn shell_quote_neutralizes_every_boundary_identity_through_a_real_shell() {
+        // spec: HOOK-106
+        if Command::new("sh").arg("-c").arg("true").status().is_err() {
+            return;
+        }
+        // Each payload embeds a `touch <sentinel>` attempt via a different
+        // metacharacter class; none may fire once quoted.
+        let cases = [
+            ("lone-quote", "'", "'"),
+            ("trailing-backslash", r"github.com/a/b\", r"github.com/a/b\"),
+            (
+                "newline",
+                "a\ntouch /tmp/mind-hq-nl\nb",
+                "a\ntouch /tmp/mind-hq-nl\nb",
+            ),
+            (
+                "double-quote",
+                "a\"; touch /tmp/mind-hq-dq; \"b",
+                "a\"; touch /tmp/mind-hq-dq; \"b",
+            ),
+            (
+                "dollar-paren",
+                "$(touch /tmp/mind-hq-dp)",
+                "$(touch /tmp/mind-hq-dp)",
+            ),
+            (
+                "backtick",
+                "`touch /tmp/mind-hq-bt`",
+                "`touch /tmp/mind-hq-bt`",
+            ),
+        ];
+        for (name, payload, expected) in cases {
+            let quoted = shell_quote(payload);
+            // Run through a real shell as the sole argument to `printf %s`.
+            let out = Command::new("sh")
+                .arg("-c")
+                .arg(format!("printf '%s' {quoted}"))
+                .output()
+                .unwrap_or_else(|e| panic!("[{name}] sh failed: {e}"));
+            assert!(
+                out.status.success(),
+                "[{name}] quoted form must parse as one argument: {quoted:?} stderr {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout),
+                expected,
+                "[{name}] the shell must return the identity literally: quoted {quoted:?}"
+            );
+        }
+        // None of the substitution/newline payloads may have executed `touch`.
+        for p in [
+            "/tmp/mind-hq-nl",
+            "/tmp/mind-hq-dq",
+            "/tmp/mind-hq-dp",
+            "/tmp/mind-hq-bt",
+        ] {
+            let path = std::path::Path::new(p);
+            let existed = path.exists();
+            let _ = std::fs::remove_file(path);
+            assert!(!existed, "an injected touch executed and dropped {p}");
+        }
+    }
+
+    /// A plain identity (no shell metacharacters) round-trips unchanged in
+    /// substance -- `shell_quote` is applied unconditionally, so this pins that
+    /// doing so is harmless for the common case.
+    #[test]
+    fn shell_quote_is_harmless_for_a_plain_identity() {
+        // spec: HOOK-106
+        assert_eq!(
+            shell_quote("github.com/jaemk/agents"),
+            "'github.com/jaemk/agents'"
+        );
+    }
+
+    /// `shell_quote` closes, escapes, and reopens an embedded single quote with
+    /// the POSIX `'\''` idiom.
+    #[test]
+    fn shell_quote_escapes_embedded_single_quotes() {
+        // spec: HOOK-106
+        assert_eq!(shell_quote("it's"), r"'it'\''s'");
+    }
 
     // spec: HOOK-199
     #[test]

@@ -450,7 +450,7 @@ fn write_doc(paths: &Paths, doc: &ItemsDoc) -> Result<PathBuf> {
 fn skip_note(label: &str, source_name: &str, why: &str) -> String {
     let label = strip_ansi(label);
     let source_name = strip_ansi(source_name);
-    let quoted = crate::error::shell_quote(&source_name);
+    let quoted = crate::sanitize::shell_quote(&source_name);
     format!(
         "note: skipped items hook '{label}' for {source_name} ({why}); it stays \
          pending. Run it unattended with:\n  mind hooks run {quoted} --event items \

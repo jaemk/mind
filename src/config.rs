@@ -4,7 +4,8 @@ use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::ser::{SerializeStruct, Serializer};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{ItemKind, MindError, Result};
+use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 
 /// One agent home ("lobe") in the config, optionally carrying a `kinds` filter
 /// (HARN-1). A lobe with no filter (`kinds == None`) admits all linkable kinds,
@@ -312,7 +313,7 @@ pub fn resolve_metadata_limit(
 /// raw value as written (DSC-104). `Default` means none of them did.
 ///
 /// Recorded once at startup (`main::run`, beside
-/// [`crate::error::set_metadata_size_limit`]) so `config show` can say where
+/// [`crate::limits::set_metadata_size_limit`]) so `config show` can say where
 /// its effective value came from without re-reading the environment and
 /// guessing (CLI-241).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -365,14 +366,14 @@ pub fn resolve_metadata_limit_detail(
         (None, None, Some(raw)) => MetadataLimitOrigin::Config(raw.to_string()),
         (None, None, None) => {
             return Ok((
-                crate::error::METADATA_SIZE_LIMIT,
+                crate::limits::METADATA_SIZE_LIMIT,
                 MetadataLimitOrigin::Default,
             ));
         }
     };
     let raw = origin.raw().unwrap_or_default();
     let limit =
-        crate::error::parse_metadata_size(raw).map_err(|msg| MindError::BadMetadataSize {
+        crate::limits::parse_metadata_size(raw).map_err(|msg| MindError::BadMetadataSize {
             origin: origin.label().to_string(),
             msg,
         })?;
@@ -398,7 +399,7 @@ pub fn metadata_limit_origin() -> Option<&'static MetadataLimitOrigin> {
 /// which say so on purpose. A zero is the likelier typo for "a small cap", so
 /// startup warns about it; the words stay silent.
 pub fn zero_turns_cap_off(raw: &str) -> bool {
-    if crate::error::parse_metadata_size(raw) != Ok(u64::MAX) {
+    if crate::limits::parse_metadata_size(raw) != Ok(u64::MAX) {
         return false;
     }
     let cleaned: String = raw
@@ -462,7 +463,7 @@ mod tests {
         );
         assert_eq!(
             resolve_metadata_limit(None, None, None).unwrap(),
-            crate::error::METADATA_SIZE_LIMIT
+            crate::limits::METADATA_SIZE_LIMIT
         );
     }
 
@@ -487,7 +488,7 @@ mod tests {
         assert_eq!(
             resolve_metadata_limit_detail(None, None, None).unwrap(),
             (
-                crate::error::METADATA_SIZE_LIMIT,
+                crate::limits::METADATA_SIZE_LIMIT,
                 MetadataLimitOrigin::Default
             )
         );

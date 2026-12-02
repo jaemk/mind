@@ -152,7 +152,7 @@ pub(super) fn version_pin_hint(paths: &Paths, source: &crate::source::Source) ->
         "hint: {} follows release tag {}; to take compatible releases, run `mind meld {} --pin version={range}`",
         strip_ansi(&source.name),
         strip_ansi(tag),
-        crate::error::shell_quote(&strip_ansi(&source.name))
+        crate::sanitize::shell_quote(&strip_ansi(&source.name))
     ))
 }
 
@@ -297,7 +297,7 @@ pub(super) fn version_marks(source: &crate::source::Source) -> Vec<String> {
             .unwrap_or_default();
         lines.push(format!(
             "note: {shown}: breaking release {to} available{nudge}; take it with `mind upgrade --allow-breaking --source {}`",
-            crate::error::shell_quote(&shown)
+            crate::sanitize::shell_quote(&shown)
         ));
     }
     if vp.yanked
@@ -316,7 +316,7 @@ pub(super) fn version_marks(source: &crate::source::Source) -> Vec<String> {
     {
         lines.push(format!(
             "note: {shown} asks to update automatically, including breaking releases; allow it with `mind meld {} --auto-update=breaking`",
-            crate::error::shell_quote(&shown)
+            crate::sanitize::shell_quote(&shown)
         ));
     }
     lines
@@ -591,7 +591,7 @@ pub(super) fn settle_breaking_moves(
                 println!(
                     "{} {shown} {from} -> {to} (breaking, not applied{nudge}; take it with `mind upgrade --allow-breaking --source {}`)",
                     out.warn(),
-                    crate::error::shell_quote(&shown)
+                    crate::sanitize::shell_quote(&shown)
                 );
             }
             moves.push(record);
