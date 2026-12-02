@@ -1862,8 +1862,10 @@ mod tests {
         // terminal) and off (during a suspended interactive meld) round-trips.
         set_noninteractive(true);
         assert!(NONINTERACTIVE.load(Ordering::Relaxed));
+        assert!(is_noninteractive());
         set_noninteractive(false);
         assert!(!NONINTERACTIVE.load(Ordering::Relaxed));
+        assert!(!is_noninteractive());
     }
 
     /// Create a temp directory with a unique name for test isolation.
@@ -1941,6 +1943,128 @@ mod tests {
     /// Ensure the clone and drop helpers work at cleanup time.
     fn cleanup(dir: &Path) {
         let _ = fs::remove_dir_all(dir);
+    }
+
+    fn git_out(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("run git");
+        assert!(out.status.success(), "git {args:?} failed in {dir:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    // spec: DSC-91
+    #[test]
+    fn a_mind_toml_at_the_size_cap_is_read_and_one_byte_over_is_refused() {
+        let base = tmpdir("mind-toml-cap");
+        let (remote, ..) = make_remote(&base);
+        let url = format!("file://{}", remote.display());
+        let limit = crate::error::metadata_size_limit() as usize;
+        let commit_with = |bytes: usize, tag: &str| {
+            fs::write(remote.join("mind.toml"), "x".repeat(bytes)).unwrap();
+            git(&remote, &["add", "mind.toml"]);
+            git(&remote, &["commit", "-qm", "mind.toml"]);
+            git(&remote, &["tag", tag]);
+        };
+        commit_with(limit, "cap-ok");
+        let dest = base.join("clone");
+        clone(&url, &dest).unwrap();
+        let text = default_branch_mind_toml(&url, &dest).unwrap().unwrap();
+        assert_eq!(text.len(), limit, "at the cap is read whole");
+        commit_with(limit + 1, "cap-over");
+        let err = default_branch_mind_toml(&url, &dest).unwrap_err();
+        assert!(matches!(err, MindError::MetadataTooLarge { .. }), "{err}");
+        let text = tag_mind_toml(&url, &dest, "cap-ok", true).unwrap().unwrap();
+        assert_eq!(text.len(), limit);
+        let err = tag_mind_toml(&url, &dest, "cap-over", true).unwrap_err();
+        assert!(matches!(err, MindError::MetadataTooLarge { .. }), "{err}");
+        // A tag without a `mind.toml` has none to read.
+        assert_eq!(tag_mind_toml(&url, &dest, "v1.0", true).unwrap(), None);
+        cleanup(&base);
+    }
+
+    // spec: VER-64
+    #[test]
+    fn a_tag_annotation_is_read_up_to_the_size_cap() {
+        let base = tmpdir("tag-annotation");
+        let (remote, ..) = make_remote(&base);
+        let url = format!("file://{}", remote.display());
+        let limit = crate::error::metadata_size_limit() as usize;
+        let message = remote.join("message.txt");
+        let tag_size = |dir: &Path, tag: &str| -> usize {
+            git_out(dir, &["cat-file", "-s", &format!("refs/tags/{tag}")])
+                .parse()
+                .unwrap()
+        };
+        // A tag object is a fixed header plus the message: size the message so
+        // the object is exactly `target` bytes.
+        let annotate = |tag: &str, target: usize| {
+            let make = |n: usize| {
+                fs::write(&message, "x".repeat(n)).unwrap();
+                git(
+                    &remote,
+                    &[
+                        "tag",
+                        "-f",
+                        "-a",
+                        tag,
+                        "-F",
+                        "message.txt",
+                        "--cleanup=verbatim",
+                    ],
+                );
+                tag_size(&remote, tag)
+            };
+            let probe = make(100);
+            let n = 100 + target - probe;
+            assert_eq!(make(n), target, "tag object sized to the target");
+        };
+        annotate("note-ok", limit);
+        annotate("note-over", limit + 1);
+        git(&remote, &["tag", "light"]);
+        git(&remote, &["tag", "-a", "empty", "-m", ""]);
+        git(&remote, &["tag", "-a", "short", "-m", "release notes"]);
+        let dest = base.join("clone");
+        clone(&url, &dest).unwrap();
+
+        let text = tag_annotation(&url, &dest, "note-ok").unwrap().unwrap();
+        assert!(text.starts_with("xxxx"), "the message is returned");
+        let err = tag_annotation(&url, &dest, "note-over").unwrap_err();
+        assert!(matches!(err, MindError::MetadataTooLarge { .. }), "{err}");
+        assert_eq!(tag_annotation(&url, &dest, "light").unwrap(), None);
+        assert_eq!(tag_annotation(&url, &dest, "empty").unwrap(), None);
+        let short = tag_annotation(&url, &dest, "short").unwrap().unwrap();
+        assert!(short.starts_with("release notes"), "{short}");
+        cleanup(&base);
+    }
+
+    // spec: DSC-122
+    #[test]
+    fn a_tag_pin_lands_on_the_tag_when_a_branch_has_the_same_name() {
+        let base = tmpdir("tag-and-branch");
+        let (remote, sha_a, _b, sha_c) = make_remote(&base);
+        git(&remote, &["tag", "rel", &sha_a]);
+        git(&remote, &["branch", "rel", &sha_c]);
+        let url = format!("file://{}", remote.display());
+        let dest = base.join("clone");
+        clone_at(&url, &dest, &Pin::Tag("rel".into())).unwrap();
+        assert_eq!(read_head(&dest), sha_a, "the tag, not the branch");
+        cleanup(&base);
+    }
+
+    #[test]
+    fn full_and_abbreviated_shas_are_told_apart() {
+        let sha1 = "0123456789abcdef0123456789abcdef01234567";
+        assert!(is_full_sha(sha1));
+        assert!(is_full_sha(&"a".repeat(64)));
+        assert!(!is_full_sha(&"g".repeat(40)), "non-hex of a full length");
+        assert!(!is_full_sha("abcd"), "hex of a short length");
+        assert!(!is_full_sha(&sha1[..39]));
+        assert!(is_sha_prefix("abcd"));
+        assert!(!is_sha_prefix("abc"));
+        assert!(!is_sha_prefix(sha1));
     }
 
     #[test]
