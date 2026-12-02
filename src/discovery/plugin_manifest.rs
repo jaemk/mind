@@ -57,10 +57,10 @@ pub fn find_marketplace_manifest(root: &Path) -> Option<PathBuf> {
 /// non-empty, not absolute, not `~`-rooted, and containing no `..` (parent)
 /// component or NUL byte. Subdirectories separated by `/` are allowed.
 ///
-/// Mirrors the private `is_safe_link_rel` function in `catalog/` (DSC-72,
+/// Mirrors the private `is_safe_link_rel` function in `catalog/safety.rs` (DSC-72,
 /// DSC-73) exactly. Duplicated here because that function is private to its
 /// module and this module must stand alone per the shard spec. The logic
-/// is attributed to that original (catalog/).
+/// is attributed to that original (`catalog/safety.rs`).
 pub fn is_safe_manifest_path(rel: &str) -> bool {
     if rel.is_empty() || rel.contains('\0') || rel.starts_with('~') {
         return false;
