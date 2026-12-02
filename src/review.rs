@@ -2129,6 +2129,174 @@ mod tests {
         assert_eq!(got, vec![item.path.join("scripts/ok.sh")]);
     }
 
+    /// `{{path:[kind:]name}}` resolves to the same-source sibling with that
+    /// name (and kind, when given), and to nothing when none matches.
+    /// spec: CLI-191
+    #[test]
+    fn referenced_source_files_resolves_path_tokens_by_name_and_kind() {
+        use crate::error::ItemKind;
+        let named = |kind, name: &str, path: &str| {
+            let mut it = file_item(kind, PathBuf::from(path));
+            it.name = name.to_string();
+            it
+        };
+        let me = named(ItemKind::Skill, "me", "/s/me");
+        let a = named(ItemKind::Skill, "a", "/s/a");
+        let b_agent = named(ItemKind::Agent, "b", "/s/b-agent");
+        let b_skill = named(ItemKind::Skill, "b", "/s/b-skill");
+        let siblings = [&a, &b_agent, &b_skill];
+        let resolve = |content: &str| -> Vec<PathBuf> {
+            referenced_source_files(content, &me, &siblings)
+                .into_iter()
+                .map(|(_, p, _)| p)
+                .collect()
+        };
+
+        assert_eq!(resolve("{{path:a}}/f.sh"), vec![PathBuf::from("/s/a/f.sh")]);
+        // An unqualified name takes the first sibling holding it.
+        assert_eq!(
+            resolve("{{path:b}}/f.sh"),
+            vec![PathBuf::from("/s/b-agent/f.sh")]
+        );
+        assert_eq!(
+            resolve("{{path:skill:b}}/f.sh"),
+            vec![PathBuf::from("/s/b-skill/f.sh")]
+        );
+        assert_eq!(
+            resolve("{{path:agent:b}}/f.sh"),
+            vec![PathBuf::from("/s/b-agent/f.sh")]
+        );
+        // Right name, wrong kind; and an unknown name, resolve to nothing.
+        assert!(resolve("{{path:agent:a}}/f.sh").is_empty());
+        assert!(resolve("{{path:zzz}}/f.sh").is_empty());
+        assert!(resolve("{{other}}/f.sh").is_empty());
+    }
+
+    // --- build_source identity ---
+
+    /// The synthetic source name is `local/<owner>/<repo>` from the last two
+    /// path components; an empty, `.`, or `..` owner falls back to `local`.
+    /// spec: CLI-130
+    #[test]
+    fn build_source_derives_owner_and_repo_from_the_path() {
+        let name = |p: &str| build_source(Path::new(p), &None, None).name;
+        assert_eq!(name("/x/owner/repo"), "local/owner/repo");
+        assert_eq!(name("/x/owner/repo/"), "local/owner/repo");
+        assert_eq!(name("/x/./repo"), "local/local/repo");
+        assert_eq!(name("/x/../repo"), "local/local/repo");
+        assert_eq!(name("/repo"), "local/local/repo");
+        assert_eq!(name(""), "local/local/repo");
+        assert_eq!(name("/"), "local/local/repo");
+    }
+
+    // --- duplicate-tooling detection ---
+
+    fn skill_with(tmp: &Path, name: &str, files: &[(&str, &str)]) -> CatalogItem {
+        let dir = tmp.join("skills").join(name);
+        write_file(&dir.join("SKILL.md"), "# s\n");
+        for (rel, body) in files {
+            write_file(&dir.join(rel), body);
+        }
+        let mut it = file_item(crate::error::ItemKind::Skill, dir);
+        it.name = name.to_string();
+        it
+    }
+
+    /// A non-markdown, non-empty file byte-identical across two items is one
+    /// advisory naming both; unique, empty, markdown, and same-item copies are
+    /// not.
+    /// spec: CLI-144
+    #[test]
+    fn duplicate_tooling_flags_only_shared_non_empty_non_markdown_files() {
+        let tmp = TmpDir::new();
+        let t = tmp.path();
+        let a = skill_with(
+            t,
+            "a",
+            &[
+                ("run.sh", "echo hi\n"),
+                ("only-a.sh", "echo a\n"),
+                ("empty.txt", ""),
+                ("notes.md", "shared prose\n"),
+                ("one.txt", "twice\n"),
+                ("two.txt", "twice\n"),
+            ],
+        );
+        let b = skill_with(
+            t,
+            "b",
+            &[
+                ("run.sh", "echo hi\n"),
+                ("only-b.sh", "echo b\n"),
+                ("empty.txt", ""),
+                ("notes.md", "shared prose\n"),
+            ],
+        );
+        let found = duplicate_tooling_findings(&[a, b]);
+        assert_eq!(found.len(), 1, "only run.sh is shared tooling: {found:?}");
+        assert!(found[0].message.contains("run.sh"), "{:?}", found[0]);
+        assert!(
+            found[0].message.contains("skill:a") && found[0].message.contains("skill:b"),
+            "names both owners: {:?}",
+            found[0]
+        );
+
+        // A single item has nothing to share with.
+        let solo = skill_with(t, "solo", &[("run.sh", "echo hi\n")]);
+        assert!(duplicate_tooling_findings(&[solo]).is_empty());
+    }
+
+    // --- collect_files depth cap ---
+
+    /// A file in a directory at the depth cap is listed; one a level deeper is
+    /// not.
+    /// spec: DSC-124
+    #[test]
+    fn collect_files_stops_one_level_past_the_depth_cap() {
+        let tmp = TmpDir::new();
+        let mut dir = tmp.path().to_path_buf();
+        let mut at_cap = None;
+        let mut past_cap = None;
+        for depth in 0..=crate::install::MAX_ITEM_TREE_DEPTH + 1 {
+            if depth > 0 {
+                dir = dir.join("d");
+            }
+            std::fs::create_dir_all(&dir).unwrap();
+            if depth == crate::install::MAX_ITEM_TREE_DEPTH {
+                at_cap = Some(dir.join("at.txt"));
+            }
+            if depth == crate::install::MAX_ITEM_TREE_DEPTH + 1 {
+                past_cap = Some(dir.join("past.txt"));
+            }
+        }
+        let (at_cap, past_cap) = (at_cap.unwrap(), past_cap.unwrap());
+        std::fs::write(&at_cap, "x").unwrap();
+        std::fs::write(&past_cap, "x").unwrap();
+
+        let mut out = Vec::new();
+        collect_files(tmp.path(), &mut out);
+        assert_eq!(out, vec![at_cap]);
+    }
+
+    // --- local target that is not a directory ---
+
+    /// A local-path target that does not exist is an `Io` NotFound error, not a
+    /// remote clone attempt.
+    /// spec: CLI-130
+    #[test]
+    fn resolve_target_refuses_a_missing_local_path() {
+        let tmp = TmpDir::new();
+        let paths = paths_for(tmp.path());
+        let missing = tmp.path().join("nope").join("nothing");
+        let err = resolve_target(&paths, &missing.to_string_lossy(), &None)
+            .err()
+            .expect("a missing directory must be refused");
+        assert!(
+            matches!(&err, MindError::Io { path, .. } if *path == missing),
+            "{err:?}"
+        );
+    }
+
     // --- target resolution precedence (CLI-130) ---
 
     /// When a bare `owner/repo`-style string matches a registry entry, it must

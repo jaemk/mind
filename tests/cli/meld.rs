@@ -324,6 +324,51 @@ fn meld_registers_source_and_lists_items() {
 }
 
 #[test]
+fn meld_without_git_on_path_names_the_missing_executable() {
+    let sb = Sandbox::new();
+    let empty = sb.mind_home.join("empty-bin");
+    std::fs::create_dir_all(&empty).unwrap();
+    // A bare path is read in place; a pin has to ask git.
+    let r = sb.mind_env(
+        &["meld", &sb.source_spec(), "--pin", "tag=v1"],
+        &[("PATH", empty.to_str().unwrap())],
+    );
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains("git executable not found on PATH; install git to meld and sync sources"),
+        "stderr: {}",
+        r.stderr
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn meld_with_an_unrunnable_git_reports_the_spawn_error_not_a_missing_one() {
+    let sb = Sandbox::new();
+    let bin = sb.mind_home.join("bad-bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    // A `git` that exists but is not executable fails to spawn with
+    // "permission denied", which is not "git is not installed".
+    std::fs::write(bin.join("git"), "#!/bin/sh\n").unwrap();
+    let r = sb.mind_env(
+        &["meld", &sb.source_spec(), "--pin", "tag=v1"],
+        &[("PATH", bin.to_str().unwrap())],
+    );
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        !r.stderr.contains("not found on PATH"),
+        "stderr: {}",
+        r.stderr
+    );
+    assert!(
+        r.stderr.to_lowercase().contains("permission denied"),
+        "stderr: {}",
+        r.stderr
+    );
+}
+
+#[test]
 fn meld_with_zero_discovered_items_reports_guidance() {
     // spec: CLI-205 - B7: a top-level meld of a repo with no items discoverable
     // by convention scanning must say so explicitly, naming the convention
