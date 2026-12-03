@@ -1,0 +1,393 @@
+//! Removing and re-creating an item's links: uninstall, relink, and the lobe call-outs.
+
+use super::*;
+
+/// Remove an installed item using its recorded file registry (absolute link
+/// paths across every agent home, then the store copy).
+///
+/// Before removing any path, each one is verified to be lexically under the
+/// expected root (store root for the store copy; a configured lobe for links).
+/// Paths that contain `..` components or fail the `starts_with` check are
+/// skipped with a warning rather than removed (LIFE-44).
+pub fn uninstall(paths: &Paths, item: &InstalledItem) -> Result<()> {
+    // spec: HOME-7 -- the store root of the allowed home the copy was
+    // installed in.
+    let store_root = paths.store_root_of_item(&item.store);
+    let roots = link_roots(paths, item)?;
+
+    // spec: LIFE-59 -- each removal is recorded in the transaction: a link is
+    // removed with its target noted, a store copy (or a non-link entry) moves
+    // to the trash, so an interruption or a later failure in the same command
+    // puts the item back whole.
+    let scope = crate::transaction::scope();
+    let home = paths.home_of_item_store(&item.store);
+    for link in &item.links {
+        let p = Path::new(link);
+        if !link_removable(paths, p, &roots) {
+            continue;
+        }
+        // spec: LOBE-6 -- a link in a lobe that cannot be written is left in
+        // place with a note rather than failing the removal.
+        match remove_recorded(paths, p, &home) {
+            Err(e) if e.is_unwritable() => {
+                note_unwritable_lobe_once(p.parent().unwrap_or(p));
+            }
+            other => other?,
+        }
+    }
+    let store_path = paths.mind_home.join(&item.store);
+    if !is_confined_under(&store_path, &store_root) {
+        // spec: DSC-95
+        eprintln!(
+            "mind: warning: skipping removal of '{}' -- path is outside the mind store root",
+            crate::sanitize::display_path(&store_path)
+        );
+        return scope.done();
+    }
+    remove_recorded(paths, &store_path, &home)?;
+    scope.done()
+}
+
+/// Remove `path` inside the transaction (LIFE-59): mind's own symlink into a
+/// store is removed with its target recorded; anything else (a file, a
+/// directory, a symlink pointing elsewhere) moves to the trash in `home`. A
+/// missing path is already gone. An entry on another filesystem than `home`
+/// cannot move to its trash, so it is removed outright, as before
+/// transactions.
+pub(super) fn remove_recorded(paths: &Paths, path: &Path, home: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(MindError::io(path, e)),
+        Ok(_) if is_store_link(paths, path) => crate::transaction::remove_link(path),
+        Ok(_) => match crate::transaction::move_aside(path, home) {
+            Err(MindError::Io { source, .. })
+                if source.kind() == std::io::ErrorKind::CrossesDevices =>
+            {
+                remove_path(path)
+            }
+            other => other,
+        },
+    }
+}
+
+/// The canonicalized lobe roots `item`'s recorded links are confined to
+/// (LIFE-44): every configured lobe, the source's own lobe (LOBE-3), and the
+/// lobe the item recorded. Lobe paths may be stored relative to the cwd at
+/// config-load time while the manifest records absolute link paths;
+/// canonicalizing aligns the two.
+pub(super) fn link_roots(paths: &Paths, item: &InstalledItem) -> Result<Vec<PathBuf>> {
+    let mut agent_homes = paths.agent_homes()?;
+    if let Ok(Some(root)) = paths.source_lobe(&item.source) {
+        agent_homes.push(crate::paths::Lobe::all_kinds(root));
+    }
+    if let Some(recorded) = &item.lobe {
+        agent_homes.push(crate::paths::Lobe::all_kinds(PathBuf::from(recorded)));
+    }
+    Ok(agent_homes
+        .iter()
+        .map(|h| h.path.canonicalize().unwrap_or_else(|_| h.path.clone()))
+        .collect())
+}
+
+/// Whether the recorded link `p` may be removed (LIFE-44); warns when not.
+/// Under one of `roots`, it may. Outside them (a lobe removed from config
+/// after install leaves mind's own links behind), only an absolute path with
+/// no `..` that is absent or still a symlink into a store: anything else there
+/// is not mind's to delete, whatever the manifest records.
+pub(super) fn link_removable(paths: &Paths, p: &Path, roots: &[PathBuf]) -> bool {
+    let root_refs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
+    if is_confined_under_any(&canonicalize_link_parent(p), &root_refs)
+        || (p.is_absolute()
+            && !p.components().any(|c| c == std::path::Component::ParentDir)
+            && (!path_present(p) || is_store_link(paths, p)))
+    {
+        return true;
+    }
+    // spec: DSC-95 -- `p` is built from the manifest-recorded link path, which
+    // for an item installed by a pre-DSC-96 binary can carry an unsanitized
+    // name; route it through `display_path` like every other source-derived
+    // path print site.
+    eprintln!(
+        "mind: warning: skipping removal of '{}' -- path is outside all configured agent homes",
+        crate::sanitize::display_path(p)
+    );
+    false
+}
+
+/// Remove `item`'s recorded link `link` as one journaled step, confined like
+/// [`uninstall`]'s (LIFE-44). A path that fails the check is left in place
+/// with a warning, and is not an error.
+pub fn remove_recorded_link(paths: &Paths, item: &InstalledItem, link: &Path) -> Result<()> {
+    if !link_removable(paths, link, &link_roots(paths, item)?) {
+        return Ok(());
+    }
+    remove_journaled(paths, link, &paths.home_of_item_store(&item.store))
+}
+
+/// Whether `path` is a symlink whose target is under some allowed home's store.
+pub(super) fn is_store_link(paths: &Paths, path: &Path) -> bool {
+    std::fs::read_link(path).is_ok_and(|t| {
+        let t = crate::paths::normalize_home(&t);
+        paths.all_homes().iter().any(|h| {
+            crate::transaction::lexically_contained(
+                &t,
+                &crate::paths::normalize_home(h).join("store"),
+            )
+        })
+    })
+}
+
+/// Whether anything (a dangling symlink included) is at `path`.
+pub(super) fn path_present(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// Remove `path` as one journaled step ([`remove_recorded`], LIFE-59), so a
+/// failure or an interruption before the manifest commits puts it back.
+pub fn remove_journaled(paths: &Paths, path: &Path, home: &Path) -> Result<()> {
+    let scope = crate::transaction::scope();
+    remove_recorded(paths, path, home)?;
+    scope.done()
+}
+
+/// After a re-install of `old` as `new` (same item), remove the old store copy
+/// when the new one went elsewhere: the item's source moved to another mind
+/// home (HOME-8). A path outside the old copy's store root is left alone
+/// (LIFE-44). The removal is journaled (LIFE-59).
+// spec: HOME-8 LIFE-59
+pub fn remove_moved_store(paths: &Paths, old: &InstalledItem, new: &InstalledItem) -> Result<()> {
+    let old_path = paths.mind_home.join(&old.store);
+    if old_path == paths.mind_home.join(&new.store) {
+        return Ok(());
+    }
+    if !is_confined_under(&old_path, &paths.store_root_of_item(&old.store)) {
+        return Ok(());
+    }
+    remove_journaled(paths, &old_path, &paths.home_of_item_store(&old.store))
+}
+
+/// Canonicalize `link`'s PARENT directory and rejoin the file name, rather
+/// than canonicalizing `link` itself, for the LIFE-44 confinement check.
+///
+/// `link` names a symlink into the store; canonicalizing straight through it
+/// (a plain `link.canonicalize()`) follows the symlink to its target (the
+/// store), which is never under an agent home, so `is_confined_under_any`
+/// would be permanently unreachable for any link that still existed on disk.
+/// Canonicalizing the parent resolves any indirection in the directory prefix
+/// (e.g. a lobe path recorded relative to another cwd) while leaving the
+/// final, possibly-symlinked component untouched, so the comparison lands on
+/// the lobe location instead of the store target. If the link no longer
+/// exists (or has no parent/file-name component), falls back to the raw path
+/// unchanged.
+pub(super) fn canonicalize_link_parent(link: &Path) -> PathBuf {
+    link.parent()
+        .zip(link.file_name())
+        .map(|(parent, name)| {
+            parent
+                .canonicalize()
+                .unwrap_or_else(|_| parent.to_path_buf())
+                .join(name)
+        })
+        .unwrap_or_else(|| link.to_path_buf())
+}
+
+/// True when `path` is lexically under `root`: `Path::starts_with(root)` is
+/// true AND the path contains no `..` components (which could defeat the
+/// component-by-component check on some edge cases where canonicalization has
+/// not been performed). (LIFE-44)
+pub(crate) fn is_confined_under(path: &Path, root: &Path) -> bool {
+    use std::path::Component;
+    if path.components().any(|c| c == Component::ParentDir) {
+        return false;
+    }
+    path.starts_with(root)
+}
+
+/// True when `path` is confined under at least one of `roots`. (LIFE-44)
+pub(super) fn is_confined_under_any(path: &Path, roots: &[&Path]) -> bool {
+    roots.iter().any(|root| is_confined_under(path, root))
+}
+
+/// Recreate any missing links for an installed item, pointing at its existing
+/// store copy. Returns the number of links repaired. Used by `introspect --fix`.
+/// If the store copy itself is gone there is nothing to link to, so it repairs
+/// nothing (that is drift for `upgrade`/`learn` to resolve, not a re-link).
+///
+/// Links belonging to an unreachable lobe (STO-56: the lobe's parent directory
+/// no longer exists) are skipped: a vanished project should not be recreated.
+pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<usize> {
+    let store = paths.mind_home.join(&item.store);
+    if !store.exists() {
+        return Ok(0);
+    }
+    // spec: STO-56 -- skip links whose lobe parent is gone.
+    let agent_homes = paths.agent_homes()?;
+    let mut fixed = 0;
+    for link_str in &item.links {
+        let link = Path::new(link_str);
+        // Determine if this link belongs to a reachable lobe. If it is not under
+        // any configured lobe path, assume reachable (fallback preserves behavior).
+        let reachable = agent_homes
+            .iter()
+            .find(|lobe| link.starts_with(&lobe.path))
+            .is_none_or(|lobe| lobe.reachable());
+        if !reachable {
+            continue;
+        }
+        if std::fs::symlink_metadata(link).is_err() {
+            match ensure_link(&store, link) {
+                Ok(()) => fixed += 1,
+                // spec: LOBE-6 -- left missing (and reported so) with a note.
+                Err(e) if e.is_unwritable() => {
+                    note_unwritable_lobe_once(link.parent().unwrap_or(link));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok(fixed)
+}
+
+/// Link an already-installed item into one or more new lobes (HARN-7/HARN-8).
+/// Recovers `link_rel` from the item's existing links by stripping known lobe
+/// prefixes; falls back to `paths.default_link_rel`. Returns the paths
+/// successfully created and (path, error) pairs for failures.
+/// Does NOT update the manifest — the caller records created paths into item.links.
+///
+/// spec: HARN-17 -- unless `force` is set, each target is guarded by the same
+/// `ensure_unoccupied` check the install path uses (LIFE-41): a pre-existing
+/// foreign file or directory is never clobbered. A blocked target is reported
+/// via the ordinary `LinkOccupied` failure (naming the `--force` remedy) in the
+/// returned `failed` list, exactly like any other link failure.
+pub fn link_into_new_lobes(
+    paths: &Paths,
+    item: &InstalledItem,
+    new_lobes: &[crate::paths::Lobe],
+    force: bool,
+) -> (
+    Vec<std::path::PathBuf>,
+    Vec<(std::path::PathBuf, MindError)>,
+) {
+    let mut created = Vec::new();
+    let mut failed = Vec::new();
+
+    // spec: LOBE-3 -- strip the source's own lobe as well as the configured ones.
+    let agent_homes = paths.agent_homes_for(&item.source).unwrap_or_default();
+    let link_rel = item.links.iter().find_map(|link_str| {
+        let link = Path::new(link_str);
+        agent_homes
+            .iter()
+            .find_map(|lobe| link.strip_prefix(&lobe.path).ok())
+            .map(|rel| rel.to_string_lossy().into_owned())
+    });
+    let link_rel = match link_rel.or_else(|| paths.default_link_rel(item.kind, &item.name)) {
+        Some(rel) => rel,
+        None => return (created, failed),
+    };
+
+    let store = paths.mind_home.join(&item.store);
+    let store_roots = paths.store_roots();
+    for lobe in new_lobes {
+        if !lobe.admits(item.kind) {
+            continue;
+        }
+        let expected = lobe.path.join(&link_rel);
+        let expected_str = expected.to_string_lossy().into_owned();
+        if item.links.iter().any(|l| l == &expected_str) {
+            continue;
+        }
+        if !force && let Err(e) = ensure_unoccupied(&store_roots, &expected) {
+            failed.push((expected, e));
+            continue;
+        }
+        match ensure_link(&store, &expected) {
+            Ok(()) => created.push(expected),
+            Err(e) => failed.push((expected, e)),
+        }
+    }
+    (created, failed)
+}
+
+/// Lobe paths already reported unreachable this process (HARN-16), so the note
+/// is printed once per lobe rather than once per skipped item.
+pub(super) static WARNED_UNREACHABLE_LOBES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+
+/// Print a one-time (per-process) note when a configured lobe is skipped at
+/// install time because its parent directory does not exist (STO-56/HARN-16).
+/// Names both remedies: create the missing directory (making the lobe
+/// reachable), or drop the lobe from config with `mind config lobes remove
+/// <path>`. Deduplicated by lobe path so a multi-item `learn`/`meld` prints it
+/// once, not once per affected item.
+pub(super) fn note_unreachable_lobe_once(path: &Path) {
+    let seen = WARNED_UNREACHABLE_LOBES.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut seen = seen
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if seen.insert(path.to_path_buf()) {
+        // spec: CLI-217 -- this runs on the ordinary `learn`/`meld` install path,
+        // ahead of the verb's `print_json`, so it must not be a bare `println!`.
+        // spec: CLI-225 -- the lobe path comes from user config (`~/.mind/config.toml`),
+        // not restricted against shell metacharacters, and lands in a pasteable
+        // `mind config lobes remove <path>` remedy, so it is shell-quoted first.
+        let quoted_path = crate::sanitize::shell_quote(&path.display().to_string());
+        crate::render::note(format!(
+            "note: lobe '{}' is unreachable (its parent directory does not exist); \
+             create the missing directory, or run `mind config lobes remove {quoted_path}` to drop it",
+            path.display()
+        ));
+    }
+}
+
+/// Lobe paths already reported unwritable this process (LOBE-6).
+pub(super) static WARNED_UNWRITABLE_LOBES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+
+/// Print a one-time (per-process) note when a lobe is skipped because it
+/// cannot be written (LOBE-6), e.g. a sandbox denying writes to `~/.claude`.
+pub(crate) fn note_unwritable_lobe_once(path: &Path) {
+    let seen = WARNED_UNWRITABLE_LOBES.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut seen = seen
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if seen.insert(path.to_path_buf()) {
+        // spec: CLI-217 -- a note, not a bare `println!`, ahead of `--json`.
+        crate::render::note(format!(
+            "note: '{}' cannot be written; skipped its links there. Run the command again where it can be written to update them",
+            crate::sanitize::display_path(path)
+        ));
+    }
+}
+
+/// True when the symlink at `link` points into one of `store_roots`.
+pub(super) fn links_into(link: &Path, store_roots: &[PathBuf]) -> bool {
+    std::fs::read_link(link).is_ok_and(|t| store_roots.iter().any(|r| t.starts_with(r)))
+}
+
+/// Refuse to install over a link target that mind does not own. A target is
+/// "ours" only if it is a symlink pointing into a store root; a regular file,
+/// a directory, or a symlink elsewhere is the user's and is left untouched
+/// (`LinkOccupied`). A missing target is free.
+pub(super) fn ensure_unoccupied(store_roots: &[PathBuf], link: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(link) {
+        Ok(meta) => {
+            let ours = meta.file_type().is_symlink() && links_into(link, store_roots);
+            if ours {
+                Ok(())
+            } else {
+                Err(MindError::LinkOccupied {
+                    path: link.display().to_string(),
+                })
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(MindError::io(link, e)),
+    }
+}
+
+/// Create (or refresh) a symlink at `link` pointing to `store`.
+pub(crate) fn ensure_link(store: &Path, link: &Path) -> Result<()> {
+    if let Some(parent) = link.parent() {
+        mkdir_p(parent)?;
+    }
+    remove_path(link)?;
+    symlink(store, link)
+}
