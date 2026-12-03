@@ -1,0 +1,104 @@
+//! Running git commands.
+
+use super::*;
+
+/// The spinner label for a `git` subcommand that talks to the remote, or
+/// `None` for a local one (PRG-4).
+// spec: PRG-4
+pub(super) fn network_label(url: &str, args: &[&str]) -> Option<String> {
+    let verb = match args.first().copied()? {
+        "clone" => "cloning",
+        "fetch" => "fetching",
+        "ls-remote" => "listing tags of",
+        _ => return None,
+    };
+    Some(format!("{verb} {url}"))
+}
+
+/// Run `git <args>` in `cwd`, returning trimmed stdout on success. A call
+/// that reaches the remote shows a progress step (PRG-4), and while progress
+/// is on it runs with prompts off first (PRG-6).
+pub(super) fn run(url: &str, cwd: Option<&Path>, args: &[&str]) -> Result<String> {
+    let label = network_label(url, args);
+    // A local subcommand never prompts, so only a remote one gets the
+    // prompt-free env.
+    let remote = label.is_some();
+    let batch = remote && crate::progress::enabled() && !noninteractive_here();
+    let _step = label.map(|label| crate::progress::step_if_idle(|| label));
+    with_prompt_retry(batch, |batch| exec(url, cwd, args, remote, batch))
+}
+
+/// The env pairs that append `core.fsmonitor=false` as config entry `count`
+/// (the `GIT_CONFIG_COUNT` already set), raising the count by one (CLI-268).
+// spec: CLI-268
+pub(super) fn fsmonitor_off_env(count: usize) -> [(String, String); 3] {
+    [
+        (
+            format!("GIT_CONFIG_KEY_{count}"),
+            "core.fsmonitor".to_string(),
+        ),
+        (format!("GIT_CONFIG_VALUE_{count}"), "false".to_string()),
+        ("GIT_CONFIG_COUNT".to_string(), (count + 1).to_string()),
+    ]
+}
+
+/// One `git <args>` run. A `remote` one gets the non-interactive env when
+/// that mode is on; `batch` applies [`batch_env_pairs`].
+pub(super) fn exec(
+    url: &str,
+    cwd: Option<&Path>,
+    args: &[&str],
+    remote: bool,
+    batch: bool,
+) -> Result<String> {
+    let mut cmd = Command::new("git");
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    cmd.args(args);
+    // spec: CLI-268 -- a working tree mind did not create (`review <path>`)
+    // can name a command in its own `.git/config`; `core.fsmonitor` is the one
+    // a read-only call like `ls-files` runs. Set through the environment,
+    // after any pairs already there, so the argv stays `git <args>`.
+    for (k, v) in fsmonitor_off_env(crate::settings::Env.git_config_count()) {
+        cmd.env(k, v);
+    }
+    // spec: POL-70 -- on every git child, not only the remote verbs: a local
+    // checkout can still fetch (submodules, a partial clone's missing blobs).
+    if FORBID_INSECURE_TRANSPORT.load(Ordering::Relaxed) {
+        let existing = crate::settings::Env.git_allow_protocol();
+        cmd.env("GIT_ALLOW_PROTOCOL", allowed_protocols(existing.as_deref()));
+    }
+    if remote {
+        apply_noninteractive_env(&mut cmd, cwd);
+    }
+    if batch {
+        for (k, v) in batch_env_pairs(&ssh_setup(cwd)) {
+            cmd.env(k, v);
+        }
+    }
+
+    let output = match cmd.output() {
+        Ok(o) => o,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(MindError::GitNotFound),
+        Err(e) => {
+            return Err(MindError::Git {
+                url: url.to_string(),
+                args: args.iter().map(|s| s.to_string()).collect(),
+                status: None,
+                stderr: e.to_string(),
+            });
+        }
+    };
+
+    if !output.status.success() {
+        return Err(MindError::Git {
+            url: url.to_string(),
+            args: args.iter().map(|s| s.to_string()).collect(),
+            status: Some(output.status),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
