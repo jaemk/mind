@@ -1,0 +1,306 @@
+//! Manifest commits and journal recovery.
+
+use super::*;
+
+/// Commit the command transaction with these manifest writes (LIFE-60):
+/// record every home's intended manifest, record the commit decision, publish
+/// them, and empty the trash. Returns `false` when no command transaction is
+/// open, so the caller publishes on its own (STO-87).
+pub(crate) fn commit_manifests(writes: &[(PathBuf, Vec<u8>)]) -> Result<bool> {
+    let mut guard = active();
+    let Some(tx) = guard.as_mut().filter(|tx| tx.durable.is_some()) else {
+        return Ok(false);
+    };
+    if tx.poisoned {
+        return Err(poisoned_error(tx.journal_path()));
+    }
+    for (destination, contents) in writes {
+        let destination = normalize_home(destination);
+        let prior = Prior::of(&destination).map_err(|e| MindError::io(&destination, e))?;
+        tx.record(
+            Intent::Manifest {
+                staged: destination.clone(),
+                destination,
+                contents: contents.clone(),
+                prior: Some(prior),
+            },
+            None,
+        )?;
+    }
+    if tx.journal.is_none() {
+        // Nothing recorded and no manifest changed: nothing to commit.
+        return Ok(true);
+    }
+    let file = tx.journal_path();
+    let mut journal = tx.journal.take().expect("checked above");
+    // From the decision on, failure leaves the journal for recovery to finish.
+    tx.poisoned = true;
+    journal.commit().map_err(|e| MindError::io(&file, e))?;
+    crash_point();
+    journal
+        .finish_prevalidated_manifests()
+        .map_err(|e| MindError::io(&file, e))?;
+    empty_trash(&journal.intents).map_err(|e| MindError::io(&file, e))?;
+    crash_point();
+    journal.remove().map_err(|e| MindError::io(&file, e))?;
+    crash_point();
+    tx.poisoned = false;
+    Ok(true)
+}
+
+// ---------------------------------------------------------------------------
+// Recovery (LIFE-61)
+// ---------------------------------------------------------------------------
+
+/// Whether any journal awaits recovery: the command transaction's, or a
+/// per-home manifest journal (STO-87).
+pub(crate) fn pending(paths: &Paths) -> Result<bool> {
+    for file in journal_files(paths) {
+        match fs::symlink_metadata(&file) {
+            Ok(_) => return Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(MindError::io(&file, e)),
+        }
+    }
+    crate::manifest::manifest_journal_pending(paths)
+}
+
+/// Refuse to go on while recovery is pending: a dry run must not write
+/// state, and recovery does (STO-87, LIFE-61).
+pub(crate) fn refuse_pending(paths: &Paths) -> Result<()> {
+    for file in journal_files(paths) {
+        match fs::symlink_metadata(&file) {
+            Ok(_) => return Err(MindError::RecoveryPending { path: file }),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(MindError::io(&file, e)),
+        }
+    }
+    crate::manifest::refuse_pending_recovery(paths)
+}
+
+/// Recover every unfinished journal. The caller holds the exclusive state
+/// lock. Per-home manifest journals go first, so the manifests the command
+/// journal's validation reads are whole.
+pub(crate) fn recover(paths: &Paths) -> Result<()> {
+    crate::manifest::recover_manifest_journal(paths)?;
+    for file in journal_files(paths) {
+        recover_command_journal(paths, &file)?;
+    }
+    Ok(())
+}
+
+pub(super) fn invalid(file: &Path, reason: impl ToString) -> MindError {
+    MindError::TransactionJournal {
+        path: file.to_path_buf(),
+        reason: reason.to_string(),
+    }
+}
+
+pub(super) fn journal_error(file: &Path, error: io::Error) -> MindError {
+    if error.kind() == io::ErrorKind::InvalidData {
+        invalid(file, error)
+    } else {
+        MindError::io(file, error)
+    }
+}
+
+pub(super) fn recover_command_journal(paths: &Paths, file: &Path) -> Result<()> {
+    let file = file.to_path_buf();
+    match fs::symlink_metadata(&file) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(invalid(&file, "the journal must not be a symlink"));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(MindError::io(&file, e)),
+    }
+    let mut journal = match Journal::load(&file) {
+        Ok(journal) => journal,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::symlink_metadata(&file) {
+            Err(missing) if missing.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Ok(_) => return Err(invalid(&file, "the journal is a dangling symlink")),
+            Err(other) => return Err(MindError::io(&file, other)),
+        },
+        Err(e) => return Err(journal_error(&file, e)),
+    };
+    let roots = Roots::of(paths);
+    for intent in &journal.intents {
+        roots
+            .check(intent)
+            .map_err(|reason| invalid(&file, reason))?;
+    }
+    match journal.decision {
+        Decision::Commit => {
+            journal
+                .finish_prevalidated_manifests()
+                .map_err(|e| journal_error(&file, e))?;
+            empty_trash(&journal.intents).map_err(|e| journal_error(&file, e))?;
+            crash_point();
+        }
+        Decision::Preparing => {
+            let hooks = journal.interrupted_hooks();
+            journal.undo_to(0).map_err(|e| journal_error(&file, e))?;
+            // spec: LIFE-62 -- a hook's own effects are not undone; say so.
+            let note = match hooks.as_slice() {
+                [] => String::new(),
+                hooks => format!(
+                    "; hook(s) {} had started, and their effects were not undone, so inspect them",
+                    hooks
+                        .iter()
+                        .map(|h| format!("'{}'", crate::sanitize::strip_ansi(h)))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            };
+            crate::render::warn(format!(
+                "rolled back an interrupted change to installed items{note}"
+            ));
+        }
+    }
+    journal.remove().map_err(|e| MindError::io(&file, e))
+}
+
+/// Where a recovered journal may act (LIFE-61): the configured homes' stores
+/// and `.tmp` trees, the lobes, and each home's manifest.
+pub(super) struct Roots {
+    pub(super) homes: Vec<PathBuf>,
+    pub(super) stores: Vec<PathBuf>,
+    pub(super) tmps: Vec<PathBuf>,
+    pub(super) lobes: Vec<PathBuf>,
+}
+
+impl Roots {
+    pub(super) fn of(paths: &Paths) -> Self {
+        let homes: Vec<PathBuf> = paths
+            .all_homes()
+            .iter()
+            .map(|h| normalize_home(h))
+            .collect();
+        let stores = homes.iter().map(|h| h.join("store")).collect();
+        let tmps = homes.iter().map(|h| h.join(".tmp")).collect();
+        let mut lobes: Vec<PathBuf> = Vec::new();
+        if let Ok(homes) = paths.agent_homes() {
+            lobes.extend(homes.into_iter().map(|l| normalize_home(&l.path)));
+        }
+        // spec: LIFE-61 -- the lobes recorded when an install linked into an
+        // extra-home source's lobe. These come from the default home's config.
+        lobes.extend(paths.known_lobes());
+        // spec: LIFE-61 -- a source's lobe is read only for a source in the
+        // default home. An extra-home source's lobe comes from that home's
+        // registry and clone (`--lobe`, `[source] lobe`). Whoever can write the
+        // home can write those files, the same as the journal being checked,
+        // so such a lobe is trusted only once `known-lobes` records it.
+        let default_home = normalize_home(&paths.mind_home);
+        if let Ok(registry) = crate::source::Registry::load(paths) {
+            for source in &registry.sources {
+                if normalize_home(&paths.home_of(&source.name)) != default_home {
+                    continue;
+                }
+                if let Ok(Some(lobe)) = paths.source_lobe(&source.name) {
+                    lobes.push(normalize_home(&lobe));
+                }
+            }
+        }
+        // spec: LIFE-61 -- only the DEFAULT home's manifest: its items' lobes
+        // are as trusted as the config that lives beside it. An extra home's
+        // `manifest.json` is written by whoever can write that home, the same
+        // as the journal being checked, so its `lobe` values would let a
+        // crafted journal name any directory as a lobe and have undo rename a
+        // file into it.
+        if let Ok(manifest) = crate::manifest::Manifest::load_file(&paths.manifest_file()) {
+            lobes.extend(
+                manifest
+                    .items
+                    .values()
+                    .filter_map(|i| i.lobe.as_deref())
+                    .map(|l| normalize_home(Path::new(l))),
+            );
+        }
+        Self {
+            homes,
+            stores,
+            tmps,
+            lobes,
+        }
+    }
+
+    pub(super) fn under(path: &Path, roots: &[&[PathBuf]]) -> bool {
+        roots
+            .iter()
+            .flat_map(|r| r.iter())
+            .any(|root| lexically_contained(path, root) && ancestors_confined(path, root))
+    }
+
+    pub(super) fn check(&self, intent: &Intent) -> std::result::Result<(), String> {
+        let outside = |p: &Path| {
+            format!(
+                "'{}' is outside every store, lobe and .tmp tree",
+                p.display()
+            )
+        };
+        match intent {
+            // A transaction only moves within mind's own trees (staging into
+            // the store) or into its trash (a store copy, a lobe entry); undo
+            // moves back. A crafted journal must not move a mind-controlled
+            // file into a lobe, nor have the commit delete in one.
+            Intent::Move { from, to, .. } => {
+                if !Self::under(from, &[&self.stores, &self.tmps, &self.lobes]) {
+                    return Err(outside(from));
+                }
+                if !Self::under(to, &[&self.stores, &self.tmps]) {
+                    return Err(format!(
+                        "'{}' is outside every store and .tmp tree",
+                        to.display()
+                    ));
+                }
+                let into_trash = Self::under(to, &[&self.tmps]) && is_trash(to);
+                if is_trash(to) && !into_trash {
+                    return Err(format!(
+                        "trash '{}' is outside every .tmp tree",
+                        to.display()
+                    ));
+                }
+                if !Self::under(from, &[&self.stores, &self.tmps]) && !into_trash {
+                    return Err(format!(
+                        "lobe entry '{}' may only move into a .tmp trash",
+                        from.display()
+                    ));
+                }
+                Ok(())
+            }
+            Intent::CreateLink { path, target } | Intent::RemoveLink { path, target } => {
+                if !Self::under(path, &[&self.lobes]) {
+                    return Err(format!("link '{}' is outside every lobe", path.display()));
+                }
+                // A relative MIND_HOME writes link targets relative to the
+                // working directory, as the store path itself was.
+                let target = normalize_home(target);
+                if !self.stores.iter().any(|s| lexically_contained(&target, s)) {
+                    return Err(format!(
+                        "link target '{}' is outside every store",
+                        target.display()
+                    ));
+                }
+                Ok(())
+            }
+            Intent::Manifest {
+                destination,
+                contents,
+                ..
+            } => {
+                if !self
+                    .homes
+                    .iter()
+                    .any(|h| *destination == h.join("manifest.json"))
+                {
+                    return Err(format!(
+                        "destination '{}' is not a configured home's manifest",
+                        destination.display()
+                    ));
+                }
+                crate::manifest::check_journal_payload(contents)
+            }
+            Intent::Hook { .. } | Intent::HookDone => Ok(()),
+        }
+    }
+}
