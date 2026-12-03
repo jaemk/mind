@@ -1,0 +1,711 @@
+//! Reading the registered curators and building the plan of changes.
+
+use super::*;
+
+/// A registered curator and what it declares now (see [`curators`]).
+pub(super) struct Curator {
+    /// The curator source itself.
+    pub(super) source: Source,
+    /// Its `mind.toml` path, for the DSC-59 directives its entries carry.
+    pub(super) toml_path: std::path::PathBuf,
+    /// Its `[discover].sources` entries (DSC-38).
+    pub(super) entries: Vec<NestedSource>,
+    /// The sub-sources its marketplace catalog names (MKT-7), resolved to the
+    /// identities they register under.
+    pub(super) market: Vec<Source>,
+}
+
+/// Every registered curator, paired with what it declares now: its
+/// `[discover].sources` entries (DSC-38) and the sub-sources of its marketplace
+/// catalog, if it ships one (MKT-7).
+///
+/// A source with neither is not a curator and contributes nothing to the plan.
+/// A source that curates ONLY through a marketplace manifest is still a curator:
+/// missing that is what would make its entries look unlisted (CUR-7).
+///
+/// spec: CUR-15 -- a source whose clone is missing, or whose `mind.toml` /
+/// marketplace manifest fails to read, is NOT the same as a source with no
+/// curator list: the former is reported in the second return value rather than
+/// silently read as "curates nothing", which is what would make CUR-7 propose
+/// `unlist` for everything it legitimately registered.
+pub(super) fn curators(
+    paths: &Paths,
+    registry: &Registry,
+) -> Result<(Vec<Curator>, HashSet<String>)> {
+    let mut out = Vec::new();
+    let mut unreadable = HashSet::new();
+    for source in &registry.sources {
+        // spec: LNK-8 -- an item-link instance curates nothing.
+        if source.item_path.is_some() {
+            continue;
+        }
+        let clone = source.clone_dir(paths);
+        if !clone.is_dir() {
+            // A registered source's clone should exist; if it does not, we
+            // cannot tell "never a curator" from "was one, unreadable now".
+            // Treat as the latter so CUR-7 does not sweep what it owns.
+            unreadable.insert(source.name.clone());
+            continue;
+        }
+        let entries = match MindToml::load(&clone) {
+            Ok(Some(m)) => m.discover.map(|d| d.sources).unwrap_or_default(),
+            Ok(None) => Vec::new(),
+            Err(_) => {
+                unreadable.insert(source.name.clone());
+                continue;
+            }
+        };
+        // `marketplace_subsources` already applies the MKT-2 suppression (an
+        // authoritative mind.toml wins) and each entry's MKT-8 alias. Drop
+        // in-repo entries explicitly (MKT-14: they are items of the curator
+        // source itself, never separately registered) rather than relying on
+        // their synthesized identity never colliding with a real one.
+        let market: Vec<Source> = match commands::marketplace_subsources(paths, source) {
+            Ok(list) => list
+                .into_iter()
+                .filter(|(_, in_repo)| !in_repo)
+                .map(|(spec, _)| spec)
+                .collect(),
+            Err(_) => {
+                unreadable.insert(source.name.clone());
+                continue;
+            }
+        };
+        if entries.is_empty() && market.is_empty() {
+            continue;
+        }
+        out.push(Curator {
+            source: source.clone(),
+            toml_path: clone.join("mind.toml"),
+            entries,
+            market,
+        });
+    }
+    Ok((out, unreadable))
+}
+
+/// Build the plan (CUR-1). The second element is every per-source or
+/// per-entry failure that CUR-15 kept from aborting the whole run.
+pub(super) fn build_plan(
+    paths: &Paths,
+    registry: &Registry,
+) -> Result<(Vec<Change>, Vec<SkippedEntry>)> {
+    let manifest = Manifest::load(paths)?;
+    let mut plan: Vec<Change> = Vec::new();
+    let mut skipped: Vec<SkippedEntry> = Vec::new();
+    // Every identity any curator lists, for the CUR-7 unlist pass.
+    let mut listed: HashSet<String> = HashSet::new();
+    // Curated sources reached this run, for the CUR-6 upgrade pass.
+    let mut curated: Vec<String> = Vec::new();
+    // Identities already proposed for `register` this run, so two curators
+    // listing the same unregistered entry produce one plan line, not two.
+    let mut proposed_register: HashSet<String> = HashSet::new();
+    // spec: CUR-20 -- `(curator, identity)` pairs already proposed for
+    // `adopt`, so a curator that claims a source through BOTH a
+    // `[discover].sources` entry and its own marketplace catalog reports one
+    // line, not two. Keyed by the pair, not the identity alone: two different
+    // curators claiming one identity is an ambiguity the reader must see.
+    let mut proposed_adopt: HashSet<(String, String)> = HashSet::new();
+
+    let (curators_list, unreadable) = curators(paths, registry)?;
+    for name in &unreadable {
+        skipped.push(SkippedEntry::new(name.clone(), "curator_unreadable"));
+    }
+    // spec: CUR-15 -- every curator whose declarations this run could not read
+    // IN FULL: the `curators()` failures above, plus (in the entry loop below)
+    // a curator with an entry whose `source` value would not parse. A list read
+    // only in part is not evidence that anything was dropped from it, so such a
+    // curator proposes no `unlist` -- the same reasoning, one entry down.
+    let mut incomplete = unreadable;
+
+    for Curator {
+        source: curator,
+        toml_path,
+        entries,
+        market,
+    } in curators_list
+    {
+        for entry in entries {
+            // spec: CLI-216 -- resolving an entry to the identity it registers
+            // under is a question, not a decision to clone: quiet.
+            let mut spec = match parse_spec_quiet(&entry.source) {
+                Ok(spec) => spec,
+                // spec: CUR-15 -- an entry that stopped parsing (edited into a
+                // malformed URL upstream) is a per-entry failure: report it.
+                // Dropping it silently would also drop the identity it used to
+                // contribute to `listed`, so the source it named would read as
+                // "no longer listed by its curator" and `--prune` would
+                // uninstall it -- the exact opposite of what a failure to READ
+                // a curator's list may cause. Mark the curator incomplete so it
+                // proposes no `unlist` this run.
+                Err(e) => {
+                    // The entry's `source` is curator-controlled free text that
+                    // never became an identity, so it is sanitized here rather
+                    // than by `Change::new` (CUR-18).
+                    let shown = strip_ansi(&entry.source);
+                    warn_skip(&shown, "could not read the entry's source", &e);
+                    skipped.push(SkippedEntry::new(shown, "entry_spec_unparseable"));
+                    incomplete.insert(curator.name.clone());
+                    continue;
+                }
+            };
+            // spec: STO-58/DSC-78 -- an entry registers under its effective
+            // alias, so compare against that identity.
+            spec.apply_alias(entry.effective_alias());
+
+            // spec: CUR-17 -- an entry naming the curator's OWN identity
+            // contributes nothing, not even to `listed`: otherwise a source
+            // could list itself and stay immune to CUR-7 unlisting forever,
+            // even after its actual curator drops it.
+            if spec.name == curator.name {
+                continue;
+            }
+            listed.insert(spec.name.clone());
+
+            let Some(registered) = registry.find(&spec.name) else {
+                // spec: CUR-8 -- an entry whose identity is not registered but
+                // whose REPO is, under this same curator with a different
+                // alias, is a namespace change rather than a new entry. The
+                // alias is part of identity (STO-58), so applying it would
+                // register a second instance and install a second copy of every
+                // item beside the first; report it and let the user decide.
+                if let Some(existing) = registry.sources.iter().find(|s| {
+                    s.base_identity() == spec.base_identity()
+                        && s.item_path == spec.item_path
+                        && s.curated_by.as_deref() == Some(curator.name.as_str())
+                }) {
+                    // Still listed, just under a different alias: not an unlist.
+                    listed.insert(existing.name.clone());
+                    curated.push(existing.name.clone());
+                    plan.push(Change::new(
+                        "namespace",
+                        curator.name.clone(),
+                        existing.name.clone(),
+                        format!(
+                            "{} now declares namespace {}; adopt it with `mind unmeld {} --yes && mind meld {} {}--yes`",
+                            strip_ansi(&curator.name),
+                            entry
+                                .effective_alias()
+                                .map(|a| format!("'{}'", strip_ansi(&a)))
+                                .unwrap_or_else(|| "none".to_string()),
+                            crate::sanitize::shell_quote(&strip_ansi(&existing.name)),
+                            crate::sanitize::shell_quote(&strip_ansi(&existing.url)),
+                            entry
+                                .effective_alias()
+                                .map(|a| format!(
+                                    "--namespace {} ",
+                                    crate::sanitize::shell_quote(&strip_ansi(&a))
+                                ))
+                                .unwrap_or_default(),
+                        ),
+                        Action::Advisory,
+                    ));
+                    continue;
+                }
+                // Two curators listing the same unregistered identity would
+                // otherwise each propose their own `register`; the apply side
+                // already tolerates this (the second `meld_curated_entry`
+                // call sees it registered and returns `added == 0`), but the
+                // plan should say so once.
+                if !proposed_register.insert(spec.name.clone()) {
+                    continue;
+                }
+                // spec: CUR-21 -- the same ref allowlist applies before a
+                // not-yet-registered entry is proposed for `register`: a
+                // curator's `follow-branch`/`ref`/`tag` directive is about to
+                // become the pin `meld_curated_entry` clones with, so this is
+                // the register-path counterpart of the repin-path check below.
+                // Left unchecked here, a curator could point a brand-new
+                // entry at `refs/pull/<n>/head` and have it happen to fail
+                // only because `git clone --branch` cannot resolve it -- an
+                // accident of `git.rs`, not a policy decision. Same CUR-15
+                // tolerance as the repin site: no `register` change, a
+                // `skipped` entry and a warning, the run continues.
+                match entry.pin_directive(&toml_path) {
+                    Ok(Some(pin)) => {
+                        if let Err(e) = curator_pin_allowed(&pin, &toml_path) {
+                            warn_skip(&spec.name, "ignored the pin directive", &e);
+                            skipped
+                                .push(SkippedEntry::new(spec.name.clone(), "pin_ref_not_allowed"));
+                            continue;
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        warn_skip(&spec.name, "could not read the pin directive", &e);
+                        skipped.push(SkippedEntry::new(
+                            spec.name.clone(),
+                            "pin_directive_invalid",
+                        ));
+                        continue;
+                    }
+                }
+                // spec: CUR-3 -- name the resolved URL/path so a reader of the
+                // plan (or `--json`'s `detail`) sees what is about to be
+                // cloned, not just the curator and the item refs.
+                let detail = match declared_installs(&entry) {
+                    // spec: PROF-26 -- name the profiles an entry installs through.
+                    _ if entry.profiles.as_ref().is_some_and(|p| !p.is_empty()) => format!(
+                        "listed by {}; register {} and install profiles {}",
+                        strip_ansi(&curator.name),
+                        strip_ansi(&spec.url),
+                        strip_ansi(&entry.profiles.clone().unwrap_or_default().join(", "))
+                    ),
+                    Some(Some(refs)) => format!(
+                        "listed by {}; register {} and install {}",
+                        strip_ansi(&curator.name),
+                        strip_ansi(&spec.url),
+                        strip_ansi(&refs.join(", "))
+                    ),
+                    Some(None) => format!(
+                        "listed by {}; register {} and install its items",
+                        strip_ansi(&curator.name),
+                        strip_ansi(&spec.url)
+                    ),
+                    None => format!(
+                        "listed by {}; register {}",
+                        strip_ansi(&curator.name),
+                        strip_ansi(&spec.url)
+                    ),
+                };
+                plan.push(Change::new(
+                    "register",
+                    curator.name.clone(),
+                    spec.name.clone(),
+                    detail,
+                    Action::Register {
+                        curator: curator.name.clone(),
+                        toml_path: toml_path.clone(),
+                        entry: Box::new(entry),
+                    },
+                ));
+                continue;
+            };
+            // spec: CUR-12 -- an entry naming an identity already registered
+            // by someone else (a direct meld, or a different curator) must not
+            // let THIS entry mutate it: only the curator that actually owns it
+            // (STO-82) may propose install/repin, and it joins the CUR-6 sweep
+            // only through its owner. The `listed` insert above still stands
+            // regardless, so any curator naming it still protects it from
+            // CUR-7 unlisting.
+            if registered.curated_by.as_deref() != Some(curator.name.as_str()) {
+                // spec: CUR-16 -- an identity no one owns yet is an adopt
+                // candidate: report it, but only `mind curate --adopt` (never
+                // this run, even under --yes) may claim it.
+                if registered.curated_by.is_none()
+                    && proposed_adopt.insert((curator.name.clone(), registered.name.clone()))
+                {
+                    plan.push(Change::new(
+                        "adopt",
+                        curator.name.clone(),
+                        registered.name.clone(),
+                        adopt_detail(&curator.name, &registered.name),
+                        Action::Advisory,
+                    ));
+                }
+                continue;
+            }
+            curated.push(registered.name.clone());
+
+            // spec: CUR-4 PROF-27 -- an entry routed to profiles proposes its
+            // members missing from the snapshot instead of the ordinary rule.
+            let profile_result =
+                pending_profile_installs(paths, &manifest, registered, &entry, &curator.name);
+            let routed = !matches!(profile_result, Ok(None));
+            match profile_result {
+                Ok(Some((pending, enabled))) if !pending.is_empty() => {
+                    let mut detail = format!(
+                        "{} declares {} not installed: {} (profiles: {})",
+                        strip_ansi(&curator.name),
+                        pending.len(),
+                        strip_ansi(&pending.join(", ")),
+                        strip_ansi(&enabled.join(", "))
+                    );
+                    // spec: PROF-41
+                    let disabled = disabled_names(registered.profiles.as_deref(), &enabled);
+                    if !disabled.is_empty() {
+                        detail.push_str(&format!("; disables {}", strip_ansi(&disabled)));
+                    }
+                    plan.push(Change::new(
+                        "install",
+                        curator.name.clone(),
+                        registered.name.clone(),
+                        detail,
+                        Action::InstallProfiles {
+                            source: registered.name.clone(),
+                            selection: crate::profile::Selection::from_nested(&entry),
+                            install_items: entry.install_items.clone(),
+                        },
+                    ));
+                }
+                // spec: PROF-27 PROF-19 PROF-41 -- every member is installed
+                // already but the recorded set differs from the entry's: still
+                // record the entry's, as `meld` does, disabling any recorded
+                // profile the entry no longer lists.
+                Ok(Some((_, enabled)))
+                    if !same_names(
+                        registered.profiles.as_deref().unwrap_or_default(),
+                        &enabled,
+                    ) =>
+                {
+                    let disabled = disabled_names(registered.profiles.as_deref(), &enabled);
+                    let mut detail = if enabled.is_empty() {
+                        format!("{} enables no profile", strip_ansi(&curator.name))
+                    } else {
+                        format!(
+                            "{} records profiles {} (members already installed)",
+                            strip_ansi(&curator.name),
+                            strip_ansi(&enabled.join(", "))
+                        )
+                    };
+                    if !disabled.is_empty() {
+                        detail.push_str(&format!("; disables {}", strip_ansi(&disabled)));
+                    }
+                    plan.push(Change::new(
+                        "install",
+                        curator.name.clone(),
+                        registered.name.clone(),
+                        detail,
+                        Action::InstallProfiles {
+                            source: registered.name.clone(),
+                            selection: crate::profile::Selection::from_nested(&entry),
+                            install_items: entry.install_items.clone(),
+                        },
+                    ));
+                }
+                Ok(_) => {}
+                // spec: CUR-15 PROF-5 -- an undeclared profile or a missing
+                // exact member is a per-entry failure: reported and skipped.
+                Err(e) => {
+                    warn_skip(&registered.name, "could not check the entry's profiles", &e);
+                    skipped.push(SkippedEntry::new(
+                        registered.name.clone(),
+                        "profile_selection_invalid",
+                    ));
+                }
+            }
+
+            // spec: CUR-4 -- declared items that are not installed.
+            let ordinary = if routed {
+                None
+            } else {
+                declared_installs(&entry)
+            };
+            if let Some(declared) = ordinary {
+                match pending_installs(paths, &manifest, registered, &declared) {
+                    Ok(pending) if !pending.is_empty() => {
+                        plan.push(Change::new(
+                            "install",
+                            curator.name.clone(),
+                            registered.name.clone(),
+                            format!(
+                                "{} declares {} not installed: {}",
+                                strip_ansi(&curator.name),
+                                pending.len(),
+                                strip_ansi(&pending.join(", "))
+                            ),
+                            Action::Install {
+                                source: registered.name.clone(),
+                                refs: declared,
+                            },
+                        ));
+                    }
+                    Ok(_) => {}
+                    // spec: CUR-15 -- one curated source's scan failing (a
+                    // renamed upstream file, an oversized manifest) reports
+                    // and skips rather than aborting the whole plan.
+                    Err(e) => {
+                        warn_skip(&registered.name, "could not check declared items", &e);
+                        skipped.push(SkippedEntry::new(
+                            registered.name.clone(),
+                            "declared_items_check_failed",
+                        ));
+                    }
+                }
+            }
+
+            // spec: CUR-5 -- the entry's pin directive against the recorded pin.
+            match entry.pin_directive(&toml_path) {
+                // spec: VER-110 -- a version directive is compared by range.
+                Ok(Some(pin)) if !commands::same_declared_pin(&registered.pin, &pin) => {
+                    // spec: CUR-21 -- a curator may not point the clone at a
+                    // ref outside refs/heads and refs/tags. Treated exactly
+                    // like the CUR-15 tolerance cases: no `repin` change, a
+                    // `skipped` entry and a warning, and every other change in
+                    // the run still planned.
+                    if let Err(e) = curator_pin_allowed(&pin, &toml_path) {
+                        warn_skip(&registered.name, "ignored the pin directive", &e);
+                        skipped.push(SkippedEntry::new(
+                            registered.name.clone(),
+                            "pin_ref_not_allowed",
+                        ));
+                    } else {
+                        plan.push(Change::new(
+                            "repin",
+                            curator.name.clone(),
+                            registered.name.clone(),
+                            format!(
+                                "{} declares {}; registered as {}",
+                                strip_ansi(&curator.name),
+                                strip_ansi(&commands::pin_description(&pin)),
+                                strip_ansi(&commands::pin_description(&registered.pin))
+                            ),
+                            Action::Repin {
+                                source: registered.name.clone(),
+                                pin,
+                            },
+                        ));
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    warn_skip(&registered.name, "could not read the pin directive", &e);
+                    skipped.push(SkippedEntry::new(
+                        registered.name.clone(),
+                        "pin_directive_invalid",
+                    ));
+                }
+            }
+        }
+
+        // spec: CUR-4 MKT-7 -- a marketplace catalog curates too. Its entries
+        // declare no install directive of their own, so they propose no
+        // install: what they contribute is membership. An external entry still
+        // in the manifest is still listed (so it is not proposed for unlisting,
+        // CUR-7), and a registered one joins the CUR-6 upgrade sweep, subject
+        // to the same CUR-12 ownership check as any other entry. In-repo
+        // plugins are items of the curator source itself (MKT-14), never
+        // separately registered sources, so they never appear here.
+        for spec in market {
+            // spec: CUR-17 -- same self-listing exclusion as the entry loop.
+            if spec.name == curator.name {
+                continue;
+            }
+            listed.insert(spec.name.clone());
+            let Some(registered) = registry.find(&spec.name) else {
+                continue;
+            };
+            if registered.curated_by.as_deref() == Some(curator.name.as_str()) {
+                curated.push(registered.name.clone());
+                continue;
+            }
+            // spec: CUR-20 -- marketplace membership is a claim exactly as a
+            // `[discover].sources` entry is: `--adopt` will resolve ownership
+            // from it, so it must appear in the plan the consumer reads first.
+            // Without this line a catalog could take ownership of a source the
+            // reviewed plan never mentioned.
+            if registered.curated_by.is_none()
+                && proposed_adopt.insert((curator.name.clone(), registered.name.clone()))
+            {
+                plan.push(Change::new(
+                    "adopt",
+                    curator.name.clone(),
+                    registered.name.clone(),
+                    adopt_detail(&curator.name, &registered.name),
+                    Action::Advisory,
+                ));
+            }
+        }
+    }
+
+    // spec: CUR-6 -- curated sources whose installed items are out of date.
+    for source in dedup(curated) {
+        match outdated_count(paths, registry, &manifest, &source) {
+            Ok(Some(count)) if count > 0 => {
+                let curator = registry
+                    .find(&source)
+                    .and_then(|s| s.curated_by.clone())
+                    .unwrap_or_default();
+                plan.push(Change::new(
+                    "upgrade",
+                    curator.clone(),
+                    source.clone(),
+                    // spec: CUR-1 -- the text report doesn't print `curator`
+                    // as its own column, so with several curators registered
+                    // the detail is the only place a reader can tell whose
+                    // list is behind this line.
+                    format!(
+                        "{count} installed item(s) out of date ({})",
+                        strip_ansi(&curator)
+                    ),
+                    Action::Upgrade { source },
+                ));
+            }
+            Ok(_) => {}
+            // spec: CUR-15 -- likewise for the CUR-6 drift check.
+            Err(e) => {
+                warn_skip(&source, "could not check for drift", &e);
+                skipped.push(SkippedEntry::new(source.clone(), "drift_check_failed"));
+            }
+        }
+    }
+
+    // spec: CUR-7 -- a source whose recorded curator no longer lists it.
+    for source in &registry.sources {
+        let Some(curator) = source.curated_by.as_deref() else {
+            continue; // no provenance: never proposed for unlisting
+        };
+        if listed.contains(&source.name) {
+            continue;
+        }
+        // spec: CUR-15 -- a curator this run could not read IN FULL contributes
+        // nothing, including no `unlist`: a list that could not be read (or an
+        // entry within it that could not be parsed) must not read as an empty
+        // one.
+        if incomplete.contains(curator) {
+            continue;
+        }
+        // A curator that is itself gone takes its entries' provenance with it:
+        // report against the recorded name either way, so the line still says
+        // where the source came from.
+        plan.push(Change::new(
+            "unlist",
+            curator.to_string(),
+            source.name.clone(),
+            format!(
+                "no longer listed by {}; --prune uninstalls its items and drops it",
+                strip_ansi(curator)
+            ),
+            Action::Unlist {
+                source: source.name.clone(),
+            },
+        ));
+    }
+
+    Ok((plan, skipped))
+}
+
+/// The `detail` of an `adopt` line (CUR-16, CUR-20). Shared by the entry loop
+/// and the marketplace loop so a claim reads the same however it was made.
+pub(super) fn adopt_detail(curator: &str, identity: &str) -> String {
+    format!(
+        "{} lists this source but does not own it; run `mind curate --adopt {}` to let it manage it",
+        strip_ansi(curator),
+        crate::sanitize::shell_quote(&strip_ansi(identity))
+    )
+}
+
+/// Whether a CURATOR-declared pin (CUR-21) names something `curate` will
+/// re-pin to. `git.rs`'s `validate_ref_value` decides whether a ref value is
+/// *well formed*; this decides whether it is a ref a curator may point a
+/// consumer's clone at, which is a narrower question and only asked here.
+///
+/// A value under `refs/` must be `refs/heads/<x>` or `refs/tags/<x>`. Anything
+/// else in that namespace -- `refs/pull/<n>/head` above all, but equally
+/// `refs/remotes/*` and Gerrit's `refs/changes/*` -- names content that is not
+/// on any branch of the repo: on most forges anyone at all can create a pull
+/// request and therefore choose what `refs/pull/<n>/head` resolves to, on a
+/// repo the consumer otherwise trusts. A plain branch/tag name (no `refs/`
+/// prefix) and a commit sha carry no such namespace and stay allowed.
+///
+/// This is checked at both points a curator's directive is about to take
+/// effect: where it would become a `repin` change on an already-registered
+/// source, and where it would become part of a `register` change proposing a
+/// brand-new one. It is NOT checked in `validate_ref_value` or
+/// `pin_directive`: those are shared with the consumer's own `meld --pin`, the
+/// DSC-57 re-walk, and managed policy, where the ref is the user's own
+/// one-time choice. A curator's pin is different in kind -- `curate`
+/// re-applies it on every run, so it is a standing, repeating channel for
+/// substituting content, whether the source is new or already installed.
+pub(super) fn curator_pin_allowed(pin: &Pin, toml_path: &std::path::Path) -> Result<()> {
+    let value = match pin {
+        // A range names no ref; the tags it resolves to are the source's own
+        // releases (VER-110).
+        Pin::DefaultBranch | Pin::Version(_) => return Ok(()),
+        Pin::FollowBranch(v) | Pin::Tag(v) | Pin::Ref(v) => v.as_str(),
+    };
+    let Some(rest) = value.strip_prefix("refs/") else {
+        return Ok(()); // a plain branch/tag name or a commit sha
+    };
+    let named = |ns: &str| {
+        rest.strip_prefix(ns)
+            .is_some_and(|name| !name.trim().is_empty())
+    };
+    if named("heads/") || named("tags/") {
+        return Ok(());
+    }
+    Err(MindError::MindToml {
+        path: toml_path.to_path_buf(),
+        msg: format!(
+            "curator-declared pin '{}' is not a branch or a tag; a curator may pin only \
+             refs/heads/<branch>, refs/tags/<tag>, a plain branch/tag name, or a commit",
+            strip_ansi(value)
+        ),
+    })
+}
+
+/// A per-source or per-entry failure CUR-15 kept from aborting the plan:
+/// printed as a warning in text mode (mirroring `sync_sources_for_upgrade`'s
+/// own per-source failure warning), with the full error detail. The `--json`
+/// `skipped` slug carries no free text (CUR-13), so this is the only place a
+/// human reads why.
+pub(super) fn warn_skip(source: &str, doing: &str, e: &MindError) {
+    if !crate::render::ctx().json {
+        eprintln!("  warning: {doing} for {}: {e}", strip_ansi(source));
+    }
+}
+
+pub(super) fn dedup(mut names: Vec<String>) -> Vec<String> {
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The effective names a curator entry declares that are not installed (CUR-4).
+pub(super) fn pending_installs(
+    paths: &Paths,
+    manifest: &Manifest,
+    source: &Source,
+    declared: &Option<Vec<String>>,
+) -> Result<Vec<String>> {
+    let items = catalog::scan(paths, &commands::single(source))?;
+    // spec: DSC-62 -- a subset entry declares bare `kind:name` refs, resolved by
+    // the same matcher the subset install uses, so the plan and the apply agree
+    // on what the entry names.
+    let selected: Vec<&catalog::CatalogItem> = match declared {
+        Some(refs) => crate::resolve::select_by_bare_refs(&items, refs),
+        None => items.iter().collect(),
+    };
+    let mut pending: Vec<String> = selected
+        .into_iter()
+        .filter(|it| !manifest.items.contains_key(it.key().as_str()))
+        .map(|it| it.display_key())
+        .collect();
+    pending.sort();
+    Ok(pending)
+}
+
+/// How many of a source's installed items are out of date, by the CLI-75 test
+/// `recall` and `upgrade` share: the source content hash moved, or the
+/// effective name did (a rename).
+pub(super) fn outdated_count(
+    paths: &Paths,
+    registry: &Registry,
+    manifest: &Manifest,
+    source_name: &str,
+) -> Result<Option<usize>> {
+    let Some(source) = registry.find(source_name) else {
+        return Ok(None);
+    };
+    let items = catalog::scan(paths, &commands::single(source))?;
+    let by_identity: HashMap<(crate::kind::ItemKind, &str), &catalog::CatalogItem> = items
+        .iter()
+        .map(|it| ((it.kind, it.name.as_str()), it))
+        .collect();
+    let mut count = 0usize;
+    for installed in manifest.items.values() {
+        if installed.source != source_name {
+            continue;
+        }
+        let Some(cat) = by_identity.get(&(installed.kind, installed.bare_name.as_str())) else {
+            continue; // gone upstream: `upgrade` reports it, `curate` does not
+        };
+        // spec: CLI-75 -- a hash error counts as drift, erring toward flagging.
+        let hash_lag = cat.content_hash().map_or(true, |h| h != installed.hash);
+        let rename_lag = cat.effective_name() != installed.name;
+        if hash_lag || rename_lag {
+            count += 1;
+        }
+    }
+    Ok(Some(count))
+}
