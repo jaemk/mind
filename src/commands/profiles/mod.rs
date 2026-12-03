@@ -1,0 +1,198 @@
+//! Source profiles: enabling, disabling, listing, and installing them (spec/profiles.md).
+
+use std::collections::{BTreeSet, HashSet};
+
+use serde::Serialize;
+
+use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
+use crate::discovery::mindfile::MindToml;
+use crate::error::{MindError, Result};
+use crate::manifest::Manifest;
+use crate::paths::Paths;
+use crate::resolve::{is_glob, parse_item_ref, resolve, select_by_bare_refs, source_matches};
+use crate::sanitize::strip_ansi;
+use crate::source::Registry;
+
+use super::absorb::item_catalog_match;
+use super::forget::preview_removals;
+use super::hooks::meld_hook_env;
+use super::init_source::read_item_text;
+use super::learn::{
+    InstallFlow, LearnTarget, Selection, learn_collecting_selected, learn_plans, learn_selected,
+    learn_targets, uninstall_item,
+};
+use super::shared::{
+    MutationResult, PlanItems, PlanOutcome, ask_plan, confirm, item_install_plan,
+    json_confirmation_action, json_mode, print_json, print_json_envelope, prompt_line, scan_one,
+    single, warn_manifest_save_also_failed,
+};
+use super::upgrade::declares_prune;
+
+mod forget;
+mod install;
+mod learn;
+mod listing;
+mod plan;
+
+pub use forget::*;
+pub(crate) use install::*;
+pub use learn::*;
+pub use listing::*;
+pub(super) use plan::*;
+
+/// What [`install_source_profiles`] installs for one registered source
+/// (PROF-9..15): the expansion of the profiles `selection` enables, unioned
+/// with the `--learn` matches (PROF-15).
+pub(crate) struct ProfileInstall<'a> {
+    /// The registered source identity (STO-58).
+    pub source_name: &'a str,
+    /// The consumer's selection (flags, the PROF-13 picker, or a curator
+    /// entry via [`crate::profile::Selection::from_nested`]).
+    pub selection: &'a crate::profile::Selection,
+    /// `meld --learn` patterns (CLI-236) whose matches join the batch.
+    pub learn_patterns: &'a [String],
+    /// Offer only expansion members missing from the source's recorded
+    /// snapshot (PROF-21, PROF-23, PROF-27): `curate` sets this so a member
+    /// the consumer forgot is not re-proposed.
+    pub only_missing_from_snapshot: bool,
+    /// Applying the install makes the selection's enabled set the source's
+    /// whole recorded set instead of adding to it (PROF-40, PROF-41): a
+    /// re-meld with profile flags, or a curator entry.
+    pub replace: bool,
+}
+
+/// The result of [`install_source_profiles`] / its `--json` twin.
+#[derive(Debug, Default)]
+pub(crate) struct ProfileInstallOutcome {
+    /// The enabled profile names, sorted (PROF-18).
+    pub enabled: Vec<String>,
+    /// Effective keys installed in this call, closure items included.
+    pub installed_keys: Vec<String>,
+    /// Whether the install was applied and recorded on the source (PROF-19):
+    /// false for a declined prompt, a non-TTY run without `--yes`, a `--json`
+    /// run without `--yes`, and an empty enabled set (PROF-10).
+    pub applied: bool,
+    /// Under `--json` without `--yes`: the items left to install, the union of
+    /// the expansion, the `--learn` matches, and their closures, each once
+    /// (PROF-18). Zero otherwise.
+    pub pending: usize,
+}
+
+/// One item of a profile install batch.
+pub(super) struct ProfileMember {
+    pub(super) target: LearnTarget,
+    /// The bare `kind:name` key in source truth (PROF-3), recorded in the
+    /// snapshot. `None` for a `--learn`-only match outside the expansion.
+    pub(super) bare_key: Option<String>,
+    /// The enabled profiles this member came through; empty for a
+    /// `--learn`-only match.
+    pub(super) profiles: BTreeSet<String>,
+    /// Matched a `--learn` pattern: named by the consumer (PROF-20).
+    by_name: bool,
+    /// Already installed before this call (tagged, not reinstalled).
+    pub(super) installed: bool,
+}
+
+/// A resolved profile install, before any gate.
+pub(super) struct ProfilePlan {
+    /// The declared profile names, sorted (for the PROF-12 header).
+    pub(super) declared: Vec<String>,
+    pub(super) enabled: Vec<String>,
+    pub(super) members: Vec<ProfileMember>,
+    /// Effective key -> the profiles of every fresh member whose closure
+    /// reaches it (PROF-6: a closure item carries its member's reasons).
+    pub(super) reasons: std::collections::BTreeMap<String, BTreeSet<String>>,
+    /// The union of the fresh members' closures, first-seen order (PROF-18).
+    pub(super) pending: Vec<String>,
+    /// Dependency trees of the fresh members that add dependencies (DEP-31).
+    pub(super) trees: Vec<String>,
+    /// The enabled set's whole expansion, snapshotted members included.
+    pub(super) expansion: crate::profile::Expansion,
+    /// [`ProfileInstall::replace`].
+    pub(super) replace: bool,
+}
+
+impl ProfilePlan {
+    pub(super) fn fresh(&self) -> impl Iterator<Item = &ProfileMember> {
+        self.members.iter().filter(|m| !m.installed)
+    }
+}
+
+/// The `[profiles]` table of a registered source's root `mind.toml` (PROF-1),
+/// or `None` when it declares none. An item-link instance has none (PROF-8).
+pub(crate) fn source_profile_table(
+    paths: &Paths,
+    source: &crate::source::Source,
+) -> Result<Option<crate::profile::ProfileTable>> {
+    if source.item_path.is_some() {
+        return Ok(None);
+    }
+    Ok(MindToml::load(&source.clone_dir(paths))?.and_then(|m| m.profiles))
+}
+
+/// Whether a meld of `source_name` routes through the profile install
+/// (PROF-9, PROF-12) rather than the CLI-23 install-all offer: a profile flag
+/// was given, or the source declares a `default` profile. A source with no
+/// `[profiles]`, or one whose table has no `default`, keeps install-all when
+/// no flag is given (PROF-7).
+pub(crate) fn meld_uses_profiles(
+    paths: &Paths,
+    source_name: &str,
+    flags_given: bool,
+) -> Result<bool> {
+    if flags_given {
+        return Ok(true);
+    }
+    let registry = Registry::load(paths)?;
+    let Some(source) = registry.find(source_name) else {
+        return Ok(false);
+    };
+    Ok(source_profile_table(paths, source)?
+        .is_some_and(|t| t.contains_key(crate::profile::DEFAULT)))
+}
+
+/// The PROF-13 profile picker: on an interactive meld with no profile flag,
+/// no `--learn`, and no `--yes`, of a source declaring profiles but no
+/// `default`, ask which profiles to enable. The answer is the enabled set,
+/// exactly as `--profile <answer>` would give it; an empty answer returns
+/// `None`, keeping the CLI-23 install-all offer. A source that declares
+/// `default` is never asked (PROF-12).
+///
+/// `table` is the source's `[profiles]`, read from the fresh clone: `meld`
+/// asks before the source's install hooks run, so they see the answer
+/// (HOOK-142).
+fn pick_profiles_from(
+    source_name: &str,
+    table: Option<&crate::profile::ProfileTable>,
+    skip: bool,
+) -> Result<Option<crate::profile::Selection>> {
+    // spec: PROF-13
+    if skip || json_mode() || !crate::hook::is_tty() {
+        return Ok(None);
+    }
+    let Some(table) = table.filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if table.contains_key(crate::profile::DEFAULT) {
+        return Ok(None);
+    }
+    let declared: Vec<&str> = table.keys().map(String::as_str).collect();
+    println!(
+        "{} declares profiles: {}",
+        strip_ansi(source_name),
+        declared.join(", ")
+    );
+    let answer =
+        prompt_line("enable which profiles? (comma-separated; Enter offers every item): ")?;
+    let answer = answer.trim();
+    if answer.is_empty() {
+        return Ok(None);
+    }
+    let named = crate::profile::parse_cli_names(&[answer.to_string()])?;
+    Ok(Some(crate::profile::Selection {
+        include_default: false,
+        named,
+        all: false,
+    }))
+}
