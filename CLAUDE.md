@@ -84,7 +84,8 @@ Grouped by concern. Each verb starts in `src/commands/` and fans out to the modu
 CLI surface and output:
 - `src/cli.rs` - clap command/flag definitions (the `Command` enum). Doc comments here are the `--help` text.
 - `src/commands/` - the per-verb implementations, one submodule per verb (`meld.rs`, `learn.rs`,
-  `upgrade.rs`, ...) plus shared helpers (`pin.rs`, `homes.rs`, `hooks.rs`, `link.rs`,
+  `upgrade.rs`, ...; the larger ones are directories: `meld/`, `learn/`, `upgrade/`,
+  `profiles/`) plus shared helpers (`pin.rs`, `homes.rs`, `hooks.rs`, `link.rs`,
   `tracking.rs`, `warnings.rs`, `shared.rs`). `mod.rs` re-exports the submodules for `main` and
   the TUI; inside `commands`, a submodule imports each helper from the sibling that defines it
   (`use super::pin::PinRequest`). Unit tests
@@ -287,7 +288,9 @@ automation, say so explicitly and explain why.
   dir. No network. `tests/cli/` is one test crate: `main.rs` holds the shared
   `Sandbox` fixture and each sibling module covers one spec topic (`meld.rs`,
   `upgrade.rs`, `lobes.rs`, `dump_suite.rs`, `review_hooks.rs`, `output.rs`,
-  ...); some modules carry a fixture of their own. Add a new assertion to the
+  ...); some modules carry a fixture of their own, and the large suites are
+  directories (`hooks_run/`, `discovery/`, `lobes/`, `curate_suite/`, ...) with one
+  file per topic and shared helpers in `mod.rs`. Add a new assertion to the
   matching topical module, or to `tests/cli/output.rs` if none fits. Name temp
   dirs from the crate-wide `COUNTER` so two modules' fixtures never collide.
   The only other test crates are the repo-level checks (`spec_coverage.rs`,
