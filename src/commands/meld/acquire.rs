@@ -1,0 +1,597 @@
+//! Phase one of a direct meld: parse the spec, settle its home and pin, and
+//! put the source's tree on disk.
+
+use super::*;
+
+/// The caller-supplied inputs of [`acquire`], taken from a [`MeldRequest`].
+pub(super) struct Acquire<'a> {
+    pub(super) repo: &'a str,
+    pub(super) alias: Option<String>,
+    pub(super) item_kind: Option<ItemKind>,
+    pub(super) curated_by: Option<String>,
+    pub(super) full_history: bool,
+    pub(super) top_level: bool,
+    pub(super) curated: Option<CuratedConfig>,
+    pub(super) consumer_pin: PinRequest,
+}
+
+/// A source whose tree is on disk at its resolved pin, ready to be scanned.
+pub(super) struct Acquired {
+    pub(super) source: crate::source::Source,
+    pub(super) dir: std::path::PathBuf,
+    pub(super) mindfile: Option<MindToml>,
+    pub(super) toml_path: std::path::PathBuf,
+    pub(super) curated: CuratedConfig,
+    pub(super) apply_curated: bool,
+    pub(super) curated_hooks: Vec<crate::discovery::mindfile::ResolvedHook>,
+    /// Keeps the source's home the default for the sources it curates (HOME-6)
+    /// until the whole meld of this source is done.
+    pub(super) home_scope: crate::paths::MeldHomeScope,
+}
+
+/// Parse, check, clone, and pin one source. `Ok(None)` means there is nothing
+/// to do: the source was already visited in this walk or is already melded.
+pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Option<Acquired>> {
+    let paths = st.paths;
+    let policy = st.policy;
+    let prefer_ssh = st.prefer_ssh;
+    let Acquire {
+        repo,
+        alias,
+        item_kind,
+        curated_by,
+        full_history,
+        top_level,
+        curated,
+        consumer_pin,
+    } = args;
+    let out = crate::render::ctx();
+    let mut source = parse_spec(repo)?;
+    // spec: DSC-121 -- the consumer's `--full-history`, honored at the clone
+    // below and by every later sync.
+    source.full_history = full_history;
+    // spec: DSC-100 -- a `kind` on an entry whose `source` is not an item link
+    // is a mismatch, caught before any clone: `kind` only ever describes a
+    // file link's item. The CLI's own `--kind` cannot reach here with a
+    // non-link spec (`parse_link_kind` already refused it as `BadKindFlag`);
+    // this is what closes the same gap for a curator's `kind =`, which has no
+    // such upfront check of its own.
+    if let Some(kind) = item_kind
+        && source.item_path.is_none()
+    {
+        return Err(MindError::LinkKindMismatch {
+            source_name: source.name.clone(),
+            path: repo.to_string(),
+            kind: kind.as_str().to_string(),
+            reason: "the source is not an item link; `kind` only applies to a deep \
+                     tree/blob URL entry"
+                .to_string(),
+        });
+    }
+    // spec: LNK-22 CLI-239 DSC-100 -- the consumer's (or curator's) explicit
+    // kind for a file link, recorded on the instance and read by every later
+    // scan. Applied before the catalog scan below, which resolves the kind.
+    source.item_kind = item_kind;
+    // spec: STO-82 -- provenance: which curator's list this registration came
+    // from. Recorded unconditionally (it is not curator CONFIGURATION, so the
+    // DSC-60 gate that gags roots/hooks/flat-skills does not apply to it), and
+    // read back by `curate` to tell an unlisted source from a directly melded
+    // one (curate.md CUR-7).
+    source.curated_by = curated_by;
+    // NS-25: reject a reserved-kind-word prefix at the chokepoint where any alias
+    // (top-level `--as`, or a nested source's `as =`) is applied. An empty alias
+    // ("no prefix") is accepted by validate_prefix.
+    if let Some(a) = &alias {
+        crate::namespace::validate_prefix(a)?;
+    }
+    // spec: STO-58 -- the alias is part of the source identity, so applying it
+    // folds `@<alias>` into `name` (composing with an item-link `#<path>`). This
+    // is what makes `meld <repo> --as <prefix>` a distinct instance that coexists
+    // with the bare repo and with other aliases.
+    source.apply_alias(alias);
+    // CLI-19: rewrite an https remote to its SSH form when SSH is preferred, so
+    // the clone uses the user's key (no https username/password prompt). Done
+    // before the cycle guard so the recorded URL is the one we actually clone.
+    source.prefer_ssh(prefer_ssh);
+
+    // spec: LNK-3 -- an item link carries its pin in the URL ref; lift it so
+    // the standard pin resolution below can layer a consumer flag over it and
+    // the pre-pin code sees the default (a link is never a linked local tree).
+    let url_pin = if source.item_path.is_some() && source.pin != Pin::DefaultBranch {
+        Some(std::mem::replace(&mut source.pin, Pin::DefaultBranch))
+    } else {
+        None
+    };
+
+    // Cycle guard: don't process the same source twice in one meld run. Keyed
+    // on identity + URL: item-link instances share their repo's URL but are
+    // distinct sources (LNK-4), while a same-name re-spec still reaches the
+    // registry check below for its "already melded" warning.
+    if !st.visited.insert(format!("{}|{}", source.name, source.url)) {
+        return Ok(None);
+    }
+
+    if let Some(existing) = st.registry.find(&source.name) {
+        if top_level {
+            return Err(MindError::SourceExists {
+                name: source.name.clone(),
+                url: existing.url.clone(),
+            });
+        }
+        if existing.url != source.url {
+            eprintln!(
+                "warning: source name '{}' already melded from {}; skipping {}",
+                source.name, existing.url, source.url
+            );
+        }
+        return Ok(None);
+    }
+
+    // spec: HOME-4 HOME-6 -- a new source goes into the home `meld --home`
+    // named, or its curator's home; its own `[source] mind-home` may move it
+    // once the clone is read (below). A curated source follows its curator's
+    // home on every path that registers it: the first meld, `sync`'s DSC-57
+    // re-walk, and `curate`.
+    // spec: HOME-10 -- a curator entry's `mind-home` picks the home the way
+    // `meld --home` does: checked before the clone, outranking the source's
+    // own `[source] mind-home`.
+    let entry_home = curated.as_ref().and_then(|c| c.mind_home.as_deref());
+    let meld_home = match (entry_home, source.curated_by.as_deref()) {
+        (Some(h), curator) => {
+            let origin = format!(
+                "the `mind-home` of the entry for {} in {}'s mind.toml",
+                strip_ansi(&source.name),
+                strip_ansi(curator.unwrap_or("its curator"))
+            );
+            crate::paths::MeldHome {
+                home: paths.allowed_home(h, &origin)?,
+                explicit: true,
+            }
+        }
+        (None, Some(curator)) => crate::paths::MeldHome {
+            home: paths.source_home(curator),
+            explicit: false,
+        },
+        (None, None) => crate::paths::meld_home(),
+    };
+    paths.set_source_home(&source.name, meld_home.home.as_deref());
+    // spec: HOME-15 -- a home the consumer chose is kept on `upgrade`.
+    source.chosen_home = meld_home.explicit;
+
+    // `source.pin` is still the default here, so `clone_dir` resolves a local
+    // source to its working tree. A consumer/directive pin (resolved below) can
+    // still switch a local source to a cloned snapshot.
+    let mut dir = clone_dir_checked(paths, &source)?;
+    let is_local = source.is_local();
+
+    if !out.json {
+        println!(
+            "{} melding {} from {}",
+            out.bullet(),
+            source.name,
+            out.dim(&source.url)
+        );
+    }
+
+    // spec: POL-36 -- the allow/lock check requires only the parsed source
+    // identity (available now, before any clone). Hoisting it here ensures no
+    // git network call or directory creation occurs for a refused source (E14).
+    // The pinned check (POL-20) stays post-clone because it needs the effective
+    // pin, which may come from the source's mind.toml (read after the clone).
+    if let Some(policy) = policy {
+        // spec: LNK-11 -- allowlist matching uses the base repo identity, so a
+        // policy that allows the repo allows links into it.
+        let identity = source.base_identity();
+
+        // spec: POL-56 -- when allow-local is false under a lock, local-path
+        // and file:// melds are refused regardless of allow patterns. This check
+        // precedes the allow-pattern check so the error message names the
+        // allow-local reason rather than a pattern miss.
+        if policy.lock() && !policy.allow_local() && is_local {
+            if let Some(path) = paths.settings().policy_path() {
+                // spec: POL-37 (same hint pattern as SourceNotAllowed)
+                eprintln!("hint: managed policy at {}", path.display());
+            }
+            return Err(MindError::LocalMeldForbidden { identity });
+        }
+
+        // spec: POL-70 -- a cleartext transport is refused before any clone,
+        // with or without `lock`.
+        if !policy.allow_insecure_transport()
+            && let Some(scheme) = source.insecure_scheme()
+        {
+            if let Some(path) = paths.settings().policy_path() {
+                // spec: POL-37
+                eprintln!("hint: managed policy at {}", path.display());
+            }
+            return Err(MindError::InsecureTransportForbidden {
+                identity,
+                scheme: scheme.to_string(),
+            });
+        }
+
+        let allowed = policy.allow_matches(&identity);
+        if policy.lock() && !allowed {
+            // spec: POL-11, POL-36 -- refused before any clone or dir creation.
+            // Print the policy file path so the developer knows where to look.
+            if let Some(path) = paths.settings().policy_path() {
+                // spec: POL-37
+                eprintln!("hint: managed policy at {}", path.display());
+            }
+            return Err(MindError::SourceNotAllowed { identity });
+        }
+        if !policy.lock() && !allowed {
+            // POL-13: with lock off, allow is advisory; warn but proceed.
+            eprintln!(
+                "warning: source '{identity}' is not in the managed policy's allowlist (advisory; not enforced because [sources].lock is false)"
+            );
+        }
+    }
+
+    // A local source with no pin is read straight from its working tree (CLI-27):
+    // no clone, and `mind` never touches the directory. Any other source is cloned
+    // into the sources tree (default branch first so we can read mind.toml, then
+    // re-cloned at the resolved pin if needed).
+    if is_local {
+        if !dir.is_dir() {
+            return Err(MindError::NotADirectory {
+                path: dir.display().to_string(),
+            });
+        }
+    } else {
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).map_err(|e| MindError::io(&dir, e))?;
+        }
+        if let Some(parent) = dir.parent() {
+            crate::paths::mkdir_p(parent)?;
+        }
+        // spec: CLI-177, CLI-178, CLI-180 -- for a top-level meld, intercept
+        // clone failures to lead with git's stderr and emit auth/proxy hints.
+        git::clone(&source.url, &dir).map_err(|e| {
+            if top_level {
+                let ssh = (!source.is_local()).then(|| source.ssh_url());
+                handle_top_level_clone_err(e, ssh, &dir, out)
+            } else {
+                e
+            }
+        })?;
+    }
+    let mut mindfile = MindToml::load(&dir)?;
+    // spec: HOME-5 -- the source's own `[source] mind-home`, unless `meld
+    // --home` named one. It must be an allowed home; otherwise the meld is
+    // refused and the clone removed.
+    let declared_home = mindfile.as_ref().and_then(|m| m.source.mind_home.clone());
+    if let Some(declared) = declared_home.filter(|_| !meld_home.explicit) {
+        let origin = format!(
+            "the `mind-home` in {}'s mind.toml",
+            strip_ansi(&source.name)
+        );
+        let target = match paths.allowed_home(&declared, &origin) {
+            Ok(t) => t,
+            Err(e) => {
+                if !is_local {
+                    let _ = std::fs::remove_dir_all(&dir);
+                }
+                return Err(e);
+            }
+        };
+        if target != meld_home.home {
+            paths.set_source_home(&source.name, target.as_deref());
+            if !is_local {
+                dir = relocate_clone(paths, &source, &dir)?;
+            }
+        }
+    }
+    // spec: LOBE-2 -- a lobe that is not allowed refuses the meld before
+    // anything is registered or installed, and the clone is removed. It is
+    // checked against the home just settled: the consumer's `--lobe`, which
+    // outranks the source's own (LOBE-7), else the source's `lobe`.
+    let consumer_lobe = paths.consumer_lobe_decl(&source.name);
+    let in_effect = match consumer_lobe.as_deref() {
+        Some(l) => Some((l, true)),
+        None => mindfile
+            .as_ref()
+            .and_then(|m| m.source.lobe.as_deref())
+            // An empty `lobe` declares none, as everywhere else (LOBE-1).
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| (l, false)),
+    };
+    if let Some((declared, consumer)) = in_effect
+        && let Err(e) = paths.resolve_lobe(
+            &source.name,
+            declared,
+            &crate::paths::lobe_origin(&source.name, consumer),
+        )
+    {
+        if !is_local {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        return Err(e);
+    }
+    // spec: HOME-6 -- the sources this one curates default to its home.
+    let _home_scope = crate::paths::MeldHomeScope::set(crate::paths::MeldHome {
+        home: paths.source_home(&source.name),
+        explicit: false,
+    });
+    // spec: DSC-94 -- B4: a `mind.toml [source].description` is source-
+    // controlled text, sanitized here at the store point exactly like the
+    // plugin-manifest path above (line ~1181), closing the frontmatter-path
+    // gap for the biggest funnel of raw-ANSI/bidi-override source text.
+    source.description = mindfile
+        .as_ref()
+        .and_then(|m| m.source.description.clone())
+        .map(|d| strip_ansi(&d));
+
+    // DSC-60: the curator-supplied roots, add-roots, flat-skills, and hooks
+    // apply only while the nested source's own mind.toml (if any) declares
+    // none of its own discovery or hooks. A mind.toml that does suppresses all
+    // four. `as` (DSC-39) and `install` (DSC-58) are not gated. DSC-65: the
+    // curator's pin directive is NOT gated -- it is authoritative regardless
+    // of the nested mind.toml.
+    let curated = curated.unwrap_or_default();
+    let apply_curated = !mindfile.as_ref().is_some_and(|m| m.gates_curated_config());
+    // The curator pin is always extracted (DSC-65: authoritative, not gated).
+    let curated_pin = curated.pin.clone();
+    if !apply_curated && curated.has_gated_values() {
+        // spec: DSC-60/DSC-88 — warn only when gated fields (roots/
+        // add-roots/flat-skills/hooks) are present and suppressed. A pin-only
+        // entry must NOT trigger this warning. `add-roots` specifically has a
+        // consumer-side escape (`meld --add-root`, DSC-84) that is NOT gated,
+        // so a curator's suppressed `add-roots` need not silently install
+        // fewer items than before: point the consumer at applying it
+        // themselves.
+        let add_root_hint = if curated.add_roots.is_some() {
+            // spec: CLI-225 -- `source.name` is source-influenced (derived
+            // from the repo spec / `--as` alias) and lands in a pasteable
+            // `mind meld <name> --add-root <dir>` remedy, so it is
+            // shell-quoted before printing.
+            format!(
+                "; to apply add-roots yourself, run `mind meld {} --add-root <dir>` \
+                 (that flag is not gated by a nested mind.toml)",
+                crate::sanitize::shell_quote(&source.name)
+            )
+        } else {
+            String::new()
+        };
+        eprintln!(
+            "warning: {} declares its own discovery or hooks in its mind.toml; curator-supplied roots/add-roots/flat-skills/hooks are ignored{add_root_hint}",
+            source.name
+        );
+    }
+    let curated_hooks = if apply_curated {
+        curated.hooks.clone()
+    } else {
+        Vec::new()
+    };
+
+    // Step 2: resolve the pin (CLI-17, DSC-41, DSC-65, CLI-200..202).
+    // Lower-precedence layers select a floating base point:
+    //   curator pin (DSC-65, authoritative) > item-link URL ref (LNK-3) >
+    //   [source] directive (DSC-41) > DefaultBranch.
+    let toml_path = dir.join("mind.toml");
+    let directive_pin = mindfile
+        .as_ref()
+        .map(|m| m.source.pin_directive(&toml_path))
+        .transpose()?
+        .flatten();
+    let base_pin = curated_pin.or(url_pin).or(directive_pin);
+
+    // spec: VER-50 -- with no pin from any layer, a remote source whose
+    // default-branch mind.toml declares release-tags pins the caret of its
+    // highest stable release. A local path stays linked to its working tree.
+    let mut default_release = false;
+    let base_pin = match base_pin {
+        Some(p) => p,
+        None if consumer_pin == PinRequest::None && !is_local => {
+            match default_version_pin(&source, mindfile.as_ref(), &toml_path, &dir) {
+                Ok(Some(p)) => {
+                    default_release = true;
+                    p
+                }
+                Ok(None) => Pin::DefaultBranch,
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    return Err(e);
+                }
+            }
+        }
+        None => Pin::DefaultBranch,
+    };
+
+    // The consumer flag layers over the base: `--pin branch=`/`tag=` overrides the
+    // point (follow), a `--pin` freeze value fixes a point to its current commit
+    // (CLI-200/201). `checkout_pin` is what we actually check out; `freeze` records
+    // whether the resolved commit is then persisted as an immutable ref.
+    //   - `--pin HEAD` freezes the base the lower layers chose;
+    //   - `--pin <ref>` names its own point (branch, tag, or sha), checked out via
+    //     the ref path (`git checkout <ref>` accepts all three) and frozen.
+    let (checkout_pin, freeze) = resolve_checkout_pin(consumer_pin, base_pin);
+
+    // spec: VER-42 -- a version pin resolves now, against the default branch's
+    // release-tags (VER-3, VER-4), and fails the meld when nothing is in range.
+    // The VER-50 default arrives already resolved.
+    let checkout_pin = match checkout_pin {
+        Pin::Version(vp) if vp.resolved.is_none() => {
+            let cleanup = |dir: &std::path::Path| {
+                if !is_local {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+            };
+            let meta = mindfile.as_ref().map(|m| {
+                crate::discovery::mindfile::ReleaseMeta::from_source(&m.source, &toml_path)
+            });
+            let meta = match meta.transpose() {
+                Ok(m) => m.unwrap_or_default(),
+                Err(e) => {
+                    cleanup(&dir);
+                    return Err(e);
+                }
+            };
+            let template = meta.template.unwrap_or(crate::version::Template::Default);
+            let yanked = meta.yanked;
+            let vp = crate::source::VersionPin {
+                recommended: meta.recommended,
+                auto_update: meta.auto_update,
+                ..vp
+            };
+            let res = resolve_version(&source.name, &source.url, &vp, &template, &yanked).and_then(
+                |mut res| {
+                    fit_min_mind_version(&source.name, &source.url, &dir, !is_local, &mut res)?;
+                    Ok(res)
+                },
+            );
+            let res = match res {
+                Ok(r) => r,
+                Err(e) => {
+                    cleanup(&dir);
+                    return Err(e);
+                }
+            };
+            match &res.selected {
+                Some(rel) => Pin::Version(filled_version_pin(&vp, rel, &res)),
+                None => {
+                    cleanup(&dir);
+                    return Err(no_matching_release(&source.name, &vp, &res));
+                }
+            }
+        }
+        other => other,
+    };
+
+    // spec: POL-20 -- pinned check stays post-clone because it needs the effective
+    // pin, which may come from the source's mind.toml. Evaluated on the FINAL
+    // persisted kind: a `--pin` freeze persists a ref, so it satisfies
+    // require-pinned even when the point it freezes is an otherwise-floating branch.
+    // spec: VER-100 -- an exact version is pinned; a range only under
+    // `allow-version-ranges`.
+    if let Some(policy) = policy {
+        let identity = source.name.clone();
+        if !freeze && policy.forbids_unpinned(&checkout_pin) {
+            // POL-20: pinned policy forbids a floating branch (default branch or
+            // follow-branch); only a tag / ref / frozen pin is permitted.
+            if !is_local {
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+            return Err(MindError::UnpinnedSourceForbidden { identity });
+        }
+    }
+
+    // spec: VER-52 -- once the policy admits it, say that the meld follows
+    // releases rather than the default branch, and how later releases arrive.
+    if default_release && let Pin::Version(vp) = &checkout_pin {
+        eprintln!(
+            "note: {} follows releases {} (now {}); `mind upgrade` takes compatible releases and asks before a new major",
+            strip_ansi(&source.name),
+            vp.range,
+            vp.resolved.as_deref().unwrap_or("?")
+        );
+    }
+
+    // Step 3: if the checkout point is not DefaultBranch, the source is a clone at
+    // that point -- including a *pinned local* source, which is snapshotted into
+    // the sources tree (so pinning still works) WITHOUT touching the working tree.
+    // A pin that does not resolve is a `Git` error that must leave nothing behind
+    // (CLI-18); the clone target is always under the sources tree, never the user's
+    // working tree.
+    if checkout_pin != Pin::DefaultBranch {
+        // Setting the pin makes `clone_dir` resolve to the sources-tree path even
+        // for a local source.
+        source.pin = checkout_pin.clone();
+        let target = clone_dir_checked(paths, &source)?;
+        if target.exists() {
+            std::fs::remove_dir_all(&target).map_err(|e| MindError::io(&target, e))?;
+        }
+        if let Some(parent) = target.parent() {
+            crate::paths::mkdir_p(parent)?;
+        }
+        if let Err(e) = git::clone_at(&source.url, &target, &checkout_pin) {
+            let _ = std::fs::remove_dir_all(&target);
+            // spec: CLI-177, CLI-178, CLI-180 -- apply the same top-level clone
+            // error handling (lead with stderr, auth/proxy hints, strip store path)
+            // for the re-clone-at-pin step.
+            let e = if top_level {
+                let ssh = (!source.is_local()).then(|| source.ssh_url());
+                handle_top_level_clone_err(e, ssh, &target, out)
+            } else {
+                e
+            };
+            return Err(e);
+        }
+        dir = target;
+        // The pin may land on a different mind.toml than the working tree / default
+        // branch. Reload it so downstream in-memory reads see the pinned content.
+        mindfile = MindToml::load(&dir)?;
+        // spec: DSC-94 -- B4: sanitize at every re-read of the pinned mind.toml too.
+        source.description = mindfile
+            .as_ref()
+            .and_then(|m| m.source.description.clone())
+            .map(|d| strip_ansi(&d));
+    }
+
+    // Resolve the recorded commit at the checkout point. A linked (no-pin) local
+    // source records its working-tree HEAD (best-effort; a non-git local dir
+    // simply records no commit). Everything else records the cloned commit. A
+    // freeze always needs a concrete commit, so it never takes the best-effort path.
+    let linked_default = is_local && checkout_pin == Pin::DefaultBranch && !freeze;
+    let commit = if linked_default {
+        git::head_commit(&source.url, &dir).ok()
+    } else {
+        Some(git::head_commit(&source.url, &dir)?)
+    };
+
+    // Step 4: a freeze persists the resolved commit as an immutable ref (CLI-200).
+    // When the frozen point is a *local* source's default branch, Step 3 did not
+    // clone (the working tree was read live), so snapshot it into the sources tree
+    // now -- a ref-pinned local source is a clone, never a live working tree (CLI-27).
+    let final_pin = if freeze {
+        let sha = commit.clone().expect("a freeze reads a concrete commit");
+        let ref_pin = Pin::Ref(sha);
+        if is_local && checkout_pin == Pin::DefaultBranch {
+            source.pin = ref_pin.clone();
+            let target = clone_dir_checked(paths, &source)?;
+            if target.exists() {
+                std::fs::remove_dir_all(&target).map_err(|e| MindError::io(&target, e))?;
+            }
+            if let Some(parent) = target.parent() {
+                crate::paths::mkdir_p(parent)?;
+            }
+            // spec: CLI-18 -- a failed snapshot must leave nothing behind, same as
+            // the Step-3 clone. The source (local) is not a network remote, so the
+            // top-level stderr/auth handling does not apply here.
+            if let Err(e) = git::clone_at(&source.url, &target, &ref_pin) {
+                let _ = std::fs::remove_dir_all(&target);
+                return Err(e);
+            }
+            dir = target;
+            mindfile = MindToml::load(&dir)?;
+            // spec: DSC-94 -- B4: sanitize at the freeze-snapshot re-read too.
+            source.description = mindfile
+                .as_ref()
+                .and_then(|m| m.source.description.clone())
+                .map(|d| strip_ansi(&d));
+        }
+        ref_pin
+    } else {
+        checkout_pin
+    };
+
+    source.pin = final_pin;
+    source.commit = commit;
+    // spec: DSC-121 -- deepen before anything (a hook, DSC-121's motivating
+    // case) runs against the clone. A linked local source is the user's own
+    // working tree: say so rather than silently doing nothing.
+    if source.full_history && source.is_linked() {
+        eprintln!("{}", full_history_linked_note(&source.name));
+    }
+    honor_full_history(&source, &dir)?;
+    Ok(Some(Acquired {
+        source,
+        dir,
+        mindfile,
+        toml_path,
+        curated,
+        apply_curated,
+        curated_hooks,
+        home_scope: _home_scope,
+    }))
+}
