@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// A `[discover].sources` entry and the curator that lists it.
+#[derive(Clone, Copy)]
+pub(crate) struct CuratedEntry<'a> {
+    /// The curator source's identity (STO-82).
+    pub(crate) curator: &'a str,
+    /// The curator's `mind.toml`, for the entry's DSC-59 directives.
+    pub(crate) toml_path: &'a std::path::Path,
+    pub(crate) entry: &'a crate::discovery::mindfile::NestedSource,
+}
+
 /// Register one `[discover].sources` entry of `curator`, exactly as the meld
 /// nested loop and the DSC-57 re-walk do (curate.md CUR-3).
 ///
@@ -9,18 +19,20 @@ use super::*;
 /// install pass (CUR-4), so this is the registration half alone. Returns how
 /// many sources it added (0 when the entry was already registered, or was
 /// skipped).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn meld_curated_entry(
     paths: &Paths,
     registry: &mut Registry,
-    curator: &str,
-    toml_path: &std::path::Path,
-    entry: &crate::discovery::mindfile::NestedSource,
+    target: CuratedEntry<'_>,
     policy: Option<&Policy>,
     prefer_ssh: bool,
     accept: crate::hook::Accept,
     skipped: &mut Vec<SkippedEntry>,
 ) -> Result<usize> {
+    let CuratedEntry {
+        curator,
+        toml_path,
+        entry,
+    } = target;
     entry.validate(toml_path)?; // spec: DSC-64
     let curated = curated_config_for(entry, toml_path)?;
     let item_kind = entry.item_kind(toml_path)?; // spec: DSC-100
@@ -226,15 +238,17 @@ pub fn meld_verb(paths: &Paths, args: crate::cli::MeldArgs, yes: bool, json: boo
         remeld(
             paths,
             &repo,
-            alias,
-            register_only,
             flow,
-            recursive,
-            &ignored_flags,
-            pin,
-            &learn_patterns,
-            // spec: PROF-16
-            (!profile_flags.is_empty()).then_some(&profile_selection),
+            RemeldOpts {
+                alias,
+                link_only: register_only,
+                recursive,
+                ignored_flags: &ignored_flags,
+                pin,
+                learn_patterns: &learn_patterns,
+                // spec: PROF-16
+                profile_flags: (!profile_flags.is_empty()).then_some(&profile_selection),
+            },
         )?;
     } else {
         // spec: HOOK-142 -- the source's install hooks see the selection.
@@ -252,14 +266,16 @@ pub fn meld_verb(paths: &Paths, args: crate::cli::MeldArgs, yes: bool, json: boo
         let meld_sum = meld_with_profiles(
             paths,
             &repo,
-            alias,
-            roots,
-            add_roots,
-            flat_skills,
-            pin,
-            install_hook,
-            accept,
-            item_kind,
+            MeldOptions {
+                alias,
+                roots,
+                add_roots,
+                flat_skills,
+                pin,
+                install_hook,
+                accept,
+                item_kind,
+            },
             &mut meld_profiles,
             yes, // spec: DSC-116
             full_history,

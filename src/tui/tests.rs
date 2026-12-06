@@ -379,14 +379,9 @@ fn run_learn_preview_lands_tree_in_pending_action() {
     crate::commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        crate::commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
 
@@ -493,14 +488,9 @@ fn run_learn_preview_keeps_ansi_out_of_the_dep_tree() {
     crate::commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        crate::commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
 
@@ -593,14 +583,9 @@ fn run_learn_preview_no_deps_leaves_tree_none() {
     crate::commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        crate::commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
 
@@ -759,14 +744,9 @@ fn meld_plain_source(paths: &Paths, base: &std::path::Path) -> String {
     crate::commands::meld(
         paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        crate::commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     crate::source::Registry::load(paths).unwrap().sources[0]

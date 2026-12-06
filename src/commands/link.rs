@@ -429,21 +429,33 @@ pub(super) fn require_link_platform(paths: &Paths) -> Result<()> {
     ))
 }
 
+/// The flags of `learn <url>` that shape the link instance it registers.
+pub struct LinkOpts<'a> {
+    /// `--pin`: freeze the link's ref while registering (CLI-200).
+    pub pin: bool,
+    /// `--kind` for a file link (CLI-239).
+    pub item_kind: Option<ItemKind>,
+    pub home: Option<&'a str>,
+    pub lobe: Option<&'a str>,
+}
+
 /// `mind learn <url>` (LNK-6): the one-shot form for an item link. Registers
 /// the link instance when it is not yet melded, exactly as `meld <url>` would
 /// (clone, hook consent, prompts), then installs its skill through the
 /// standard learn path (the source-qualified `<instance>#*` selector).
-#[allow(clippy::too_many_arguments)]
 pub fn learn_link(
     paths: &Paths,
     url: &str,
-    pin: bool,
-    item_kind: Option<ItemKind>,
-    home: Option<&str>,
-    lobe: Option<&str>,
+    opts: LinkOpts<'_>,
     dry_run: bool,
     flow: InstallFlow,
 ) -> Result<()> {
+    let LinkOpts {
+        pin,
+        item_kind,
+        home,
+        lobe,
+    } = opts;
     let spec = parse_spec(url)?;
     if spec.item_path.is_none() {
         // A plain repo URL names a source, not an item.
@@ -501,14 +513,12 @@ pub fn learn_link(
         meld(
             paths,
             url,
-            None,
-            vec![],
-            vec![],
-            false,
-            pin_req,
-            None,
-            flow.accept,
-            item_kind, // spec: CLI-239
+            crate::commands::MeldOptions {
+                pin: pin_req,
+                accept: flow.accept,
+                item_kind, // spec: CLI-239
+                ..Default::default()
+            },
         )?;
     } else {
         // spec: CLI-203 CLI-239 -- the link instance is already melded, so

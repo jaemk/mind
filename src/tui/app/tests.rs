@@ -1532,14 +1532,9 @@ fn initiate_upgrade_recomputes_authoritatively_bypassing_a_poisoned_memo() {
     crate::commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        crate::commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     crate::commands::learn(
@@ -1658,14 +1653,9 @@ fn is_actually_stale_does_not_report_permanent_drift_for_a_root_path_item() {
     crate::commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        crate::commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     crate::commands::learn(

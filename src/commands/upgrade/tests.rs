@@ -3,7 +3,6 @@
 use super::*;
 use crate::commands::learn::{Clobber, InstallFlow, learn};
 use crate::commands::meld::meld;
-use crate::commands::pin::PinRequest;
 use crate::commands::test_support::*;
 use crate::discovery::mindfile::HookEvent;
 use crate::paths::Paths;
@@ -299,14 +298,9 @@ fn a_key_scoped_upgrade_skips_inapplicable_confirmed_keys_without_aborting() {
     meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     for item_key in ["skill:applies", "skill:resolved"] {

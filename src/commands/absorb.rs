@@ -13,7 +13,6 @@ use crate::source::{Registry, parse_spec};
 
 use super::learn::{Clobber, InstallFlow, learn, learn_collecting};
 use super::meld::{is_melded, meld};
-use super::pin::PinRequest;
 use super::shared::{
     MutationResult, confirm, expand_tilde, json_confirmation_action, out_ctx, print_json,
 };
@@ -338,18 +337,8 @@ pub fn absorb(
     let dest_spec = dest_path.to_string_lossy().into_owned();
     let freshly_melded = !is_melded(paths, &dest_spec, None)?;
     if freshly_melded {
-        let meld_err = meld(
-            paths,
-            &dest_spec,
-            None,
-            vec![],
-            vec![],
-            false,
-            PinRequest::None,
-            None,
-            crate::hook::Accept::default(),
-            None, // absorb melds a directory, never an item link
-        );
+        // absorb melds a directory, never an item link.
+        let meld_err = meld(paths, &dest_spec, crate::commands::MeldOptions::default());
         if let Err(e) = meld_err {
             // Restore: source lobe still intact; clean up dest copy.
             let _ = crate::install::remove_path(&dest_item_path);

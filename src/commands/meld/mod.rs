@@ -73,22 +73,39 @@ pub use verb::*;
 /// Returns a `MeldSummary` with the data needed for the caller to emit a combined
 /// JSON object (CLI-156): the dispatcher folds the post-meld install outcome into
 /// ONE JSON result rather than letting each step emit separately.
-#[allow(clippy::too_many_arguments)]
-pub fn meld(
+pub fn meld(paths: &Paths, repo: &str, opts: MeldOptions) -> Result<MeldSummary> {
+    meld_with_profiles(paths, repo, opts, &mut MeldProfiles::None, false, false)
+}
+
+/// The consumer's choices for one `meld`; the default is a plain meld with no
+/// overrides.
+#[derive(Default)]
+pub struct MeldOptions {
+    pub alias: Option<String>,
+    /// The consumer `--root` override (empty => no override).
+    pub roots: Vec<String>,
+    pub add_roots: Vec<String>,
+    pub flat_skills: bool,
+    pub pin: PinRequest,
+    pub install_hook: Option<String>,
+    pub accept: crate::hook::Accept,
+    /// The consumer's `--kind` for a file link (CLI-239).
+    pub item_kind: Option<ItemKind>,
+}
+
+/// [`meld`] followed by a consumer profile install (HOOK-142): `profiles`
+/// resolves the selection before the source's install hooks run.
+/// `accept_newer_mind` is `meld --yes`: meld a source whose
+/// `min-mind-version` this binary does not meet without asking (DSC-116).
+pub(crate) fn meld_with_profiles(
     paths: &Paths,
     repo: &str,
-    alias: Option<String>,
-    roots: Vec<String>,
-    add_roots: Vec<String>,
-    flat_skills: bool,
-    pin: PinRequest,
-    install_hook: Option<String>,
-    accept: crate::hook::Accept,
-    item_kind: Option<ItemKind>,
+    opts: MeldOptions,
+    profiles: &mut MeldProfiles<'_>,
+    accept_newer_mind: bool,
+    full_history: bool,
 ) -> Result<MeldSummary> {
-    meld_with_profiles(
-        paths,
-        repo,
+    let MeldOptions {
         alias,
         roots,
         add_roots,
@@ -97,32 +114,7 @@ pub fn meld(
         install_hook,
         accept,
         item_kind,
-        &mut MeldProfiles::None,
-        false,
-        false,
-    )
-}
-
-/// [`meld`] followed by a consumer profile install (HOOK-142): `profiles`
-/// resolves the selection before the source's install hooks run.
-/// `accept_newer_mind` is `meld --yes`: meld a source whose
-/// `min-mind-version` this binary does not meet without asking (DSC-116).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn meld_with_profiles(
-    paths: &Paths,
-    repo: &str,
-    alias: Option<String>,
-    roots: Vec<String>,
-    add_roots: Vec<String>,
-    flat_skills: bool,
-    pin: PinRequest,
-    install_hook: Option<String>,
-    accept: crate::hook::Accept,
-    item_kind: Option<ItemKind>,
-    profiles: &mut MeldProfiles<'_>,
-    accept_newer_mind: bool,
-    full_history: bool,
-) -> Result<MeldSummary> {
+    } = opts;
     // spec: HOME-3 -- a meld into another home scaffolds that home only.
     match crate::paths::meld_home().home {
         Some(home) => crate::paths::mkdir_p(&home)?,

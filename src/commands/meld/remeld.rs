@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// What a re-meld was asked to do, besides the install flow.
+pub struct RemeldOpts<'a> {
+    pub alias: Option<String>,
+    /// `--register-only`: print the status without installing.
+    pub link_only: bool,
+    pub recursive: bool,
+    /// The discovery flags this invocation carried, which a re-meld ignores
+    /// (CLI-206).
+    pub ignored_flags: &'a [&'a str],
+    pub pin: PinRequest,
+    pub learn_patterns: &'a [String],
+    pub profile_flags: Option<&'a crate::profile::Selection>,
+}
+
 /// Re-melding an already-melded source (CLI-12). It does not re-clone or
 /// re-register: it ensures the source's items are installed, installing any that
 /// are missing just as a fresh meld does (CLI-23), and otherwise (or with
@@ -19,19 +33,16 @@ use super::*;
 /// only happens at the meld that first registers a source. When non-empty, a
 /// one-line note lists them so they are not silently dropped.
 // spec: CLI-12, CLI-206, CLI-209
-#[allow(clippy::too_many_arguments)]
-pub fn remeld(
-    paths: &Paths,
-    repo: &str,
-    alias: Option<String>,
-    link_only: bool,
-    flow: InstallFlow,
-    recursive: bool,
-    ignored_flags: &[&str],
-    pin: PinRequest,
-    learn_patterns: &[String],
-    profile_flags: Option<&crate::profile::Selection>,
-) -> Result<()> {
+pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>) -> Result<()> {
+    let RemeldOpts {
+        alias,
+        link_only,
+        recursive,
+        ignored_flags,
+        pin,
+        learn_patterns,
+        profile_flags,
+    } = opts;
     // `yes` rides inside `flow` for the install calls; remeld itself only needs
     // the clobber (hook force-rerun) and the accepted hook events.
     let InstallFlow {

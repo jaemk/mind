@@ -97,14 +97,10 @@ fn meld_fixture_pinned(
     crate::commands::meld(
         paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        pin,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            pin,
+            ..Default::default()
+        },
     )
     .expect("meld");
     src
@@ -714,14 +710,9 @@ fn two_loads_with_no_change_produce_equal_snapshots() {
     crate::commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        crate::commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     crate::commands::learn(
@@ -902,14 +893,9 @@ fn snapshot_installed_marks_stale_after_in_place_content_edit() {
     crate::commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        crate::commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     crate::commands::learn(

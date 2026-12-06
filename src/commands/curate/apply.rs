@@ -41,9 +41,11 @@ pub(super) fn apply(
                 let added = commands::meld_curated_entry(
                     paths,
                     &mut registry,
-                    curator,
-                    toml_path,
-                    entry,
+                    commands::CuratedEntry {
+                        curator,
+                        toml_path,
+                        entry,
+                    },
                     policy.as_ref(),
                     prefer_ssh,
                     flags.accept,
