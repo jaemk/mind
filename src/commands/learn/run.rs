@@ -37,46 +37,8 @@ pub(in crate::commands) fn learn_selected(
     // below. Read by a human, never re-parsed by mind.
     let item_ref = selection.display();
     let item_ref = item_ref.as_str();
-    let (registry, items, resolution) = resolve_learn(paths, selection).map_err(|e| {
-        // spec: CLI-179 -- when sources are melded and the name is not found,
-        // direct the user to `mind probe <query>` (search) rather than
-        // `mind sync` (which cannot help if the item simply does not exist).
-        if let MindError::ItemNotFound { ref query, sources } = e {
-            // spec: CLI-225 -- `query` is the user's own `learn` argument but
-            // lands verbatim in pasteable `mind probe <query>` / `mind learn
-            // --all <query>` remedies below, so it is shell-quoted once here
-            // before printing, matching the rule applied to source/item
-            // identities elsewhere.
-            let quoted_query = crate::sanitize::shell_quote(query);
-            if sources > 0 {
-                eprintln!("hint: run `mind probe {quoted_query}` to search available items");
-            }
-            // spec: CLI-208 -- a query that names (exactly, or as an
-            // unambiguous trailing suffix, CLI-5) an already-melded source is a
-            // common miss: `learn <source-name>` reads like `meld`'s `<repo>`
-            // argument (`install` -- the alias for `learn` -- reinforces the
-            // habit), but `learn` resolves ITEM names, not source names. Point
-            // at `--all`, which is what the user almost certainly wanted,
-            // rather than dead-ending on "no item matches". Not printed under
-            // `--json` (matches the CLI-179 hint above, which is also
-            // stderr-only and not part of the JSON contract).
-            if let Ok(reg) = Registry::load(paths) {
-                let matching: Vec<&str> = reg
-                    .sources
-                    .iter()
-                    .map(|s| s.name.as_str())
-                    .filter(|name| source_matches(name, query))
-                    .collect();
-                if let [only] = matching.as_slice() {
-                    eprintln!(
-                        "hint: '{query}' names the melded source {only}; run \
-                         `mind learn --all {quoted_query}` to install all of its items"
-                    );
-                }
-            }
-        }
-        e
-    })?;
+    let (registry, items, resolution) =
+        resolve_learn(paths, selection).map_err(|e| explain_item_not_found(paths, e))?;
 
     // The full closure to install, dependency-first (DEP-21, DEP-30), excluding
     // already-installed items (DEP-23).
@@ -113,24 +75,7 @@ pub(in crate::commands) fn learn_selected(
     // DEP-32: --dry-run renders the dependency tree (when deps were added) and
     // lists the full closure, installing nothing.
     if dry_run {
-        if out.json {
-            let mut result = MutationResult::new("learn", item_ref, "dry-run");
-            // spec: DSC-95
-            result.installed = closure.iter().map(|t| t.display_key()).collect();
-            return print_json(&result);
-        }
-        if resolution.adds_dependencies() {
-            print!("{}", resolution.render_tree(&items));
-        }
-        println!("would learn {} item(s):", closure.len());
-        // spec: DSC-95 -- sanitize each cell before `print_rows` composes
-        // the line.
-        let rows = closure
-            .iter()
-            .map(|t| vec![t.display_key(), crate::sanitize::strip_ansi(&t.source)])
-            .collect::<Vec<_>>();
-        out.print_rows(&rows);
-        return Ok(());
+        return report_dry_run(item_ref, &closure, &resolution, &items);
     }
 
     // DEP-31: when the closure adds items beyond the explicit selection, show the
@@ -156,67 +101,210 @@ pub(in crate::commands) fn learn_selected(
     // (DEP-31) when there is one, and every hook the install would offer. A
     // `learn` that asks nothing today (no closure question, no hook to ask
     // about) still asks nothing.
-    if !out.json {
-        let mut hooks: Vec<crate::hook::consent::PlannedHook> = closure
-            .iter()
-            .flat_map(|t| item_install_plan(paths, &registry, t, false, accept))
-            .collect();
-        // spec: HOOK-198 -- then the items hooks of the sources it installs into.
-        let sources: Vec<&str> = closure.iter().map(|t| t.source.as_str()).collect();
-        hooks.extend(crate::hook::items::planned(
-            paths,
-            &registry,
-            &sources,
-            crate::hook::items::PlanWhen::Touched,
-            accept,
-        ));
-        let question = if asks_closure {
-            "install this dependency closure?".to_string()
-        } else {
-            format!("learn these {} item(s)?", closure.len())
-        };
-        let listing = if asks_closure {
-            Vec::new()
-        } else {
-            std::iter::once(format!("would learn {} item(s):", closure.len()))
-                .chain(closure.iter().map(|t| {
-                    format!(
-                        "  {} {}",
-                        t.display_key(),
-                        crate::sanitize::strip_ansi(&t.source)
-                    )
-                }))
-                .collect()
-        };
-        let items = (!yes).then(|| PlanItems {
-            question: &question,
-            always: asks_closure,
-            default_yes: false,
-            removal: false,
-            listing,
-        });
-        match ask_plan(paths, items, hooks)? {
-            PlanOutcome::Proceed => {}
-            PlanOutcome::Cancel => {
-                println!("cancelled; nothing installed");
-                return Ok(());
-            }
-            PlanOutcome::Abort => return Ok(()),
+    match confirm_plan(paths, &registry, &closure, asks_closure, yes, accept)? {
+        PlanOutcome::Proceed => {}
+        PlanOutcome::Cancel => {
+            println!("cancelled; nothing installed");
+            return Ok(());
         }
+        PlanOutcome::Abort => return Ok(()),
     }
 
-    // Install each item in dependency-first order. If one fails mid-batch, stop
-    // but still persist the items already installed, so the manifest always
-    // matches what is on disk.
+    let Batch {
+        manifest,
+        failure,
+        installed_keys,
+    } = install_closure(
+        paths,
+        &registry,
+        &items,
+        &closure,
+        policy.as_ref(),
+        clobber,
+        accept,
+    )?;
+    manifest.save(paths)?;
+    // spec: WF-24 WF-29 WF-30 WF-31 -- after the manifest is written, so the
+    // warnings read the store copies and the full installed set. Reported even
+    // when the batch failed part-way: the items that did install are on disk.
+    warn_workflows(paths, &manifest, &installed_keys);
+    // spec: LIFE-53 -- a source this install completed is now installed whole.
+    let recorded = record_whole_sources(paths, Some(&items));
+    let failure = failure.or(recorded.err());
+    match failure {
+        Some(e) => Err(e),
+        None => {
+            if out.json {
+                let mut result = MutationResult::new("learn", item_ref, "installed");
+                // DSC-95: an installed key embeds a source-controlled bare name.
+                result.installed = installed_keys
+                    .iter()
+                    .map(|k| crate::sanitize::strip_ansi(k))
+                    .collect();
+                return print_json(&result);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Add the `mind probe` / `mind learn --all` hints to an `ItemNotFound` before
+/// it is returned (CLI-179, CLI-208).
+fn explain_item_not_found(paths: &Paths, e: MindError) -> MindError {
+    // spec: CLI-179 -- when sources are melded and the name is not found,
+    // direct the user to `mind probe <query>` (search) rather than
+    // `mind sync` (which cannot help if the item simply does not exist).
+    if let MindError::ItemNotFound { ref query, sources } = e {
+        // spec: CLI-225 -- `query` is the user's own `learn` argument but
+        // lands verbatim in pasteable `mind probe <query>` / `mind learn
+        // --all <query>` remedies below, so it is shell-quoted once here
+        // before printing, matching the rule applied to source/item
+        // identities elsewhere.
+        let quoted_query = crate::sanitize::shell_quote(query);
+        if sources > 0 {
+            eprintln!("hint: run `mind probe {quoted_query}` to search available items");
+        }
+        // spec: CLI-208 -- a query that names (exactly, or as an
+        // unambiguous trailing suffix, CLI-5) an already-melded source is a
+        // common miss: `learn <source-name>` reads like `meld`'s `<repo>`
+        // argument (`install` -- the alias for `learn` -- reinforces the
+        // habit), but `learn` resolves ITEM names, not source names. Point
+        // at `--all`, which is what the user almost certainly wanted,
+        // rather than dead-ending on "no item matches". Not printed under
+        // `--json` (matches the CLI-179 hint above, which is also
+        // stderr-only and not part of the JSON contract).
+        if let Ok(reg) = Registry::load(paths) {
+            let matching: Vec<&str> = reg
+                .sources
+                .iter()
+                .map(|s| s.name.as_str())
+                .filter(|name| source_matches(name, query))
+                .collect();
+            if let [only] = matching.as_slice() {
+                eprintln!(
+                    "hint: '{query}' names the melded source {only}; run \
+                         `mind learn --all {quoted_query}` to install all of its items"
+                );
+            }
+        }
+    }
+    e
+}
+
+/// `--dry-run`: render the closure (and its dependency tree when deps were
+/// added) and install nothing (DEP-32).
+fn report_dry_run(
+    item_ref: &str,
+    closure: &[&CatalogItem],
+    resolution: &crate::deps::Resolution,
+    items: &[CatalogItem],
+) -> Result<()> {
+    let out = crate::render::ctx();
+    if out.json {
+        let mut result = MutationResult::new("learn", item_ref, "dry-run");
+        // spec: DSC-95
+        result.installed = closure.iter().map(|t| t.display_key()).collect();
+        return print_json(&result);
+    }
+    if resolution.adds_dependencies() {
+        print!("{}", resolution.render_tree(items));
+    }
+    println!("would learn {} item(s):", closure.len());
+    // spec: DSC-95 -- sanitize each cell before `print_rows` composes
+    // the line.
+    let rows = closure
+        .iter()
+        .map(|t| vec![t.display_key(), crate::sanitize::strip_ansi(&t.source)])
+        .collect::<Vec<_>>();
+    out.print_rows(&rows);
+    Ok(())
+}
+
+/// The one plan for a batch (HOOK-180, HOOK-181): the closure question
+/// (DEP-31) when there is one, and every hook the install would offer.
+/// Under `--json` nothing is asked.
+fn confirm_plan(
+    paths: &Paths,
+    registry: &Registry,
+    closure: &[&CatalogItem],
+    asks_closure: bool,
+    yes: bool,
+    accept: crate::hook::Accept,
+) -> Result<PlanOutcome> {
+    if crate::render::ctx().json {
+        return Ok(PlanOutcome::Proceed);
+    }
+    let mut hooks: Vec<crate::hook::consent::PlannedHook> = closure
+        .iter()
+        .flat_map(|t| item_install_plan(paths, registry, t, false, accept))
+        .collect();
+    // spec: HOOK-198 -- then the items hooks of the sources it installs into.
+    let sources: Vec<&str> = closure.iter().map(|t| t.source.as_str()).collect();
+    hooks.extend(crate::hook::items::planned(
+        paths,
+        registry,
+        &sources,
+        crate::hook::items::PlanWhen::Touched,
+        accept,
+    ));
+    let question = if asks_closure {
+        "install this dependency closure?".to_string()
+    } else {
+        format!("learn these {} item(s)?", closure.len())
+    };
+    let listing = if asks_closure {
+        Vec::new()
+    } else {
+        std::iter::once(format!("would learn {} item(s):", closure.len()))
+            .chain(closure.iter().map(|t| {
+                format!(
+                    "  {} {}",
+                    t.display_key(),
+                    crate::sanitize::strip_ansi(&t.source)
+                )
+            }))
+            .collect()
+    };
+    let items = (!yes).then(|| PlanItems {
+        question: &question,
+        always: asks_closure,
+        default_yes: false,
+        removal: false,
+        listing,
+    });
+    ask_plan(paths, items, hooks)
+}
+
+/// What an install loop did: the manifest with every item installed so far,
+/// the keys of those items, and the error that stopped the batch, if any.
+struct Batch {
+    manifest: Manifest,
+    failure: Option<MindError>,
+    installed_keys: Vec<String>,
+}
+
+/// Install each item in dependency-first order. If one fails mid-batch, stop
+/// but still return the items already installed, so the caller can persist a
+/// manifest that matches what is on disk.
+fn install_closure(
+    paths: &Paths,
+    registry: &Registry,
+    items: &[CatalogItem],
+    closure: &[&CatalogItem],
+    policy: Option<&crate::policy::Policy>,
+    clobber: Clobber,
+    accept: crate::hook::Accept,
+) -> Result<Batch> {
+    let out = crate::render::ctx();
     let mut manifest = Manifest::load(paths)?;
     let mut failure = None;
     let mut installed_keys: Vec<String> = Vec::new();
-    for target in &closure {
+    for target in closure {
         // POL-12: with the allowlist locked, skip (and report) any item whose
         // source identity is no longer allowed; install from the rest.
-        if let Some(policy) = policy.as_ref()
+        if let Some(policy) = policy
             && policy.lock()
-            && !policy.allow_matches(&policy_identity(&registry, &target.source))
+            && !policy.allow_matches(&policy_identity(registry, &target.source))
         {
             if !out.json {
                 // spec: DSC-95
@@ -241,7 +329,7 @@ pub(in crate::commands) fn learn_selected(
         // spec: LNK-18 -- a single-item link instance has no siblings, so its
         // intra-source references are reconciled (token: hard stop with the
         // remedy; requires: warn and drop) before install validates them.
-        let (reconciled, dropped_requires) = match link_reconciled(paths, &registry, target) {
+        let (reconciled, dropped_requires) = match link_reconciled(paths, registry, target) {
             Ok(c) => c,
             Err(e) => {
                 failure = Some(e);
@@ -255,7 +343,7 @@ pub(in crate::commands) fn learn_selected(
             failure = Some(err);
             break;
         }
-        let siblings = siblings_of(&items, &target.source);
+        let siblings = siblings_of(items, &target.source);
         let force = clobber.overwrites();
         // A `learn` never takes the re-install path: DEP-23 drops every already-
         // installed key from the closure above, so nothing reaching here is
@@ -295,7 +383,7 @@ pub(in crate::commands) fn learn_selected(
                 // spec: LNK-19 -- record what LNK-18 dropped on the installed
                 // item, so the degradation outlives the install-time warning.
                 installed.dropped_requires = dropped_requires;
-                installed.version = release_version(&registry, &installed);
+                installed.version = release_version(registry, &installed);
                 installed_keys.push(installed.key().into());
                 if !out.json {
                     // Keep the line starting with "learned <key>" (tests assert the
@@ -315,29 +403,11 @@ pub(in crate::commands) fn learn_selected(
             }
         }
     }
-    manifest.save(paths)?;
-    // spec: WF-24 WF-29 WF-30 WF-31 -- after the manifest is written, so the
-    // warnings read the store copies and the full installed set. Reported even
-    // when the batch failed part-way: the items that did install are on disk.
-    warn_workflows(paths, &manifest, &installed_keys);
-    // spec: LIFE-53 -- a source this install completed is now installed whole.
-    let recorded = record_whole_sources(paths, Some(&items));
-    let failure = failure.or(recorded.err());
-    match failure {
-        Some(e) => Err(e),
-        None => {
-            if out.json {
-                let mut result = MutationResult::new("learn", item_ref, "installed");
-                // DSC-95: an installed key embeds a source-controlled bare name.
-                result.installed = installed_keys
-                    .iter()
-                    .map(|k| crate::sanitize::strip_ansi(k))
-                    .collect();
-                return print_json(&result);
-            }
-            Ok(())
-        }
-    }
+    Ok(Batch {
+        manifest,
+        failure,
+        installed_keys,
+    })
 }
 
 /// Like `learn()` but installs silently and returns the installed keys instead
