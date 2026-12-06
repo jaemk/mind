@@ -352,7 +352,14 @@ fn install_closure(
         // guard, not a behavioral claim -- if the closure ever stopped
         // excluding installed items, this would still pick the update hooks.
         let is_update = manifest.items.contains_key(target.key().as_str());
-        let mut result = install_item(paths, target, &commit, &siblings, force, accept, is_update);
+        let opts = InstallOpts {
+            commit: &commit,
+            siblings: &siblings,
+            force,
+            accept,
+            is_update,
+        };
+        let mut result = install_item(paths, target, opts);
         // CLI-35: a conflicting (non-mind) target refuses by default. With
         // `Prompt` (the default `learn`), offer to overwrite it on a TTY; on a
         // yes, retry forced, and on an `a` also stop asking (CLI-247).
@@ -373,7 +380,14 @@ fn install_closure(
                 "{} exists and is not managed by mind; overwrite it?",
                 display_path(std::path::Path::new(&path))
             ))? {
-                install_item(paths, target, &commit, &siblings, true, accept, is_update)
+                install_item(
+                    paths,
+                    target,
+                    InstallOpts {
+                        force: true,
+                        ..opts
+                    },
+                )
             } else {
                 Err(MindError::LinkOccupied { path })
             };
@@ -501,7 +515,14 @@ pub(in crate::commands) fn learn_collecting_selected(
         // The same defensive guard as the `learn` path above: DEP-23 has
         // already dropped every installed key, so this is false here.
         let is_update = manifest.items.contains_key(target.key().as_str());
-        let result = install_item(paths, target, &commit, &siblings, force, accept, is_update);
+        let opts = InstallOpts {
+            commit: &commit,
+            siblings: &siblings,
+            force,
+            accept,
+            is_update,
+        };
+        let result = install_item(paths, target, opts);
         match result {
             Ok(mut installed) => {
                 // spec: LNK-19

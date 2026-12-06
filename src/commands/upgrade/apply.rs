@@ -268,11 +268,13 @@ pub(super) fn apply_upgrade(
         let mut installed = match install_item(
             paths,
             &cat,
-            &up.new_commit,
-            &siblings,
-            false,
-            accept,
-            is_update,
+            InstallOpts {
+                commit: &up.new_commit,
+                siblings: &siblings,
+                force: false,
+                accept,
+                is_update,
+            },
         ) {
             Ok(mut i) => {
                 // spec: LNK-19 -- carry the LNK-18 drop record across the

@@ -130,6 +130,20 @@ pub(in crate::commands) fn colliding_install(
         })
 }
 
+/// How [`install_item`] installs one item.
+#[derive(Clone, Copy)]
+pub(in crate::commands) struct InstallOpts<'a> {
+    /// The source commit the item is installed from.
+    pub commit: &'a str,
+    /// The item's siblings in its source, for `{{ns:}}` expansion.
+    pub siblings: &'a [CatalogItem],
+    /// Overwrite a conflicting non-mind link target.
+    pub force: bool,
+    pub accept: crate::hook::Accept,
+    /// This install replaces an existing install of the same effective name.
+    pub is_update: bool,
+}
+
 /// Install one item, then run its install hook (HOOK-81) as the final step. On a
 /// hook failure, roll the just-installed item back (remove its links and store
 /// copy via the file registry) so it is left not installed, then propagate the
@@ -142,16 +156,18 @@ pub(in crate::commands) fn colliding_install(
 /// `upgrade`'s in-place swap: the `learn` paths drop already-installed items
 /// from the closure before reaching here (CLI-157, DEP-23), and an upgrade
 /// RENAME is a removal plus a first install, not a re-install.
-#[allow(clippy::too_many_arguments)]
 pub(in crate::commands) fn install_item(
     paths: &Paths,
     item: &CatalogItem,
-    commit: &str,
-    siblings: &[CatalogItem],
-    force: bool,
-    accept: crate::hook::Accept,
-    is_update: bool,
+    opts: InstallOpts<'_>,
 ) -> Result<crate::manifest::InstalledItem> {
+    let InstallOpts {
+        commit,
+        siblings,
+        force,
+        accept,
+        is_update,
+    } = opts;
     // spec: LIFE-50 -- refuse cleanly on a platform mind's symlink model does not
     // support, before creating (or reusing) any link.
     require_link_platform(paths)?;
