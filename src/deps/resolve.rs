@@ -231,6 +231,16 @@ pub fn resolve(
 /// exactly once).
 pub(super) const MAX_RENDER_DEPTH: usize = 200;
 
+/// The mutable state one text-tree render threads through its recursion: the
+/// output, the nodes on the current path (cycle detection, DEP-22), and every
+/// node already fully rendered in this call (the `(seen)` dedup, DEP-64).
+#[derive(Default)]
+pub(super) struct RenderState {
+    pub(super) out: String,
+    pub(super) path: Vec<usize>,
+    pub(super) rendered: HashSet<usize>,
+}
+
 /// The literal line appended (at the appropriate indent, as a synthetic child
 /// bullet) when [`MAX_RENDER_DEPTH`] is reached, shared by every text
 /// renderer so the wording is identical everywhere it can appear.
@@ -275,28 +285,28 @@ impl Resolution {
     /// tree depth, and bounds recursion so a very long chain cannot overflow
     /// the stack.
     pub fn render_tree(&self, items: &[CatalogItem]) -> String {
-        let mut out = String::new();
-        // DEP-64: shared across every root and every branch of this call so a
-        // node already fully printed once is a `(seen)` leaf rather than
-        // re-expanded.
-        let mut rendered: HashSet<usize> = HashSet::new();
+        // DEP-64: `rendered` is shared across every root and every branch of
+        // this call so a node already fully printed once is a `(seen)` leaf
+        // rather than re-expanded.
+        let mut state = RenderState::default();
         for &root in &self.roots {
-            let mut path: Vec<usize> = Vec::new();
-            self.render_node(items, root, 0, &mut path, &mut out, &mut rendered);
+            self.render_node(items, root, 0, &mut state);
         }
-        out
+        state.out
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_node(
         &self,
         items: &[CatalogItem],
         node: usize,
         depth: usize,
-        path: &mut Vec<usize>,
-        out: &mut String,
-        rendered: &mut HashSet<usize>,
+        state: &mut RenderState,
     ) {
+        let RenderState {
+            out,
+            path,
+            rendered,
+        } = state;
         for _ in 0..depth {
             out.push_str("  ");
         }
@@ -344,13 +354,13 @@ impl Resolution {
             return;
         }
 
-        path.push(node);
+        state.path.push(node);
         if let Some(children) = self.deps.get(&node) {
             for &child in children {
-                self.render_node(items, child, depth + 1, path, out, rendered);
+                self.render_node(items, child, depth + 1, state);
             }
         }
-        path.pop();
+        state.path.pop();
     }
 }
 
