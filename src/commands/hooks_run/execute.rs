@@ -219,20 +219,20 @@ pub(super) fn run_source_hooks(
             } else {
                 &[]
             };
-            let disclosure = crate::hook::hook_disclosure_text(
-                h.label(),
-                h.event.as_str(),
-                h.optional,
-                &source_name,
-                &pin_desc,
-                &commit,
-                &clone_path,
-                &h.run,
-                (!replaced_here.is_empty())
+            let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
+                label: h.label(),
+                event: h.event.as_str(),
+                optional: h.optional,
+                identity: &source_name,
+                pin_desc: &pin_desc,
+                commit: &commit,
+                clone_path: &clone_path,
+                command: &h.run,
+                declared_override: (!replaced_here.is_empty())
                     .then(|| replaced_here.join("; "))
                     .as_deref(),
-                browse_url.as_deref(),
-            );
+                browse_url: browse_url.as_deref(),
+            });
 
             let site = crate::hook::log::Site {
                 item: None,

@@ -19,8 +19,8 @@ use crate::source::{
 use super::auto_update::{apply_auto_update_grant, parse_auto_update_grant};
 use super::homes::{clone_dir_checked, move_to_home, relocate_clone};
 use super::hooks::{
-    DeferredMeldHooks, HookOutcome, MeldPlanScope, defers_meld_hooks, meld_aborted, meld_hook_env,
-    record_source_hook_entry, run_install_hooks,
+    DeferredMeldHooks, HookOutcome, InstallHookRun, MeldPlanScope, defers_meld_hooks, meld_aborted,
+    meld_hook_env, record_source_hook_entry, run_install_hooks,
 };
 use super::learn::{
     Clobber, InstallFlow, apply_local_scope, install_source_items, install_source_items_matching,

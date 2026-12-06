@@ -106,6 +106,19 @@ pub(super) enum HookOutcome {
     Abort,
 }
 
+/// What [`run_install_hooks`] runs and with which consent, besides the source.
+pub(super) struct InstallHookRun<'a> {
+    pub clone_dir: &'a std::path::Path,
+    pub mindfile: &'a Option<MindToml>,
+    pub toml_path: &'a std::path::Path,
+    pub install_override: Option<&'a str>,
+    pub accept: crate::hook::Accept,
+    pub force_rerun: bool,
+    pub extra_hooks: Vec<crate::discovery::mindfile::ResolvedHook>,
+    pub hook_env: &'a crate::hook::HookEnv,
+    pub defer: bool,
+}
+
 /// Run a source's install hooks (HOOK-50..60). Offers each install hook unless it
 /// already ran at the source's current commit (offers all when `force_rerun`).
 /// Prompts per the optional (run/skip) vs required (run/skip/abort) model, runs
@@ -127,19 +140,21 @@ pub(super) enum HookOutcome {
 /// `defer` records the update-hook baselines but offers no install hook: the
 /// caller has stashed the call to make after the unified plan is answered
 /// (HOOK-183), via [`run_deferred_meld_hooks`].
-#[allow(clippy::too_many_arguments)]
 pub(super) fn run_install_hooks(
     source: &mut crate::source::Source,
-    clone_dir: &std::path::Path,
-    mindfile: &Option<MindToml>,
-    toml_path: &std::path::Path,
-    install_override: Option<&str>,
-    accept: crate::hook::Accept,
-    force_rerun: bool,
-    extra_hooks: Vec<crate::discovery::mindfile::ResolvedHook>,
-    hook_env: &crate::hook::HookEnv,
-    defer: bool,
+    run: InstallHookRun<'_>,
 ) -> Result<HookOutcome> {
+    let InstallHookRun {
+        clone_dir,
+        mindfile,
+        toml_path,
+        install_override,
+        accept,
+        force_rerun,
+        extra_hooks,
+        hook_env,
+        defer,
+    } = run;
     // DSC-61, HOOK-127: curator-supplied hooks (when applied) run after the
     // source's own, through the exact same override/disclosure/decide/run path
     // below. They are remembered as curated so a later `upgrade` can still
@@ -192,18 +207,18 @@ pub(super) fn run_install_hooks(
         // spec: HOOK-24 - show a browse URL pinned to the disclosed commit
         // when the source has a GitHub-shaped https remote.
         let browse_url = source.browse_url(&commit);
-        let disclosure = crate::hook::hook_disclosure_text(
-            h.label(),
-            h.event.as_str(),
-            h.optional,
-            &name,
-            &pin_desc,
-            &commit,
-            &clone_path,
-            &h.run,
-            declared_override.as_deref(),
-            browse_url.as_deref(),
-        );
+        let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
+            label: h.label(),
+            event: h.event.as_str(),
+            optional: h.optional,
+            identity: &name,
+            pin_desc: &pin_desc,
+            commit: &commit,
+            clone_path: &clone_path,
+            command: &h.run,
+            declared_override: declared_override.as_deref(),
+            browse_url: browse_url.as_deref(),
+        });
 
         // spec: HOOK-160 HOOK-168 -- the override's record names what it
         // replaced, so `hooks list` finds it under the declared hooks.
@@ -450,15 +465,17 @@ pub(super) fn run_deferred_meld_hooks(paths: &Paths) -> Result<HookOutcome> {
     let mindfile = MindToml::load(&d.clone_dir).unwrap_or_default();
     let outcome = run_install_hooks(
         &mut registry.sources[idx],
-        &d.clone_dir,
-        &mindfile,
-        &d.clone_dir.join("mind.toml"),
-        d.install_override.as_deref(),
-        d.accept,
-        d.force_rerun,
-        d.extra_hooks,
-        &d.hook_env,
-        false,
+        InstallHookRun {
+            clone_dir: &d.clone_dir,
+            mindfile: &mindfile,
+            toml_path: &d.clone_dir.join("mind.toml"),
+            install_override: d.install_override.as_deref(),
+            accept: d.accept,
+            force_rerun: d.force_rerun,
+            extra_hooks: d.extra_hooks,
+            hook_env: &d.hook_env,
+            defer: false,
+        },
     );
     let drop_source = |registry: &mut Registry| -> Result<()> {
         let source = registry.sources.remove(idx);
@@ -544,18 +561,18 @@ pub(super) fn run_uninstall_hooks(
         };
         // spec: HOOK-24 - show a browse URL pinned to the disclosed commit.
         let browse_url = registry.sources[idx].browse_url(&commit);
-        let disclosure = crate::hook::hook_disclosure_text(
-            h.label(),
-            h.event.as_str(),
-            h.optional,
-            source_name,
-            &pin_desc,
-            &commit,
-            &clone_path,
-            &h.run,
+        let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
+            label: h.label(),
+            event: h.event.as_str(),
+            optional: h.optional,
+            identity: source_name,
+            pin_desc: &pin_desc,
+            commit: &commit,
+            clone_path: &clone_path,
+            command: &h.run,
             declared_override,
-            browse_url.as_deref(),
-        );
+            browse_url: browse_url.as_deref(),
+        });
 
         let replaced_here: &[String] = match (&replaced, override_cmd) {
             (Some(cmds), Some(cmd)) if h.run == cmd => cmds,

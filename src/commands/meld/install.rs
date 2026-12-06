@@ -57,17 +57,19 @@ pub(super) fn run_hooks_and_record_origin(
     }
     match run_install_hooks(
         source,
-        dir,
-        mindfile,
-        toml_path,
-        install_hook.as_deref(),
-        accept,
-        false,
-        // DSC-61: curator-supplied hooks (when applied) run through the same
-        // disclosure/safety-prompt/non-TTY-skip path as a source's own hooks.
-        curated_hooks,
-        &hook_env,
-        defer,
+        InstallHookRun {
+            clone_dir: dir,
+            mindfile,
+            toml_path,
+            install_override: install_hook.as_deref(),
+            accept,
+            force_rerun: false,
+            // DSC-61: curator-supplied hooks (when applied) run through the same
+            // disclosure/safety-prompt/non-TTY-skip path as a source's own hooks.
+            extra_hooks: curated_hooks,
+            hook_env: &hook_env,
+            defer,
+        },
     ) {
         Ok(HookOutcome::Proceed) => {}
         Ok(HookOutcome::Abort) => {

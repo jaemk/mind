@@ -307,18 +307,18 @@ pub fn offer(
         let commit = source.commit.clone().unwrap_or_default();
         let clone_path = dir.display().to_string();
         let browse_url = source.browse_url(&commit);
-        let disclosure = crate::hook::hook_disclosure_text(
-            &hook.label,
-            EVENT,
-            hook.optional,
-            &source.name,
-            &crate::commands::pin_description(&source.pin),
-            &commit,
-            &clone_path,
-            &hook.run,
-            None,
-            browse_url.as_deref(),
-        );
+        let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
+            label: &hook.label,
+            event: EVENT,
+            optional: hook.optional,
+            identity: &source.name,
+            pin_desc: &crate::commands::pin_description(&source.pin),
+            commit: &commit,
+            clone_path: &clone_path,
+            command: &hook.run,
+            declared_override: None,
+            browse_url: browse_url.as_deref(),
+        });
         let site = crate::hook::log::Site {
             item: None,
             commit: source.commit.as_deref(),

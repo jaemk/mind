@@ -50,6 +50,23 @@ pub fn decide(
     })
 }
 
+/// The fields of one hook's consent block, read by [`hook_disclosure_text`].
+/// Every field except `event` is source-derived and sanitized when rendered.
+#[derive(Clone, Copy)]
+pub struct HookDisclosure<'a> {
+    pub label: &'a str,
+    /// `mind`'s own word ("install"/"update"/"uninstall"), never source text.
+    pub event: &'static str,
+    pub optional: bool,
+    pub identity: &'a str,
+    pub pin_desc: &'a str,
+    pub commit: &'a str,
+    pub clone_path: &'a str,
+    pub command: &'a str,
+    pub declared_override: Option<&'a str>,
+    pub browse_url: Option<&'a str>,
+}
+
 /// Like `disclosure_text` but prefixed with the hook's label, its lifecycle
 /// event, and whether it is required or optional, for the multi-hook
 /// disclosures (HOOK-52). Prepends a `====== hook: {label} ======` header so the
@@ -68,19 +85,19 @@ pub fn decide(
 /// distinction a type-level fact instead of only a comment, so transposing
 /// the two arguments at a call site fails to compile rather than silently
 /// putting an unsanitized source string into the consent block.
-#[allow(clippy::too_many_arguments)]
-pub fn hook_disclosure_text(
-    label: &str,
-    event: &'static str,
-    optional: bool,
-    identity: &str,
-    pin_desc: &str,
-    commit: &str,
-    clone_path: &str,
-    command: &str,
-    declared_override: Option<&str>,
-    browse_url: Option<&str>,
-) -> String {
+pub fn hook_disclosure_text(d: &HookDisclosure<'_>) -> String {
+    let HookDisclosure {
+        label,
+        event,
+        optional,
+        identity,
+        pin_desc,
+        commit,
+        clone_path,
+        command,
+        declared_override,
+        browse_url,
+    } = *d;
     // Sanitize label for the header and "Hook:" lines; disclosure_body
     // sanitizes identity and the remaining body fields independently (HOOK-91).
     let label_clean = crate::sanitize::strip_ansi(label);
