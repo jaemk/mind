@@ -68,6 +68,16 @@ fn unmeld_plan(
     Ok(plan)
 }
 
+/// What an `unmeld` was asked to do, shared by the removal and the preview.
+struct Opts<'a> {
+    /// Keep the installed items and only drop the source (CLI-22).
+    unlink_only: bool,
+    /// Skip the removal confirmations (CLI-42).
+    yes: bool,
+    accept: crate::hook::Accept,
+    uninstall_hook: Option<&'a str>,
+}
+
 /// `mind unmeld <name> [--unlink-only] [--yes] [--accept-hooks]`
 /// — drop a source. `name` may be the full `owner/repo`, an unambiguous repo
 /// basename, or a glob (`*`, `?`, `[`) matched against each source's identity and
@@ -86,7 +96,17 @@ pub fn unmeld(
     accept: crate::hook::Accept,
     uninstall_hook: Option<String>,
 ) -> Result<()> {
-    unmeld_inner(paths, name, unlink_only, yes, accept, uninstall_hook, false)
+    // spec: HOOK-186 -- the plan's answer lasts for this verb only.
+    let _answers = crate::hook::consent::scope();
+    let registry = Registry::load(paths)?;
+    let matched = matching_sources(&registry, name)?;
+    let opts = Opts {
+        unlink_only,
+        yes,
+        accept,
+        uninstall_hook: uninstall_hook.as_deref(),
+    };
+    remove_matched(paths, registry, &matched, &opts)
 }
 
 pub fn unmeld_preview(
@@ -96,24 +116,20 @@ pub fn unmeld_preview(
     accept: crate::hook::Accept,
     uninstall_hook: Option<String>,
 ) -> Result<()> {
-    unmeld_inner(paths, name, keep_items, false, accept, uninstall_hook, true)
+    let _answers = crate::hook::consent::scope();
+    let registry = Registry::load(paths)?;
+    let matched = matching_sources(&registry, name)?;
+    let opts = Opts {
+        unlink_only: keep_items,
+        yes: false,
+        accept,
+        uninstall_hook: uninstall_hook.as_deref(),
+    };
+    preview_matched(paths, &registry, &matched, &opts)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn unmeld_inner(
-    paths: &Paths,
-    name: &str,
-    unlink_only: bool,
-    yes: bool,
-    accept: crate::hook::Accept,
-    uninstall_hook: Option<String>,
-    preview: bool,
-) -> Result<()> {
-    // spec: HOOK-186 -- the plan's answer lasts for this verb only.
-    let _answers = crate::hook::consent::scope();
-    let out = crate::render::ctx();
-    let registry = Registry::load(paths)?;
-
+/// The indices of the registry sources `name` selects.
+fn matching_sources(registry: &Registry, name: &str) -> Result<Vec<usize>> {
     // CLI-28: a glob selector permits a multi-source match; every matching source
     // is unmelded. A non-glob selector keeps the exact/unambiguous-suffix
     // semantics of CLI-20 (an ambiguous suffix is still `AmbiguousSource`). A
@@ -160,71 +176,141 @@ fn unmeld_inner(
             name: name.to_string(),
         });
     }
+    Ok(matched)
+}
 
-    if preview {
-        let manifest = Manifest::load(paths)?;
-        let names: Vec<_> = matched.iter().map(|i| &registry.sources[*i]).collect();
-        let mut hooks = Vec::new();
-        let mut rows = Vec::new();
-        for source in names {
-            hooks.extend(unmeld_plan(
-                paths,
-                &registry,
-                &source.name,
-                unlink_only,
-                uninstall_hook.as_deref(),
-                accept,
-            )?);
-            let items: Vec<_> = if unlink_only {
-                Vec::new()
-            } else {
-                manifest.items.values().filter(|i| i.source == source.name).map(|i| serde_json::json!({
-                    "key": i.display_key(), "store": display_path(&paths.mind_home.join(&i.store)),
-                    "links": i.links.iter().map(|p| strip_ansi(p)).collect::<Vec<_>>()
-                })).collect()
-            };
-            let dir = clone_dir_checked(paths, source)?;
-            let clone = (!source.is_linked() && dir.exists()).then(|| display_path(&dir));
-            rows.push(serde_json::json!({"source": strip_ansi(&source.name), "items":items, "clone":clone}));
-        }
-        if out.json {
-            let hook_rows: Vec<_> = hooks.iter().map(|h| serde_json::json!({"source":strip_ansi(&h.key.source),"item":h.key.item.as_ref().map(|v| strip_ansi(v)),"event":strip_ansi(&h.key.event),"command":strip_ansi(&h.label)})).collect();
-            print_json(
-                &serde_json::json!({"schema":1,"action":"unmeld","outcome":"preview","sources":rows,"hooks":hook_rows,"keep_items":unlink_only}),
-            )?;
+/// One installed item in an unmeld preview.
+#[derive(serde::Serialize)]
+struct PreviewItem {
+    key: String,
+    store: String,
+    links: Vec<String>,
+}
+
+/// One source an unmeld would remove.
+#[derive(serde::Serialize)]
+struct PreviewSource {
+    source: String,
+    items: Vec<PreviewItem>,
+    clone: Option<String>,
+}
+
+/// One hook an unmeld would offer.
+#[derive(serde::Serialize)]
+struct PreviewHook {
+    source: String,
+    item: Option<String>,
+    event: String,
+    command: String,
+}
+
+/// The `--json` document of an unmeld preview.
+#[derive(serde::Serialize)]
+struct Preview<'a> {
+    schema: u32,
+    action: &'static str,
+    outcome: &'static str,
+    sources: &'a [PreviewSource],
+    hooks: Vec<PreviewHook>,
+    keep_items: bool,
+}
+
+/// `--preview`: report what removing `matched` would do, removing nothing.
+fn preview_matched(
+    paths: &Paths,
+    registry: &Registry,
+    matched: &[usize],
+    opts: &Opts<'_>,
+) -> Result<()> {
+    let out = crate::render::ctx();
+    let manifest = Manifest::load(paths)?;
+    let mut hooks = Vec::new();
+    let mut rows: Vec<PreviewSource> = Vec::new();
+    for source in matched.iter().map(|i| &registry.sources[*i]) {
+        hooks.extend(unmeld_plan(
+            paths,
+            registry,
+            &source.name,
+            opts.unlink_only,
+            opts.uninstall_hook,
+            opts.accept,
+        )?);
+        let items = if opts.unlink_only {
+            Vec::new()
         } else {
-            println!("Preview: unmeld would remove {} source(s):", rows.len());
-            for row in &rows {
-                println!("  {}", row["source"].as_str().unwrap_or_default());
-                if let Some(clone) = row["clone"].as_str() {
-                    println!("    clone: {clone}");
-                }
-                for item in row["items"].as_array().unwrap() {
-                    println!(
-                        "    {} (store: {})",
-                        item["key"].as_str().unwrap_or_default(),
-                        item["store"].as_str().unwrap_or_default()
-                    );
-                    for link in item["links"].as_array().unwrap() {
-                        println!("      link: {}", link.as_str().unwrap_or_default());
-                    }
-                }
-            }
-            if unlink_only {
-                println!("Installed items will be kept.");
-            }
-            if !hooks.is_empty() {
-                print!("{}", crate::hook::consent::render(&hooks));
+            manifest
+                .items
+                .values()
+                .filter(|i| i.source == source.name)
+                .map(|i| PreviewItem {
+                    key: i.display_key(),
+                    store: display_path(&paths.mind_home.join(&i.store)),
+                    links: i.links.iter().map(|p| strip_ansi(p)).collect(),
+                })
+                .collect()
+        };
+        let dir = clone_dir_checked(paths, source)?;
+        let clone = (!source.is_linked() && dir.exists()).then(|| display_path(&dir));
+        rows.push(PreviewSource {
+            source: strip_ansi(&source.name),
+            items,
+            clone,
+        });
+    }
+    if out.json {
+        let hook_rows = hooks
+            .iter()
+            .map(|h| PreviewHook {
+                source: strip_ansi(&h.key.source),
+                item: h.key.item.as_ref().map(|v| strip_ansi(v)),
+                event: strip_ansi(&h.key.event),
+                command: strip_ansi(&h.label),
+            })
+            .collect();
+        return print_json(&Preview {
+            schema: 1,
+            action: "unmeld",
+            outcome: "preview",
+            sources: &rows,
+            hooks: hook_rows,
+            keep_items: opts.unlink_only,
+        });
+    }
+    println!("Preview: unmeld would remove {} source(s):", rows.len());
+    for row in &rows {
+        println!("  {}", row.source);
+        if let Some(clone) = &row.clone {
+            println!("    clone: {clone}");
+        }
+        for item in &row.items {
+            println!("    {} (store: {})", item.key, item.store);
+            for link in &item.links {
+                println!("      link: {link}");
             }
         }
-        return Ok(());
     }
+    if opts.unlink_only {
+        println!("Installed items will be kept.");
+    }
+    if !hooks.is_empty() {
+        print!("{}", crate::hook::consent::render(&hooks));
+    }
+    Ok(())
+}
 
+/// Confirm, then unmeld every source in `matched`, one at a time.
+fn remove_matched(
+    paths: &Paths,
+    registry: Registry,
+    matched: &[usize],
+    opts: &Opts<'_>,
+) -> Result<()> {
+    let out = crate::render::ctx();
     // CLI-28: when a glob matches more than one source, list the matched sources
     // and confirm once before removing them (CLI-260, at source granularity).
     // `--yes` skips it; a non-TTY run without `--yes` refuses rather than
     // removing silently.
-    if matched.len() > 1 && !yes {
+    if matched.len() > 1 && !opts.yes {
         // spec: LIFE-45 -- `--json` is always non-interactive (regardless of
         // whether stdin is a real TTY), so it never reaches the plan prompt
         // below: the check right after this block returns
@@ -233,7 +319,7 @@ fn unmeld_inner(
         // `!out.json` guard so it does not print ahead of a JSON error.
         if !out.json {
             println!("unmeld would remove {} source(s):", matched.len());
-            for i in &matched {
+            for i in matched {
                 println!("  {} {}", out.warn(), registry.sources[*i].name);
             }
         }
@@ -253,17 +339,17 @@ fn unmeld_inner(
         // removal confirmation, or hooks-only under `--yes` (a non-interactive
         // `--yes` run asks nothing here).
         let mut hooks = Vec::new();
-        for i in &matched {
+        for i in matched {
             hooks.extend(unmeld_plan(
                 paths,
                 &registry,
                 &registry.sources[*i].name,
-                unlink_only,
-                uninstall_hook.as_deref(),
-                accept,
+                opts.unlink_only,
+                opts.uninstall_hook,
+                opts.accept,
             )?);
         }
-        let items = (!yes).then_some(PlanItems {
+        let items = (!opts.yes).then_some(PlanItems {
             question: "remove these source(s)?",
             always: true,
             default_yes: false,
@@ -291,10 +377,10 @@ fn unmeld_inner(
         unmeld_one(
             paths,
             &source_name,
-            unlink_only,
-            yes || multi,
-            accept,
-            uninstall_hook.as_deref(),
+            opts.unlink_only,
+            opts.yes || multi,
+            opts.accept,
+            opts.uninstall_hook,
         )?;
     }
     Ok(())
