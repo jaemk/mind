@@ -581,6 +581,72 @@ impl App {
             self.search_clear_armed = false;
         }
         match intent {
+            Intent::MoveUp
+            | Intent::MoveDown
+            | Intent::PageUp
+            | Intent::PageDown
+            | Intent::Expand
+            | Intent::Collapse
+            | Intent::ToggleExpand => self.apply_navigation_intent(intent),
+            Intent::OpenDialog => {
+                self.open_dialog();
+            }
+            Intent::JumpToSearch => {
+                self.search_focused = true;
+            }
+            Intent::SearchChar(_)
+            | Intent::SearchBackspace
+            | Intent::SearchClear
+            | Intent::SearchSubmit => self.apply_search_intent(intent),
+            Intent::ActionLearn => {
+                self.initiate_learn();
+            }
+            Intent::ActionForget => {
+                self.initiate_forget();
+            }
+            Intent::ActionSync => {
+                self.initiate_sync();
+            }
+            Intent::ActionUpgrade => {
+                self.initiate_upgrade();
+            }
+            Intent::ActionMeld => {
+                self.initiate_meld();
+            }
+            Intent::ActionUnmeld => {
+                self.initiate_unmeld();
+            }
+            Intent::CancelAction => self.cancel_action(),
+            Intent::SpecInputChar(_)
+            | Intent::SpecInputBackspace
+            | Intent::SpecInputSubmit
+            | Intent::PreviewReady { .. }
+            | Intent::PreviewError { .. } => self.apply_spec_intent(intent),
+            // spec: TUI-64 - toggle the `?` keymap help overlay.
+            Intent::ToggleHelp => {
+                self.help_visible = !self.help_visible;
+            }
+            Intent::ActionLobes
+            | Intent::ActionLobeAdd
+            | Intent::ActionLobeRemove
+            | Intent::LobeInputChar(_)
+            | Intent::LobeInputBackspace
+            | Intent::LobeInputSubmit
+            | Intent::NamespaceInputChar(_)
+            | Intent::NamespaceInputBackspace
+            | Intent::LobeSelectUp
+            | Intent::LobeSelectDown => self.apply_lobe_intent(intent),
+            Intent::Quit => {
+                self.quit = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// Movement and expand/collapse intents.
+    // spec: TUI-11 TUI-31
+    fn apply_navigation_intent(&mut self, intent: Intent) {
+        match intent {
             Intent::MoveUp => {
                 self.error = None;
                 self.status = None;
@@ -655,12 +721,13 @@ impl App {
                     }
                 }
             }
-            Intent::OpenDialog => {
-                self.open_dialog();
-            }
-            Intent::JumpToSearch => {
-                self.search_focused = true;
-            }
+            _ => {}
+        }
+    }
+
+    /// Search-box intents (TUI-14, TUI-69).
+    fn apply_search_intent(&mut self, intent: Intent) {
+        match intent {
             Intent::SearchChar(c) => {
                 if self.search_focused {
                     self.search.push(c);
@@ -697,58 +764,49 @@ impl App {
             Intent::SearchSubmit => {
                 self.search_focused = false;
             }
-            Intent::ActionLearn => {
-                self.initiate_learn();
-            }
-            Intent::ActionForget => {
-                self.initiate_forget();
-            }
-            Intent::ActionSync => {
-                self.initiate_sync();
-            }
-            Intent::ActionUpgrade => {
-                self.initiate_upgrade();
-            }
-            Intent::ActionMeld => {
-                self.initiate_meld();
-            }
-            Intent::ActionUnmeld => {
-                self.initiate_unmeld();
-            }
-            Intent::CancelAction => {
-                if self.namespace_input_active {
-                    // Esc while in namespace-input mode cancels the input (TUI-53).
-                    // spec: TUI-53
-                    self.namespace_input_active = false;
-                    self.namespace_input_source = None;
-                    self.namespace_input_text.clear();
-                } else if self.lobe_input_active {
-                    // Esc while in lobe-input mode cancels the input.
-                    self.lobe_input_active = false;
-                    self.lobe_input_text.clear();
-                    self.lobes_modal_visible = true; // return to lobes list
-                } else if self.spec_input_active {
-                    // Esc while in spec-input mode cancels the input.
-                    self.spec_input_active = false;
-                    self.spec_input_text.clear();
-                    self.status = None;
-                    self.error = None;
-                } else if self.lobes_modal_visible {
-                    // Esc/n closes the lobes modal.
-                    self.lobes_modal_visible = false;
-                } else {
-                    // Cancel a pending confirm modal (decline preview meld too).
-                    self.pending_action = None;
-                    self.modal_visible = false;
-                    // Discard any active preview on decline (TUI-30).
-                    // spec: TUI-30
-                    self.active_preview = None;
-                    // Drop any queued learn-preview request: declining installs
-                    // nothing (DEP-41), so the closure tree is never fetched.
-                    // spec: DEP-41
-                    self.pending_learn_ref = None;
-                }
-            }
+            _ => {}
+        }
+    }
+
+    /// Cancel whichever input mode or modal is open, else the pending action.
+    fn cancel_action(&mut self) {
+        if self.namespace_input_active {
+            // Esc while in namespace-input mode cancels the input (TUI-53).
+            // spec: TUI-53
+            self.namespace_input_active = false;
+            self.namespace_input_source = None;
+            self.namespace_input_text.clear();
+        } else if self.lobe_input_active {
+            // Esc while in lobe-input mode cancels the input.
+            self.lobe_input_active = false;
+            self.lobe_input_text.clear();
+            self.lobes_modal_visible = true; // return to lobes list
+        } else if self.spec_input_active {
+            // Esc while in spec-input mode cancels the input.
+            self.spec_input_active = false;
+            self.spec_input_text.clear();
+            self.status = None;
+            self.error = None;
+        } else if self.lobes_modal_visible {
+            // Esc/n closes the lobes modal.
+            self.lobes_modal_visible = false;
+        } else {
+            // Cancel a pending confirm modal (decline preview meld too).
+            self.pending_action = None;
+            self.modal_visible = false;
+            // Discard any active preview on decline (TUI-30).
+            // spec: TUI-30
+            self.active_preview = None;
+            // Drop any queued learn-preview request: declining installs
+            // nothing (DEP-41), so the closure tree is never fetched.
+            // spec: DEP-41
+            self.pending_learn_ref = None;
+        }
+    }
+
+    /// Spec-input and meld-preview intents (TUI-30, TUI-77).
+    fn apply_spec_intent(&mut self, intent: Intent) {
+        match intent {
             // spec: TUI-30
             // Editing clears a TUI-77 parse error, so it never describes a
             // line the user has since changed.
@@ -789,10 +847,13 @@ impl App {
                 self.active_preview = None;
                 self.set_error(message);
             }
-            // spec: TUI-64 - toggle the `?` keymap help overlay.
-            Intent::ToggleHelp => {
-                self.help_visible = !self.help_visible;
-            }
+            _ => {}
+        }
+    }
+
+    /// Lobe-management and namespace-input intents (TUI-23, TUI-53).
+    fn apply_lobe_intent(&mut self, intent: Intent) {
+        match intent {
             // --- Lobe management intents (TUI-23) ---
 
             // spec: TUI-23 CLI-111
@@ -852,13 +913,8 @@ impl App {
                     self.lobes_selected -= 1;
                 }
             }
-            Intent::LobeSelectDown => {
-                if self.lobes_selected + 1 < self.lobes.len() {
-                    self.lobes_selected += 1;
-                }
-            }
-            Intent::Quit => {
-                self.quit = true;
+            Intent::LobeSelectDown if self.lobes_selected + 1 < self.lobes.len() => {
+                self.lobes_selected += 1;
             }
             _ => {}
         }
