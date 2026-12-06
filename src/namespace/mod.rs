@@ -170,7 +170,7 @@ fn is_word_char(c: char) -> bool {
 /// line by line, so a brace span that crosses a line break is copied verbatim
 /// instead of being wrapped into (NS-51).
 pub fn templatize(content: &str, siblings: &HashSet<String>) -> (String, usize) {
-    let doc = Structure::new(content);
+    let scan = MentionScan::new(content, siblings);
     let mut out = String::with_capacity(content.len());
     let mut count = 0usize;
     // Byte offset where the word being accumulated started, if any.
@@ -185,29 +185,11 @@ pub fn templatize(content: &str, siblings: &HashSet<String>) -> (String, usize) 
         if rest.starts_with("{{") {
             let Some(close) = rest.find("}}") else {
                 // Unterminated: the remainder is left verbatim, as `expand` does.
-                count += emit_word(
-                    content,
-                    word.take(),
-                    i,
-                    &doc,
-                    siblings,
-                    before,
-                    None,
-                    &mut out,
-                );
+                count += scan.emit_word(word.take(), i, before, None, &mut out);
                 out.push_str(rest);
                 return (out, count);
             };
-            count += emit_word(
-                content,
-                word.take(),
-                i,
-                &doc,
-                siblings,
-                before,
-                None,
-                &mut out,
-            );
+            count += scan.emit_word(word.take(), i, before, None, &mut out);
             out.push_str(&rest[..close + 2]);
             i += close + 2;
             before = Some('}');
@@ -219,57 +201,55 @@ pub fn templatize(content: &str, siblings: &HashSet<String>) -> (String, usize) 
             i += c.len_utf8();
             continue;
         }
-        count += emit_word(
-            content,
-            word.take(),
-            i,
-            &doc,
-            siblings,
-            before,
-            Some(c),
-            &mut out,
-        );
+        count += scan.emit_word(word.take(), i, before, Some(c), &mut out);
         out.push(c);
         before = Some(c);
         i += c.len_utf8();
     }
-    count += emit_word(
-        content,
-        word.take(),
-        content.len(),
-        &doc,
-        siblings,
-        before,
-        None,
-        &mut out,
-    );
+    count += scan.emit_word(word.take(), content.len(), before, None, &mut out);
     (out, count)
 }
 
-/// Emit the word spanning `[start, end)` of `content`: wrapped as a `{{ns:}}`
-/// token when it is a sibling name in a wrappable position, else verbatim.
-/// Returns 1 if wrapped. See [`is_wrappable_mention`] for what counts.
-#[allow(clippy::too_many_arguments)]
-fn emit_word(
-    content: &str,
-    start: Option<usize>,
-    end: usize,
-    doc: &Structure,
-    siblings: &HashSet<String>,
-    before: Option<char>,
-    after: Option<char>,
-    out: &mut String,
-) -> usize {
-    let Some(start) = start else { return 0 };
-    let word = &content[start..end];
-    if is_wrappable_mention(doc, start, word, siblings, before, after) {
-        out.push_str("{{ns:");
-        out.push_str(word);
-        out.push_str("}}");
-        1
-    } else {
-        out.push_str(word);
-        0
+/// The text being scanned for sibling mentions: its structure map and the
+/// sibling names, shared by [`templatize`] and [`unguarded_refs`].
+struct MentionScan<'a> {
+    content: &'a str,
+    doc: Structure,
+    siblings: &'a HashSet<String>,
+}
+
+impl<'a> MentionScan<'a> {
+    fn new(content: &'a str, siblings: &'a HashSet<String>) -> Self {
+        Self {
+            content,
+            doc: Structure::new(content),
+            siblings,
+        }
+    }
+
+    /// Emit the word spanning `[start, end)` of the content: wrapped as a
+    /// `{{ns:}}` token when it is a sibling name in a wrappable position, else
+    /// verbatim. Returns 1 if wrapped. See [`is_wrappable_mention`] for what
+    /// counts.
+    fn emit_word(
+        &self,
+        start: Option<usize>,
+        end: usize,
+        before: Option<char>,
+        after: Option<char>,
+        out: &mut String,
+    ) -> usize {
+        let Some(start) = start else { return 0 };
+        let word = &self.content[start..end];
+        if is_wrappable_mention(&self.doc, start, word, self.siblings, before, after) {
+            out.push_str("{{ns:");
+            out.push_str(word);
+            out.push_str("}}");
+            1
+        } else {
+            out.push_str(word);
+            0
+        }
     }
 }
 
@@ -727,7 +707,7 @@ pub fn sibling_reference_tokens(content: &str) -> Vec<SiblingRef> {
 /// indented line reads as code), never adds a false one, so applying it to any
 /// text file moves in the right direction rather than the wrong one.
 pub fn unguarded_refs(content: &str, siblings: &HashSet<String>) -> Vec<String> {
-    let doc = Structure::new(content);
+    let scan = MentionScan::new(content, siblings);
     let mut found: Vec<String> = Vec::new();
     let mut word: Option<usize> = None;
     let mut before: Option<char> = None;
@@ -738,16 +718,7 @@ pub fn unguarded_refs(content: &str, siblings: &HashSet<String>) -> Vec<String> 
         // exactly as `templatize` does, so a name already inside any token kind
         // is never reported (it is correctly guarded, whatever the token).
         if rest.starts_with("{{") {
-            note_mention(
-                content,
-                word.take(),
-                i,
-                &doc,
-                siblings,
-                before,
-                None,
-                &mut found,
-            );
+            scan.note_mention(word.take(), i, before, None, &mut found);
             let Some(close) = rest.find("}}") else {
                 break;
             };
@@ -761,51 +732,32 @@ pub fn unguarded_refs(content: &str, siblings: &HashSet<String>) -> Vec<String> 
             i += c.len_utf8();
             continue;
         }
-        note_mention(
-            content,
-            word.take(),
-            i,
-            &doc,
-            siblings,
-            before,
-            Some(c),
-            &mut found,
-        );
+        scan.note_mention(word.take(), i, before, Some(c), &mut found);
         before = Some(c);
         i += c.len_utf8();
     }
-    note_mention(
-        content,
-        word.take(),
-        content.len(),
-        &doc,
-        siblings,
-        before,
-        None,
-        &mut found,
-    );
+    scan.note_mention(word.take(), content.len(), before, None, &mut found);
     found.sort();
     found.dedup();
     found
 }
 
-/// Record the word spanning `[start, end)` of `content` when it is a bare
-/// sibling mention ([`is_wrappable_mention`]).
-#[allow(clippy::too_many_arguments)]
-fn note_mention(
-    content: &str,
-    start: Option<usize>,
-    end: usize,
-    doc: &Structure,
-    siblings: &HashSet<String>,
-    before: Option<char>,
-    after: Option<char>,
-    found: &mut Vec<String>,
-) {
-    let Some(start) = start else { return };
-    let word = &content[start..end];
-    if is_wrappable_mention(doc, start, word, siblings, before, after) {
-        found.push(word.to_string());
+impl MentionScan<'_> {
+    /// Record the word spanning `[start, end)` of the content when it is a
+    /// bare sibling mention ([`is_wrappable_mention`]).
+    fn note_mention(
+        &self,
+        start: Option<usize>,
+        end: usize,
+        before: Option<char>,
+        after: Option<char>,
+        found: &mut Vec<String>,
+    ) {
+        let Some(start) = start else { return };
+        let word = &self.content[start..end];
+        if is_wrappable_mention(&self.doc, start, word, self.siblings, before, after) {
+            found.push(word.to_string());
+        }
     }
 }
 
