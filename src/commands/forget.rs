@@ -20,6 +20,19 @@ use super::shared::{
     warn_manifest_save_also_failed,
 };
 
+/// What a removal reports under and how it was confirmed: the verb that
+/// names it in the output, what it was asked to remove, and the flags.
+#[derive(Clone, Copy)]
+struct Removal<'a> {
+    /// `forget` or `prune`.
+    action: &'static str,
+    /// The item ref, source filter, or `--dropped` label echoed in the output.
+    target: &'a str,
+    yes: bool,
+    force: bool,
+    accept: crate::hook::Accept,
+}
+
 /// `mind forget <item>` — uninstall one item, or many via a glob.
 ///
 /// When `unmanaged` is true, removal is scoped to unmanaged lobe items only
@@ -42,7 +55,14 @@ pub fn forget(
         let manifest = Manifest::load(paths)?;
         let keys = dropped_item_keys(paths, &manifest, item_ref, None)?;
         let target = item_ref.unwrap_or("--dropped");
-        return forget_dropped(paths, "forget", manifest, keys, target, yes, force, accept);
+        let removal = Removal {
+            action: "forget",
+            target,
+            yes,
+            force,
+            accept,
+        };
+        return forget_dropped(paths, manifest, keys, removal);
     }
 
     let mut manifest = Manifest::load(paths)?;
@@ -54,16 +74,14 @@ pub fn forget(
         // An exact ref that named an unmanaged item, already removed.
         return Ok(());
     }
-    forget_keys(
-        paths,
-        &mut manifest,
-        keys,
-        item_ref,
-        "forget",
+    let removal = Removal {
+        action: "forget",
+        target: item_ref,
         yes,
         force,
         accept,
-    )
+    };
+    forget_keys(paths, &mut manifest, keys, removal)
 }
 
 /// Preview the same managed selection as forget; an exact miss may select an
@@ -280,7 +298,14 @@ pub fn prune(
     let manifest = Manifest::load(paths)?;
     let keys = prune_keys(paths, &manifest, source)?;
     let target = source.unwrap_or("*");
-    forget_dropped(paths, "prune", manifest, keys, target, yes, false, accept)
+    let removal = Removal {
+        action: "prune",
+        target,
+        yes,
+        force: false,
+        accept,
+    };
+    forget_dropped(paths, manifest, keys, removal)
 }
 
 fn prune_keys(paths: &Paths, manifest: &Manifest, source: Option<&str>) -> Result<Vec<String>> {
@@ -352,18 +377,14 @@ fn all_profile_leftovers(
 /// Remove `keys`, reporting under `action` and `target`: the CLI-245 dropped
 /// set for `forget --dropped`, plus the profile leftovers (PROF-38) for
 /// `prune`.
-#[allow(clippy::too_many_arguments)]
 fn forget_dropped(
     paths: &Paths,
-    action: &'static str,
     mut manifest: Manifest,
     keys: Vec<String>,
-    target: &str,
-    yes: bool,
-    force: bool,
-    accept: crate::hook::Accept,
+    removal: Removal<'_>,
 ) -> Result<()> {
     let out = crate::render::ctx();
+    let Removal { action, target, .. } = removal;
     if keys.is_empty() {
         if out.json {
             return print_json(&MutationResult::new(action, target, "no-op"));
@@ -375,16 +396,7 @@ fn forget_dropped(
         }
         return Ok(());
     }
-    forget_keys(
-        paths,
-        &mut manifest,
-        keys,
-        target,
-        action,
-        yes,
-        force,
-        accept,
-    )
+    forget_keys(paths, &mut manifest, keys, removal)
 }
 
 /// The installed items `forget --dropped` removes (CLI-245): those whose
@@ -465,18 +477,20 @@ fn forget_ref_keys(
 /// removal, warn about dependents of a single one (DEP-60), run each item's
 /// uninstall hooks, and save the manifest. `action` names the verb in the
 /// output (`forget` or `prune`).
-#[allow(clippy::too_many_arguments)]
 fn forget_keys(
     paths: &Paths,
     manifest: &mut Manifest,
     keys: Vec<String>,
-    item_ref: &str,
-    action: &'static str,
-    yes: bool,
-    force: bool,
-    accept: crate::hook::Accept,
+    removal: Removal<'_>,
 ) -> Result<()> {
     let out = crate::render::ctx();
+    let Removal {
+        action,
+        target: item_ref,
+        yes,
+        force,
+        accept,
+    } = removal;
     // CLI-42: removing more than one item (typically a glob that matched more
     // broadly than intended) lists the matches and confirms first. `--yes` skips;
     // a non-TTY run without `--yes` refuses rather than removing silently.
