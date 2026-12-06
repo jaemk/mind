@@ -90,18 +90,18 @@ pub(in crate::commands) fn rerun_source_hooks(
             } else {
                 // spec: HOOK-24 - show a browse URL pinned to the disclosed commit.
                 let browse_url = source.browse_url(&commit);
-                let disclosure = crate::hook::hook_disclosure_text(
-                    &hook.label,
+                let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
+                    label: &hook.label,
                     event,
-                    hook.optional,
-                    &source.name,
-                    &pin_desc,
-                    &commit,
-                    &clone_path,
-                    &hook.run,
-                    hook.declared_override().as_deref(),
-                    browse_url.as_deref(),
-                );
+                    optional: hook.optional,
+                    identity: &source.name,
+                    pin_desc: &pin_desc,
+                    commit: &commit,
+                    clone_path: &clone_path,
+                    command: &hook.run,
+                    declared_override: hook.declared_override().as_deref(),
+                    browse_url: browse_url.as_deref(),
+                });
                 // Abort is treated as Skip here (the source is already
                 // registered, per the HOOK-11 note), so both prompts have the
                 // same two outcomes; the optional/required distinction still

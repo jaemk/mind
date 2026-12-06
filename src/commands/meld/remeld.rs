@@ -132,15 +132,17 @@ pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>
             }
             match run_install_hooks(
                 &mut registry.sources[idx],
-                &clone_dir,
-                &mindfile,
-                &toml_path,
-                None,
-                accept,
-                force_rerun,
-                Vec::new(),
-                &hook_env,
-                defer,
+                InstallHookRun {
+                    clone_dir: &clone_dir,
+                    mindfile: &mindfile,
+                    toml_path: &toml_path,
+                    install_override: None,
+                    accept,
+                    force_rerun,
+                    extra_hooks: Vec::new(),
+                    hook_env: &hook_env,
+                    defer,
+                },
             ) {
                 Ok(HookOutcome::Proceed) => registry.save(paths)?,
                 Ok(HookOutcome::Abort) => {

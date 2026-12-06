@@ -311,6 +311,17 @@ pub(super) fn hook_cwd(store: &Path) -> std::path::PathBuf {
     }
 }
 
+/// Where and for which item [`run_item_hook`] runs a hook.
+#[derive(Clone, Copy)]
+pub(super) struct ItemHookSite<'a> {
+    /// Display-only (DSC-95): already sanitized, never compared or used as a path.
+    pub display_key: &'a str,
+    pub source: &'a str,
+    pub store: &'a Path,
+    pub commit: &'a str,
+    pub hook_env: &'a crate::hook::HookEnv,
+}
+
 /// Run a per-item lifecycle hook (`event` is "install", HOOK-81, "update",
 /// HOOK-120/125, or "uninstall", HOOK-82) in the item's store directory: the
 /// final step of an install/update, or the step before a removal. Disclosed and
@@ -333,19 +344,22 @@ pub(super) fn hook_cwd(store: &Path) -> std::path::PathBuf {
 /// through `hook::hook_disclosure_text` so the disclosure names the hook and
 /// its lifecycle event on dedicated `Hook:`/`Event:` lines (HOOK-51, HOOK-120)
 /// instead of smuggling the event into the `Pin:` field.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn run_item_hook(
+    hook: &crate::discovery::mindfile::ResolvedHook,
     event: &'static str,
-    label: &str,
-    optional: bool,
-    display_key: &str,
-    source: &str,
-    cmd: &str,
-    store: &Path,
-    commit: &str,
     accepted: bool,
-    hook_env: &crate::hook::HookEnv,
+    at: &ItemHookSite<'_>,
 ) -> Result<bool> {
+    let ItemHookSite {
+        display_key,
+        source,
+        store,
+        commit,
+        hook_env,
+    } = *at;
+    let label = hook.label();
+    let optional = hook.optional;
+    let cmd = hook.run.as_str();
     // The noun for the side effect the hook applies, per event: install and
     // update both apply a side effect; uninstall runs cleanup.
     let effect = match event {
@@ -379,18 +393,19 @@ pub(super) fn run_item_hook(
         // on dedicated lines, mirroring the source-hook disclosure, rather than
         // folding the event into the `Pin:` field (which is documented as the
         // resolved branch/tag/ref, HOOK-20) or dropping the hook's `name`.
-        let disclosure = crate::hook::hook_disclosure_text(
+        let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
             label,
             event,
             optional,
-            source,
-            "(per-item)",
+            identity: source,
+            pin_desc: "(per-item)",
             commit,
-            &cwd.to_string_lossy(),
-            cmd,
-            None,
-            None, // no browse URL for per-item lifecycle hooks (HOOK-24: local path only)
-        );
+            clone_path: &cwd.to_string_lossy(),
+            command: cmd,
+            declared_override: None,
+            // no browse URL for per-item lifecycle hooks (HOOK-24: local path only)
+            browse_url: None,
+        });
         matches!(
             crate::hook::prompt_choice_optional(&disclosure)?,
             crate::hook::OptionalChoice::Run
@@ -507,22 +522,19 @@ pub(super) fn run_item_install_hooks_recording(
     hook_env: &crate::hook::HookEnv,
     recorded: &mut Vec<crate::source::RecordedHook>,
 ) -> Result<()> {
+    let display_key = item.display_key();
+    let at = ItemHookSite {
+        display_key: &display_key,
+        source: &item.source,
+        store,
+        commit,
+        hook_env,
+    };
     for hook in hooks {
         // spec: HOOK-120, HOOK-51 -- the disclosure and every note name the
         // hook's own event and label, so an update hook is never announced as
         // an install one, and a named hook is never shown anonymously.
-        let ran = run_item_hook(
-            hook.event.as_str(),
-            hook.label(),
-            hook.optional,
-            &item.display_key(),
-            &item.source,
-            &hook.run,
-            store,
-            commit,
-            accept.event(hook.event),
-            hook_env,
-        )?;
+        let ran = run_item_hook(hook, hook.event.as_str(), accept.event(hook.event), &at)?;
         recorded.push(crate::source::RecordedHook {
             command: hook.run.clone(),
             ran_at: if ran { Some(commit.to_string()) } else { None },
@@ -542,19 +554,16 @@ pub fn run_item_uninstall_hooks(
     accept: crate::hook::Accept,
     hook_env: &crate::hook::HookEnv,
 ) -> Result<()> {
+    let display_key = item.display_key();
+    let at = ItemHookSite {
+        display_key: &display_key,
+        source: &item.source,
+        store,
+        commit,
+        hook_env,
+    };
     for hook in hooks {
-        run_item_hook(
-            "uninstall",
-            hook.label(),
-            hook.optional,
-            &item.display_key(),
-            &item.source,
-            &hook.run,
-            store,
-            commit,
-            accept.uninstall,
-            hook_env,
-        )?;
+        run_item_hook(hook, "uninstall", accept.uninstall, &at)?;
     }
     Ok(())
 }
