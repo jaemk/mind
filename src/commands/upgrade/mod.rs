@@ -19,7 +19,9 @@ use super::absorb::item_catalog_match;
 use super::homes::{HomeMoveJson, clone_dir_checked, follow_declared_homes, item_in_other_home};
 use super::hooks::{hook_ran_at, record_install_hook, source_hook_env};
 use super::init_source::read_item_text;
-use super::learn::{Clobber, InstallFlow, LearnTarget, install_item, learn_plans, uninstall_item};
+use super::learn::{
+    Clobber, InstallFlow, InstallOpts, LearnTarget, install_item, learn_plans, uninstall_item,
+};
 use super::link::{link_reconciled, siblings_of};
 use super::pin::{
     BreakingMoveJson, SourceVersionJson, pin_description, release_version, settle_breaking_moves,
