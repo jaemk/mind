@@ -242,36 +242,8 @@ pub fn absorb(
         .clone();
     let stray_paths: Vec<&std::path::PathBuf> = item.paths.iter().skip(1).collect();
 
-    if !yes {
-        // Print what we will do.
-        if !out.json {
-            println!("absorb will:");
-            // spec: DSC-95
-            println!(
-                "  move  {} -> {}",
-                display_path(&source_lobe_path),
-                display_path(&dest_item_path)
-            );
-            for stray in &stray_paths {
-                println!("  delete (stray copy) {}", display_path(stray));
-            }
-        }
-        // C3 / ABS-7: json mode is non-interactive; treat it like non-TTY for
-        // the destructive confirmation. A missing --yes refuses with
-        // ConfirmationRequired regardless of whether a real TTY is attached.
-        if !crate::hook::is_tty() || out.json {
-            // spec: CLI-232
-            return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!("absorbing {}", item.display_key()),
-                    out.json,
-                ),
-            });
-        }
-        if !confirm("proceed with absorb?")? {
-            println!("cancelled; nothing changed");
-            return Ok(());
-        }
+    if !yes && !confirm_absorb(item, &source_lobe_path, &stray_paths, &dest_item_path)? {
+        return Ok(());
     }
 
     // --- ABS-10: transactional destructive operations begin here ---
@@ -291,41 +263,12 @@ pub fn absorb(
     //     replaced by learn's managed symlinks (Clobber::Force).
 
     // 1. Copy lobe item to dest convention path.
-    if let Some(parent) = dest_item_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| MindError::io(parent, e))?;
-    }
-    if dest_item_path.exists() {
-        // --force: remove existing dest content first so copy is clean.
-        crate::install::remove_path(&dest_item_path)?;
-    }
-    // spec: ABS-14 -- a symlinked lobe entry (UNM-1) is absorbed by its
-    // target's content, but nothing inside the tree is followed: the LIFE-42
-    // copier refuses a nested symlink, so a link to `~` or a cycle never
-    // reaches the destination repo or its commit.
-    let content_root = std::fs::canonicalize(&source_lobe_path)
-        .map_err(|e| MindError::io(&source_lobe_path, e))?;
-    if let Err(e) = crate::install::copy_recursive(&content_root, &dest_item_path) {
-        let _ = crate::install::remove_path(&dest_item_path);
-        return Err(e);
-    }
+    copy_into_dest(&source_lobe_path, &dest_item_path)?;
 
     // 2. ABS-5: stage and commit in the destination repo.
     // spec: ABS-13 -- only the item's own path, never the rest of the repo.
     let commit_msg = format!("absorb {}:{}", item.kind.as_str(), item.name);
-    let git_err = (|| {
-        let canon_dest =
-            std::fs::canonicalize(&dest_path).map_err(|e| MindError::io(&dest_path, e))?;
-        let canon_item = std::fs::canonicalize(&dest_item_path)
-            .map_err(|e| MindError::io(&dest_item_path, e))?;
-        let rel = canon_item
-            .strip_prefix(&canon_dest)
-            .map_err(|_| MindError::InvalidRoot {
-                source_name: dest_path.to_string_lossy().into_owned(),
-                root: dest_item_path.to_string_lossy().into_owned(),
-            })?;
-        crate::git::commit_path(&dest_path, rel, &commit_msg)
-    })();
-    if let Err(e) = git_err {
+    if let Err(e) = commit_dest_item(&dest_path, &dest_item_path, &commit_msg) {
         // Restore: remove the dest copy we just made; source lobe is still intact.
         let _ = crate::install::remove_path(&dest_item_path);
         return Err(e);
@@ -349,24 +292,10 @@ pub fn absorb(
     }
 
     // 4. Backup the source lobe item before removing it.
-    //    Use a tmp path under the destination source's mind home (HOME-14),
-    //    where its install writes anyway, so it survives an in-repo rename.
     let dest_source_name = parse_spec(&dest_spec)
         .map(|s| s.name)
         .unwrap_or_else(|_| dest_spec.clone());
-    let backup = paths
-        .home_of(&dest_source_name)
-        .join(".tmp")
-        .join("absorb-backup")
-        .join(item.kind.as_str())
-        .join(&item.name);
-    let _ = crate::install::remove_path(&backup);
-    if let Some(p) = backup.parent() {
-        std::fs::create_dir_all(p).map_err(|e| MindError::io(p, e))?;
-    }
-    // spec: ABS-12 -- kept exactly as it was: a symlinked lobe entry is backed
-    // up (and restored) as that symlink, not as a copy of its target.
-    crate::install::copy_tree_keeping_links(&source_lobe_path, &backup)?;
+    let backup = backup_lobe_item(paths, item, &dest_source_name, &source_lobe_path)?;
 
     // 5. Remove the original lobe entry so learn can place its symlink there.
     if let Err(e) = crate::install::remove_path(&source_lobe_path) {
@@ -442,6 +371,113 @@ pub fn absorb(
         item.key().display()
     );
     Ok(())
+}
+
+/// The ABS-7 prompt, shown BEFORE anything is moved or deleted: say what absorb
+/// will do and ask. `false` means the user declined (nothing changed).
+fn confirm_absorb(
+    item: &crate::unmanaged::UnmanagedItem,
+    source_lobe_path: &std::path::Path,
+    stray_paths: &[&std::path::PathBuf],
+    dest_item_path: &std::path::Path,
+) -> Result<bool> {
+    let out = crate::render::ctx();
+    // Print what we will do.
+    if !out.json {
+        println!("absorb will:");
+        // spec: DSC-95
+        println!(
+            "  move  {} -> {}",
+            display_path(source_lobe_path),
+            display_path(dest_item_path)
+        );
+        for stray in stray_paths {
+            println!("  delete (stray copy) {}", display_path(stray));
+        }
+    }
+    // C3 / ABS-7: json mode is non-interactive; treat it like non-TTY for
+    // the destructive confirmation. A missing --yes refuses with
+    // ConfirmationRequired regardless of whether a real TTY is attached.
+    if !crate::hook::is_tty() || out.json {
+        // spec: CLI-232
+        return Err(MindError::ConfirmationRequired {
+            action: json_confirmation_action(format!("absorbing {}", item.display_key()), out.json),
+        });
+    }
+    if !confirm("proceed with absorb?")? {
+        println!("cancelled; nothing changed");
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// Step 1 of the absorb transaction: copy the lobe item to its destination
+/// convention path, leaving the original in place.
+fn copy_into_dest(
+    source_lobe_path: &std::path::Path,
+    dest_item_path: &std::path::Path,
+) -> Result<()> {
+    if let Some(parent) = dest_item_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| MindError::io(parent, e))?;
+    }
+    if dest_item_path.exists() {
+        // --force: remove existing dest content first so copy is clean.
+        crate::install::remove_path(dest_item_path)?;
+    }
+    // spec: ABS-14 -- a symlinked lobe entry (UNM-1) is absorbed by its
+    // target's content, but nothing inside the tree is followed: the LIFE-42
+    // copier refuses a nested symlink, so a link to `~` or a cycle never
+    // reaches the destination repo or its commit.
+    let content_root =
+        std::fs::canonicalize(source_lobe_path).map_err(|e| MindError::io(source_lobe_path, e))?;
+    if let Err(e) = crate::install::copy_recursive(&content_root, dest_item_path) {
+        let _ = crate::install::remove_path(dest_item_path);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Step 2: stage and commit only the item's own path in the destination repo.
+fn commit_dest_item(
+    dest_path: &std::path::Path,
+    dest_item_path: &std::path::Path,
+    commit_msg: &str,
+) -> Result<()> {
+    let canon_dest = std::fs::canonicalize(dest_path).map_err(|e| MindError::io(dest_path, e))?;
+    let canon_item =
+        std::fs::canonicalize(dest_item_path).map_err(|e| MindError::io(dest_item_path, e))?;
+    let rel = canon_item
+        .strip_prefix(&canon_dest)
+        .map_err(|_| MindError::InvalidRoot {
+            source_name: dest_path.to_string_lossy().into_owned(),
+            root: dest_item_path.to_string_lossy().into_owned(),
+        })?;
+    crate::git::commit_path(dest_path, rel, commit_msg)
+}
+
+/// Step 4: back the lobe item up, kept exactly as it was, under the destination
+/// source's mind home (HOME-14), where its install writes anyway, so it
+/// survives an in-repo rename. Returns the backup path.
+fn backup_lobe_item(
+    paths: &Paths,
+    item: &crate::unmanaged::UnmanagedItem,
+    dest_source_name: &str,
+    source_lobe_path: &std::path::Path,
+) -> Result<std::path::PathBuf> {
+    let backup = paths
+        .home_of(dest_source_name)
+        .join(".tmp")
+        .join("absorb-backup")
+        .join(item.kind.as_str())
+        .join(&item.name);
+    let _ = crate::install::remove_path(&backup);
+    if let Some(p) = backup.parent() {
+        std::fs::create_dir_all(p).map_err(|e| MindError::io(p, e))?;
+    }
+    // spec: ABS-12 -- a symlinked lobe entry is backed up (and restored) as that
+    // symlink, not as a copy of its target.
+    crate::install::copy_tree_keeping_links(source_lobe_path, &backup)?;
+    Ok(backup)
 }
 
 /// Resolve the destination for `absorb` (ABS-2 / ABS-3).
