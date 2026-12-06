@@ -251,17 +251,16 @@ impl InstalledGraph {
             }
         }
 
-        let mut out = String::new();
         // Track which node indices have been emitted (as a root or as a
         // descendant of one). A node is "emitted" once render_installed_node
         // starts on it at depth 0; descendants are reached recursively but we
         // only need to avoid re-promoting them as secondary roots.
         let mut emitted: HashSet<usize> = HashSet::new();
-        // DEP-64: shared across every root's render call (distinct from
-        // `emitted` above, which is only for root-promotion bookkeeping) so a
-        // node already fully printed once is a `(seen)` leaf rather than
-        // re-expanded.
-        let mut rendered: HashSet<usize> = HashSet::new();
+        // DEP-64: `state.rendered` is shared across every root's render call
+        // (distinct from `emitted` above, which is only for root-promotion
+        // bookkeeping) so a node already fully printed once is a `(seen)` leaf
+        // rather than re-expanded.
+        let mut state = RenderState::default();
 
         // Pass 1: natural roots (in-degree == 0).
         for (i, &deg) in in_degree.iter().enumerate() {
@@ -270,8 +269,7 @@ impl InstalledGraph {
                 // pre-pass DFS so that cycle-component members reachable from
                 // a real root are not re-promoted.
                 self.mark_reachable(i, &mut emitted);
-                let mut path = Vec::new();
-                self.render_installed_node(i, 0, &mut path, &mut out, &mut rendered);
+                self.render_installed_node(i, 0, &mut state);
             }
         }
 
@@ -280,12 +278,11 @@ impl InstalledGraph {
         for i in 0..self.nodes.len() {
             if !emitted.contains(&i) {
                 self.mark_reachable(i, &mut emitted);
-                let mut path = Vec::new();
-                self.render_installed_node(i, 0, &mut path, &mut out, &mut rendered);
+                self.render_installed_node(i, 0, &mut state);
             }
         }
 
-        out
+        state.out
     }
 
     /// DFS to mark all nodes reachable from `start` as emitted. Used by
@@ -329,13 +326,11 @@ impl InstalledGraph {
     }
 
     fn render_subtree_at(&self, root_idx: usize) -> String {
-        let mut out = String::new();
-        let mut path = Vec::new();
         // DEP-64: fresh per call, since a single-subtree render starts its
         // own bounded output.
-        let mut rendered: HashSet<usize> = HashSet::new();
-        self.render_installed_node(root_idx, 0, &mut path, &mut out, &mut rendered);
-        out
+        let mut state = RenderState::default();
+        self.render_installed_node(root_idx, 0, &mut state);
+        state.out
     }
 
     /// Recursive (path-tracked) renderer for one installed node, reused by
@@ -344,15 +339,12 @@ impl InstalledGraph {
     /// DEP-64: `rendered` tracks every node index already fully rendered in
     /// this call (across branches/roots); a repeat is a `(seen)` leaf, and
     /// recursion stops at [`MAX_RENDER_DEPTH`] with a truncation notice.
-    #[allow(clippy::too_many_arguments)]
-    fn render_installed_node(
-        &self,
-        node: usize,
-        depth: usize,
-        path: &mut Vec<usize>,
-        out: &mut String,
-        rendered: &mut HashSet<usize>,
-    ) {
+    fn render_installed_node(&self, node: usize, depth: usize, state: &mut RenderState) {
+        let RenderState {
+            out,
+            path,
+            rendered,
+        } = state;
         for _ in 0..depth {
             out.push_str("  ");
         }
@@ -384,11 +376,11 @@ impl InstalledGraph {
             return;
         }
 
-        path.push(node);
+        state.path.push(node);
         for &child in &self.edges[node] {
-            self.render_installed_node(child, depth + 1, path, out, rendered);
+            self.render_installed_node(child, depth + 1, state);
         }
-        path.pop();
+        state.path.pop();
     }
 
     /// Return the installed dependency forest as a vec of structured root
