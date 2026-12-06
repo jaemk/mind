@@ -85,6 +85,320 @@ pub(super) fn resolve_hook_target(paths: &Paths, target: &str) -> Result<HookTar
 // Source-level hook runner (HOOK-101)
 // ---------------------------------------------------------------------------
 
+/// What the hooks of one source share while `hooks run` offers them.
+struct SourceCtx<'a> {
+    paths: &'a Paths,
+    /// The source's index in the registry.
+    idx: usize,
+    source_name: String,
+    pin_desc: String,
+    commit: String,
+    current: Option<String>,
+    clone_dir: std::path::PathBuf,
+    clone_path: String,
+    browse_url: Option<String>,
+    override_cmd: Option<String>,
+    replaced: Vec<String>,
+    hook_event: HookEvent,
+    event_name: &'static str,
+    accept: crate::hook::Accept,
+}
+
+/// The HOOK-107 accounting of a `hooks run`, plus whether the registry needs
+/// saving.
+#[derive(Default)]
+struct SourceProgress {
+    existed: usize,
+    ran: usize,
+    skipped_for_consent: usize,
+    dirty: bool,
+    /// HOOK-106 HOOK-107: every source that contributed at least one
+    /// considered hook, for the HooksNotRun remedy (paste-able only when this
+    /// holds exactly one entry; see `hooks_not_run_message`).
+    contributors: Vec<String>,
+}
+
+/// The indices of the registered sources `selector` matches.
+fn matching_source_indices(registry: &Registry, selector: &str) -> Result<Vec<usize>> {
+    let indices: Vec<usize> = registry
+        .sources
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| source_matches_glob(&s.name, selector))
+        .map(|(i, _)| i)
+        .collect();
+    if indices.is_empty() {
+        return Err(MindError::SourceNotFound {
+            name: selector.to_string(),
+        });
+    }
+    Ok(indices)
+}
+
+/// A source's resolved hooks with the consumer's recorded override applied for
+/// `hook_event`, the commands the override replaced, and the override command.
+///
+/// spec: HOOK-111 HOOK-56 -- the override replaces the declared install hooks,
+/// and the declared update hooks when there are any, exactly as `upgrade`
+/// applies it.
+fn resolve_source_hooks(
+    source: &crate::source::Source,
+    clone_dir: &std::path::Path,
+    hook_event: HookEvent,
+) -> Result<(Vec<ResolvedHook>, Vec<String>, Option<String>)> {
+    let toml_path = clone_dir.join("mind.toml");
+    let mindfile = MindToml::load(clone_dir).unwrap_or_default();
+    let resolved = mindfile
+        .as_ref()
+        .map(|m| m.resolved_hooks(&toml_path))
+        .transpose()?
+        .unwrap_or_default();
+    let override_cmd = source.override_command().map(str::to_string);
+    let (resolved, replaced) = match (&override_cmd, hook_event) {
+        (Some(cmd), HookEvent::Install) => {
+            crate::hook::apply_hook_override(resolved, Some(cmd), hook_event)
+        }
+        (Some(cmd), HookEvent::Update) if resolved.iter().any(|h| h.event == HookEvent::Update) => {
+            crate::hook::apply_hook_override(resolved, Some(cmd), hook_event)
+        }
+        _ => (resolved, None),
+    };
+    Ok((resolved, replaced.unwrap_or_default(), override_cmd))
+}
+
+/// Disclose one source hook, ask for consent, and run, skip, or abort it,
+/// recording the outcome on the registry.
+fn offer_source_hook(
+    ctx: &SourceCtx<'_>,
+    registry: &mut Registry,
+    h: &ResolvedHook,
+    progress: &mut SourceProgress,
+) -> Result<()> {
+    let paths = ctx.paths;
+    let source_name = &ctx.source_name;
+    let current = &ctx.current;
+    let event_name = ctx.event_name;
+    let hook_event = ctx.hook_event;
+
+    // spec: HOOK-111 -- only the override itself replaced anything.
+    let replaced_here: &[String] = if ctx.override_cmd.as_deref() == Some(h.run.as_str()) {
+        &ctx.replaced
+    } else {
+        &[]
+    };
+    let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
+        label: h.label(),
+        event: h.event.as_str(),
+        optional: h.optional,
+        identity: source_name,
+        pin_desc: &ctx.pin_desc,
+        commit: &ctx.commit,
+        clone_path: &ctx.clone_path,
+        command: &h.run,
+        declared_override: (!replaced_here.is_empty())
+            .then(|| replaced_here.join("; "))
+            .as_deref(),
+        browse_url: ctx.browse_url.as_deref(),
+    });
+
+    let site = crate::hook::log::Site {
+        item: None,
+        commit: current.as_deref(),
+        replaced: replaced_here,
+    };
+    // `hooks run` is outside the unified plan (HOOK-180): no plan ever
+    // lists these, so each is prompted on its own (HOOK-185).
+    let key = crate::hook::consent::HookKey::source_hook(source_name, h.event.as_str(), &h.run);
+    match crate::hook::decide(&key, &disclosure, h.optional, ctx.accept.event(h.event))? {
+        crate::hook::HookAct::Run => {
+            progress.ran += 1;
+            // Unlike the `note:`-prefixed lines around it this is a
+            // progress announcement, so it stays a `println!`: stdout in
+            // text mode, unreachable from `--json` stdout because the
+            // run's fd 1 points at stderr (main.rs's `json_stdout`).
+            // Same for install.rs's `running build hook for ...` and
+            // commands/hooks.rs's `running install hook '...' for ...`. See
+            // `tests/cli/hooks_run.rs::hooks_run_running_hook_note_is_one_document`.
+            // spec: CLI-217
+            println!(
+                "running {event_name} hook '{}' for {}",
+                h.label(),
+                source_name
+            );
+            // spec: HOOK-53 -- a non-zero exit is a hard stop; propagate
+            // the error after saving whatever was recorded so far.
+            // spec: HOOK-141 -- `hooks run` sees the recorded set.
+            let hook_env = crate::commands::source_hook_env(&registry.sources[ctx.idx]);
+            if let Err(e) = crate::hook::run_hook(
+                &h.run,
+                &ctx.clone_dir,
+                source_name,
+                event_name,
+                h.label(),
+                &hook_env,
+                site,
+            ) {
+                if progress.dirty {
+                    let _ = registry.save(paths);
+                }
+                return Err(e);
+            }
+            // spec: HOOK-101 HOOK-124 -- record the run-commit for
+            // install and update hooks, under this event's key.
+            if let Some(rec_event) = recorded_event(hook_event) {
+                record_hook_run(
+                    &mut registry.sources[ctx.idx],
+                    &h.run,
+                    rec_event,
+                    current.clone(),
+                );
+                progress.dirty = true;
+            }
+        }
+        crate::hook::HookAct::Skip => {
+            // spec: HOOK-160
+            crate::hook::log::not_run(source_name, site, event_name, h.label(), &h.run);
+            // spec: HOOK-106 -- when the skip was for want of consent (a
+            // non-TTY run), name the cause and print the exact,
+            // copy-pasteable command to re-run it unattended, instead of
+            // a bare note that says nothing about why or what to do.
+            if !crate::hook::is_tty() {
+                progress.skipped_for_consent += 1;
+                // The remedy re-selects the event that was run:
+                // `--event` defaults to `install`, so an uninstall
+                // skip whose remedy omitted it would silently suggest
+                // running different code.
+                // spec: CLI-217 HOOK-106
+                crate::render::note(source_skip_note(event_name, h.label(), source_name));
+            } else {
+                // spec: CLI-217, DSC-95 -- the label and the identity are
+                // both source-controlled and `render::note` does not
+                // sanitize, so strip each field before composing.
+                crate::render::note(format!(
+                    "note: skipped {event_name} hook '{}' for {}",
+                    strip_ansi(h.label()),
+                    strip_ansi(source_name)
+                ));
+            }
+            // spec: HOOK-101 -- even a skipped install (or update)
+            // hook is recorded (with ran_at = None) so repeat runs know
+            // it was offered.
+            if let Some(rec_event) = recorded_event(hook_event) {
+                record_hook_run(&mut registry.sources[ctx.idx], &h.run, rec_event, None);
+                progress.dirty = true;
+            }
+        }
+        crate::hook::HookAct::Abort => {
+            crate::hook::log::aborted(source_name, site, event_name, h.label(), &h.run);
+            // spec: HOOK-100 -- a required hook's abort is a non-zero exit.
+            if progress.dirty {
+                let _ = registry.save(paths);
+            }
+            return Err(MindError::HookAborted {
+                label: h.label().to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Offer one source's hooks for `event`, updating `progress`.
+fn run_one_source_hooks(
+    paths: &Paths,
+    registry: &mut Registry,
+    idx: usize,
+    event: HookEventArg,
+    force: bool,
+    accept: crate::hook::Accept,
+    progress: &mut SourceProgress,
+) -> Result<()> {
+    let source = &registry.sources[idx];
+    let clone_dir = source.clone_dir(paths);
+
+    let hook_event = match event {
+        HookEventArg::Install => HookEvent::Install,
+        // spec: HOOK-126 -- an update run selects the update hooks and is
+        // otherwise identical to an install run (pending filter, recording).
+        HookEventArg::Update => HookEvent::Update,
+        HookEventArg::Uninstall => HookEvent::Uninstall,
+        HookEventArg::Build => unreachable!("caller guards build for source targets"),
+        HookEventArg::Items => unreachable!("items runs through run_items_hooks"),
+    };
+    let event_name = event_label(event);
+
+    let (resolved, replaced, override_cmd) = resolve_source_hooks(source, &clone_dir, hook_event)?;
+    let hooks: Vec<&ResolvedHook> = resolved.iter().filter(|h| h.event == hook_event).collect();
+
+    if hooks.is_empty() {
+        // spec: CLI-217, DSC-95 -- `source.name` is source-influenced.
+        crate::render::note(format!(
+            "note: no {event_name} hooks declared for source {}",
+            strip_ansi(&source.name)
+        ));
+        return Ok(());
+    }
+
+    let commit = source.commit.clone().unwrap_or_default();
+    let ctx = SourceCtx {
+        paths,
+        idx,
+        source_name: source.name.clone(),
+        pin_desc: pin_description(&source.pin),
+        current: source.commit.clone(),
+        clone_path: clone_dir.display().to_string(),
+        browse_url: source.browse_url(&commit),
+        commit,
+        clone_dir,
+        override_cmd,
+        replaced,
+        hook_event,
+        event_name,
+        accept,
+    };
+    let mut source_contributed = false;
+    // spec: HOOK-126 -- hooks the pending filter held back (each of which
+    // really ran at this commit; a HOOK-121 baseline does not filter here),
+    // so a run that considered nothing can say WHY instead of exiting 0 in
+    // silence.
+    let mut settled: Vec<String> = Vec::new();
+
+    for h in &hooks {
+        // spec: HOOK-101 -- for a recorded event (install or update), skip
+        // hooks already run at the current commit unless --force overrides.
+        if let Some(rec_event) = recorded_event(hook_event)
+            && !force
+            && hook_already_ran(
+                &registry.sources[idx],
+                &h.run,
+                rec_event,
+                ctx.current.as_deref(),
+            )
+        {
+            settled.push(strip_ansi(h.label()));
+            continue;
+        }
+        progress.existed += 1;
+        source_contributed = true;
+        offer_source_hook(&ctx, registry, h, progress)?;
+    }
+    if source_contributed {
+        progress.contributors.push(ctx.source_name.clone());
+    } else if !settled.is_empty() {
+        // spec: HOOK-126 CLI-217 -- every declared hook was held back by the
+        // pending filter. Without this the run exits 0 having done nothing
+        // and said nothing, which reads exactly like "this source has no
+        // hooks". Name the commit they are settled at and the way to run
+        // them anyway.
+        crate::render::note(nothing_pending_note(
+            event_name,
+            &settled,
+            &ctx.source_name,
+            ctx.current.as_deref(),
+        ));
+    }
+    Ok(())
+}
+
 /// Run a source's hooks for the given event (`install`, `update`, or
 /// `uninstall`; `build` is an item-only event and is refused by the caller).
 /// Returns the HOOK-107 tally on success (CLI-222).
@@ -100,22 +414,7 @@ pub(super) fn run_source_hooks(
         return run_items_hooks(paths, selector, force, accept);
     }
     let mut registry = Registry::load(paths)?;
-
-    let indices: Vec<usize> = registry
-        .sources
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| source_matches_glob(&s.name, selector))
-        .map(|(i, _)| i)
-        .collect();
-
-    if indices.is_empty() {
-        return Err(MindError::SourceNotFound {
-            name: selector.to_string(),
-        });
-    }
-
-    let mut registry_dirty = false;
+    let indices = matching_source_indices(&registry, selector)?;
 
     // spec: HOOK-107 -- count hooks that existed (were actually considered: not
     // already-up-to-date and not "no hooks declared"), how many of those ran,
@@ -123,235 +422,20 @@ pub(super) fn run_source_hooks(
     // run, not an interactive decline). A `hooks run` that had work to do but
     // could not get consent for any of it is reported as an error rather than
     // a silent exit 0 (U43).
-    let mut existed: usize = 0;
-    let mut ran: usize = 0;
-    let mut skipped_for_consent: usize = 0;
-    // spec: HOOK-106 HOOK-107 -- every source that contributed at least one
-    // considered hook, for the HooksNotRun remedy (paste-able only when this
-    // holds exactly one entry; see `hooks_not_run_message`).
-    let mut contributors: Vec<String> = Vec::new();
-
+    let mut progress = SourceProgress::default();
     for idx in indices {
-        let source = &registry.sources[idx];
-        let clone_dir = source.clone_dir(paths);
-        let toml_path = clone_dir.join("mind.toml");
-
-        let mindfile = MindToml::load(&clone_dir).unwrap_or_default();
-        let resolved = mindfile
-            .as_ref()
-            .map(|m| m.resolved_hooks(&toml_path))
-            .transpose()?
-            .unwrap_or_default();
-
-        let hook_event = match event {
-            HookEventArg::Install => HookEvent::Install,
-            // spec: HOOK-126 -- an update run selects the update hooks and is
-            // otherwise identical to an install run (pending filter, recording).
-            HookEventArg::Update => HookEvent::Update,
-            HookEventArg::Uninstall => HookEvent::Uninstall,
-            HookEventArg::Build => unreachable!("caller guards build for source targets"),
-            HookEventArg::Items => unreachable!("items runs through run_items_hooks"),
-        };
-        let event_name = event_label(event);
-
-        // spec: HOOK-111 HOOK-56 -- the consumer's recorded override replaces
-        // the declared install hooks, and the declared update hooks when there
-        // are any, exactly as `upgrade` applies it.
-        let override_cmd = source.override_command().map(str::to_string);
-        let (resolved, replaced) = match (&override_cmd, hook_event) {
-            (Some(cmd), HookEvent::Install) => {
-                crate::hook::apply_hook_override(resolved, Some(cmd), hook_event)
-            }
-            (Some(cmd), HookEvent::Update)
-                if resolved.iter().any(|h| h.event == HookEvent::Update) =>
-            {
-                crate::hook::apply_hook_override(resolved, Some(cmd), hook_event)
-            }
-            _ => (resolved, None),
-        };
-        let replaced = replaced.unwrap_or_default();
-
-        let hooks: Vec<&ResolvedHook> = resolved.iter().filter(|h| h.event == hook_event).collect();
-
-        if hooks.is_empty() {
-            // spec: CLI-217, DSC-95 -- `source.name` is source-influenced.
-            crate::render::note(format!(
-                "note: no {event_name} hooks declared for source {}",
-                strip_ansi(&source.name)
-            ));
-            continue;
-        }
-
-        let source_name = source.name.clone();
-        let pin_desc = pin_description(&source.pin);
-        let commit = source.commit.clone().unwrap_or_default();
-        let current = source.commit.clone();
-        let clone_path = clone_dir.display().to_string();
-        let browse_url = source.browse_url(&commit);
-        let mut source_contributed = false;
-        // spec: HOOK-126 -- hooks the pending filter held back (each of which
-        // really ran at this commit; a HOOK-121 baseline does not filter here),
-        // so a run that considered nothing can say WHY instead of exiting 0 in
-        // silence.
-        let mut settled: Vec<String> = Vec::new();
-
-        for h in &hooks {
-            // spec: HOOK-101 -- for a recorded event (install or update), skip
-            // hooks already run at the current commit unless --force overrides.
-            if let Some(rec_event) = recorded_event(hook_event)
-                && !force
-                && hook_already_ran(
-                    &registry.sources[idx],
-                    &h.run,
-                    rec_event,
-                    current.as_deref(),
-                )
-            {
-                settled.push(strip_ansi(h.label()));
-                continue;
-            }
-            existed += 1;
-            source_contributed = true;
-
-            // spec: HOOK-111 -- only the override itself replaced anything.
-            let replaced_here: &[String] = if override_cmd.as_deref() == Some(h.run.as_str()) {
-                &replaced
-            } else {
-                &[]
-            };
-            let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
-                label: h.label(),
-                event: h.event.as_str(),
-                optional: h.optional,
-                identity: &source_name,
-                pin_desc: &pin_desc,
-                commit: &commit,
-                clone_path: &clone_path,
-                command: &h.run,
-                declared_override: (!replaced_here.is_empty())
-                    .then(|| replaced_here.join("; "))
-                    .as_deref(),
-                browse_url: browse_url.as_deref(),
-            });
-
-            let site = crate::hook::log::Site {
-                item: None,
-                commit: current.as_deref(),
-                replaced: replaced_here,
-            };
-            // `hooks run` is outside the unified plan (HOOK-180): no plan ever
-            // lists these, so each is prompted on its own (HOOK-185).
-            let key =
-                crate::hook::consent::HookKey::source_hook(&source_name, h.event.as_str(), &h.run);
-            match crate::hook::decide(&key, &disclosure, h.optional, accept.event(h.event))? {
-                crate::hook::HookAct::Run => {
-                    ran += 1;
-                    // Unlike the `note:`-prefixed lines around it this is a
-                    // progress announcement, so it stays a `println!`: stdout in
-                    // text mode, unreachable from `--json` stdout because the
-                    // run's fd 1 points at stderr (main.rs's `json_stdout`).
-                    // Same for install.rs's `running build hook for ...` and
-                    // commands/hooks.rs's `running install hook '...' for ...`. See
-                    // `tests/cli/hooks_run.rs::hooks_run_running_hook_note_is_one_document`.
-                    // spec: CLI-217
-                    println!(
-                        "running {event_name} hook '{}' for {}",
-                        h.label(),
-                        source_name
-                    );
-                    // spec: HOOK-53 -- a non-zero exit is a hard stop; propagate
-                    // the error after saving whatever was recorded so far.
-                    // spec: HOOK-141 -- `hooks run` sees the recorded set.
-                    let hook_env = crate::commands::source_hook_env(&registry.sources[idx]);
-                    if let Err(e) = crate::hook::run_hook(
-                        &h.run,
-                        &clone_dir,
-                        &source_name,
-                        event_name,
-                        h.label(),
-                        &hook_env,
-                        site,
-                    ) {
-                        if registry_dirty {
-                            let _ = registry.save(paths);
-                        }
-                        return Err(e);
-                    }
-                    // spec: HOOK-101 HOOK-124 -- record the run-commit for
-                    // install and update hooks, under this event's key.
-                    if let Some(rec_event) = recorded_event(hook_event) {
-                        record_hook_run(
-                            &mut registry.sources[idx],
-                            &h.run,
-                            rec_event,
-                            current.clone(),
-                        );
-                        registry_dirty = true;
-                    }
-                }
-                crate::hook::HookAct::Skip => {
-                    // spec: HOOK-160
-                    crate::hook::log::not_run(&source_name, site, event_name, h.label(), &h.run);
-                    // spec: HOOK-106 -- when the skip was for want of consent (a
-                    // non-TTY run), name the cause and print the exact,
-                    // copy-pasteable command to re-run it unattended, instead of
-                    // a bare note that says nothing about why or what to do.
-                    if !crate::hook::is_tty() {
-                        skipped_for_consent += 1;
-                        // The remedy re-selects the event that was run:
-                        // `--event` defaults to `install`, so an uninstall
-                        // skip whose remedy omitted it would silently suggest
-                        // running different code.
-                        // spec: CLI-217 HOOK-106
-                        crate::render::note(source_skip_note(event_name, h.label(), &source_name));
-                    } else {
-                        // spec: CLI-217, DSC-95 -- the label and the identity are
-                        // both source-controlled and `render::note` does not
-                        // sanitize, so strip each field before composing.
-                        crate::render::note(format!(
-                            "note: skipped {event_name} hook '{}' for {}",
-                            strip_ansi(h.label()),
-                            strip_ansi(&source_name)
-                        ));
-                    }
-                    // spec: HOOK-101 -- even a skipped install (or update)
-                    // hook is recorded (with ran_at = None) so repeat runs know
-                    // it was offered.
-                    if let Some(rec_event) = recorded_event(hook_event) {
-                        record_hook_run(&mut registry.sources[idx], &h.run, rec_event, None);
-                        registry_dirty = true;
-                    }
-                }
-                crate::hook::HookAct::Abort => {
-                    crate::hook::log::aborted(&source_name, site, event_name, h.label(), &h.run);
-                    // spec: HOOK-100 -- a required hook's abort is a non-zero exit.
-                    if registry_dirty {
-                        let _ = registry.save(paths);
-                    }
-                    return Err(MindError::HookAborted {
-                        label: h.label().to_string(),
-                    });
-                }
-            }
-        }
-        if source_contributed {
-            contributors.push(source_name.clone());
-        } else if !settled.is_empty() {
-            // spec: HOOK-126 CLI-217 -- every declared hook was held back by the
-            // pending filter. Without this the run exits 0 having done nothing
-            // and said nothing, which reads exactly like "this source has no
-            // hooks". Name the commit they are settled at and the way to run
-            // them anyway.
-            crate::render::note(nothing_pending_note(
-                event_name,
-                &settled,
-                &source_name,
-                current.as_deref(),
-            ));
-        }
+        run_one_source_hooks(
+            paths,
+            &mut registry,
+            idx,
+            event,
+            force,
+            accept,
+            &mut progress,
+        )?;
     }
 
-    if registry_dirty {
+    if progress.dirty {
         registry.save(paths)?;
     }
 
@@ -360,19 +444,19 @@ pub(super) fn run_source_hooks(
     // nothing to do (no hooks declared, or every install hook already ran at
     // the current commit) stays exit 0; only this specific "had work, no
     // consent available" case is an error.
-    if existed > 0 && ran == 0 && skipped_for_consent > 0 {
+    if progress.existed > 0 && progress.ran == 0 && progress.skipped_for_consent > 0 {
         return Err(MindError::HooksNotRun {
             target: selector.to_string(),
             event: event_label(event).to_string(),
-            skipped: skipped_for_consent,
-            resolved: contributors,
+            skipped: progress.skipped_for_consent,
+            resolved: progress.contributors,
         });
     }
 
     Ok(HookTally {
-        existed,
-        ran,
-        skipped_for_consent,
+        existed: progress.existed,
+        ran: progress.ran,
+        skipped_for_consent: progress.skipped_for_consent,
     })
 }
 
