@@ -447,10 +447,12 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
                 return commands::learn_link(
                     paths,
                     &item,
-                    pin,
-                    item_kind,
-                    home.as_deref(),
-                    lobe.as_deref(),
+                    commands::LinkOpts {
+                        pin,
+                        item_kind,
+                        home: home.as_deref(),
+                        lobe: lobe.as_deref(),
+                    },
                     dry_run,
                     flow,
                 );

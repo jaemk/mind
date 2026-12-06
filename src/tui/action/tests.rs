@@ -432,14 +432,9 @@ fn action_upgrade_with_empty_keys_still_applies_real_drift_not_a_guaranteed_noop
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     commands::learn(
@@ -554,14 +549,9 @@ fn action_upgrade_applies_only_the_confirmed_keys_not_a_newly_stale_item() {
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     commands::learn(
@@ -702,14 +692,9 @@ fn action_upgrade_routes_through_no_sync_so_recorded_commit_stays_stale() {
         commands::meld(
             paths,
             src.to_str().unwrap(),
-            None,
-            vec![],
-            vec![],
-            false,
-            commands::PinRequest::None,
-            None,
-            crate::hook::Accept::default(),
-            None,
+            crate::commands::MeldOptions {
+                ..Default::default()
+            },
         )
         .expect("meld");
         commands::learn(
@@ -888,14 +873,9 @@ fn register(paths: &Paths, src: &std::path::Path) -> String {
     commands::meld(
         paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     crate::source::Registry::load(paths).unwrap().sources[0]
@@ -1242,14 +1222,9 @@ fn execute_interactive_unmelds_without_capturing_stdout() {
     commands::meld(
         &paths,
         &spec,
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld prerequisite");
     let source_name = crate::source::Registry::load(&paths).unwrap().sources[0]
@@ -1292,14 +1267,9 @@ fn seed_source_with_installed_item(paths: &Paths, base: &std::path::Path) -> Str
     commands::meld(
         paths,
         &spec,
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     let source_name = crate::source::Registry::load(paths).unwrap().sources[0]
@@ -1587,14 +1557,9 @@ fn execute_lobe_add_creates_lobe_dir_and_backfills_installed_item() {
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     commands::learn(
@@ -1670,14 +1635,9 @@ fn execute_lobe_add_reports_foreign_target_without_clobbering() {
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     commands::learn(
@@ -1783,14 +1743,9 @@ fn force_true_would_have_clobbered_the_foreign_target_proving_the_guard_is_load_
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     commands::learn(
@@ -1968,14 +1923,9 @@ fn execute_forget_settles_and_leaves_an_unanswered_items_hook_pending() {
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld");
     let source_name = crate::source::Registry::load(&paths).unwrap().sources[0]
@@ -2082,14 +2032,9 @@ fn execute_learn_installs_whole_dependency_closure() {
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld dep-source");
 
@@ -2210,14 +2155,9 @@ fn execute_learn_installs_transitive_closure_dependency_first() {
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld chain-source");
 
@@ -2289,14 +2229,9 @@ fn execute_learn_does_not_reinstall_already_installed_dependency() {
     commands::meld(
         &paths,
         src.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld dep-source");
     let source_name = crate::source::Registry::load(&paths).unwrap().sources[0]
@@ -2417,27 +2352,17 @@ fn execute_learn_with_source_resolves_when_two_sources_have_same_skill() {
     commands::meld(
         &paths,
         src_a.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld source-alpha");
     commands::meld(
         &paths,
         src_b.to_str().unwrap(),
-        None,
-        vec![],
-        vec![],
-        false,
-        commands::PinRequest::None,
-        None,
-        crate::hook::Accept::default(),
-        None,
+        crate::commands::MeldOptions {
+            ..Default::default()
+        },
     )
     .expect("meld source-beta");
 
