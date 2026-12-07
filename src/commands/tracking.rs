@@ -88,6 +88,172 @@ fn installed_by_bare_key<'a>(
         .find(|m| m.source == source_name && m.kind == kind && m.bare_name == name)
 }
 
+/// Report each snapshot key that left the source's expansion (PROF-22).
+fn report_departures(
+    name: &str,
+    departures: &[String],
+    recorded: &[String],
+    manifest: &Manifest,
+    catalog: &[CatalogItem],
+    leftovers: &[String],
+    tracking: &mut ProfileTracking,
+) {
+    let safe_source = strip_ansi(name);
+    for bare in departures {
+        // spec: PROF-22 -- reported once, then dropped from the snapshot.
+        let entry = installed_by_bare_key(manifest, name, bare);
+        let key = match entry {
+            Some(e) => e.key().as_str().to_string(),
+            None => catalog
+                .iter()
+                .find(|c| c.source == name && format!("{}:{}", c.kind.as_str(), c.name) == *bare)
+                .map(|c| c.key().as_str().to_string())
+                .unwrap_or_else(|| bare.clone()),
+        };
+        let safe_key = strip_ansi(&key);
+        let profiles = match entry {
+            Some(e) if !e.profiles.is_empty() => e.profiles.clone(),
+            _ => recorded.to_vec(),
+        };
+        // spec: PROF-39 -- a leftover of a pruning source goes with this pass.
+        let to_prune = entry.is_some_and(|e| leftovers.iter().any(|k| *k == e.key().as_str()));
+        let forget = entry
+            .filter(|e| !e.is_explicit() && !to_prune)
+            .map(|_| format!("mind forget {}", crate::sanitize::shell_quote(&safe_key)));
+        let mut line = format!(
+            "{safe_key} left profile {} of {safe_source}",
+            profiles.join(", ")
+        );
+        if to_prune {
+            line.push_str("; to prune (the source declares `prune`)");
+        } else if entry.is_some() {
+            line.push_str("; it stays installed");
+        }
+        if let Some(cmd) = &forget {
+            line.push_str(&format!("; run `{cmd}` to remove it"));
+        }
+        crate::render::note(format!("note: {line}"));
+        tracking.departures.push(ProfileDeparture {
+            key: safe_key,
+            source: safe_source.to_string(),
+            profiles,
+            installed: entry.is_some(),
+            forget,
+        });
+    }
+}
+
+/// Handle one source's additions: snapshot and tag the ones already installed,
+/// then queue, skip, or ignore the fresh ones per `mode`.
+// spec: PROF-21 LIFE-55
+fn track_additions(
+    paths: &Paths,
+    name: &str,
+    kept: Vec<String>,
+    mode: NewItems,
+    preview: bool,
+    tracking: &mut ProfileTracking,
+) -> Result<()> {
+    let safe_source = strip_ansi(name);
+    let selection = crate::profile::Selection {
+        include_default: false,
+        named: kept,
+        all: false,
+    };
+    let req = ProfileInstall {
+        source_name: name,
+        selection: &selection,
+        learn_patterns: &[],
+        only_missing_from_snapshot: true,
+        replace: false,
+    };
+    let plan = plan_profile_install(paths, &req)?;
+    let ProfilePlan {
+        declared,
+        enabled,
+        members,
+        reasons,
+        pending,
+        trees,
+        expansion,
+        replace,
+    } = plan;
+    let (present, fresh): (Vec<ProfileMember>, Vec<ProfileMember>) =
+        members.into_iter().partition(|m| m.installed);
+    if !present.is_empty() && !preview {
+        // An addition already installed is snapshotted and tagged, not
+        // proposed (PROF-21).
+        let now = ProfilePlan {
+            declared: declared.clone(),
+            enabled: enabled.clone(),
+            members: present,
+            reasons: std::collections::BTreeMap::new(),
+            pending: Vec::new(),
+            trees: Vec::new(),
+            expansion: expansion.clone(),
+            replace,
+        };
+        apply_profile_plan(
+            paths,
+            name,
+            &now,
+            InstallFlow {
+                yes: true,
+                clobber: Clobber::Error,
+                accept: crate::hook::Accept::default(),
+            },
+            true,
+        )?;
+    }
+    if fresh.is_empty() {
+        return Ok(());
+    }
+    match mode {
+        NewItems::Install => {}
+        NewItems::Skip => {
+            tracking.skipped += fresh.len();
+            return Ok(());
+        }
+        NewItems::Ignore => {
+            let keys: Vec<String> = fresh.iter().filter_map(|m| m.bare_key.clone()).collect();
+            let mut registry = Registry::load(paths)?;
+            if let Some(s) = registry.sources.iter_mut().find(|s| s.name == name) {
+                crate::profile::record_applied(s, &[], &keys);
+                if !preview {
+                    registry.save(paths)?;
+                }
+            }
+            tracking.ignored.extend(fresh.iter().map(|m| NewItem {
+                key: strip_ansi(&m.target.key),
+                source: safe_source.to_string(),
+            }));
+            return Ok(());
+        }
+    }
+    for m in &fresh {
+        tracking.additions.push(ProfileAddition {
+            key: strip_ansi(&m.target.key),
+            source: safe_source.to_string(),
+            profiles: m.profiles.iter().cloned().collect(),
+        });
+    }
+    tracking.extra_closure += pending.len().saturating_sub(fresh.len());
+    tracking.plans.push((
+        name.to_string(),
+        ProfilePlan {
+            declared,
+            enabled,
+            members: fresh,
+            reasons,
+            pending,
+            trees,
+            expansion,
+            replace,
+        },
+    ));
+    Ok(())
+}
+
 /// The upgrade pass's profile tracking (PROF-5, PROF-21..24), run for each
 /// profile-tracked source in `sources` before the gate.
 ///
@@ -148,50 +314,15 @@ pub(super) fn track_profiles_for_upgrade(
         let diff = crate::profile::diff(&snapshot, &expansion);
 
         let manifest = Manifest::load(paths)?;
-        for bare in &diff.departures {
-            // spec: PROF-22 -- reported once, then dropped from the snapshot.
-            let entry = installed_by_bare_key(&manifest, name, bare);
-            let key = match entry {
-                Some(e) => e.key().as_str().to_string(),
-                None => catalog
-                    .iter()
-                    .find(|c| {
-                        c.source == *name && format!("{}:{}", c.kind.as_str(), c.name) == *bare
-                    })
-                    .map(|c| c.key().as_str().to_string())
-                    .unwrap_or_else(|| bare.clone()),
-            };
-            let safe_key = strip_ansi(&key);
-            let profiles = match entry {
-                Some(e) if !e.profiles.is_empty() => e.profiles.clone(),
-                _ => recorded.clone(),
-            };
-            // spec: PROF-39 -- a leftover of a pruning source goes with this pass.
-            let to_prune = entry.is_some_and(|e| leftovers.iter().any(|k| *k == e.key().as_str()));
-            let forget = entry
-                .filter(|e| !e.is_explicit() && !to_prune)
-                .map(|_| format!("mind forget {}", crate::sanitize::shell_quote(&safe_key)));
-            let mut line = format!(
-                "{safe_key} left profile {} of {safe_source}",
-                profiles.join(", ")
-            );
-            if to_prune {
-                line.push_str("; to prune (the source declares `prune`)");
-            } else if entry.is_some() {
-                line.push_str("; it stays installed");
-            }
-            if let Some(cmd) = &forget {
-                line.push_str(&format!("; run `{cmd}` to remove it"));
-            }
-            crate::render::note(format!("note: {line}"));
-            tracking.departures.push(ProfileDeparture {
-                key: safe_key,
-                source: safe_source.clone(),
-                profiles,
-                installed: entry.is_some(),
-                forget,
-            });
-        }
+        report_departures(
+            name,
+            &diff.departures,
+            &recorded,
+            &manifest,
+            catalog,
+            leftovers,
+            &mut tracking,
+        );
         if !dropped.is_empty() || !diff.departures.is_empty() {
             if let Some(s) = registry.sources.iter_mut().find(|s| s.name == *name) {
                 s.profiles = Some(kept.clone());
@@ -211,102 +342,7 @@ pub(super) fn track_profiles_for_upgrade(
         if diff.additions.is_empty() || kept.is_empty() {
             continue;
         }
-        let selection = crate::profile::Selection {
-            include_default: false,
-            named: kept.clone(),
-            all: false,
-        };
-        let req = ProfileInstall {
-            source_name: name,
-            selection: &selection,
-            learn_patterns: &[],
-            only_missing_from_snapshot: true,
-            replace: false,
-        };
-        let plan = plan_profile_install(paths, &req)?;
-        let ProfilePlan {
-            declared,
-            enabled,
-            members,
-            reasons,
-            pending,
-            trees,
-            expansion,
-            replace,
-        } = plan;
-        let (present, fresh): (Vec<ProfileMember>, Vec<ProfileMember>) =
-            members.into_iter().partition(|m| m.installed);
-        if !present.is_empty() && !preview {
-            // An addition already installed is snapshotted and tagged, not
-            // proposed (PROF-21).
-            let now = ProfilePlan {
-                declared: declared.clone(),
-                enabled: enabled.clone(),
-                members: present,
-                reasons: std::collections::BTreeMap::new(),
-                pending: Vec::new(),
-                trees: Vec::new(),
-                expansion: expansion.clone(),
-                replace,
-            };
-            apply_profile_plan(
-                paths,
-                name,
-                &now,
-                InstallFlow {
-                    yes: true,
-                    clobber: Clobber::Error,
-                    accept: crate::hook::Accept::default(),
-                },
-                true,
-            )?;
-        }
-        if fresh.is_empty() {
-            continue;
-        }
-        match mode {
-            NewItems::Install => {}
-            NewItems::Skip => {
-                tracking.skipped += fresh.len();
-                continue;
-            }
-            NewItems::Ignore => {
-                let keys: Vec<String> = fresh.iter().filter_map(|m| m.bare_key.clone()).collect();
-                let mut registry = Registry::load(paths)?;
-                if let Some(s) = registry.sources.iter_mut().find(|s| s.name == *name) {
-                    crate::profile::record_applied(s, &[], &keys);
-                    if !preview {
-                        registry.save(paths)?;
-                    }
-                }
-                tracking.ignored.extend(fresh.iter().map(|m| NewItem {
-                    key: strip_ansi(&m.target.key),
-                    source: safe_source.clone(),
-                }));
-                continue;
-            }
-        }
-        for m in &fresh {
-            tracking.additions.push(ProfileAddition {
-                key: strip_ansi(&m.target.key),
-                source: safe_source.clone(),
-                profiles: m.profiles.iter().cloned().collect(),
-            });
-        }
-        tracking.extra_closure += pending.len().saturating_sub(fresh.len());
-        tracking.plans.push((
-            name.clone(),
-            ProfilePlan {
-                declared,
-                enabled,
-                members: fresh,
-                reasons,
-                pending,
-                trees,
-                expansion,
-                replace,
-            },
-        ));
+        track_additions(paths, name, kept, mode, preview, &mut tracking)?;
     }
     Ok(tracking)
 }
