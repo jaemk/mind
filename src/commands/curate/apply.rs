@@ -11,19 +11,12 @@ pub(super) fn apply(
     flags: &CurateFlags,
 ) -> Result<(Vec<String>, Vec<SkippedEntry>, Vec<String>)> {
     let out = crate::render::ctx();
-    let mut applied: Vec<String> = Vec::new();
-    let mut skipped: Vec<SkippedEntry> = Vec::new();
     let flow = InstallFlow {
         yes: true,
         clobber: commands::Clobber::Prompt,
         accept: flags.accept,
     };
-    // spec: CUR-6 -- the upgrade pass runs once over every source that needs it,
-    // not once per source: one report, one hook re-run pass.
-    let mut upgrade_scope: Vec<String> = Vec::new();
-    // Sources whose profile install was applied, for the PROF-40 leftovers
-    // note after the upgrade pass.
-    let mut noted: Vec<String> = Vec::new();
+    let mut run = Applied::default();
 
     for change in ordered {
         if !applies(change, flags.prune) {
@@ -35,120 +28,45 @@ pub(super) fn apply(
                 toml_path,
                 entry,
             } => {
-                let policy = paths.settings().policy()?;
-                let prefer_ssh = paths.settings().config()?.ssh;
-                let mut registry = Registry::load(paths)?;
-                let added = commands::meld_curated_entry(
-                    paths,
-                    &mut registry,
-                    commands::CuratedEntry {
-                        curator,
-                        toml_path,
-                        entry,
-                    },
-                    policy.as_ref(),
-                    prefer_ssh,
-                    flags.accept,
-                    &mut skipped,
-                )?;
-                registry.save(paths)?;
-                if added == 0 {
-                    continue;
-                }
-                // spec: CUR-3 -- and install what the entry declares, in the
-                // same run. This is the half `sync`'s re-walk does not do.
-                install_declared(
-                    paths,
-                    &change.source,
+                let entry = commands::CuratedEntry {
                     curator,
+                    toml_path,
                     entry,
-                    flow,
-                    &mut skipped,
-                    &mut noted,
-                )?;
-                applied.push(format!("register:{}", change.source));
+                };
+                apply_register(paths, &change.source, entry, flow, &mut run)?;
             }
             Action::Install { source, refs } => {
                 match refs {
                     Some(list) => commands::install_source_items_subset(paths, source, list, flow)?,
                     None => commands::install_source_items(paths, source, flow)?,
                 };
-                applied.push(format!("install:{source}"));
+                run.ids.push(format!("install:{source}"));
             }
             Action::InstallProfiles {
                 source,
                 selection,
                 install_items,
             } => {
-                // spec: PROF-27 -- the profile install, recording the enabled
-                // set; only members missing from the snapshot are offered.
-                let registry = Registry::load(paths)?;
-                if let Some(reg) = registry.find(source) {
-                    match install_entry_profiles(
-                        paths,
-                        reg,
-                        selection,
-                        install_items.as_ref(),
-                        flow,
-                        true,
-                    ) {
-                        Ok(applied) => {
-                            if applied && !noted.contains(source) {
-                                noted.push(source.clone());
-                            }
-                        }
-                        Err(e) => {
-                            // spec: HOOK-172 -- a member's hook failing is not
-                            // a bad selection: it stops the run.
-                            if e.is_hook_stop() {
-                                return Err(e);
-                            }
-                            warn_skip(source, "could not install the entry's profiles", &e);
-                            skipped.push(SkippedEntry::new(
-                                source.clone(),
-                                "profile_selection_invalid",
-                            ));
-                            continue;
-                        }
-                    }
-                }
-                // spec: PROF-41 PROF-39 -- a change that disabled a profile
-                // of a source declaring `prune` puts the source in this run's
-                // upgrade pass, which prunes the leftovers.
-                let before: Vec<String> = registry
-                    .find(source)
-                    .and_then(|s| s.profiles.clone())
-                    .unwrap_or_default();
-                let after_registry = Registry::load(paths)?;
-                let after: Vec<String> = after_registry
-                    .find(source)
-                    .and_then(|s| s.profiles.clone())
-                    .unwrap_or_default();
-                if before.iter().any(|p| !after.contains(p))
-                    && after_registry
-                        .find(source)
-                        .is_some_and(|s| commands::declares_prune(paths, s))
-                    && !upgrade_scope.contains(source)
-                {
-                    upgrade_scope.push(source.clone());
-                }
-                applied.push(format!("install:{source}"));
+                apply_profiles(
+                    paths,
+                    source,
+                    selection,
+                    install_items.as_ref(),
+                    flow,
+                    &mut run,
+                )?;
             }
             Action::Repin { source, pin } => {
                 commands::repin_source(paths, source, PinRequest::Follow(pin.clone()))?;
                 // spec: CUR-10 -- the repin moved the clone, so the source's
                 // installed items join the upgrade pass even when they were
                 // current at plan time and no `upgrade` change was planned.
-                if !upgrade_scope.contains(source) {
-                    upgrade_scope.push(source.clone());
-                }
-                applied.push(format!("repin:{source}"));
+                run.queue_upgrade(source);
+                run.ids.push(format!("repin:{source}"));
             }
             Action::Upgrade { source } => {
-                if !upgrade_scope.contains(source) {
-                    upgrade_scope.push(source.clone());
-                }
-                applied.push(format!("upgrade:{source}"));
+                run.queue_upgrade(source);
+                run.ids.push(format!("upgrade:{source}"));
             }
             Action::Unlist { source } => {
                 // spec: CUR-7 -- `--prune` only (guarded by `applies`), and the
@@ -170,13 +88,13 @@ pub(super) fn apply(
                     flags.accept,
                     None,
                 )?;
-                applied.push(format!("unlist:{source}"));
+                run.ids.push(format!("unlist:{source}"));
             }
             Action::Advisory => {}
         }
     }
 
-    if !upgrade_scope.is_empty() {
+    if !run.upgrade_scope.is_empty() {
         // Already fetched by CUR-2 (or deliberately not, under --no-sync), so
         // the pass never re-fetches here.
         // spec: CUR-6 -- scoped to the curated set.
@@ -184,16 +102,146 @@ pub(super) fn apply(
             paths,
             commands::UpgradeOpts {
                 no_sync: true,
-                sources: commands::SourceScope::Names(&upgrade_scope, None),
+                sources: commands::SourceScope::Names(&run.upgrade_scope, None),
                 ..commands::UpgradeOpts::new(true, flags.accept)
             },
         )?;
     }
-    // spec: PROF-41 PROF-39 -- the leftovers note reads the state after the
-    // upgrade pass, so a pruning source the pass cleaned up prints nothing.
+    let leftovers = profile_leftovers(paths, &run.noted, out.json);
+    if !out.json && !run.ids.is_empty() {
+        println!("{} applied {} change(s)", out.ok(), run.ids.len());
+    }
+    Ok((run.ids, run.skipped, leftovers))
+}
+
+/// What the changes applied so far have accumulated.
+#[derive(Default)]
+struct Applied {
+    /// The applied change ids.
+    ids: Vec<String>,
+    skipped: Vec<SkippedEntry>,
+    // spec: CUR-6 -- the upgrade pass runs once over every source that needs it,
+    // not once per source: one report, one hook re-run pass.
+    upgrade_scope: Vec<String>,
+    /// Sources whose profile install was applied, for the PROF-40 leftovers
+    /// note after the upgrade pass.
+    noted: Vec<String>,
+}
+
+impl Applied {
+    /// Add `source` to the run's upgrade pass, once.
+    fn queue_upgrade(&mut self, source: &String) {
+        if !self.upgrade_scope.contains(source) {
+            self.upgrade_scope.push(source.clone());
+        }
+    }
+}
+
+/// Register a newly listed entry and install what it declares.
+fn apply_register(
+    paths: &Paths,
+    source: &str,
+    entry: commands::CuratedEntry,
+    flow: InstallFlow,
+    run: &mut Applied,
+) -> Result<()> {
+    let (curator, nested) = (entry.curator, entry.entry);
+    let policy = paths.settings().policy()?;
+    let prefer_ssh = paths.settings().config()?.ssh;
+    let mut registry = Registry::load(paths)?;
+    let added = commands::meld_curated_entry(
+        paths,
+        &mut registry,
+        entry,
+        policy.as_ref(),
+        prefer_ssh,
+        flow.accept,
+        &mut run.skipped,
+    )?;
+    registry.save(paths)?;
+    if added == 0 {
+        return Ok(());
+    }
+    // spec: CUR-3 -- and install what the entry declares, in the same run. This
+    // is the half `sync`'s re-walk does not do.
+    install_declared(
+        paths,
+        source,
+        curator,
+        nested,
+        flow,
+        &mut run.skipped,
+        &mut run.noted,
+    )?;
+    run.ids.push(format!("register:{source}"));
+    Ok(())
+}
+
+/// Install a changed profile selection on a registered source.
+fn apply_profiles(
+    paths: &Paths,
+    source: &String,
+    selection: &crate::profile::Selection,
+    install_items: Option<&Vec<String>>,
+    flow: InstallFlow,
+    run: &mut Applied,
+) -> Result<()> {
+    // spec: PROF-27 -- the profile install, recording the enabled set; only
+    // members missing from the snapshot are offered.
+    let registry = Registry::load(paths)?;
+    if let Some(reg) = registry.find(source) {
+        match install_entry_profiles(paths, reg, selection, install_items, flow, true) {
+            Ok(applied) => {
+                if applied && !run.noted.contains(source) {
+                    run.noted.push(source.clone());
+                }
+            }
+            Err(e) => {
+                // spec: HOOK-172 -- a member's hook failing is not a bad
+                // selection: it stops the run.
+                if e.is_hook_stop() {
+                    return Err(e);
+                }
+                warn_skip(source, "could not install the entry's profiles", &e);
+                run.skipped.push(SkippedEntry::new(
+                    source.clone(),
+                    "profile_selection_invalid",
+                ));
+                return Ok(());
+            }
+        }
+    }
+    // spec: PROF-41 PROF-39 -- a change that disabled a profile of a source
+    // declaring `prune` puts the source in this run's upgrade pass, which prunes
+    // the leftovers.
+    let before: Vec<String> = registry
+        .find(source)
+        .and_then(|s| s.profiles.clone())
+        .unwrap_or_default();
+    let after_registry = Registry::load(paths)?;
+    let after: Vec<String> = after_registry
+        .find(source)
+        .and_then(|s| s.profiles.clone())
+        .unwrap_or_default();
+    if before.iter().any(|p| !after.contains(p))
+        && after_registry
+            .find(source)
+            .is_some_and(|s| commands::declares_prune(paths, s))
+    {
+        run.queue_upgrade(source);
+    }
+    run.ids.push(format!("install:{source}"));
+    Ok(())
+}
+
+/// Report the profile leftovers of the noted sources: printed in text mode,
+/// returned sorted and sanitized under `--json`.
+// spec: PROF-41 PROF-39 -- read after the upgrade pass, so a pruning source the
+// pass cleaned up prints nothing.
+fn profile_leftovers(paths: &Paths, noted: &[String], json: bool) -> Vec<String> {
     let mut leftovers: Vec<String> = Vec::new();
-    for source in &noted {
-        if out.json {
+    for source in noted {
+        if json {
             leftovers.extend(commands::source_profile_leftovers(paths, source).0);
         } else {
             commands::note_profile_leftovers(paths, source);
@@ -201,11 +249,7 @@ pub(super) fn apply(
     }
     leftovers.sort();
     leftovers.dedup();
-    if !out.json && !applied.is_empty() {
-        println!("{} applied {} change(s)", out.ok(), applied.len());
-    }
-    let leftovers = leftovers.iter().map(|k| strip_ansi(k)).collect();
-    Ok((applied, skipped, leftovers))
+    leftovers.iter().map(|k| strip_ansi(k)).collect()
 }
 
 /// Install what a curator entry declares for an already-registered source
