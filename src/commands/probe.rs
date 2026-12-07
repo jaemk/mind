@@ -1,16 +1,18 @@
 //! `mind probe` in plain-text mode.
 
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::Result;
 use crate::kind::ItemKind;
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::resolve::source_matches_glob;
-use crate::sanitize::display_path;
+use crate::sanitize::{display_path, strip_ansi};
 use crate::source::Registry;
+use crate::unmanaged::UnmanagedItem;
 
 use super::init_source::read_item_text;
 use super::profiles::{insert_profile_json, print_profile_block};
@@ -27,7 +29,6 @@ pub fn probe(
     source: Option<&str>,
     json: bool,
 ) -> Result<()> {
-    let out = crate::render::ctx();
     // CLI-86: the `--source` glob filter shares `source_matches_glob`; reject a
     // malformed pattern up front rather than silently matching nothing.
     if let Some(s) = source {
@@ -46,7 +47,7 @@ pub fn probe(
     let manifest = Manifest::load(paths)?;
     let q = query.unwrap_or("");
     // Carry each hit's index in `items` alongside the reference: the DEP-62
-    // adjacency field below needs it, and recovering it later would cost an
+    // adjacency field needs it, and recovering it later would cost an
     // O(catalog) scan per row (L10).
     let mut hits: Vec<(usize, &CatalogItem)> = items
         .iter()
@@ -55,16 +56,9 @@ pub fn probe(
         .collect();
     hits.sort_by_key(|(_, a)| a.key());
 
-    let installed = |it: &CatalogItem| {
-        manifest
-            .items
-            .values()
-            .any(|m| m.source == it.source && m.kind == it.kind && m.bare_name == it.name)
-    };
-
     // UNM-3: unmanaged lobe items, matched by name (CLI-85) and `--kind`. A
     // `--source` filter excludes them, since they have no source.
-    let mut unmanaged: Vec<crate::unmanaged::UnmanagedItem> = if source.is_none() {
+    let mut unmanaged: Vec<UnmanagedItem> = if source.is_none() {
         let needle = q.to_lowercase();
         crate::unmanaged::scan(paths, &manifest)?
             .into_iter()
@@ -75,77 +69,17 @@ pub fn probe(
     };
     unmanaged.sort_by_key(|u| u.key());
 
+    let listing = Listing {
+        paths,
+        registry: &registry,
+        items: &items,
+        manifest: &manifest,
+        hits: &hits,
+        unmanaged: &unmanaged,
+    };
     if json {
-        // spec: DEP-62
-        // L10: one index for the whole document. Built per row this was an
-        // O(catalog) index build plus an O(catalog) position scan each time,
-        // i.e. quadratic in the catalog for a verb that lists every match.
-        let dep_index = crate::deps::DepIndex::new(&items);
-        // spec: PROF-29 -- each row of a source that declares profiles
-        // carries the source's `profiles` and `enabled_profiles`.
-        let profile_docs: std::collections::BTreeMap<
-            &str,
-            serde_json::Map<String, serde_json::Value>,
-        > = registry
-            .sources
-            .iter()
-            .map(|s| {
-                let mut obj = serde_json::Map::new();
-                insert_profile_json(paths, s, &mut obj);
-                (s.name.as_str(), obj)
-            })
-            .collect();
-        let mut rows: Vec<ProbeRow> = hits
-            .iter()
-            .map(|(node, it)| {
-                // DEP-62: add direct dependency keys to each catalog row.
-                // DSC-95: keys embed source-controlled names; sanitize for the
-                // `--json` document.
-                let dependencies = dep_index
-                    .direct_keys(*node, &read_item_text)
-                    .iter()
-                    .map(|k| crate::sanitize::strip_ansi(k))
-                    .collect();
-                ProbeRow {
-                    installed: installed(it),
-                    kind: it.kind.as_str(),
-                    name: it.display_effective_name(),
-                    source: crate::sanitize::strip_ansi(&it.source),
-                    hash: it.content_hash().ok(),
-                    // spec: WF-62 -- the JSON carries the pair separately; the
-                    // `<description> - <whenToUse>` join (WF-51) is human
-                    // output only.
-                    description: it.description.as_deref().map(crate::sanitize::strip_ansi),
-                    when_to_use: it
-                        .when_to_use
-                        .as_deref()
-                        .filter(|_| it.kind == ItemKind::Workflow)
-                        .map(crate::sanitize::strip_ansi),
-                    unmanaged: false,
-                    dependencies,
-                    source_profiles: profile_docs
-                        .get(it.source.as_str())
-                        .cloned()
-                        .unwrap_or_default(),
-                }
-            })
-            .collect();
-        for u in &unmanaged {
-            rows.push(ProbeRow {
-                installed: false,
-                kind: u.kind.as_str(),
-                name: crate::sanitize::strip_ansi(&u.name),
-                source: String::new(),
-                hash: None,
-                description: None,
-                when_to_use: None,
-                unmanaged: true,
-                dependencies: Vec::new(),
-                source_profiles: serde_json::Map::new(),
-            });
-        }
         // spec: CLI-167 - array wrapped in versioned envelope.
-        return print_json_envelope(&rows);
+        return print_json_envelope(&listing.json_rows());
     }
 
     if hits.is_empty() && unmanaged.is_empty() {
@@ -157,23 +91,165 @@ pub fn probe(
         }
         return Ok(());
     }
+    listing.print();
+    Ok(())
+}
+
+/// What a `probe` matched.
+struct Listing<'a> {
+    paths: &'a Paths,
+    /// The sources `--source` selected.
+    registry: &'a Registry,
+    /// Their whole catalog, which the dependency edges are drawn over.
+    items: &'a [CatalogItem],
+    manifest: &'a Manifest,
+    /// The matched items, each with its index in `items`.
+    hits: &'a [(usize, &'a CatalogItem)],
+    unmanaged: &'a [UnmanagedItem],
+}
+
+impl<'a> Listing<'a> {
+    /// The installed entry for a catalog item.
+    fn installed(&self, it: &CatalogItem) -> Option<&'a InstalledItem> {
+        self.manifest
+            .items
+            .values()
+            .find(|m| m.source == it.source && m.kind == it.kind && m.bare_name == it.name)
+    }
 
     // spec: DEP-62
-    // Human listing: nest each hit's transitive dependencies beneath it. Build a
-    // graph over all catalog items (an always-true membership makes every item
-    // a node), then render_subtree for each hit.
-    let catalog_graph = crate::deps::installed_graph(&items, |_| true, read_item_text);
+    fn json_rows(&self) -> Vec<ProbeRow<'a>> {
+        // L10: one index for the whole document. Built per row this was an
+        // O(catalog) index build plus an O(catalog) position scan each time,
+        // i.e. quadratic in the catalog for a verb that lists every match.
+        let dep_index = crate::deps::DepIndex::new(self.items);
+        // spec: PROF-29 -- each row of a source that declares profiles
+        // carries the source's `profiles` and `enabled_profiles`.
+        let profile_docs: BTreeMap<&str, serde_json::Map<String, serde_json::Value>> = self
+            .registry
+            .sources
+            .iter()
+            .map(|s| {
+                let mut obj = serde_json::Map::new();
+                insert_profile_json(self.paths, s, &mut obj);
+                (s.name.as_str(), obj)
+            })
+            .collect();
+        let managed = self.hits.iter().map(|&(node, it)| {
+            // DEP-62: add direct dependency keys to each catalog row.
+            // DSC-95: keys embed source-controlled names; sanitize for the
+            // `--json` document.
+            let dependencies = dep_index
+                .direct_keys(node, &read_item_text)
+                .iter()
+                .map(|k| strip_ansi(k))
+                .collect();
+            ProbeRow {
+                installed: self.installed(it).is_some(),
+                kind: it.kind.as_str(),
+                name: it.display_effective_name(),
+                source: strip_ansi(&it.source),
+                hash: it.content_hash().ok(),
+                // spec: WF-62 -- the JSON carries the pair separately; the
+                // `<description> - <whenToUse>` join (WF-51) is human output
+                // only.
+                description: it.description.as_deref().map(strip_ansi),
+                when_to_use: it
+                    .when_to_use
+                    .as_deref()
+                    .filter(|_| it.kind == ItemKind::Workflow)
+                    .map(strip_ansi),
+                unmanaged: false,
+                dependencies,
+                source_profiles: profile_docs
+                    .get(it.source.as_str())
+                    .cloned()
+                    .unwrap_or_default(),
+            }
+        });
+        let unmanaged = self.unmanaged.iter().map(|u| ProbeRow {
+            installed: false,
+            kind: u.kind.as_str(),
+            name: strip_ansi(&u.name),
+            source: String::new(),
+            hash: None,
+            description: None,
+            when_to_use: None,
+            unmanaged: true,
+            dependencies: Vec::new(),
+            source_profiles: serde_json::Map::new(),
+        });
+        managed.chain(unmanaged).collect()
+    }
 
-    let mut rows = Vec::new();
-    for (_, it) in &hits {
+    // spec: DEP-62
+    /// Print the table, nesting each hit's transitive dependencies beneath it,
+    /// then the profiles of the sources hit.
+    fn print(&self) {
+        let out = crate::render::ctx();
+        // Build a graph over all catalog items (an always-true membership makes
+        // every item a node), then render a subtree for each hit.
+        let catalog_graph = crate::deps::installed_graph(self.items, |_| true, read_item_text);
+
+        let mut rows = Vec::new();
+        for (_, it) in self.hits {
+            rows.push(self.item_row(it));
+            // DEP-62: each dependency line is indented with two leading spaces
+            // so it reads as a child of the hit above. Cycle back-edges are
+            // marked (cycle) by render_subtree/render_forest.
+            if let Some(subtree) = catalog_graph.render_item_subtree(it) {
+                // The subtree includes the root (it.key()) at depth 0; skip it
+                // and emit only the nested child lines (depth >= 1).
+                for line in subtree.lines().skip(1) {
+                    rows.push(vec![
+                        String::new(),
+                        // DSC-95: the rendered subtree embeds dependency names.
+                        strip_ansi(line),
+                        String::new(),
+                        String::new(),
+                        String::new(),
+                    ]);
+                }
+            }
+        }
+        // UNM-3: unmanaged rows are marked in the source column and carry their
+        // lobe path in place of a description. No dependency nesting for them.
+        for u in self.unmanaged {
+            // spec: DSC-95 -- sanitize each path before joining, not the
+            // joined string after.
+            let where_ = u
+                .paths
+                .iter()
+                .map(|p| display_path(p))
+                .collect::<Vec<_>>()
+                .join(", ");
+            rows.push(vec![
+                String::new(),
+                u.display_key(),
+                out.dim("(unmanaged)"),
+                out.dim("-"),
+                out.dim(&where_),
+            ]);
+        }
+        out.print_rows(&rows);
+        // spec: PROF-29 -- the declared profiles of each source with a hit.
+        let hit_sources: Vec<&crate::source::Source> = self
+            .registry
+            .sources
+            .iter()
+            .filter(|s| self.hits.iter().any(|(_, it)| it.source == s.name))
+            .collect();
+        print_profile_block(self.paths, &hit_sources);
+    }
+
+    /// The table row for one catalog hit.
+    fn item_row(&self, it: &CatalogItem) -> Vec<String> {
+        let out = crate::render::ctx();
         let cur = it.content_hash().ok();
         let hash = cur.as_deref().map(short).unwrap_or_else(|| "-".into());
         // The matched installed item, if any, for the install marker and the
         // out-of-date check (CLI-75).
-        let m = manifest
-            .items
-            .values()
-            .find(|m| m.source == it.source && m.kind == it.kind && m.bare_name == it.name);
+        let m = self.installed(it);
         // CLI-75 / LIFE-11: mark out of date exactly when `upgrade` would
         // act -- source-content hash changed, or effective name changed
         // (rename). Commit advance alone does not trigger this.
@@ -198,61 +274,14 @@ pub fn probe(
         if outdated {
             desc = format!("{desc} {}", out.yellow("(outdated; run `mind upgrade`)"));
         }
-        rows.push(vec![
+        vec![
             marker,
             it.display_key(),
             out.dim(&it.source),
             out.dim(&hash),
             desc,
-        ]);
-
-        // DEP-62: nest transitive dependencies beneath each hit. Use the
-        // catalog graph to render a subtree; each dependency line is indented
-        // with two leading spaces so it reads as a child of the hit above.
-        // Cycle back-edges are marked (cycle) by render_subtree/render_forest.
-        if let Some(subtree) = catalog_graph.render_item_subtree(it) {
-            // The subtree includes the root (it.key()) at depth 0; skip it
-            // and emit only the nested child lines (depth >= 1).
-            for line in subtree.lines().skip(1) {
-                rows.push(vec![
-                    String::new(),
-                    // DSC-95: the rendered subtree embeds dependency names.
-                    crate::sanitize::strip_ansi(line),
-                    String::new(),
-                    String::new(),
-                    String::new(),
-                ]);
-            }
-        }
+        ]
     }
-    // UNM-3: unmanaged rows are marked in the source column and carry their lobe
-    // path in place of a description. No dependency nesting for unmanaged items.
-    for u in &unmanaged {
-        // spec: DSC-95 -- sanitize each path before joining, not the
-        // joined string after.
-        let where_ = u
-            .paths
-            .iter()
-            .map(|p| display_path(p))
-            .collect::<Vec<_>>()
-            .join(", ");
-        rows.push(vec![
-            String::new(),
-            u.display_key(),
-            out.dim("(unmanaged)"),
-            out.dim("-"),
-            out.dim(&where_),
-        ]);
-    }
-    out.print_rows(&rows);
-    // spec: PROF-29 -- the declared profiles of each source with a hit.
-    let hit_sources: Vec<&crate::source::Source> = registry
-        .sources
-        .iter()
-        .filter(|s| hits.iter().any(|(_, it)| it.source == s.name))
-        .collect();
-    print_profile_block(paths, &hit_sources);
-    Ok(())
 }
 
 /// One `probe --json` row. `unmanaged` is omitted for managed (catalog) rows, so
