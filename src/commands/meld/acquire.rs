@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::source::Source;
+use std::path::{Path, PathBuf};
 
 /// The caller-supplied inputs of [`acquire`], taken from a [`MeldRequest`].
 pub(super) struct Acquire<'a> {
@@ -92,7 +93,6 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     // source to its working tree. A consumer/directive pin (resolved below) can
     // still switch a local source to a cloned snapshot.
     let mut dir = clone_dir_checked(paths, &source)?;
-    let is_local = source.is_local();
 
     if !out.json {
         println!(
@@ -107,7 +107,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         check_policy(paths, policy, &source)?;
     }
     fetch_tree(&source, &dir, top_level)?;
-    let mut mindfile = MindToml::load(&dir)?;
+    let mindfile = MindToml::load(&dir)?;
     apply_declared_home(paths, &source, mindfile.as_ref(), &meld_home, &mut dir)?;
     check_lobe(paths, &source, mindfile.as_ref(), &dir)?;
     // spec: HOME-6 -- the sources this one curates default to its home.
@@ -127,160 +127,24 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         Vec::new()
     };
 
-    // Step 2: resolve the pin (CLI-17, DSC-41, DSC-65, CLI-200..202).
-    // Lower-precedence layers select a floating base point:
-    //   curator pin (DSC-65, authoritative) > item-link URL ref (LNK-3) >
-    //   [source] directive (DSC-41) > DefaultBranch.
     let toml_path = dir.join("mind.toml");
-    let directive_pin = mindfile
-        .as_ref()
-        .map(|m| m.source.pin_directive(&toml_path))
-        .transpose()?
-        .flatten();
-    let base_pin = curated_pin.or(url_pin).or(directive_pin);
-
-    // spec: VER-50 -- with no pin from any layer, a remote source whose
-    // default-branch mind.toml declares release-tags pins the caret of its
-    // highest stable release. A local path stays linked to its working tree.
-    let mut default_release = false;
-    let base_pin = match base_pin {
-        Some(p) => p,
-        None if consumer_pin == PinRequest::None && !is_local => {
-            match default_version_pin(&source, mindfile.as_ref(), &toml_path, &dir) {
-                Ok(Some(p)) => {
-                    default_release = true;
-                    p
-                }
-                Ok(None) => Pin::DefaultBranch,
-                Err(e) => {
-                    let _ = std::fs::remove_dir_all(&dir);
-                    return Err(e);
-                }
-            }
-        }
-        None => Pin::DefaultBranch,
+    let layers = PinLayers {
+        curated: curated_pin,
+        url: url_pin,
+        consumer: consumer_pin,
     };
-
-    // The consumer flag layers over the base: `--pin branch=`/`tag=` overrides the
-    // point (follow), a `--pin` freeze value fixes a point to its current commit
-    // (CLI-200/201). `checkout_pin` is what we actually check out; `freeze` records
-    // whether the resolved commit is then persisted as an immutable ref.
-    //   - `--pin HEAD` freezes the base the lower layers chose;
-    //   - `--pin <ref>` names its own point (branch, tag, or sha), checked out via
-    //     the ref path (`git checkout <ref>` accepts all three) and frozen.
-    let (checkout_pin, freeze) = resolve_checkout_pin(consumer_pin, base_pin);
-
-    // spec: VER-42 -- a version pin resolves now, against the default branch's
-    // release-tags (VER-3, VER-4), and fails the meld when nothing is in range.
-    // The VER-50 default arrives already resolved.
-    let checkout_pin = match checkout_pin {
-        Pin::Version(vp) if vp.resolved.is_none() => {
-            match resolve_meld_version(&source, vp, mindfile.as_ref(), &toml_path, &dir) {
-                Ok(pin) => pin,
-                Err(e) => {
-                    remove_clone(&source, &dir);
-                    return Err(e);
-                }
-            }
-        }
-        other => other,
+    let (checkout_pin, freeze) = choose_pin(&source, &dir, mindfile.as_ref(), layers, policy)?;
+    let mut tree = Tree {
+        source,
+        dir,
+        mindfile,
     };
-
-    // spec: POL-20 -- pinned check stays post-clone because it needs the effective
-    // pin, which may come from the source's mind.toml. Evaluated on the FINAL
-    // persisted kind: a `--pin` freeze persists a ref, so it satisfies
-    // require-pinned even when the point it freezes is an otherwise-floating branch.
-    // spec: VER-100 -- an exact version is pinned; a range only under
-    // `allow-version-ranges`.
-    if let Some(policy) = policy
-        && !freeze
-        && policy.forbids_unpinned(&checkout_pin)
-    {
-        // POL-20: pinned policy forbids a floating branch (default branch or
-        // follow-branch); only a tag / ref / frozen pin is permitted.
-        remove_clone(&source, &dir);
-        return Err(MindError::UnpinnedSourceForbidden {
-            identity: source.name.clone(),
-        });
-    }
-
-    // spec: VER-52 -- once the policy admits it, say that the meld follows
-    // releases rather than the default branch, and how later releases arrive.
-    if default_release && let Pin::Version(vp) = &checkout_pin {
-        eprintln!(
-            "note: {} follows releases {} (now {}); `mind upgrade` takes compatible releases and asks before a new major",
-            strip_ansi(&source.name),
-            vp.range,
-            vp.resolved.as_deref().unwrap_or("?")
-        );
-    }
-
-    // Step 3: if the checkout point is not DefaultBranch, the source is a clone at
-    // that point -- including a *pinned local* source, which is snapshotted into
-    // the sources tree (so pinning still works) WITHOUT touching the working tree.
-    // A pin that does not resolve is a `Git` error that must leave nothing behind
-    // (CLI-18); the clone target is always under the sources tree, never the user's
-    // working tree.
-    if checkout_pin != Pin::DefaultBranch {
-        // Setting the pin makes `clone_dir` resolve to the sources-tree path even
-        // for a local source.
-        source.pin = checkout_pin.clone();
-        let target = empty_clone_target(paths, &source)?;
-        if let Err(e) = git::clone_at(&source.url, &target, &checkout_pin) {
-            let _ = std::fs::remove_dir_all(&target);
-            // spec: CLI-177, CLI-178, CLI-180 -- apply the same top-level clone
-            // error handling (lead with stderr, auth/proxy hints, strip store path)
-            // for the re-clone-at-pin step.
-            return Err(clone_error(e, &source, &target, top_level));
-        }
-        dir = target;
-        // The pin may land on a different mind.toml than the working tree / default
-        // branch. Reload it so downstream in-memory reads see the pinned content.
-        mindfile = MindToml::load(&dir)?;
-        // spec: DSC-94 -- B4: sanitize at every re-read of the pinned mind.toml too.
-        describe(&mut source, mindfile.as_ref());
-    }
-
-    // Resolve the recorded commit at the checkout point. A linked (no-pin) local
-    // source records its working-tree HEAD (best-effort; a non-git local dir
-    // simply records no commit). Everything else records the cloned commit. A
-    // freeze always needs a concrete commit, so it never takes the best-effort path.
-    let linked_default = is_local && checkout_pin == Pin::DefaultBranch && !freeze;
-    let commit = if linked_default {
-        git::head_commit(&source.url, &dir).ok()
-    } else {
-        Some(git::head_commit(&source.url, &dir)?)
-    };
-
-    // Step 4: a freeze persists the resolved commit as an immutable ref (CLI-200).
-    // When the frozen point is a *local* source's default branch, Step 3 did not
-    // clone (the working tree was read live), so snapshot it into the sources tree
-    // now -- a ref-pinned local source is a clone, never a live working tree (CLI-27).
-    let final_pin = if freeze {
-        let sha = commit.clone().expect("a freeze reads a concrete commit");
-        let ref_pin = Pin::Ref(sha);
-        if is_local && checkout_pin == Pin::DefaultBranch {
-            source.pin = ref_pin.clone();
-            let target = empty_clone_target(paths, &source)?;
-            // spec: CLI-18 -- a failed snapshot must leave nothing behind, same as
-            // the Step-3 clone. The source (local) is not a network remote, so the
-            // top-level stderr/auth handling does not apply here.
-            if let Err(e) = git::clone_at(&source.url, &target, &ref_pin) {
-                let _ = std::fs::remove_dir_all(&target);
-                return Err(e);
-            }
-            dir = target;
-            mindfile = MindToml::load(&dir)?;
-            // spec: DSC-94 -- B4: sanitize at the freeze-snapshot re-read too.
-            describe(&mut source, mindfile.as_ref());
-        }
-        ref_pin
-    } else {
-        checkout_pin
-    };
-
-    source.pin = final_pin;
-    source.commit = commit;
+    check_out(paths, &mut tree, checkout_pin, freeze, top_level)?;
+    let Tree {
+        source,
+        dir,
+        mindfile,
+    } = tree;
     // spec: DSC-121 -- deepen before anything (a hook, DSC-121's motivating
     // case) runs against the clone. A linked local source is the user's own
     // working tree: say so rather than silently doing nothing.
@@ -298,6 +162,210 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         curated_hooks,
         home_scope,
     }))
+}
+
+/// The pins the layers above the source's own `mind.toml` supply.
+struct PinLayers {
+    /// The curator's (DSC-65).
+    curated: Option<Pin>,
+    /// The item-link URL ref (LNK-3).
+    url: Option<Pin>,
+    /// The consumer's `--pin`.
+    consumer: PinRequest,
+}
+
+/// Resolve the pin (CLI-17, DSC-41, DSC-65, CLI-200..202) and check it against
+/// policy. Returns the point to check out, and whether the commit found there is
+/// then frozen. A refusal removes the clone.
+fn choose_pin(
+    source: &Source,
+    dir: &Path,
+    mindfile: Option<&MindToml>,
+    layers: PinLayers,
+    policy: Option<&Policy>,
+) -> Result<(Pin, bool)> {
+    // Lower-precedence layers select a floating base point:
+    //   curator pin (DSC-65, authoritative) > item-link URL ref (LNK-3) >
+    //   [source] directive (DSC-41) > DefaultBranch.
+    let toml_path = dir.join("mind.toml");
+    let directive_pin = mindfile
+        .map(|m| m.source.pin_directive(&toml_path))
+        .transpose()?
+        .flatten();
+    let base_pin = layers.curated.or(layers.url).or(directive_pin);
+
+    // spec: VER-50 -- with no pin from any layer, a remote source whose
+    // default-branch mind.toml declares release-tags pins the caret of its
+    // highest stable release. A local path stays linked to its working tree.
+    let mut default_release = false;
+    let base_pin = match base_pin {
+        Some(p) => p,
+        None if layers.consumer == PinRequest::None && !source.is_local() => {
+            match default_version_pin(source, mindfile, &toml_path, dir) {
+                Ok(Some(p)) => {
+                    default_release = true;
+                    p
+                }
+                Ok(None) => Pin::DefaultBranch,
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(dir);
+                    return Err(e);
+                }
+            }
+        }
+        None => Pin::DefaultBranch,
+    };
+
+    // The consumer flag layers over the base: `--pin branch=`/`tag=` overrides
+    // the point (follow), a `--pin` freeze value fixes a point to its current
+    // commit (CLI-200/201). `checkout_pin` is what we actually check out;
+    // `freeze` records whether the resolved commit is then persisted as an
+    // immutable ref.
+    //   - `--pin HEAD` freezes the base the lower layers chose;
+    //   - `--pin <ref>` names its own point (branch, tag, or sha), checked out
+    //     via the ref path (`git checkout <ref>` accepts all three) and frozen.
+    let (checkout_pin, freeze) = resolve_checkout_pin(layers.consumer, base_pin);
+
+    // spec: VER-42 -- a version pin resolves now, against the default branch's
+    // release-tags (VER-3, VER-4), and fails the meld when nothing is in range.
+    // The VER-50 default arrives already resolved.
+    let checkout_pin = match checkout_pin {
+        Pin::Version(vp) if vp.resolved.is_none() => {
+            match resolve_meld_version(source, vp, mindfile, &toml_path, dir) {
+                Ok(pin) => pin,
+                Err(e) => {
+                    remove_clone(source, dir);
+                    return Err(e);
+                }
+            }
+        }
+        other => other,
+    };
+
+    // spec: POL-20 -- pinned check stays post-clone because it needs the
+    // effective pin, which may come from the source's mind.toml. Evaluated on
+    // the FINAL persisted kind: a `--pin` freeze persists a ref, so it
+    // satisfies require-pinned even when the point it freezes is an
+    // otherwise-floating branch.
+    // spec: VER-100 -- an exact version is pinned; a range only under
+    // `allow-version-ranges`.
+    if let Some(policy) = policy
+        && !freeze
+        && policy.forbids_unpinned(&checkout_pin)
+    {
+        // POL-20: pinned policy forbids a floating branch (default branch or
+        // follow-branch); only a tag / ref / frozen pin is permitted.
+        remove_clone(source, dir);
+        return Err(MindError::UnpinnedSourceForbidden {
+            identity: source.name.clone(),
+        });
+    }
+
+    // spec: VER-52 -- once the policy admits it, say that the meld follows
+    // releases rather than the default branch, and how later releases arrive.
+    if default_release && let Pin::Version(vp) = &checkout_pin {
+        eprintln!(
+            "note: {} follows releases {} (now {}); `mind upgrade` takes compatible releases and asks before a new major",
+            strip_ansi(&source.name),
+            vp.range,
+            vp.resolved.as_deref().unwrap_or("?")
+        );
+    }
+    Ok((checkout_pin, freeze))
+}
+
+/// A source and the tree it is read from.
+struct Tree {
+    source: Source,
+    dir: PathBuf,
+    mindfile: Option<MindToml>,
+}
+
+impl Tree {
+    /// Read from `dir` from now on.
+    fn reload(&mut self, dir: PathBuf) -> Result<()> {
+        self.dir = dir;
+        // The pin may land on a different mind.toml than the working tree /
+        // default branch. Reload it so downstream in-memory reads see the
+        // pinned content.
+        self.mindfile = MindToml::load(&self.dir)?;
+        // spec: DSC-94 -- B4: sanitize at every re-read of the pinned mind.toml
+        // too.
+        describe(&mut self.source, self.mindfile.as_ref());
+        Ok(())
+    }
+}
+
+/// Check out `checkout_pin` and record the source's pin and commit.
+fn check_out(
+    paths: &Paths,
+    tree: &mut Tree,
+    checkout_pin: Pin,
+    freeze: bool,
+    top_level: bool,
+) -> Result<()> {
+    let is_local = tree.source.is_local();
+    // If the checkout point is not DefaultBranch, the source is a clone at that
+    // point -- including a *pinned local* source, which is snapshotted into the
+    // sources tree (so pinning still works) WITHOUT touching the working tree.
+    // A pin that does not resolve is a `Git` error that must leave nothing
+    // behind (CLI-18); the clone target is always under the sources tree, never
+    // the user's working tree.
+    if checkout_pin != Pin::DefaultBranch {
+        // Setting the pin makes `clone_dir` resolve to the sources-tree path
+        // even for a local source.
+        tree.source.pin = checkout_pin.clone();
+        let target = empty_clone_target(paths, &tree.source)?;
+        if let Err(e) = git::clone_at(&tree.source.url, &target, &checkout_pin) {
+            let _ = std::fs::remove_dir_all(&target);
+            // spec: CLI-177, CLI-178, CLI-180 -- apply the same top-level clone
+            // error handling (lead with stderr, auth/proxy hints, strip store
+            // path) for the re-clone-at-pin step.
+            return Err(clone_error(e, &tree.source, &target, top_level));
+        }
+        tree.reload(target)?;
+    }
+
+    // Resolve the recorded commit at the checkout point. A linked (no-pin) local
+    // source records its working-tree HEAD (best-effort; a non-git local dir
+    // simply records no commit). Everything else records the cloned commit. A
+    // freeze always needs a concrete commit, so it never takes the best-effort
+    // path.
+    let linked_default = is_local && checkout_pin == Pin::DefaultBranch && !freeze;
+    let commit = if linked_default {
+        git::head_commit(&tree.source.url, &tree.dir).ok()
+    } else {
+        Some(git::head_commit(&tree.source.url, &tree.dir)?)
+    };
+
+    // A freeze persists the resolved commit as an immutable ref (CLI-200). When
+    // the frozen point is a *local* source's default branch, nothing was cloned
+    // above (the working tree was read live), so snapshot it into the sources
+    // tree now -- a ref-pinned local source is a clone, never a live working
+    // tree (CLI-27).
+    let final_pin = if freeze {
+        let sha = commit.clone().expect("a freeze reads a concrete commit");
+        let ref_pin = Pin::Ref(sha);
+        if is_local && checkout_pin == Pin::DefaultBranch {
+            tree.source.pin = ref_pin.clone();
+            let target = empty_clone_target(paths, &tree.source)?;
+            // spec: CLI-18 -- a failed snapshot must leave nothing behind, same
+            // as the clone above. The source (local) is not a network remote, so
+            // the top-level stderr/auth handling does not apply here.
+            if let Err(e) = git::clone_at(&tree.source.url, &target, &ref_pin) {
+                let _ = std::fs::remove_dir_all(&target);
+                return Err(e);
+            }
+            tree.reload(target)?;
+        }
+        ref_pin
+    } else {
+        checkout_pin
+    };
+
+    tree.source.pin = final_pin;
+    tree.source.commit = commit;
+    Ok(())
 }
 
 /// Parse the spec and record the explicit item kind.
