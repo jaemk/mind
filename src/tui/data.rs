@@ -21,7 +21,7 @@ use crate::discovery::catalog;
 use crate::error::Result;
 use crate::kind::ItemKind;
 use crate::lock;
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use crate::source::Registry;
@@ -642,10 +642,6 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
     let mut slot = SCAN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let scans = scan_catalog_with(&mut slot, paths, &registry, refresh, now)?;
     let cache = slot.as_mut().expect("scan_catalog_with fills the slot");
-    // Stale flags not carried into `next_stale` (items no longer installed or
-    // no longer matching their key) are dropped with `prev_stale`.
-    let mut prev_stale = std::mem::take(&mut cache.stale);
-    let mut next_stale = std::collections::HashMap::with_capacity(manifest.items.len());
     let catalog_items: Vec<&catalog::CatalogItem> =
         scans.iter().flat_map(|s| s.items.iter()).collect();
 
@@ -655,20 +651,22 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
         catalog_items.iter().map(|c| c.path.clone()).collect();
     fit_hash_memo(&live_paths, catalog_items.len());
 
-    // Each catalog item and its dep keys by stable identity (source, kind,
-    // bare name), for matching manifest entries. The first match wins, as the
-    // linear search this replaces did.
-    let mut by_identity: std::collections::HashMap<
-        (&str, ItemKind, &str),
-        (&catalog::CatalogItem, &Vec<String>),
-    > = std::collections::HashMap::with_capacity(catalog_items.len());
-    for scan in &scans {
-        for (ci, deps) in scan.items.iter().zip(&scan.deps) {
-            by_identity
-                .entry((ci.source.as_str(), ci.kind, ci.name.as_str()))
-                .or_insert((ci, deps));
-        }
-    }
+    // Stale flags not carried into `next_stale` (items no longer installed or
+    // no longer matching their key) are dropped with `prev_stale`.
+    let mut prev_stale = std::mem::take(&mut cache.stale);
+    let mut next_stale = std::collections::HashMap::with_capacity(manifest.items.len());
+    let by_identity = catalog_by_identity(&scans);
+    let installed: Vec<SnapshotInstalled> = manifest
+        .items
+        .values()
+        .map(|it| {
+            let entry = by_identity.get(&(it.source.as_str(), it.kind, it.bare_name.as_str()));
+            let flags = (&mut prev_stale, &mut next_stale);
+            snapshot_installed(it, entry.copied(), flags, refresh, now)
+        })
+        .collect();
+    cache.stale = next_stale;
+    drop(slot);
 
     // spec: TUI-60 - source names are source-controlled and must be sanitized.
     let source_names: Vec<String> = registry
@@ -677,112 +675,10 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
         .map(|s| strip_ansi(&s.name))
         .collect();
 
-    // Build installed list.
-    // spec: TUI-50 - compute direct dep keys for each installed item so the
-    // TUI can render the dependency subtree without extra I/O at display time.
-    // spec: TUI-60 - all source-derived strings are sanitized through strip_ansi
-    // at the model boundary to prevent terminal injection from catalog-controlled
-    // content (consistent with the CLI's DSC-69 / MKT-9 call sites).
-    // spec: TUI-63 - out-of-date detection mirrors the CLI's CLI-75 check:
-    // hash drift (the source content changed) or a rename (effective name
-    // no longer matches the recorded manifest name), computed against the
-    // matching catalog item.
-    let mut installed: Vec<SnapshotInstalled> = Vec::with_capacity(manifest.items.len());
-    for it in manifest.items.values() {
-        // Find the matching catalog item to get direct deps + drift.
-        let entry = by_identity.get(&(it.source.as_str(), it.kind, it.bare_name.as_str()));
-        let matched = entry.map(|(ci, _)| *ci);
-        // spec: TUI-60 - dep keys were sanitized when the source was scanned
-        // (`build_source_scan`).
-        let deps: Vec<String> = entry.map(|(_, d)| (*d).clone()).unwrap_or_default();
-        // spec: TUI-74 IGN-10 - compiled once per item per load pass (L7),
-        // not inside the per-tick fast path the memo exists to keep cheap.
-        // The raw (uncompiled) patterns are taken straight from `ci.ignore`
-        // below for the snapshot field, so this is the only compile.
-        let ignore_set = matched.and_then(|ci| ci.ignore_set().ok());
-        let stale = matched.is_some_and(|ci| {
-            let effective = ci.effective_name();
-            let key: StaleKey = (
-                it.key().into(),
-                it.hash.clone(),
-                it.name.clone(),
-                ci.path.clone(),
-                effective.clone(),
-            );
-            let flags = (&mut prev_stale, &mut next_stale);
-            tiered_stale(flags, key, refresh, &ci.source, now, || {
-                // Memoized on the cheap stat fingerprint: the poll tick would
-                // otherwise re-read every installed item's content every second.
-                let cur = ignore_set
-                    .as_ref()
-                    .and_then(|ig| memoized_hash(&ci.path, ig));
-                let hash_drift = cur.as_deref().is_none_or(|h| h != it.hash);
-                let rename_drift = effective != it.name;
-                hash_drift || rename_drift
-            })
-        });
-        installed.push(SnapshotInstalled {
-            // `key` is identity, not display: it drives TUI action dispatch
-            // (learn/forget refs), tree.rs node ids, and `manifest`/store
-            // lookups, all keyed on the raw string. It is NEVER rendered
-            // directly -- `display_key` below is the sanitized reading a
-            // confirm-modal description or any other print site must use
-            // instead (H1/TUI-75).
-            key: it.key().into(),
-            // spec: TUI-75
-            display_key: it.display_key(),
-            name: strip_ansi(&it.name),
-            source: strip_ansi(&it.source),
-            kind: it.kind,
-            commit: it.commit.clone(),
-            description: it.description.as_deref().map(strip_ansi),
-            deps,
-            stale,
-            // spec: TUI-72 TUI-73 TUI-74 - carried on the snapshot itself
-            // (M10), not a side thread-local index, so `is_actually_stale`'s
-            // "never staler than `last_snapshot`" property holds by
-            // construction: both are set in this same `load_inner` pass.
-            path: matched.map(|ci| ci.path.clone()),
-            recorded_hash: it.hash.clone(),
-            // spec: TUI-74 IGN-10 - the item's effective (resolved) ignore
-            // patterns, so `is_actually_stale` (app.rs) can rebuild the SAME
-            // ignore set the recorded hash was computed with instead of
-            // comparing against a `hash_path` result computed with none (H1).
-            ignore: matched
-                .map(|ci| ci.ignore.clone().unwrap_or_default())
-                .unwrap_or_default(),
-            // spec: TUI-78 - profile names pass PROF-2's grammar, so they
-            // need no sanitizing.
-            profiles: it.profiles.clone(),
-            explicit: it.explicit,
-        });
-    }
-    cache.stale = next_stale;
-    drop(slot);
-
     // Available list: all catalog items, built per source in `build_source_scan`.
     let available: Vec<SnapshotAvailable> = scans
         .iter()
         .flat_map(|s| s.available.iter().cloned())
-        .collect();
-
-    // Unmanaged lobe items (UNM-6): kind-dir entries in a configured agent home
-    // that mind did not install. A scan failure is non-fatal: the rest of the
-    // TUI stays usable, the unmanaged group is simply empty.
-    // spec: UNM-6
-    // spec: TUI-60 - strip_ansi on name (unmanaged item names come from lobe filenames).
-    let unmanaged: Vec<SnapshotUnmanaged> = crate::unmanaged::scan(paths, &manifest)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|u| SnapshotUnmanaged {
-            // See the identical `key` note on `SnapshotInstalled` above.
-            key: u.key().into(),
-            // spec: TUI-75
-            display_key: u.display_key(),
-            name: strip_ansi(&u.name),
-            kind: u.kind,
-            paths: u.paths,
-        })
         .collect();
 
     // Build the suggested registry (TUI-31). Failures are silently ignored
@@ -797,29 +693,179 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
         .map(|c| c.lobes.iter().map(|e| e.path().to_string()).collect())
         .unwrap_or_default();
 
-    // Build source namespace map (TUI-53, NS-1): effective prefix per source.
-    // All catalog items from the same source share the same prefix (set in
-    // catalog::scan), so the first item's prefix is the effective prefix.
-    // For sources with no catalog items, fall back to the raw alias.
-    // spec: TUI-53
-    let source_namespaces: std::collections::HashMap<String, Option<String>> = {
-        let mut m = std::collections::HashMap::new();
-        for item in catalog_items.iter() {
-            m.entry(item.source.clone())
-                .or_insert_with(|| item.prefix.clone());
-        }
-        for source in &registry.sources {
-            m.entry(source.name.clone())
-                .or_insert_with(|| source.alias.clone().filter(|p| !p.is_empty()));
-        }
-        m
-    };
+    Ok(Snapshot {
+        installed,
+        available,
+        unmanaged: snapshot_unmanaged(paths, &manifest),
+        source_names,
+        suggestions,
+        lobes,
+        source_namespaces: source_namespaces(&registry, &catalog_items),
+        source_homes: registry
+            .sources
+            .iter()
+            .filter_map(|s| Some((s.name.clone(), paths.source_home(&s.name)?)))
+            .collect(),
+        source_profiles: source_profiles(paths, &registry),
+        // spec: TUI-83
+        hook_results: crate::hook::log::read_history(&crate::hook::log::history_file(
+            &paths.mind_home,
+        ))
+        .unwrap_or_default(),
+    })
+}
 
-    // Declared and enabled profiles per source (TUI-78). A table that fails
-    // to load is left out rather than failing the poll, like the suggested
-    // registry above; `review` and the CLI report it.
-    // spec: TUI-78 PROF-29
-    let source_profiles: std::collections::HashMap<String, SourceProfiles> = registry
+/// A catalog item and its direct dependency keys.
+type CatalogEntry<'a> = (&'a catalog::CatalogItem, &'a Vec<String>);
+
+/// Each catalog item by stable identity (source, kind, bare name), for matching
+/// manifest entries. The first match wins.
+fn catalog_by_identity(
+    scans: &[std::sync::Arc<SourceScan>],
+) -> std::collections::HashMap<(&str, ItemKind, &str), CatalogEntry<'_>> {
+    let mut by_identity = std::collections::HashMap::new();
+    for scan in scans {
+        for (ci, deps) in scan.items.iter().zip(&scan.deps) {
+            by_identity
+                .entry((ci.source.as_str(), ci.kind, ci.name.as_str()))
+                .or_insert((ci, deps));
+        }
+    }
+    by_identity
+}
+
+// spec: TUI-50 - compute direct dep keys for each installed item so the TUI can
+// render the dependency subtree without extra I/O at display time.
+// spec: TUI-60 - all source-derived strings are sanitized through strip_ansi at
+// the model boundary to prevent terminal injection from catalog-controlled
+// content (consistent with the CLI's DSC-69 / MKT-9 call sites).
+// spec: TUI-63 - out-of-date detection mirrors the CLI's CLI-75 check: hash
+// drift (the source content changed) or a rename (effective name no longer
+// matches the recorded manifest name), computed against the matching catalog
+// item.
+fn snapshot_installed(
+    it: &InstalledItem,
+    entry: Option<CatalogEntry<'_>>,
+    flags: StaleFlags<'_>,
+    refresh: Refresh<'_>,
+    now: std::time::Instant,
+) -> SnapshotInstalled {
+    let matched = entry.map(|(ci, _)| ci);
+    // spec: TUI-60 - dep keys were sanitized when the source was scanned
+    // (`build_source_scan`).
+    let deps: Vec<String> = entry.map(|(_, d)| d.clone()).unwrap_or_default();
+    // spec: TUI-74 IGN-10 - compiled once per item per load pass (L7), not
+    // inside the per-tick fast path the memo exists to keep cheap. The raw
+    // (uncompiled) patterns are taken straight from `ci.ignore` below for the
+    // snapshot field, so this is the only compile.
+    let ignore_set = matched.and_then(|ci| ci.ignore_set().ok());
+    let stale = matched.is_some_and(|ci| {
+        let effective = ci.effective_name();
+        let key: StaleKey = (
+            it.key().into(),
+            it.hash.clone(),
+            it.name.clone(),
+            ci.path.clone(),
+            effective.clone(),
+        );
+        tiered_stale(flags, key, refresh, &ci.source, now, || {
+            // Memoized on the cheap stat fingerprint: the poll tick would
+            // otherwise re-read every installed item's content every second.
+            let cur = ignore_set
+                .as_ref()
+                .and_then(|ig| memoized_hash(&ci.path, ig));
+            let hash_drift = cur.as_deref().is_none_or(|h| h != it.hash);
+            let rename_drift = effective != it.name;
+            hash_drift || rename_drift
+        })
+    });
+    SnapshotInstalled {
+        // `key` is identity, not display: it drives TUI action dispatch
+        // (learn/forget refs), tree.rs node ids, and `manifest`/store lookups,
+        // all keyed on the raw string. It is NEVER rendered directly --
+        // `display_key` below is the sanitized reading a confirm-modal
+        // description or any other print site must use instead (H1/TUI-75).
+        key: it.key().into(),
+        // spec: TUI-75
+        display_key: it.display_key(),
+        name: strip_ansi(&it.name),
+        source: strip_ansi(&it.source),
+        kind: it.kind,
+        commit: it.commit.clone(),
+        description: it.description.as_deref().map(strip_ansi),
+        deps,
+        stale,
+        // spec: TUI-72 TUI-73 TUI-74 - carried on the snapshot itself (M10),
+        // not a side thread-local index, so `is_actually_stale`'s "never staler
+        // than `last_snapshot`" property holds by construction: both are set in
+        // the same load pass.
+        path: matched.map(|ci| ci.path.clone()),
+        recorded_hash: it.hash.clone(),
+        // spec: TUI-74 IGN-10 - the item's effective (resolved) ignore
+        // patterns, so `is_actually_stale` (app.rs) can rebuild the SAME ignore
+        // set the recorded hash was computed with instead of comparing against
+        // a `hash_path` result computed with none (H1).
+        ignore: matched
+            .map(|ci| ci.ignore.clone().unwrap_or_default())
+            .unwrap_or_default(),
+        // spec: TUI-78 - profile names pass PROF-2's grammar, so they need no
+        // sanitizing.
+        profiles: it.profiles.clone(),
+        explicit: it.explicit,
+    }
+}
+
+/// Unmanaged lobe items (UNM-6): kind-dir entries in a configured agent home
+/// that mind did not install. A scan failure is non-fatal: the rest of the TUI
+/// stays usable, the unmanaged group is simply empty.
+// spec: UNM-6
+// spec: TUI-60 - strip_ansi on name (unmanaged item names come from lobe filenames).
+fn snapshot_unmanaged(paths: &Paths, manifest: &Manifest) -> Vec<SnapshotUnmanaged> {
+    crate::unmanaged::scan(paths, manifest)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|u| SnapshotUnmanaged {
+            // See the identical `key` note in `snapshot_installed`.
+            key: u.key().into(),
+            // spec: TUI-75
+            display_key: u.display_key(),
+            name: strip_ansi(&u.name),
+            kind: u.kind,
+            paths: u.paths,
+        })
+        .collect()
+}
+
+/// The effective prefix per source (TUI-53, NS-1). All catalog items from one
+/// source share the same prefix (set in catalog::scan), so the first item's
+/// prefix is the effective prefix. A source with no catalog items falls back to
+/// the raw alias.
+// spec: TUI-53
+fn source_namespaces(
+    registry: &Registry,
+    catalog_items: &[&catalog::CatalogItem],
+) -> std::collections::HashMap<String, Option<String>> {
+    let mut m = std::collections::HashMap::new();
+    for item in catalog_items {
+        m.entry(item.source.clone())
+            .or_insert_with(|| item.prefix.clone());
+    }
+    for source in &registry.sources {
+        m.entry(source.name.clone())
+            .or_insert_with(|| source.alias.clone().filter(|p| !p.is_empty()));
+    }
+    m
+}
+
+/// Declared and enabled profiles per source (TUI-78). A table that fails to load
+/// is left out rather than failing the poll, like the suggested registry;
+/// `review` and the CLI report it.
+// spec: TUI-78 PROF-29
+fn source_profiles(
+    paths: &Paths,
+    registry: &Registry,
+) -> std::collections::HashMap<String, SourceProfiles> {
+    registry
         .sources
         .iter()
         .filter_map(|s| {
@@ -832,28 +878,7 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
                 },
             ))
         })
-        .collect();
-
-    Ok(Snapshot {
-        installed,
-        available,
-        unmanaged,
-        source_names,
-        suggestions,
-        lobes,
-        source_namespaces,
-        source_homes: registry
-            .sources
-            .iter()
-            .filter_map(|s| Some((s.name.clone(), paths.source_home(&s.name)?)))
-            .collect(),
-        source_profiles,
-        // spec: TUI-83
-        hook_results: crate::hook::log::read_history(&crate::hook::log::history_file(
-            &paths.mind_home,
-        ))
-        .unwrap_or_default(),
-    })
+        .collect()
 }
 
 #[cfg(test)]
