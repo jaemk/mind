@@ -356,7 +356,7 @@ pub fn auto_update_run(
     background: bool,
     json: bool,
 ) -> Result<()> {
-    use crate::auto_update::{Level, Report, State};
+    use crate::auto_update::State;
     let every = if_stale
         .map(crate::auto_update::parse_duration)
         .transpose()?;
@@ -369,28 +369,11 @@ pub fn auto_update_run(
         }
         return spawn_detached_run(if_stale);
     }
-    let up_to_date = |json: bool| {
-        if json {
-            print_json(&AutoUpdateJson {
-                schema: 1,
-                action: "auto-update run",
-                target: "*",
-                outcome: "skipped",
-                moved: Vec::new(),
-                pruned: Vec::new(),
-                held: Vec::new(),
-                failed: Vec::new(),
-                breaking: Vec::new(),
-            })
-        } else {
-            Ok(())
-        }
-    };
     if !stale(&State::load(paths)) {
         if !json {
             println!("auto-update: the last run is more recent than --if-stale; nothing to do");
         }
-        return up_to_date(json);
+        return report_skipped(json);
     }
     // spec: AUP-18 -- never queue behind another mind.
     let mut lock = crate::lock::open(paths)?;
@@ -398,190 +381,246 @@ pub fn auto_update_run(
         if !json {
             println!("auto-update: another mind command is running; nothing to do");
         }
-        return up_to_date(json);
+        return report_skipped(json);
     };
     crate::transaction::recover(paths)?;
     // spec: LIFE-62 -- the unattended run is one transaction like a verb.
     let tx = crate::transaction::begin(paths);
-    let result = (|| -> Result<()> {
-        // spec: AUP-15 -- every consent gate takes its no-TTY path, and git never
-        // asks for credentials.
-        crate::hook::force_non_interactive();
-        git::set_noninteractive(true);
-
-        let policy = paths.settings().policy()?;
-        let manifest = Manifest::load(paths)?;
-        let mut registry = Registry::load(paths)?;
-        let mut report = Report {
-            time: crate::auto_update::now(),
-            ..Report::default()
-        };
-        let mut breaking: Vec<BreakingMoveJson> = Vec::new();
-        let mut moved_names: Vec<String> = Vec::new();
-        for source in &mut registry.sources {
-            let level = auto_update_level(source, auto_update_cap(policy.as_ref(), source));
-            if level == Level::Off {
-                continue;
-            }
-            // POL-12: a source the locked allowlist no longer admits is not moved.
-            if let Some(p) = policy.as_ref()
-                && p.lock()
-                && !p.allow_matches(&source.base_identity())
-            {
-                continue;
-            }
-            let shown = strip_ansi(&source.name);
-            enum Step {
-                Unchanged(Box<Pin>),
-                Moved(String, Box<Pin>, bool),
-                Held(String),
-            }
-            let current: &crate::source::Source = source;
-            let step = (|| -> Result<Step> {
-                let dir = clone_dir_checked(paths, current)?;
-                let moving = || -> Result<Step> {
-                    let (mut commit, mut pin) = sync_clone_to_pin(current, &dir)?;
-                    let mut took_breaking = false;
-                    if level == Level::Breaking {
-                        let mut probe = current.clone();
-                        probe.pin = pin.clone();
-                        if let Some((c, p)) = auto_update_breaking_move(&probe, &dir)? {
-                            commit = c;
-                            pin = p;
-                            took_breaking = true;
-                        }
-                    }
-                    if current.commit.as_deref() == Some(commit.as_str()) {
-                        // Nothing moved; keep the refreshed release metadata.
-                        return Ok(Step::Unchanged(Box::new(pin)));
-                    }
-                    let mut next = current.clone();
-                    next.pin = pin.clone();
-                    next.commit = Some(commit.clone());
-                    if let Some(why) = auto_update_hold_reason(paths, &next, &dir, &manifest)? {
-                        // spec: AUP-17 -- put the clone back where the source is
-                        // recorded, so the source and its items do not disagree.
-                        auto_update_restore_clone(current, &dir)?;
-                        return Ok(Step::Held(format!("{}: {why}", resolved_version(&pin))));
-                    }
-                    // spec: LOBE-2 -- a lobe the new commit names that is refused
-                    // fails the move (the hold scan above read it), so the clone
-                    // goes back and the run reports it.
-                    paths.source_lobe(&next.name)?;
-                    Ok(Step::Moved(commit, Box::new(pin), took_breaking))
-                };
-                let step = moving();
-                if step.is_err() {
-                    // A failure after the clone moved (a breaking resolution, the
-                    // hold scan) must not leave it ahead of the registry.
-                    let _ = auto_update_restore_clone(current, &dir);
-                }
-                step
-            })();
-            match step {
-                Ok(Step::Unchanged(pin)) => source.pin = *pin,
-                Ok(Step::Moved(commit, pin, took_breaking)) => {
-                    let from = resolved_version(&source.pin);
-                    let to = resolved_version(&pin);
-                    report.moved.push(format!("{shown} {from} -> {to}"));
-                    if took_breaking {
-                        // spec: AUP-13
-                        breaking.push(BreakingMoveJson {
-                            source: shown.clone(),
-                            from: from.clone(),
-                            to: to.clone(),
-                            applied: true,
-                            recommended: true,
-                        });
-                    }
-                    source.pin = *pin;
-                    source.commit = Some(commit);
-                    moved_names.push(source.name.clone());
-                }
-                Ok(Step::Held(why)) => report.held.push(format!("{shown} {why}")),
-                Err(e) => report
-                    .failed
-                    .push(format!("{shown}: {}", strip_ansi(&e.to_string()))),
-            }
-        }
-        registry.save(paths)?;
-
-        if !moved_names.is_empty() {
-            // spec: LIFE-57 AUP-21 -- the pass may prune; record what it removed,
-            // since a background run has no one watching.
-            let before = Manifest::load(paths)?;
-            // The ordinary pass, scoped to what moved, with --yes and no prompts.
-            let pass = upgrade_pass(
-                paths,
-                UpgradeOpts {
-                    no_sync: true,
-                    sources: SourceScope::Names(&moved_names, None),
-                    ..UpgradeOpts::new(true, crate::hook::Accept::default())
-                },
-            );
-            if let Ok(after) = Manifest::load(paths) {
-                report.pruned = removed_identities(&before, &after);
-            }
-            if let Err(e) = pass {
-                report
-                    .failed
-                    .push(format!("upgrade: {}", strip_ansi(&e.to_string())));
-            }
-        }
-
-        // spec: AUP-19 AUP-21
-        crate::auto_update::append_log(paths, &report);
-        let mut state = State::load(paths);
-        state.last_run = Some(crate::auto_update::now());
-        if !report.is_empty() {
-            state.unshown.push(report.clone());
-        }
-        // spec: HOME-1 -- the state lives in the default home, which a sandbox
-        // that allows writes only to an extra home cannot write. It throttles and
-        // reports; losing it must not fail a run whose updates already applied.
-        if let Err(e) = state.save(paths) {
-            eprintln!(
-                "warning: auto-update state not saved: {}",
-                strip_ansi(&e.to_string())
-            );
-        }
-
-        if json {
-            return print_json(&AutoUpdateJson {
-                schema: 1,
-                action: "auto-update run",
-                target: "*",
-                outcome: if report.failed.is_empty() {
-                    "ok"
-                } else {
-                    "partial"
-                },
-                moved: report.moved,
-                pruned: report.pruned,
-                held: report.held,
-                failed: report.failed,
-                breaking,
-            });
-        }
-        for line in &report.moved {
-            println!("auto-update: moved {line}");
-        }
-        for line in &report.pruned {
-            println!("auto-update: pruned {line}");
-        }
-        for line in &report.held {
-            println!("auto-update: held {line}");
-        }
-        for line in &report.failed {
-            eprintln!("auto-update: failed {line}");
-        }
-        if report.is_empty() {
-            println!("auto-update: everything is up to date");
-        }
-        Ok(())
-    })();
+    let result = run_unattended(paths, json);
     tx.settle(&result)?;
     result
+}
+
+/// The `--json` result of a run that did nothing; text mode prints nothing here.
+fn report_skipped(json: bool) -> Result<()> {
+    if !json {
+        return Ok(());
+    }
+    print_json(&AutoUpdateJson {
+        schema: 1,
+        action: "auto-update run",
+        target: "*",
+        outcome: "skipped",
+        moved: Vec::new(),
+        pruned: Vec::new(),
+        held: Vec::new(),
+        failed: Vec::new(),
+        breaking: Vec::new(),
+    })
+}
+
+/// The body of a run, under the lock and its transaction: move the sources,
+/// upgrade what moved, record the run, and report it.
+fn run_unattended(paths: &Paths, json: bool) -> Result<()> {
+    // spec: AUP-15 -- every consent gate takes its no-TTY path, and git never
+    // asks for credentials.
+    crate::hook::force_non_interactive();
+    git::set_noninteractive(true);
+
+    let policy = paths.settings().policy()?;
+    let manifest = Manifest::load(paths)?;
+    let mut registry = Registry::load(paths)?;
+    let mut report = crate::auto_update::Report {
+        time: crate::auto_update::now(),
+        ..Default::default()
+    };
+    let mut breaking: Vec<BreakingMoveJson> = Vec::new();
+    let mut moved_names: Vec<String> = Vec::new();
+    for source in &mut registry.sources {
+        let level = auto_update_level(source, auto_update_cap(policy.as_ref(), source));
+        if level == crate::auto_update::Level::Off {
+            continue;
+        }
+        // POL-12: a source the locked allowlist no longer admits is not moved.
+        if let Some(p) = policy.as_ref()
+            && p.lock()
+            && !p.allow_matches(&source.base_identity())
+        {
+            continue;
+        }
+        let shown = strip_ansi(&source.name);
+        match plan_source_move(paths, source, level, &manifest) {
+            Ok(Step::Unchanged(pin)) => source.pin = *pin,
+            Ok(Step::Moved(commit, pin, took_breaking)) => {
+                let from = resolved_version(&source.pin);
+                let to = resolved_version(&pin);
+                report.moved.push(format!("{shown} {from} -> {to}"));
+                if took_breaking {
+                    // spec: AUP-13
+                    breaking.push(BreakingMoveJson {
+                        source: shown.clone(),
+                        from: from.clone(),
+                        to: to.clone(),
+                        applied: true,
+                        recommended: true,
+                    });
+                }
+                source.pin = *pin;
+                source.commit = Some(commit);
+                moved_names.push(source.name.clone());
+            }
+            Ok(Step::Held(why)) => report.held.push(format!("{shown} {why}")),
+            Err(e) => report
+                .failed
+                .push(format!("{shown}: {}", strip_ansi(&e.to_string()))),
+        }
+    }
+    registry.save(paths)?;
+
+    if !moved_names.is_empty() {
+        upgrade_moved(paths, &moved_names, &mut report)?;
+    }
+    record_run(paths, &report);
+    print_run(report, breaking, json)
+}
+
+/// What an unattended run does with one source's fetched commit.
+enum Step {
+    /// Nothing moved; carries the pin with refreshed release metadata.
+    Unchanged(Box<Pin>),
+    /// The new commit, its pin, and whether it took a breaking release.
+    Moved(String, Box<Pin>, bool),
+    /// Why the source stays where it is.
+    Held(String),
+}
+
+/// Move one source's clone to what its pin (and level) resolves to, or put it
+/// back when the move is held or fails.
+fn plan_source_move(
+    paths: &Paths,
+    current: &crate::source::Source,
+    level: crate::auto_update::Level,
+    manifest: &Manifest,
+) -> Result<Step> {
+    let dir = clone_dir_checked(paths, current)?;
+    let moving = || -> Result<Step> {
+        let (mut commit, mut pin) = sync_clone_to_pin(current, &dir)?;
+        let mut took_breaking = false;
+        if level == crate::auto_update::Level::Breaking {
+            let mut probe = current.clone();
+            probe.pin = pin.clone();
+            if let Some((c, p)) = auto_update_breaking_move(&probe, &dir)? {
+                commit = c;
+                pin = p;
+                took_breaking = true;
+            }
+        }
+        if current.commit.as_deref() == Some(commit.as_str()) {
+            // Nothing moved; keep the refreshed release metadata.
+            return Ok(Step::Unchanged(Box::new(pin)));
+        }
+        let mut next = current.clone();
+        next.pin = pin.clone();
+        next.commit = Some(commit.clone());
+        if let Some(why) = auto_update_hold_reason(paths, &next, &dir, manifest)? {
+            // spec: AUP-17 -- put the clone back where the source is
+            // recorded, so the source and its items do not disagree.
+            auto_update_restore_clone(current, &dir)?;
+            return Ok(Step::Held(format!("{}: {why}", resolved_version(&pin))));
+        }
+        // spec: LOBE-2 -- a lobe the new commit names that is refused
+        // fails the move (the hold scan above read it), so the clone
+        // goes back and the run reports it.
+        paths.source_lobe(&next.name)?;
+        Ok(Step::Moved(commit, Box::new(pin), took_breaking))
+    };
+    let step = moving();
+    if step.is_err() {
+        // A failure after the clone moved (a breaking resolution, the
+        // hold scan) must not leave it ahead of the registry.
+        let _ = auto_update_restore_clone(current, &dir);
+    }
+    step
+}
+
+/// Run the upgrade pass over the sources that moved, recording what it pruned.
+fn upgrade_moved(
+    paths: &Paths,
+    moved_names: &[String],
+    report: &mut crate::auto_update::Report,
+) -> Result<()> {
+    // spec: LIFE-57 AUP-21 -- the pass may prune; record what it removed,
+    // since a background run has no one watching.
+    let before = Manifest::load(paths)?;
+    // The ordinary pass, scoped to what moved, with --yes and no prompts.
+    let pass = upgrade_pass(
+        paths,
+        UpgradeOpts {
+            no_sync: true,
+            sources: SourceScope::Names(moved_names, None),
+            ..UpgradeOpts::new(true, crate::hook::Accept::default())
+        },
+    );
+    if let Ok(after) = Manifest::load(paths) {
+        report.pruned = removed_identities(&before, &after);
+    }
+    if let Err(e) = pass {
+        report
+            .failed
+            .push(format!("upgrade: {}", strip_ansi(&e.to_string())));
+    }
+    Ok(())
+}
+
+/// Append the run to the log and update the throttle and unshown reports.
+// spec: AUP-19 AUP-21
+fn record_run(paths: &Paths, report: &crate::auto_update::Report) {
+    crate::auto_update::append_log(paths, report);
+    let mut state = crate::auto_update::State::load(paths);
+    state.last_run = Some(crate::auto_update::now());
+    if !report.is_empty() {
+        state.unshown.push(report.clone());
+    }
+    // spec: HOME-1 -- the state lives in the default home, which a sandbox
+    // that allows writes only to an extra home cannot write. It throttles and
+    // reports; losing it must not fail a run whose updates already applied.
+    if let Err(e) = state.save(paths) {
+        eprintln!(
+            "warning: auto-update state not saved: {}",
+            strip_ansi(&e.to_string())
+        );
+    }
+}
+
+/// Print what a run did, as lines or one `--json` document.
+fn print_run(
+    report: crate::auto_update::Report,
+    breaking: Vec<BreakingMoveJson>,
+    json: bool,
+) -> Result<()> {
+    if json {
+        return print_json(&AutoUpdateJson {
+            schema: 1,
+            action: "auto-update run",
+            target: "*",
+            outcome: if report.failed.is_empty() {
+                "ok"
+            } else {
+                "partial"
+            },
+            moved: report.moved,
+            pruned: report.pruned,
+            held: report.held,
+            failed: report.failed,
+            breaking,
+        });
+    }
+    for line in &report.moved {
+        println!("auto-update: moved {line}");
+    }
+    for line in &report.pruned {
+        println!("auto-update: pruned {line}");
+    }
+    for line in &report.held {
+        println!("auto-update: held {line}");
+    }
+    for line in &report.failed {
+        eprintln!("auto-update: failed {line}");
+    }
+    if report.is_empty() {
+        println!("auto-update: everything is up to date");
+    }
+    Ok(())
 }
 
 /// Start `mind auto-update run` in a new session with no terminal and return
