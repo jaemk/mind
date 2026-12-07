@@ -46,6 +46,30 @@ pub fn init_source(
     let mut items: Vec<CatalogItem> = Vec::new();
     catalog::scan_source_at(&root, &source, &mut items)?;
 
+    report_items(&root, &items);
+    let siblings: std::collections::HashSet<String> =
+        items.iter().map(|it| it.name.clone()).collect();
+    report_references(dir, &items, &siblings, template);
+    write_mind_toml(
+        &root,
+        pre_toml.as_deref(),
+        flat_skills_flag,
+        namespace.as_deref(),
+    )?;
+    // Marketplace manifest (INIT-10): generate .claude-plugin/marketplace.json
+    // when --marketplace is passed.
+    if marketplace {
+        write_marketplace(&root, &items, flat_skills_flag, namespace.as_deref())?;
+    }
+    // Templating (INIT-5): rewrite bare sibling mentions to tokens, per file.
+    if template {
+        template_references(&items, &siblings)?;
+    }
+    Ok(())
+}
+
+/// Print the target directory and the items it offers.
+fn report_items(root: &std::path::Path, items: &[CatalogItem]) {
     println!("init-source: {}", root.display());
     if items.is_empty() {
         println!(
@@ -54,30 +78,35 @@ pub fn init_source(
         );
     } else {
         println!("  {} item(s):", items.len());
-        for it in &items {
+        for it in items {
             println!("    {} {}", it.kind, it.display_name());
         }
     }
+}
 
-    // Reference graph (INIT-4): per item, the siblings it references via tokens
-    // (informational) and the ones it mentions in bare prose. The bare mentions
-    // are reported as `unguarded-reference` advisories in the same format as
-    // `review` (CLI-131), so review and init-source read identically.
-    let siblings: std::collections::HashSet<String> =
-        items.iter().map(|it| it.name.clone()).collect();
+/// Print the intra-source reference graph (INIT-4): per item, the siblings it
+/// references via tokens (informational) and the ones it mentions in bare prose.
+/// The bare mentions are reported as `unguarded-reference` advisories in the same
+/// format as `review` (CLI-131), so review and init-source read identically.
+fn report_references(
+    dir: &str,
+    items: &[CatalogItem],
+    siblings: &std::collections::HashSet<String>,
+    template: bool,
+) {
     // INIT-9: the bare-prose `unguarded-reference` advisory fires only when an
     // effective prefix is in force (matching `meld` NS-23 and `review` CLI-133):
     // absent a prefix, bare references resolve as written. The `{{ns:}}`-token
     // graph and the `--template` rewrite below are unaffected by this gate.
     let prefix_in_force = items.iter().any(|it| it.prefix.is_some());
     let mut findings: Vec<crate::review::Finding> = Vec::new();
-    for it in &items {
+    for it in items {
         let content = read_item_text(it);
         let tokens: Vec<String> = crate::namespace::referenced_names(&content)
             .into_iter()
             .filter(|n| n != &it.name)
             .collect();
-        let bare: Vec<String> = crate::namespace::unguarded_refs(&content, &siblings)
+        let bare: Vec<String> = crate::namespace::unguarded_refs(&content, siblings)
             .into_iter()
             .filter(|n| n != &it.name)
             .collect();
@@ -105,7 +134,7 @@ pub fn init_source(
     let has_unguarded = findings.iter().any(|f| f.kind == "unguarded-reference");
     // INIT-7: surface the same duplicate-tooling advisories `review` reports
     // (CLI-144), so the two commands read identically here too.
-    findings.extend(crate::review::duplicate_tooling_findings(&items));
+    findings.extend(crate::review::duplicate_tooling_findings(items));
     crate::review::print_findings(&[], &findings);
     if has_unguarded && !template {
         // spec: CLI-225 -- `dir` is the user's own CLI path argument, not
@@ -117,142 +146,157 @@ pub fn init_source(
             "run `mind init-source {quoted_dir} --template` to wrap the bare references as {{{{ns:name}}}}"
         );
     }
+}
 
-    // spec: VER-131 -- a generated mind.toml declares the default release-tag
-    // template when the repo's own tags already include releases under it.
-    // The tags are read from the local repo, so this stays offline (INIT-6).
-    let release_tags = |text: String| -> String {
-        let template = crate::version::Template::parse(crate::scaffold::RELEASE_TAGS)
-            .expect("the default template parses");
-        let found = git::ls_remote_tags(&root.to_string_lossy())
-            .map(|tags| crate::version::releases(&template, &tags).0.len())
-            .unwrap_or(0);
-        if found == 0 {
-            return text;
-        }
-        println!(
-            "  {found} release tag(s) match {}; declaring release-tags",
-            crate::scaffold::RELEASE_TAGS
-        );
-        crate::scaffold::with_release_tags(&text)
-    };
+/// `text` with the default release-tag template declared, when the repo's own
+/// tags already include releases under it (VER-131). The tags are read from the
+/// local repo, so this stays offline (INIT-6).
+// spec: VER-131
+fn with_release_tags_if_tagged(root: &std::path::Path, text: String) -> String {
+    let template = crate::version::Template::parse(crate::scaffold::RELEASE_TAGS)
+        .expect("the default template parses");
+    let found = git::ls_remote_tags(&root.to_string_lossy())
+        .map(|tags| crate::version::releases(&template, &tags).0.len())
+        .unwrap_or(0);
+    if found == 0 {
+        return text;
+    }
+    println!(
+        "  {found} release tag(s) match {}; declaring release-tags",
+        crate::scaffold::RELEASE_TAGS
+    );
+    crate::scaffold::with_release_tags(&text)
+}
 
-    // mind.toml handling: INIT-3 (create if absent) + INIT-12 (patch when flags
-    // require it). When flat_skills_flag or namespace is set, always write (patch
-    // existing or create with scaffold); otherwise keep the create-if-absent logic.
+/// Create or patch `mind.toml`: INIT-3 (create if absent) + INIT-12 (patch when
+/// flags require it). With `--flat-skills` or `--namespace`, always write (patch
+/// the existing file or create from the scaffold); otherwise create only if
+/// absent.
+fn write_mind_toml(
+    root: &std::path::Path,
+    pre_toml: Option<&str>,
+    flat_skills_flag: bool,
+    namespace: Option<&str>,
+) -> Result<()> {
+    let toml_path = root.join("mind.toml");
     if flat_skills_flag || namespace.is_some() {
-        let mut patched = crate::scaffold::patch_source_meta(
-            pre_toml.as_deref(),
-            flat_skills_flag,
-            namespace.as_deref(),
-        );
+        let mut patched = crate::scaffold::patch_source_meta(pre_toml, flat_skills_flag, namespace);
         if pre_toml.is_none() {
-            patched = release_tags(patched);
+            patched = with_release_tags_if_tagged(root, patched);
         }
         std::fs::write(&toml_path, &patched).map_err(|e| MindError::io(&toml_path, e))?;
         println!("  wrote mind.toml");
     } else if toml_path.exists() {
         println!("  mind.toml already exists; left unchanged");
     } else {
-        std::fs::write(&toml_path, release_tags(crate::scaffold::scaffold()))
-            .map_err(|e| MindError::io(&toml_path, e))?;
+        std::fs::write(
+            &toml_path,
+            with_release_tags_if_tagged(root, crate::scaffold::scaffold()),
+        )
+        .map_err(|e| MindError::io(&toml_path, e))?;
         println!("  wrote mind.toml");
     }
+    Ok(())
+}
 
-    // Marketplace manifest (INIT-10): generate .claude-plugin/marketplace.json
-    // when --marketplace is passed, unless one already exists.
-    if marketplace {
-        if plugin_manifest::find_marketplace_manifest(&root).is_some() {
-            println!("  .claude-plugin/marketplace.json already exists; left unchanged");
-        } else {
-            // INIT-11: name priority: --namespace > mind.toml prefix > dir basename.
-            let dir_basename = root
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            // Read the current mind.toml (after any writes) for the prefix.
-            let mindfile_prefix =
-                crate::discovery::mindfile::MindToml::load(&root)?.and_then(|mt| mt.source.prefix);
-            let name = crate::scaffold::plugin_name(
-                &dir_basename,
-                mindfile_prefix.as_deref(),
-                namespace.as_deref(),
-            );
-
-            // Description: from [source].description in the pre-existing mind.toml
-            // (preserved through patch), else placeholder.
-            let description = crate::discovery::mindfile::MindToml::load(&root)
-                .ok()
-                .flatten()
-                .and_then(|mt| mt.source.description)
-                .filter(|d| !d.trim().is_empty())
-                .unwrap_or_else(|| "TODO: describe this plugin".to_string());
-
-            // Skills array only when --flat-skills is also in effect (INIT-10).
-            let skills: Option<Vec<String>> = if flat_skills_flag {
-                let mut paths: Vec<String> = items
-                    .iter()
-                    .filter(|it| it.kind == ItemKind::Skill)
-                    .filter_map(|it| {
-                        it.path
-                            .strip_prefix(&root)
-                            .ok()
-                            .map(|rel| rel.to_string_lossy().into_owned())
-                    })
-                    .collect();
-                paths.sort();
-                Some(paths)
-            } else {
-                None
-            };
-
-            let plugin_dir = root.join(".claude-plugin");
-            std::fs::create_dir_all(&plugin_dir).map_err(|e| MindError::io(&plugin_dir, e))?;
-            let json_path = plugin_manifest::marketplace_manifest_path(&root);
-            let json =
-                crate::scaffold::render_marketplace_json(&name, &description, skills.as_deref());
-            std::fs::write(&json_path, &json).map_err(|e| MindError::io(&json_path, e))?;
-            println!("  wrote .claude-plugin/marketplace.json");
-        }
+/// Generate `.claude-plugin/marketplace.json` (INIT-10), unless one already
+/// exists.
+fn write_marketplace(
+    root: &std::path::Path,
+    items: &[CatalogItem],
+    flat_skills_flag: bool,
+    namespace: Option<&str>,
+) -> Result<()> {
+    if plugin_manifest::find_marketplace_manifest(root).is_some() {
+        println!("  .claude-plugin/marketplace.json already exists; left unchanged");
+        return Ok(());
     }
+    // INIT-11: name priority: --namespace > mind.toml prefix > dir basename.
+    let dir_basename = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // Read the current mind.toml (after any writes) for the prefix.
+    let mindfile_prefix =
+        crate::discovery::mindfile::MindToml::load(root)?.and_then(|mt| mt.source.prefix);
+    let name = crate::scaffold::plugin_name(&dir_basename, mindfile_prefix.as_deref(), namespace);
 
-    // Templating (INIT-5): rewrite bare sibling mentions to tokens, per file.
-    if template {
-        let mut total = 0usize;
-        for it in &items {
-            // Exclude the item's own name so a self-mention is not wrapped.
-            let mut sibs = siblings.clone();
-            sibs.remove(&it.name);
-            for file in crate::discovery::catalog::item_files(it) {
-                // {{ns:}} is a prose reference (NS-24); only markdown carries
-                // prose. Never templatize scripts/data, where every word is code.
-                //
-                // spec: INIT-5 NS-54 -- the gate here is prose-ness
-                // (`namespace::is_markdown`, the markdown extension set rather
-                // than an exact-`.md` test), NOT the set install expands. The
-                // two differ: install also expands a workflow's `.js` (WF-25)
-                // and an `expand:`-listed script (NS-57), and this pass must
-                // still leave both alone. It rewrites bare prose into tokens by
-                // matching sibling names as words, and in code a sibling name
-                // may be an identifier, a key, or part of one, so a rewrite
-                // there is as likely to corrupt the file as to improve it.
-                if !crate::namespace::is_markdown(&file) {
-                    continue;
-                }
-                let Ok(content) = std::fs::read_to_string(&file) else {
-                    continue; // skip non-UTF-8 / unreadable files
-                };
-                let (rewritten, n) = crate::namespace::templatize(&content, &sibs);
-                if n > 0 {
-                    std::fs::write(&file, &rewritten).map_err(|e| MindError::io(&file, e))?;
-                    println!("  templated {n} reference(s) in {}", file.display());
-                    total += n;
-                }
+    // Description: from [source].description in the pre-existing mind.toml
+    // (preserved through patch), else placeholder.
+    let description = crate::discovery::mindfile::MindToml::load(root)
+        .ok()
+        .flatten()
+        .and_then(|mt| mt.source.description)
+        .filter(|d| !d.trim().is_empty())
+        .unwrap_or_else(|| "TODO: describe this plugin".to_string());
+
+    // Skills array only when --flat-skills is also in effect (INIT-10).
+    let skills: Option<Vec<String>> = if flat_skills_flag {
+        let mut paths: Vec<String> = items
+            .iter()
+            .filter(|it| it.kind == ItemKind::Skill)
+            .filter_map(|it| {
+                it.path
+                    .strip_prefix(root)
+                    .ok()
+                    .map(|rel| rel.to_string_lossy().into_owned())
+            })
+            .collect();
+        paths.sort();
+        Some(paths)
+    } else {
+        None
+    };
+
+    let plugin_dir = root.join(".claude-plugin");
+    std::fs::create_dir_all(&plugin_dir).map_err(|e| MindError::io(&plugin_dir, e))?;
+    let json_path = plugin_manifest::marketplace_manifest_path(root);
+    let json = crate::scaffold::render_marketplace_json(&name, &description, skills.as_deref());
+    std::fs::write(&json_path, &json).map_err(|e| MindError::io(&json_path, e))?;
+    println!("  wrote .claude-plugin/marketplace.json");
+    Ok(())
+}
+
+/// Rewrite bare sibling mentions in each item's markdown files into `{{ns:}}`
+/// tokens (INIT-5).
+fn template_references(
+    items: &[CatalogItem],
+    siblings: &std::collections::HashSet<String>,
+) -> Result<()> {
+    let mut total = 0usize;
+    for it in items {
+        // Exclude the item's own name so a self-mention is not wrapped.
+        let mut sibs = siblings.clone();
+        sibs.remove(&it.name);
+        for file in crate::discovery::catalog::item_files(it) {
+            // {{ns:}} is a prose reference (NS-24); only markdown carries
+            // prose. Never templatize scripts/data, where every word is code.
+            //
+            // spec: INIT-5 NS-54 -- the gate here is prose-ness
+            // (`namespace::is_markdown`, the markdown extension set rather
+            // than an exact-`.md` test), NOT the set install expands. The
+            // two differ: install also expands a workflow's `.js` (WF-25)
+            // and an `expand:`-listed script (NS-57), and this pass must
+            // still leave both alone. It rewrites bare prose into tokens by
+            // matching sibling names as words, and in code a sibling name
+            // may be an identifier, a key, or part of one, so a rewrite
+            // there is as likely to corrupt the file as to improve it.
+            if !crate::namespace::is_markdown(&file) {
+                continue;
+            }
+            let Ok(content) = std::fs::read_to_string(&file) else {
+                continue; // skip non-UTF-8 / unreadable files
+            };
+            let (rewritten, n) = crate::namespace::templatize(&content, &sibs);
+            if n > 0 {
+                std::fs::write(&file, &rewritten).map_err(|e| MindError::io(&file, e))?;
+                println!("  templated {n} reference(s) in {}", file.display());
+                total += n;
             }
         }
-        if total == 0 {
-            println!("  no bare references to template");
-        }
+    }
+    if total == 0 {
+        println!("  no bare references to template");
     }
     Ok(())
 }
