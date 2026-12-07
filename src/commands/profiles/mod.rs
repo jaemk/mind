@@ -15,7 +15,7 @@ use crate::sanitize::strip_ansi;
 use crate::source::Registry;
 
 use super::absorb::item_catalog_match;
-use super::forget::preview_removals;
+use super::forget::{KeptRow, ProfilePreview, preview_removals};
 use super::hooks::meld_hook_env;
 use super::init_source::read_item_text;
 use super::learn::{
