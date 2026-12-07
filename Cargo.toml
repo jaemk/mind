@@ -32,7 +32,7 @@ clap_mangen = "0.3"
 serde = { version = "1", features = ["derive"] }
 # `preserve_order` so `config auto-update` (AUP-20) rewrites a harness's
 # `settings.json` with its keys where the user put them.
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 toml = "1"
 glob = "0.3"
 thiserror = "2"

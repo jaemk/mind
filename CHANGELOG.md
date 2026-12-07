@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Update `serde_json` to 1.0.157, fixing RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+
 ## [0.55.1] - 2026-12-01
 
 ### Changed
