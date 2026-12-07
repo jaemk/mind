@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.55.2] - 2026-12-07
+
 ### Changed
 
 - Update `serde_json` to 1.0.157, fixing RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
@@ -2664,7 +2666,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovery, frontmatter descriptions, transactional install/upgrade/uninstall
   with a file registry, and a tag-driven release pipeline with a Homebrew tap.
 
-[Unreleased]: https://github.com/jaemk/mind/compare/v0.55.1...HEAD
+[Unreleased]: https://github.com/jaemk/mind/compare/v0.55.2...HEAD
+[0.55.2]: https://github.com/jaemk/mind/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/jaemk/mind/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/jaemk/mind/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/jaemk/mind/compare/v0.53.1...v0.54.0
