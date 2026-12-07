@@ -400,20 +400,15 @@ pub(super) fn unmeld_one(
     accept: crate::hook::Accept,
     uninstall_hook: Option<&str>,
 ) -> Result<()> {
-    let out = crate::render::ctx();
-    let mut registry = Registry::load(paths)?;
-    let idx = match registry.sources.iter().position(|s| s.name == source_name) {
-        Some(i) => i,
-        None => {
-            return Err(MindError::SourceNotFound {
-                name: source_name.to_string(),
-            });
-        }
+    let registry = Registry::load(paths)?;
+    let Some(idx) = registry.sources.iter().position(|s| s.name == source_name) else {
+        return Err(MindError::SourceNotFound {
+            name: source_name.to_string(),
+        });
     };
-    let source_name = source_name.to_string();
 
     // The items installed from this source (effective-name keys).
-    let mut manifest = Manifest::load(paths)?;
+    let manifest = Manifest::load(paths)?;
     let item_keys: Vec<String> = manifest
         .items
         .values()
@@ -421,95 +416,154 @@ pub(super) fn unmeld_one(
         .map(|it| it.key().into())
         .collect();
 
-    // spec: CLI-260 HOOK-186 -- every unmeld confirms before anything is
-    // removed or any uninstall hook runs, defaulting to no; `--yes` answers it
-    // (leaving a hooks-only plan), and a non-TTY or `--json` run without `--yes`
-    // refuses (CLI-259, LIFE-45).
     let hooks = unmeld_plan(
         paths,
         &registry,
-        &source_name,
+        source_name,
         unlink_only,
         uninstall_hook,
         accept,
     )?;
-    if yes {
-        ask_plan(paths, None, hooks)?;
+    let opts = Opts {
+        unlink_only,
+        yes,
+        accept,
+        uninstall_hook,
+    };
+    if !confirm_one(paths, source_name, &item_keys, &opts, hooks)? {
+        println!("cancelled; nothing removed");
+        return Ok(());
+    }
+    let teardown = Teardown {
+        paths,
+        registry,
+        idx,
+        name: source_name,
+        opts,
+    };
+    if unlink_only {
+        teardown.unlink(&item_keys)
     } else {
-        let removing = !unlink_only && !item_keys.is_empty();
-        if !out.json {
-            if removing {
-                println!(
-                    "unmelding {source_name} will remove {} installed item(s):",
-                    item_keys.len()
-                );
-                for k in &item_keys {
-                    // spec: DSC-95
-                    println!("  {} {}", out.warn(), strip_ansi(k));
-                }
-            } else {
-                println!("unmelding {source_name}");
+        teardown.remove(manifest, &item_keys)
+    }
+}
+
+/// Ask the removal confirmation, with the hooks. Returns whether to proceed.
+// spec: CLI-260 HOOK-186 -- every unmeld confirms before anything is removed or
+// any uninstall hook runs, defaulting to no; `--yes` answers it (leaving a
+// hooks-only plan), and a non-TTY or `--json` run without `--yes` refuses
+// (CLI-259, LIFE-45).
+fn confirm_one(
+    paths: &Paths,
+    source_name: &str,
+    item_keys: &[String],
+    opts: &Opts<'_>,
+    hooks: Vec<crate::hook::consent::PlannedHook>,
+) -> Result<bool> {
+    if opts.yes {
+        ask_plan(paths, None, hooks)?;
+        return Ok(true);
+    }
+    let out = crate::render::ctx();
+    let removing = !opts.unlink_only && !item_keys.is_empty();
+    if !out.json {
+        if removing {
+            println!(
+                "unmelding {source_name} will remove {} installed item(s):",
+                item_keys.len()
+            );
+            for k in item_keys {
+                // spec: DSC-95
+                println!("  {} {}", out.warn(), strip_ansi(k));
             }
-        }
-        // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
-        if !crate::hook::is_tty() || out.json {
-            // spec: CLI-232
-            let action = if removing {
-                format!(
-                    "unmelding {source_name} (removing {} items)",
-                    item_keys.len()
-                )
-            } else {
-                format!("unmelding {source_name}")
-            };
-            return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(action, out.json),
-            });
-        }
-        let question = if removing {
-            "remove these item(s) and unmeld the source?"
-        } else if unlink_only && !item_keys.is_empty() {
-            "unmeld the source and keep its items installed?"
         } else {
-            "unmeld this source?"
-        };
-        let items = PlanItems {
-            question,
-            always: true,
-            default_yes: false,
-            removal: true,
-            listing: Vec::new(),
-        };
-        if ask_plan(paths, Some(items), hooks)? != PlanOutcome::Proceed {
-            println!("cancelled; nothing removed");
-            return Ok(());
+            println!("unmelding {source_name}");
         }
     }
+    // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
+    if !crate::hook::is_tty() || out.json {
+        // spec: CLI-232
+        let action = if removing {
+            format!(
+                "unmelding {source_name} (removing {} items)",
+                item_keys.len()
+            )
+        } else {
+            format!("unmelding {source_name}")
+        };
+        return Err(MindError::ConfirmationRequired {
+            action: json_confirmation_action(action, out.json),
+        });
+    }
+    let question = if removing {
+        "remove these item(s) and unmeld the source?"
+    } else if opts.unlink_only && !item_keys.is_empty() {
+        "unmeld the source and keep its items installed?"
+    } else {
+        "unmeld this source?"
+    };
+    let items = PlanItems {
+        question,
+        always: true,
+        default_yes: false,
+        removal: true,
+        listing: Vec::new(),
+    };
+    Ok(ask_plan(paths, Some(items), hooks)? == PlanOutcome::Proceed)
+}
 
-    // CLI-22: `--unlink-only` removes only the source, leaving its items in place,
-    // and lists them with the command to remove them later. Uninstall hooks still
-    // run on this path (before the source is removed).
-    if unlink_only {
-        let proceed =
-            run_uninstall_hooks(paths, &registry, idx, &source_name, uninstall_hook, accept)?;
-        if !proceed {
-            // User aborted the unmeld via the hook prompt; source stays.
-            // spec: CLI-153 -- still one result document under `--json`.
-            if out.json {
-                return print_json(&MutationResult::new("unmeld", &source_name, "aborted"));
-            }
-            return Ok(());
-        }
+/// A confirmed teardown of the source at `idx` in `registry`.
+struct Teardown<'a> {
+    paths: &'a Paths,
+    registry: Registry,
+    idx: usize,
+    name: &'a str,
+    opts: Opts<'a>,
+}
 
-        let source = registry.sources.remove(idx);
-        // A local source's directory is the user's working tree -- never delete it.
-        let dir = clone_dir_checked(paths, &source)?;
+impl Teardown<'_> {
+    /// Run the source's uninstall hooks in its clone. Returns `false` when the
+    /// user aborted at a hook prompt.
+    fn run_source_hooks(&self) -> Result<bool> {
+        run_uninstall_hooks(
+            self.paths,
+            &self.registry,
+            self.idx,
+            self.name,
+            self.opts.uninstall_hook,
+            self.opts.accept,
+        )
+    }
+
+    /// Delete the clone and the registry entry.
+    fn drop_source(&mut self) -> Result<()> {
+        let source = self.registry.sources.remove(self.idx);
+        // A local source's directory is the user's working tree -- never delete
+        // it.
+        let dir = clone_dir_checked(self.paths, &source)?;
         if !source.is_linked() && dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|e| MindError::io(&dir, e))?;
         }
-        registry.save(paths)?;
+        self.registry.save(self.paths)
+    }
+
+    /// CLI-22: `--unlink-only` removes only the source, leaving its items in
+    /// place, and lists them with the command to remove them later. Uninstall
+    /// hooks still run on this path (before the source is removed).
+    fn unlink(mut self, item_keys: &[String]) -> Result<()> {
+        let out = crate::render::ctx();
+        let source_name = self.name;
+        if !self.run_source_hooks()? {
+            // User aborted the unmeld via the hook prompt; source stays.
+            // spec: CLI-153 -- still one result document under `--json`.
+            if out.json {
+                return print_json(&MutationResult::new("unmeld", source_name, "aborted"));
+            }
+            return Ok(());
+        }
+        self.drop_source()?;
         if out.json {
-            let mut result = MutationResult::new("unmeld", &source_name, "unlinked");
+            let mut result = MutationResult::new("unmeld", source_name, "unlinked");
             result.count = Some(item_keys.len());
             return print_json(&result);
         }
@@ -521,10 +575,9 @@ pub(super) fn unmeld_one(
                 out.ok(),
                 item_keys.len()
             );
-            for k in &item_keys {
+            for k in item_keys {
                 // spec: DSC-95 -- an item key embeds a source-controlled bare
-                // name; sanitize before printing, mirroring the identical
-                // listing 23 lines below (the `item_keys.len() > 1` case).
+                // name; sanitize before printing.
                 println!("  {} {}", out.bullet(), strip_ansi(k));
             }
             // spec: CLI-225 -- `source_name` is source-influenced and lands
@@ -533,89 +586,100 @@ pub(super) fn unmeld_one(
             let quoted_ref = crate::sanitize::shell_quote(&format!("{source_name}#*"));
             println!("run `mind forget {quoted_ref}` to remove them");
         }
-        return Ok(());
+        Ok(())
     }
 
-    // CLI-21: default -- uninstall every item from this source, then remove it,
-    // confirmed above before any uninstall hook runs (HOOK-54).
-
+    /// CLI-21: the default. Uninstall every item from this source, then remove
+    /// it.
     // HOOK-87: teardown reverses install -- each item's uninstall hooks run
     // BEFORE the source's uninstall hooks. The end-to-end order is
-    //   confirm (CLI-42, above) -> item.uninstall* -> source.uninstall -> remove.
+    //   confirm (CLI-42) -> item.uninstall* -> source.uninstall -> remove.
     // The source stays in the registry through both hook phases so the clone
-    // (and its catalog) remain available; it is removed only after both succeed.
-    //
-    // HOOK-82: each removed item's uninstall hooks (when declared) run before its
-    // files are removed. The clone still exists here, so its catalog supplies the
-    // commands. A hook failure leaves the source melded (mirroring HOOK-54).
-    let source_ref = &registry.sources[idx];
-    let mut item_catalog: Vec<CatalogItem> = Vec::new();
-    let _ = catalog::scan_source(paths, source_ref, &mut item_catalog);
-    let commit = source_ref.commit.clone().unwrap_or_default();
-    let mut forgotten = 0;
-    for key in &item_keys {
-        if let Some(item) = manifest.items.remove(key) {
-            let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
-                item_catalog_match(&item_catalog, &item)
-                    .map(|c| c.uninstall_hooks())
-                    .unwrap_or_default();
-            if let Err(e) = uninstall_item(paths, &item, &uninstall_hooks, &commit, accept) {
-                // A hook failed: persist what was removed and the surviving item,
-                // and stop (the source itself stays melded, mirroring HOOK-54).
-                manifest.items.insert(key.clone(), item);
-                manifest.save(paths)?;
-                registry.save(paths)?;
-                return Err(e);
-            }
-            forgotten += 1;
+    // (and its catalog) remain available; it is removed only after both
+    // succeed.
+    fn remove(mut self, manifest: Manifest, item_keys: &[String]) -> Result<()> {
+        let out = crate::render::ctx();
+        let source_name = self.name;
+        let accept = self.opts.accept;
+        let forgotten = self.uninstall_items(manifest, item_keys)?;
+
+        // spec: HOOK-192 -- the source's items hooks see the emptied set after
+        // the items' own uninstall hooks and before the source's. Offered even
+        // when this unmeld removed nothing: an earlier skipped run's removals
+        // are still pending, and this is the hook's last chance to see them.
+        crate::hook::items::offer(self.paths, source_name, "unmeld", accept, false)?;
+        // `offer` saved its records through its own registry load; carry them
+        // into this one, which the abort path below saves.
+        if let Some(saved) = Registry::load(self.paths)?.find(source_name) {
+            self.registry.sources[self.idx].items_hooks = saved.items_hooks.clone();
         }
-    }
-    manifest.save(paths)?;
 
-    // spec: HOOK-192 -- the source's items hooks see the emptied set after the
-    // items' own uninstall hooks and before the source's. Offered even when
-    // this unmeld removed nothing: an earlier skipped run's removals are
-    // still pending, and this is the hook's last chance to see them.
-    crate::hook::items::offer(paths, &source_name, "unmeld", accept, false)?;
-    // `offer` saved its records through its own registry load; carry them
-    // into this one, which the abort path below saves.
-    if let Some(saved) = Registry::load(paths)?.find(&source_name) {
-        registry.sources[idx].items_hooks = saved.items_hooks.clone();
-    }
+        // HOOK-54/87: the source's uninstall hooks run AFTER every item has been
+        // removed, still in the clone, before the clone and registry entry are
+        // dropped. Non-TTY: skip with a note; `accept.uninstall` runs them
+        // unattended. An abort or required-hook failure leaves the source
+        // melded.
+        if !self.run_source_hooks()? {
+            // User aborted the source uninstall hook; source stays (items
+            // already removed are kept removed, mirroring a partial teardown).
+            self.registry.save(self.paths)?;
+            if out.json {
+                // spec: CLI-153
+                let mut result = MutationResult::new("unmeld", source_name, "aborted");
+                result.count = Some(forgotten);
+                return print_json(&result);
+            }
+            return Ok(());
+        }
 
-    // HOOK-54/87: the source's uninstall hooks run AFTER every item has been
-    // removed, still in the clone, before the clone and registry entry are
-    // dropped. Non-TTY: skip with a note; `accept.uninstall` runs them
-    // unattended. An abort or required-hook failure leaves the source melded.
-    let proceed = run_uninstall_hooks(paths, &registry, idx, &source_name, uninstall_hook, accept)?;
-    if !proceed {
-        // User aborted the source uninstall hook; source stays (items already
-        // removed are kept removed, mirroring a partial teardown).
-        registry.save(paths)?;
+        self.drop_source()?;
         if out.json {
-            // spec: CLI-153
-            let mut result = MutationResult::new("unmeld", &source_name, "aborted");
+            let mut result = MutationResult::new("unmeld", source_name, "removed");
             result.count = Some(forgotten);
             return print_json(&result);
         }
-        return Ok(());
+        println!(
+            "{} unmelded {source_name} ({forgotten} installed item(s) removed)",
+            out.ok()
+        );
+        Ok(())
     }
 
-    let source = registry.sources.remove(idx);
-    // A local source's directory is the user's working tree -- never delete it.
-    let dir = clone_dir_checked(paths, &source)?;
-    if !source.is_linked() && dir.exists() {
-        std::fs::remove_dir_all(&dir).map_err(|e| MindError::io(&dir, e))?;
+    /// Uninstall the items, saving the manifest. Returns how many were removed.
+    // HOOK-82: each removed item's uninstall hooks (when declared) run before
+    // its files are removed. The clone still exists here, so its catalog
+    // supplies the commands.
+    fn uninstall_items(&self, mut manifest: Manifest, item_keys: &[String]) -> Result<usize> {
+        let source = &self.registry.sources[self.idx];
+        let mut item_catalog: Vec<CatalogItem> = Vec::new();
+        let _ = catalog::scan_source(self.paths, source, &mut item_catalog);
+        let commit = source.commit.clone().unwrap_or_default();
+        let mut forgotten = 0;
+        for key in item_keys {
+            if let Some(item) = manifest.items.remove(key) {
+                let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
+                    item_catalog_match(&item_catalog, &item)
+                        .map(|c| c.uninstall_hooks())
+                        .unwrap_or_default();
+                if let Err(e) = uninstall_item(
+                    self.paths,
+                    &item,
+                    &uninstall_hooks,
+                    &commit,
+                    self.opts.accept,
+                ) {
+                    // A hook failed: persist what was removed and the surviving
+                    // item, and stop (the source itself stays melded, mirroring
+                    // HOOK-54).
+                    manifest.items.insert(key.clone(), item);
+                    manifest.save(self.paths)?;
+                    self.registry.save(self.paths)?;
+                    return Err(e);
+                }
+                forgotten += 1;
+            }
+        }
+        manifest.save(self.paths)?;
+        Ok(forgotten)
     }
-    registry.save(paths)?;
-    if out.json {
-        let mut result = MutationResult::new("unmeld", &source_name, "removed");
-        result.count = Some(forgotten);
-        return print_json(&result);
-    }
-    println!(
-        "{} unmelded {source_name} ({forgotten} installed item(s) removed)",
-        out.ok()
-    );
-    Ok(())
 }
