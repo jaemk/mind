@@ -1,6 +1,9 @@
 //! Planning an upgrade: which sources and items are in scope and what changes.
 
 use super::*;
+use crate::manifest::InstalledItem;
+use crate::resolve::ItemRef;
+use crate::source::Source;
 
 /// What an upgrade pass found pending, computed by [`plan_upgrade`] before
 /// anything is confirmed, and consumed by [`preview_upgrade`] or
@@ -111,21 +114,13 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
     // --upgrade` names the source directly). With none of the three, `None`
     // means every source is in scope, leaving the unscoped behavior unchanged.
     let from_filter: Option<HashSet<String>> = filter.as_ref().map(|f| {
-        manifest
-            .items
-            .values()
-            .filter(|it| crate::resolve::installed_matches_glob(it, f))
-            .map(|it| it.source.clone())
-            .collect::<HashSet<String>>()
+        sources_with_item(&manifest, |it| {
+            crate::resolve::installed_matches_glob(it, f)
+        })
     });
-    let from_keys: Option<HashSet<String>> = key_scope.as_ref().map(|keys| {
-        manifest
-            .items
-            .values()
-            .filter(|it| keys.contains(it.key().as_str()))
-            .map(|it| it.source.clone())
-            .collect::<HashSet<String>>()
-    });
+    let from_keys: Option<HashSet<String>> = key_scope
+        .as_ref()
+        .map(|keys| sources_with_item(&manifest, |it| keys.contains(it.key().as_str())));
 
     // spec: VER-62 -- breaking releases are settled before the pass, so an
     // accepted source's items upgrade through the ordinary path below. The
@@ -145,18 +140,18 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         preview,
         &out,
     )?;
+    // Only an unscoped or source-scoped pass moves or tracks a source: an
+    // `upgrade <item>` filter or the TUI's confirmed-key apply names items.
+    let whole_pass = filter.is_none() && key_scope.is_none();
     // spec: HOME-15 -- with each clone at its new commit, a source whose own
     // `mind-home` now names another home moves there, and the pass below
     // reinstalls its items in that home (HOME-8) and links them into the lobe
-    // now in effect (LOBE-5). Only an unscoped or source-scoped pass moves a
-    // source; an `upgrade <item>` names items.
+    // now in effect (LOBE-5).
     let mut home_moves = Vec::new();
-    if filter.is_none() && key_scope.is_none() {
-        let admits = |s: &crate::source::Source| {
+    if whole_pass {
+        let admits = |s: &Source| {
             source_scope.as_ref().is_none_or(|sc| sc.contains(&s.name))
-                && policy
-                    .as_ref()
-                    .is_none_or(|p| !p.lock() || p.allow_matches(&s.base_identity()))
+                && policy_admits(policy.as_ref(), s)
         };
         // spec: CLI-263 -- a preview reports the moves instead.
         let (moved, predicted) = follow_declared_homes(paths, &registry, &admits, accept, preview)?;
@@ -170,35 +165,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
     // changes.
     let version_rows = source_versions(&registry, &breaking_scope);
 
-    // spec: CLI-234 -- the multi-source disclosure's scope covers every
-    // scoping mechanism in play (a filter, a source scope, or a key scope).
-    // `CLI-233`'s original form derived the note's names from `source_scope`
-    // alone (the `sync <filter> --upgrade` case only), so `upgrade
-    // '<suffix>#*'` -- an identical HOOK-11 blast radius, every matched
-    // source's items upgraded and its install hook possibly re-run -- never
-    // populated it: `source_scope` is always `None` for a plain `upgrade
-    // <item>` call, so `scope_names` stayed empty and the note never fired no
-    // matter how many sources the item-ref filter actually matched.
-    // spec: CLI-244 -- `upgrade <item> --source <filter>` combines two
-    // mechanisms; the pass touches only the sources every one admits, so the
-    // note names their intersection (the same set the HOOK-11 re-run is
-    // scoped to), not the union, which would name a source the pass never
-    // touches.
-    let hook_scope: Option<HashSet<String>> = {
-        let candidates: Vec<HashSet<String>> = [from_filter, source_scope.clone(), from_keys]
-            .into_iter()
-            .flatten()
-            .collect();
-        let mut candidates = candidates.into_iter();
-        candidates
-            .next()
-            .map(|first| candidates.fold(first, |acc, c| acc.intersection(&c).cloned().collect()))
-    };
-    let scope_names: Vec<String> = {
-        let mut v: Vec<String> = hook_scope.iter().flatten().cloned().collect();
-        v.sort();
-        v
-    };
+    let hook_scope = intersect_scopes([from_filter, source_scope.clone(), from_keys]);
     // spec: CLI-235 CLI-244 -- the raw filter TEXT to echo in the note (M19):
     // an `item_ref` (the `upgrade <item>` case) doubles as its own filter
     // text, and `source_filter_desc` is the `sync <source>` / `upgrade
@@ -208,29 +175,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         .into_iter()
         .flatten()
         .collect();
-    let multi_source_note = multi_source_upgrade_note(&scope_names, &filter_desc);
-    // spec: CLI-235 -- hoisted ABOVE `rerun_source_hooks` and unconditional on
-    // `yes`/`pending` (M1: this used to print only from inside the `!yes`
-    // confirmation block below, which is reached AFTER `rerun_source_hooks`
-    // already ran -- future-tense wording ("possibly re-running") describing
-    // a side effect already taken -- and only when a pending upgrade existed;
-    // a re-run that found nothing pending, or any `--yes` run, never
-    // disclosed the multi-source blast radius at all). Fires whenever the
-    // scope spans more than one source, independent of `pending`/`yes`.
-    // `--json`'s stdout carries exactly one JSON document (tests/cli/json_stdout.rs),
-    // so the disclosure goes to stderr there instead of stdout (also covers
-    // `--json --yes`, which has no `ConfirmationRequired` to carry it at
-    // all); text mode prints it directly. The `!yes` `--json` refusal further
-    // below still folds this same note into `ConfirmationRequired.action`
-    // (CLI-233, unchanged), so a `--json` caller without `--yes` sees it
-    // through that channel too.
-    if let Some(note) = &multi_source_note {
-        if out.json {
-            eprintln!("{} {note}", out.warn());
-        } else {
-            println!("  {} {note}", out.warn());
-        }
-    }
+    let multi_source_note = disclose_multi_source(hook_scope.as_ref(), &filter_desc);
 
     // HOOK-11, HOOK-121, HOOK-122: each source's pending source-level hooks
     // for this update -- its update hooks when it declares any, else its
@@ -249,93 +194,35 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         policy.as_ref(),
     );
 
-    // spec: CLI-211 -- a source that cannot be scanned (missing clone, or any
-    // other per-source scan failure) must not silently drop its items out of
-    // the delta computation and leave the run reporting "up to date". Scan
-    // each source independently, name every one that failed, and remember
-    // them so the final report cannot claim everything is up to date while a
-    // source was never actually checked.
-    let mut catalog: Vec<CatalogItem> = Vec::new();
-    let mut unscannable: Vec<String> = Vec::new();
-    for s in &registry.sources {
-        // spec: LOBE-2 -- a lobe that is refused holds its source back like a
-        // scan failure, so one source's lobe cannot stop the others' upgrades.
-        let checked = catalog::scan_source(paths, s, &mut catalog)
-            .and_then(|()| paths.source_lobe(&s.name).map(drop));
-        if let Err(e) = checked {
-            catalog.retain(|c| c.source != s.name);
-            if preview
-                && hook_scope
-                    .as_ref()
-                    .is_some_and(|scope| !scope.contains(&s.name))
-            {
-                continue;
-            }
-            unscannable.push(s.name.clone());
-            if !out.json {
-                let safe_e = strip_ansi(&e.to_string());
-                eprintln!(
-                    "{} could not check {}: {safe_e}; run `mind sync` or `mind introspect` to diagnose",
-                    out.warn(),
-                    s.name
-                );
-            }
-        }
-    }
+    let (catalog, unscannable) = scan_for_upgrade(paths, &registry, hook_scope.as_ref(), preview);
+    // The sources whose profiles, leftovers, and new items this pass tracks.
+    let tracked: Vec<&Source> = registry
+        .sources
+        .iter()
+        .filter(|s| {
+            whole_pass
+                && source_scope.as_ref().is_none_or(|sc| sc.contains(&s.name))
+                && !unscannable.contains(&s.name)
+                && policy_admits(policy.as_ref(), s)
+        })
+        .collect();
     // spec: PROF-21 PROF-22 PROF-23 PROF-24 -- re-expand each profile-tracked
-    // source's enabled set. Only an unscoped pass or a source-scoped one
-    // (`sync <source> --upgrade`, `curate`) tracks profiles: an `upgrade
-    // <item>` filter or the TUI's confirmed-key apply names items, and an
-    // addition is by definition an item it did not name.
-    let profile_sources: Vec<String> = if filter.is_none() && key_scope.is_none() {
-        registry
-            .sources
-            .iter()
-            .filter(|s| {
-                s.is_profile_tracked()
-                    && source_scope.as_ref().is_none_or(|sc| sc.contains(&s.name))
-                    && !unscannable.contains(&s.name)
-                    && policy
-                        .as_ref()
-                        .is_none_or(|p| !p.lock() || p.allow_matches(&s.base_identity()))
-            })
-            .map(|s| s.name.clone())
-            .collect()
-    } else {
-        Vec::new()
-    };
-    // spec: PROF-39 -- the profile leftovers of a source that declares
-    // `prune`, in the same scope as the profile tracking, computed before it
-    // so the departures it reports can say they are being pruned.
-    let leftover_keys: Vec<String> = if filter.is_none() && key_scope.is_none() {
-        let candidates: Vec<&crate::source::Source> = registry
-            .sources
-            .iter()
-            .filter(|s| {
-                source_scope.as_ref().is_none_or(|sc| sc.contains(&s.name))
-                    && !unscannable.contains(&s.name)
-                    && policy
-                        .as_ref()
-                        .is_none_or(|p| !p.lock() || p.allow_matches(&s.base_identity()))
-                    && manifest
-                        .items
-                        .values()
-                        .any(|m| m.source == s.name && !m.profiles.is_empty())
-                    && clone_dir_checked(paths, s).is_ok_and(|d| d.is_dir())
-                    && declares_prune(paths, s)
-            })
-            .collect();
-        let mut keys: Vec<String> = Vec::new();
-        if !candidates.is_empty() {
-            let graph = manifest_graph(&catalog, &manifest);
-            for s in candidates {
-                keys.extend(profile_leftovers(paths, &catalog, &manifest, &graph, s)?);
-            }
-        }
-        keys
-    } else {
-        Vec::new()
-    };
+    // source's enabled set.
+    let profile_sources: Vec<String> = tracked
+        .iter()
+        .filter(|s| s.is_profile_tracked())
+        .map(|s| s.name.clone())
+        .collect();
+    // spec: LIFE-54 -- the same for sources installed whole; a profile-tracked
+    // source is tracked by its profiles instead.
+    let whole_sources: Vec<String> = tracked
+        .iter()
+        .filter(|s| s.whole_snapshot.is_some() && !s.is_profile_tracked())
+        .map(|s| s.name.clone())
+        .collect();
+    // spec: PROF-39 -- computed before the tracking so the departures it reports
+    // can say they are being pruned.
+    let leftover_keys = pruned_leftover_keys(paths, &tracked, &manifest, &catalog)?;
     let tracking = track_profiles_for_upgrade(
         paths,
         &profile_sources,
@@ -344,26 +231,6 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         &leftover_keys,
         preview,
     )?;
-    // spec: LIFE-54 -- the same scoping for sources installed whole; a
-    // profile-tracked source is tracked by its profiles instead.
-    let whole_sources: Vec<String> = if filter.is_none() && key_scope.is_none() {
-        registry
-            .sources
-            .iter()
-            .filter(|s| {
-                s.whole_snapshot.is_some()
-                    && !s.is_profile_tracked()
-                    && source_scope.as_ref().is_none_or(|sc| sc.contains(&s.name))
-                    && !unscannable.contains(&s.name)
-                    && policy
-                        .as_ref()
-                        .is_none_or(|p| !p.lock() || p.allow_matches(&s.base_identity()))
-            })
-            .map(|s| s.name.clone())
-            .collect()
-    } else {
-        Vec::new()
-    };
     let whole = track_whole_for_upgrade(paths, &whole_sources, &catalog, mode, preview)?;
     let ignored: Vec<NewItem> = tracking
         .ignored
@@ -383,126 +250,22 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         Manifest::load(paths)?
     };
 
-    let mut pending: Vec<Upgrade> = Vec::new();
-    // spec: LIFE-57 -- installed items of a source that declares `prune` and
-    // no longer offers them, removed by this pass.
-    let mut prunes: Vec<crate::manifest::InstalledItem> = Vec::new();
-    let mut prune_sources: std::collections::HashMap<String, bool> =
-        std::collections::HashMap::new();
-    // spec: PROF-39 -- installed items its enabled profiles no longer want,
-    // of a source that declares `prune`.
-    let mut left_prunes: Vec<crate::manifest::InstalledItem> = Vec::new();
-
-    for installed in manifest.items.values() {
-        match upgrade_item_disposition(
-            installed,
-            filter.as_ref(),
-            source_scope.as_ref(),
-            key_scope.as_ref(),
-            policy.as_ref(),
-            &registry,
-        ) {
-            // Out of the scoped selection: silent skip, no output.
-            UpgradeDisposition::OutOfScope => continue,
-            // POL-12: in-scope but the source is no longer allowed by the locked
-            // allowlist; report and skip. The item-ref filter is checked first,
-            // so a scoped upgrade never emits skip lines for out-of-scope sources
-            // the user never selected.
-            UpgradeDisposition::PolicyBlocked => {
-                if !out.json {
-                    // spec: DSC-95
-                    println!(
-                        "{} skipping {} from {}: source not permitted by the managed policy's allowlist",
-                        out.warn(),
-                        installed.display_key(),
-                        strip_ansi(&installed.source)
-                    );
-                }
-                continue;
-            }
-            // spec: POL-69 -- the item's recorded source isn't registered at
-            // all (it was unmelded, or never melded under that name); say so
-            // instead of the misleading "not permitted by the allowlist",
-            // and point at `introspect` to diagnose the drift.
-            UpgradeDisposition::SourceNotRegistered => {
-                if !out.json {
-                    // spec: DSC-95
-                    println!(
-                        "{} skipping {} from {}: source is not registered (not currently melded); run `mind introspect` to check for drift",
-                        out.warn(),
-                        installed.display_key(),
-                        strip_ansi(&installed.source)
-                    );
-                }
-                continue;
-            }
-            UpgradeDisposition::Consider => {}
-        }
-        // spec: PROF-39 -- a profile leftover is pruned below, not upgraded.
-        if leftover_keys.iter().any(|k| *k == installed.key().as_str()) {
-            left_prunes.push(installed.clone());
-            continue;
-        }
-        // Match on stable identity (source, kind, bare_name) so a prefix change
-        // is seen as a rename of the same item, not an orphan-plus-new-item.
-        let Some(cat) = catalog.iter().find(|c| {
-            c.kind == installed.kind
-                && c.name == installed.bare_name
-                && c.source == installed.source
-        }) else {
-            // Source dropped or item removed upstream; reported by introspect,
-            // and pruned here when the source declares `prune` (LIFE-57). A
-            // source that could not be scanned, or has no clone, says nothing
-            // about what it dropped.
-            if let Some(s) = registry.find(&installed.source)
-                && !unscannable.contains(&s.name)
-                // spec: DSC-123 -- skipped for an unreadable manifest, so
-                // still shipped.
-                && !catalog::dropped_as_unreadable(
-                    &installed.source,
-                    installed.kind,
-                    &installed.bare_name,
-                )
-                && clone_dir_checked(paths, s).is_ok_and(|d| d.is_dir())
-                && *prune_sources
-                    .entry(s.name.clone())
-                    .or_insert_with(|| declares_prune(paths, s))
-            {
-                prunes.push(installed.clone());
-            }
-            continue;
-        };
-        let new_hash = cat.content_hash()?;
-        let new_name = cat.effective_name();
-        let new_commit = registry
-            .find(&installed.source)
-            .and_then(|s| s.commit.clone())
-            .unwrap_or_default();
-        let renamed = new_name != installed.name;
-        // spec: HOME-8 -- an item whose source moved homes is reinstalled in
-        // the new one even when its content is unchanged.
-        let home_move = item_in_other_home(paths, installed).then(|| {
-            (
-                paths.home_of_item_store(&installed.store),
-                paths.home_of(&installed.source),
-            )
-        });
-        // spec: LOBE-5 -- links not where the source's lobe puts them.
-        let relink = links_misplaced(paths, installed, cat)?;
-        if new_hash != installed.hash || renamed || home_move.is_some() || relink.is_some() {
-            pending.push(Upgrade {
-                cat: cat.clone(),
-                old: installed.clone(),
-                new_commit,
-                new_hash,
-                new_name,
-                home_move,
-                relink,
-            });
-        }
-    }
-    prunes.sort_by_key(|i| i.key());
-    left_prunes.sort_by_key(|i| i.key());
+    let delta = ItemScan {
+        paths,
+        filter: filter.as_ref(),
+        source_scope: source_scope.as_ref(),
+        key_scope: key_scope.as_ref(),
+        policy: policy.as_ref(),
+        registry: &registry,
+        catalog: &catalog,
+        unscannable: &unscannable,
+        leftover_keys: &leftover_keys,
+    };
+    let Delta {
+        pending,
+        prunes,
+        left_prunes,
+    } = delta.run(&manifest)?;
     warn_apparent_breaks(
         &registry,
         &manifest,
@@ -512,14 +275,6 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         &out,
     );
 
-    // spec: LIFE-46 -- B2: a rename must never evict a DIFFERENT item that
-    // already occupies the new effective key. A third-party source edit (e.g.
-    // dropping its prefix) can otherwise make one source's upgrade delete
-    // another source's installed item -- no hook, no prompt (verified: two
-    // sources both shipping a `review` skill, one prefixed). Mirror `learn`'s
-    // `colliding_install` guard (DEP-23/NS-41): refuse rather than clobber
-    // when the manifest already holds a DIFFERENT stable identity
-    // `(source, kind, bare_name)` under the rename's target key.
     Ok(UpgradePlan {
         policy,
         registry,
@@ -539,4 +294,304 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         breaking_moves,
         home_moves,
     })
+}
+
+/// The sources with at least one installed item that `matches`.
+fn sources_with_item(
+    manifest: &Manifest,
+    matches: impl Fn(&InstalledItem) -> bool,
+) -> HashSet<String> {
+    manifest
+        .items
+        .values()
+        .filter(|it| matches(it))
+        .map(|it| it.source.clone())
+        .collect()
+}
+
+/// Whether the managed policy lets this pass touch `source` (POL-12).
+fn policy_admits(policy: Option<&Policy>, source: &Source) -> bool {
+    policy.is_none_or(|p| !p.lock() || p.allow_matches(&source.base_identity()))
+}
+
+/// The sources every scoping mechanism in play admits, or `None` when there is
+/// no scope.
+fn intersect_scopes(scopes: [Option<HashSet<String>>; 3]) -> Option<HashSet<String>> {
+    scopes
+        .into_iter()
+        .flatten()
+        .reduce(|acc, c| acc.intersection(&c).cloned().collect())
+}
+
+/// Print the multi-source disclosure when the scope spans more than one source,
+/// and return it.
+// spec: CLI-234 -- its scope covers every scoping mechanism in play (a filter, a
+// source scope, or a key scope). `CLI-233`'s original form derived the note's
+// names from `source_scope` alone (the `sync <filter> --upgrade` case only), so
+// `upgrade '<suffix>#*'` -- an identical HOOK-11 blast radius, every matched
+// source's items upgraded and its install hook possibly re-run -- never
+// populated it.
+// spec: CLI-244 -- `upgrade <item> --source <filter>` combines two mechanisms;
+// the pass touches only the sources every one admits, so the note names their
+// intersection (the same set the HOOK-11 re-run is scoped to), not the union,
+// which would name a source the pass never touches.
+// spec: CLI-235 -- printed above the source hooks and unconditional on
+// `yes`/`pending` (M1: this used to print only from inside the `!yes`
+// confirmation block, which is reached AFTER `rerun_source_hooks` already ran,
+// and only when a pending upgrade existed).
+fn disclose_multi_source(
+    hook_scope: Option<&HashSet<String>>,
+    filter_desc: &[&str],
+) -> Option<String> {
+    let mut names: Vec<String> = hook_scope.into_iter().flatten().cloned().collect();
+    names.sort();
+    let note = multi_source_upgrade_note(&names, filter_desc);
+    // `--json`'s stdout carries exactly one JSON document
+    // (tests/cli/json_stdout.rs), so the disclosure goes to stderr there (also
+    // covers `--json --yes`, which has no `ConfirmationRequired` to carry it).
+    // The `!yes` `--json` refusal still folds this same note into
+    // `ConfirmationRequired.action` (CLI-233).
+    if let Some(note) = &note {
+        let out = crate::render::ctx();
+        if out.json {
+            eprintln!("{} {note}", out.warn());
+        } else {
+            println!("  {} {note}", out.warn());
+        }
+    }
+    note
+}
+
+/// Scan every source, returning the catalog and the sources that could not be
+/// checked.
+// spec: CLI-211 -- a source that cannot be scanned (missing clone, or any other
+// per-source scan failure) must not silently drop its items out of the delta
+// computation and leave the run reporting "up to date". Each is scanned
+// independently and every failure named and remembered, so the final report
+// cannot claim everything is up to date while a source was never checked.
+fn scan_for_upgrade(
+    paths: &Paths,
+    registry: &Registry,
+    hook_scope: Option<&HashSet<String>>,
+    preview: bool,
+) -> (Vec<CatalogItem>, Vec<String>) {
+    let out = crate::render::ctx();
+    let mut catalog: Vec<CatalogItem> = Vec::new();
+    let mut unscannable: Vec<String> = Vec::new();
+    for s in &registry.sources {
+        // spec: LOBE-2 -- a lobe that is refused holds its source back like a
+        // scan failure, so one source's lobe cannot stop the others' upgrades.
+        let checked = catalog::scan_source(paths, s, &mut catalog)
+            .and_then(|()| paths.source_lobe(&s.name).map(drop));
+        if let Err(e) = checked {
+            catalog.retain(|c| c.source != s.name);
+            if preview && hook_scope.is_some_and(|scope| !scope.contains(&s.name)) {
+                continue;
+            }
+            unscannable.push(s.name.clone());
+            if !out.json {
+                let safe_e = strip_ansi(&e.to_string());
+                eprintln!(
+                    "{} could not check {}: {safe_e}; run `mind sync` or `mind introspect` to diagnose",
+                    out.warn(),
+                    s.name
+                );
+            }
+        }
+    }
+    (catalog, unscannable)
+}
+
+/// The profile leftovers of each tracked source that declares `prune`.
+// spec: PROF-39
+fn pruned_leftover_keys(
+    paths: &Paths,
+    tracked: &[&Source],
+    manifest: &Manifest,
+    catalog: &[CatalogItem],
+) -> Result<Vec<String>> {
+    let candidates: Vec<&Source> = tracked
+        .iter()
+        .copied()
+        .filter(|s| {
+            manifest
+                .items
+                .values()
+                .any(|m| m.source == s.name && !m.profiles.is_empty())
+                && clone_dir_checked(paths, s).is_ok_and(|d| d.is_dir())
+                && declares_prune(paths, s)
+        })
+        .collect();
+    let mut keys: Vec<String> = Vec::new();
+    if !candidates.is_empty() {
+        let graph = manifest_graph(catalog, manifest);
+        for s in candidates {
+            keys.extend(profile_leftovers(paths, catalog, manifest, &graph, s)?);
+        }
+    }
+    Ok(keys)
+}
+
+/// What the item pass found.
+#[derive(Default)]
+struct Delta {
+    pending: Vec<Upgrade>,
+    /// spec: LIFE-57 -- installed items of a source that declares `prune` and no
+    /// longer offers them.
+    prunes: Vec<InstalledItem>,
+    /// spec: PROF-39 -- installed items its enabled profiles no longer want, of a
+    /// source that declares `prune`.
+    left_prunes: Vec<InstalledItem>,
+}
+
+/// What the item pass reads: the scopes, and the sources as they stand.
+struct ItemScan<'a> {
+    paths: &'a Paths,
+    filter: Option<&'a ItemRef>,
+    source_scope: Option<&'a HashSet<String>>,
+    key_scope: Option<&'a HashSet<String>>,
+    policy: Option<&'a Policy>,
+    registry: &'a Registry,
+    catalog: &'a [CatalogItem],
+    unscannable: &'a [String],
+    leftover_keys: &'a [String],
+}
+
+impl ItemScan<'_> {
+    /// Sort every installed item into an upgrade, a prune, or neither.
+    fn run(&self, manifest: &Manifest) -> Result<Delta> {
+        let mut delta = Delta::default();
+        // Whether each source declares `prune`, asked once per source.
+        let mut prune_sources: std::collections::HashMap<String, bool> =
+            std::collections::HashMap::new();
+
+        for installed in manifest.items.values() {
+            if !self.considers(installed) {
+                continue;
+            }
+            // spec: PROF-39 -- a profile leftover is pruned, not upgraded.
+            if self
+                .leftover_keys
+                .iter()
+                .any(|k| *k == installed.key().as_str())
+            {
+                delta.left_prunes.push(installed.clone());
+                continue;
+            }
+            // Match on stable identity (source, kind, bare_name) so a prefix
+            // change is seen as a rename of the same item, not an
+            // orphan-plus-new-item.
+            let Some(cat) = self.catalog.iter().find(|c| {
+                c.kind == installed.kind
+                    && c.name == installed.bare_name
+                    && c.source == installed.source
+            }) else {
+                // Source dropped or item removed upstream; reported by
+                // introspect, and pruned here when the source declares `prune`
+                // (LIFE-57). A source that could not be scanned, or has no
+                // clone, says nothing about what it dropped.
+                if let Some(s) = self.registry.find(&installed.source)
+                    && !self.unscannable.contains(&s.name)
+                    // spec: DSC-123 -- skipped for an unreadable manifest, so
+                    // still shipped.
+                    && !catalog::dropped_as_unreadable(
+                        &installed.source,
+                        installed.kind,
+                        &installed.bare_name,
+                    )
+                    && clone_dir_checked(self.paths, s).is_ok_and(|d| d.is_dir())
+                    && *prune_sources
+                        .entry(s.name.clone())
+                        .or_insert_with(|| declares_prune(self.paths, s))
+                {
+                    delta.prunes.push(installed.clone());
+                }
+                continue;
+            };
+            delta.pending.extend(self.pending_upgrade(installed, cat)?);
+        }
+        delta.prunes.sort_by_key(|i| i.key());
+        delta.left_prunes.sort_by_key(|i| i.key());
+        Ok(delta)
+    }
+
+    /// Whether the pass looks at `installed`, saying why when an in-scope item is
+    /// skipped.
+    fn considers(&self, installed: &InstalledItem) -> bool {
+        let out = crate::render::ctx();
+        let why = match upgrade_item_disposition(
+            installed,
+            self.filter,
+            self.source_scope,
+            self.key_scope,
+            self.policy,
+            self.registry,
+        ) {
+            UpgradeDisposition::Consider => return true,
+            // Out of the scoped selection: silent skip, no output.
+            UpgradeDisposition::OutOfScope => return false,
+            // POL-12: in-scope but the source is no longer allowed by the locked
+            // allowlist. The item-ref filter is checked first, so a scoped
+            // upgrade never emits skip lines for out-of-scope sources the user
+            // never selected.
+            UpgradeDisposition::PolicyBlocked => {
+                "source not permitted by the managed policy's allowlist"
+            }
+            // spec: POL-69 -- the item's recorded source isn't registered at all
+            // (it was unmelded, or never melded under that name); say so instead
+            // of the misleading "not permitted by the allowlist", and point at
+            // `introspect` to diagnose the drift.
+            UpgradeDisposition::SourceNotRegistered => {
+                "source is not registered (not currently melded); run `mind introspect` to check for drift"
+            }
+        };
+        if !out.json {
+            // spec: DSC-95
+            println!(
+                "{} skipping {} from {}: {why}",
+                out.warn(),
+                installed.display_key(),
+                strip_ansi(&installed.source)
+            );
+        }
+        false
+    }
+
+    /// The upgrade `installed` needs against its catalog entry, if any.
+    fn pending_upgrade(
+        &self,
+        installed: &InstalledItem,
+        cat: &CatalogItem,
+    ) -> Result<Option<Upgrade>> {
+        let paths = self.paths;
+        let new_hash = cat.content_hash()?;
+        let new_name = cat.effective_name();
+        let new_commit = self
+            .registry
+            .find(&installed.source)
+            .and_then(|s| s.commit.clone())
+            .unwrap_or_default();
+        let renamed = new_name != installed.name;
+        // spec: HOME-8 -- an item whose source moved homes is reinstalled in the
+        // new one even when its content is unchanged.
+        let home_move = item_in_other_home(paths, installed).then(|| {
+            (
+                paths.home_of_item_store(&installed.store),
+                paths.home_of(&installed.source),
+            )
+        });
+        // spec: LOBE-5 -- links not where the source's lobe puts them.
+        let relink = links_misplaced(paths, installed, cat)?;
+        let changed =
+            new_hash != installed.hash || renamed || home_move.is_some() || relink.is_some();
+        Ok(changed.then(|| Upgrade {
+            cat: cat.clone(),
+            old: installed.clone(),
+            new_commit,
+            new_hash,
+            new_name,
+            home_move,
+            relink,
+        }))
+    }
 }
