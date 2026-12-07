@@ -47,92 +47,10 @@ pub(super) fn expand_references(
     // form assumes.
     let ctx_abs = namespace::PathCtx { home: None, ..ctx };
 
-    // DEP-6: validate every `requires` entry before touching any file. A bad
-    // entry here aborts the staged install (the live copy is still untouched).
-    // spec: DSC-95 -- `MindError::BadReference`'s `#[error(...)]` Display
-    // interpolates `item`, `referent`, and `in_source` verbatim, with no
-    // sanitizing step of its own, so every field handed to it here is
-    // sanitized at construction. `item.key()` was already validated by
-    // `is_safe_item_name` (DSC-96), so `.display()` there is defense-in-depth
-    // only; `referent` and `in_source` are NOT pre-validated (an `{{ns:}}`
-    // token's inner text, or a `requires`/`expand` entry, or a source name
-    // read from an arbitrary directory), so each is run through
-    // `sanitize::strip_ansi` at its call site, BEFORE it is composed into a
-    // larger wrapper string (sanitize.rs's doc: compose-then-sanitize lets one
-    // field's dangling escape eat its neighbors).
-    let bad_ref = |referent: String, reason: crate::error::BadRefReason| MindError::BadReference {
-        item: item.key().display(),
-        referent,
-        reason,
-        in_source: crate::sanitize::strip_ansi(&item.source),
-    };
-    // A `requires` entry that fails to resolve names the specific cause (DEP-7),
-    // mirroring what `review` reports, so the install-time error is not the blunt
-    // "does not match any item" for a ref that in fact crosses sources, is
-    // malformed, or is merely ambiguous.
-    let bad_requires = |entry: &str, reason| {
-        // spec: DSC-95 -- sanitize the raw mind.toml `requires` entry before
-        // composing it into the `"requires: {entry}"` wrapper.
-        let entry = crate::sanitize::strip_ansi(entry);
-        bad_ref(format!("requires: {entry}"), reason)
-    };
-    for entry in &item.requires {
-        // spec: DEP-6 DEP-7
-        use crate::error::BadRefReason::{AmbiguousKind, CrossSource, InvalidRef};
-        let r =
-            crate::resolve::parse_item_ref(entry).map_err(|_| bad_requires(entry, InvalidRef))?;
-        // Source-qualified entries cross sources, which is forbidden (DEP-5).
-        if r.source.is_some() {
-            return Err(bad_requires(entry, CrossSource));
-        }
-        // Resolve against siblings by bare name, narrowing by kind (DEP-5).
-        let matches: Vec<&CatalogItem> = siblings
-            .iter()
-            .filter(|s| s.name == r.name && r.kind.is_none_or(|k| s.kind == k))
-            .collect();
-        if matches.is_empty() {
-            // A genuine typo/unknown item (DEP-6).
-            return Err(bad_requires(entry, NoMatch));
-        }
-        if matches.len() > 1 && r.kind.is_none() {
-            // A bare name matching several kinds without a qualifier (DEP-6).
-            return Err(bad_requires(entry, AmbiguousKind));
-        }
-    }
-
-    // NS-57: validate every `expand:` entry before staging touches a file. Each
-    // must be a safe relative path (no absolute, no `..`) naming a file the item
-    // ships; a bad entry aborts the staged install as a BadReference, the same
-    // transactional pre-swap failure a bad `requires` or `{{ns:}}` raises, so a
-    // typo is caught loudly rather than left as an un-expanded literal.
-    // spec: DSC-95 -- sanitize the raw mind.toml `expand` entry before
-    // composing it into the `"expand: {entry}"` wrapper (same rationale as
-    // `bad_requires` above).
-    let bad_expand = |entry: &str, reason| {
-        let entry = crate::sanitize::strip_ansi(entry);
-        bad_ref(format!("expand: {entry}"), reason)
-    };
-    for entry in &item.expand {
-        // spec: NS-57
-        use crate::error::BadRefReason::InvalidRef;
-        let rel = Path::new(entry);
-        let unsafe_path = rel.components().any(|c| {
-            matches!(
-                c,
-                std::path::Component::ParentDir
-                    | std::path::Component::RootDir
-                    | std::path::Component::Prefix(_)
-            )
-        });
-        if unsafe_path {
-            return Err(bad_expand(entry, InvalidRef));
-        }
-        // Must name a real file within the staged item. A single-file item
-        // (agent/rule) has no bundled files, so any entry is a miss.
-        if !(root.is_dir() && root.join(rel).is_file()) {
-            return Err(bad_expand(entry, NoMatch));
-        }
-    }
+    // DEP-6 NS-57: both lists are validated before staging touches a file, so a
+    // bad entry aborts the staged install with the live copy untouched.
+    validate_requires(item, siblings)?;
+    validate_expand(root, item)?;
 
     let mut files = Vec::new();
     if root.is_dir() {
@@ -192,24 +110,127 @@ pub(super) fn expand_references(
         } else {
             &ctx
         };
-        let expanded =
-            namespace::expand(&content, &item.prefix, &names, &bare_names).map_err(|name| {
-                // spec: DSC-95 -- `name` is the raw `{{ns:name}}` inner text
-                // (`namespace::expand` enforces no character class on it), so
-                // sanitize it BEFORE composing the `{{ns:...}}` wrapper below.
-                let name = crate::sanitize::strip_ansi(&name);
-                bad_ref(format!("{{{{ns:{name}}}}}"), NoMatch)
-            })?;
-        let expanded =
-            namespace::expand_paths(&expanded, path_ctx).map_err(|(referent, reason)| {
-                // spec: DSC-95 -- `referent` arrives already composed by
-                // `namespace::expand_paths`; sanitize the whole (single, final)
-                // value here since nothing further is appended to it afterward.
-                bad_ref(crate::sanitize::strip_ansi(&referent), reason)
-            })?;
+        let expanded = expand_content(&content, item, &names, &bare_names, path_ctx)?;
         std::fs::write(&file, expanded).map_err(|e| MindError::io(&file, e))?;
     }
     Ok(())
+}
+
+/// A [`MindError::BadReference`] raised by `item`.
+// spec: DSC-95 -- `MindError::BadReference`'s `#[error(...)]` Display
+// interpolates `item`, `referent`, and `in_source` verbatim, with no sanitizing
+// step of its own, so every field handed to it here is sanitized at
+// construction. `item.key()` was already validated by `is_safe_item_name`
+// (DSC-96), so `.display()` there is defense-in-depth only; `referent` and
+// `in_source` are NOT pre-validated (an `{{ns:}}` token's inner text, or a
+// `requires`/`expand` entry, or a source name read from an arbitrary directory),
+// so each is run through `sanitize::strip_ansi` at its call site, BEFORE it is
+// composed into a larger wrapper string (sanitize.rs's doc:
+// compose-then-sanitize lets one field's dangling escape eat its neighbors).
+fn bad_ref(item: &CatalogItem, referent: String, reason: crate::error::BadRefReason) -> MindError {
+    MindError::BadReference {
+        item: item.key().display(),
+        referent,
+        reason,
+        in_source: crate::sanitize::strip_ansi(&item.source),
+    }
+}
+
+/// DEP-6: every `requires` entry must resolve to exactly one sibling.
+fn validate_requires(item: &CatalogItem, siblings: &[CatalogItem]) -> Result<()> {
+    // A `requires` entry that fails to resolve names the specific cause (DEP-7),
+    // mirroring what `review` reports, so the install-time error is not the blunt
+    // "does not match any item" for a ref that in fact crosses sources, is
+    // malformed, or is merely ambiguous.
+    let bad_requires = |entry: &str, reason| {
+        // spec: DSC-95 -- sanitize the raw mind.toml `requires` entry before
+        // composing it into the `"requires: {entry}"` wrapper.
+        let entry = crate::sanitize::strip_ansi(entry);
+        bad_ref(item, format!("requires: {entry}"), reason)
+    };
+    for entry in &item.requires {
+        // spec: DEP-6 DEP-7
+        use crate::error::BadRefReason::{AmbiguousKind, CrossSource, InvalidRef};
+        let r =
+            crate::resolve::parse_item_ref(entry).map_err(|_| bad_requires(entry, InvalidRef))?;
+        // Source-qualified entries cross sources, which is forbidden (DEP-5).
+        if r.source.is_some() {
+            return Err(bad_requires(entry, CrossSource));
+        }
+        // Resolve against siblings by bare name, narrowing by kind (DEP-5).
+        let matches: Vec<&CatalogItem> = siblings
+            .iter()
+            .filter(|s| s.name == r.name && r.kind.is_none_or(|k| s.kind == k))
+            .collect();
+        if matches.is_empty() {
+            // A genuine typo/unknown item (DEP-6).
+            return Err(bad_requires(entry, NoMatch));
+        }
+        if matches.len() > 1 && r.kind.is_none() {
+            // A bare name matching several kinds without a qualifier (DEP-6).
+            return Err(bad_requires(entry, AmbiguousKind));
+        }
+    }
+    Ok(())
+}
+
+/// NS-57: every `expand:` entry must be a safe relative path (no absolute, no
+/// `..`) naming a file the item ships. A bad one is a BadReference, so a typo is
+/// caught loudly rather than left as an un-expanded literal.
+fn validate_expand(root: &Path, item: &CatalogItem) -> Result<()> {
+    // spec: DSC-95 -- sanitize the raw mind.toml `expand` entry before
+    // composing it into the `"expand: {entry}"` wrapper (same rationale as
+    // `bad_requires` above).
+    let bad_expand = |entry: &str, reason| {
+        let entry = crate::sanitize::strip_ansi(entry);
+        bad_ref(item, format!("expand: {entry}"), reason)
+    };
+    for entry in &item.expand {
+        // spec: NS-57
+        use crate::error::BadRefReason::InvalidRef;
+        let rel = Path::new(entry);
+        let unsafe_path = rel.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir
+                    | std::path::Component::RootDir
+                    | std::path::Component::Prefix(_)
+            )
+        });
+        if unsafe_path {
+            return Err(bad_expand(entry, InvalidRef));
+        }
+        // Must name a real file within the staged item. A single-file item
+        // (agent/rule) has no bundled files, so any entry is a miss.
+        if !(root.is_dir() && root.join(rel).is_file()) {
+            return Err(bad_expand(entry, NoMatch));
+        }
+    }
+    Ok(())
+}
+
+/// Expand the `{{ns:}}` name tokens in one file's content, then its path tokens.
+fn expand_content(
+    content: &str,
+    item: &CatalogItem,
+    names: &std::collections::HashSet<String>,
+    bare_names: &std::collections::HashSet<String>,
+    path_ctx: &namespace::PathCtx,
+) -> Result<String> {
+    let expanded = namespace::expand(content, &item.prefix, names, bare_names).map_err(|name| {
+        // spec: DSC-95 -- `name` is the raw `{{ns:name}}` inner text
+        // (`namespace::expand` enforces no character class on it), so
+        // sanitize it BEFORE composing the `{{ns:...}}` wrapper below.
+        let name = crate::sanitize::strip_ansi(&name);
+        bad_ref(item, format!("{{{{ns:{name}}}}}"), NoMatch)
+    })?;
+    let expanded = namespace::expand_paths(&expanded, path_ctx).map_err(|(referent, reason)| {
+        // spec: DSC-95 -- `referent` arrives already composed by
+        // `namespace::expand_paths`; sanitize the whole (single, final)
+        // value here since nothing further is appended to it afterward.
+        bad_ref(item, crate::sanitize::strip_ansi(&referent), reason)
+    })?;
+    Ok(expanded)
 }
 
 /// Run an item's build hook in its staging directory. Disclosed and prompted on
