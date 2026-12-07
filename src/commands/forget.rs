@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use serde::Serialize;
+
 use crate::discovery::catalog;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
@@ -142,32 +144,92 @@ pub fn prune_preview(
     preview_removals(paths, &manifest, keys, "prune", accept, None)
 }
 
+/// The `--json` document of a removal preview. Field order is key order.
+#[derive(Serialize)]
+struct PreviewJson<'a, R> {
+    schema: u32,
+    action: &'a str,
+    outcome: &'static str,
+    items: &'a [R],
+    hooks: Vec<HookRow>,
+    #[serde(flatten)]
+    managed: Option<ManagedPreview>,
+}
+
+/// What only a preview of managed items reports.
+#[derive(Serialize)]
+struct ManagedPreview {
+    catalog_complete: bool,
+    profile: Option<ProfilePreview>,
+}
+
+#[derive(Serialize)]
+struct UnmanagedRow {
+    key: String,
+    paths: Vec<String>,
+    managed: bool,
+}
+
+#[derive(Serialize)]
+struct ManagedRow {
+    key: String,
+    source: String,
+    store: String,
+    links: Vec<String>,
+    dependents: Vec<String>,
+    managed: bool,
+}
+
+#[derive(Serialize)]
+struct HookRow {
+    source: String,
+    item: Option<String>,
+    event: String,
+    command: String,
+}
+
+/// The profile a `forget --profile` preview would disable.
+#[derive(Serialize)]
+pub(super) struct ProfilePreview {
+    pub(super) source: String,
+    pub(super) name: String,
+    /// Whether the profile is enabled now.
+    pub(super) enabled: bool,
+    pub(super) remaining: Vec<String>,
+    pub(super) kept: Vec<KeptRow>,
+}
+
+/// An item the disable keeps because installed items depend on it.
+#[derive(Serialize)]
+pub(super) struct KeptRow {
+    pub(super) key: String,
+    pub(super) dependents: Vec<String>,
+}
+
 fn preview_unmanaged(items: &[&crate::unmanaged::UnmanagedItem]) -> Result<()> {
-    let rows: Vec<_> = items.iter().map(|item| serde_json::json!({
-        "key": item.display_key(), "paths": item.paths.iter().map(|p| display_path(p)).collect::<Vec<_>>(),
-        "managed": false,
-    })).collect();
+    let rows: Vec<UnmanagedRow> = items
+        .iter()
+        .map(|item| UnmanagedRow {
+            key: item.display_key(),
+            paths: item.paths.iter().map(|p| display_path(p)).collect(),
+            managed: false,
+        })
+        .collect();
     if crate::render::ctx().json {
-        print_json(
-            &serde_json::json!({"schema":1,"action":"forget","outcome":"preview","items":rows,"hooks":[]}),
-        )
-    } else {
-        println!("Preview: these unmanaged files or directories would be removed:");
-        for row in &rows {
-            println!(
-                "  {}: {}",
-                row["key"].as_str().unwrap_or_default(),
-                row["paths"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter_map(|p| p.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        }
-        Ok(())
+        return print_json(&PreviewJson {
+            schema: 1,
+            action: "forget",
+            outcome: "preview",
+            items: &rows,
+            hooks: Vec::new(),
+            managed: None,
+        });
     }
+    println!("Preview: these unmanaged files or directories would be removed:");
+    for row in &rows {
+        println!("  {}: {}", row.key, row.paths.join(", "));
+    }
+    Ok(())
 }
 
 // spec: CLI-264 -- use the same selected keys and catalog as the removal,
@@ -178,7 +240,7 @@ pub(super) fn preview_removals(
     keys: Vec<String>,
     action: &'static str,
     accept: crate::hook::Accept,
-    profile: Option<serde_json::Value>,
+    profile: Option<ProfilePreview>,
 ) -> Result<()> {
     let registry = Registry::load(paths)?;
     let scan = catalog::scan(paths, &registry);
@@ -208,10 +270,18 @@ pub(super) fn preview_removals(
             .unwrap_or_default();
         hooks.extend(item_uninstall_plan(paths, item, &resolved, &commit, accept));
         sources.insert(item.source.clone());
-        rows.push(serde_json::json!({"key": item.display_key(), "source": strip_ansi(&item.source),
-            "store": display_path(&paths.mind_home.join(&item.store)),
-            "links": item.links.iter().map(|p| strip_ansi(p)).collect::<Vec<_>>(),
-            "dependents": graph.dependents(key).iter().map(|d| strip_ansi(d)).collect::<Vec<_>>(), "managed": true}));
+        rows.push(ManagedRow {
+            key: item.display_key(),
+            source: strip_ansi(&item.source),
+            store: display_path(&paths.mind_home.join(&item.store)),
+            links: item.links.iter().map(|p| strip_ansi(p)).collect(),
+            dependents: graph
+                .dependents(key)
+                .iter()
+                .map(|d| strip_ansi(d))
+                .collect(),
+            managed: true,
+        });
     }
     for source in &sources {
         hooks.extend(crate::hook::items::planned(
@@ -223,61 +293,60 @@ pub(super) fn preview_removals(
         ));
     }
     if crate::render::ctx().json {
-        let hook_rows: Vec<_> = hooks.iter().map(|h| serde_json::json!({"source":strip_ansi(&h.key.source),"item":h.key.item.as_ref().map(|v| strip_ansi(v)),"event":strip_ansi(&h.key.event),"command":strip_ansi(&h.label)})).collect();
-        print_json(
-            &serde_json::json!({"schema":1,"action":action,"outcome":"preview","items":rows,"hooks":hook_rows,"catalog_complete":catalog_complete,"profile":profile}),
-        )
-    } else {
-        println!("Preview: {action} would remove {} item(s):", rows.len());
-        if let Some(profile) = &profile {
-            println!(
-                "  profile {} of {} (enabled: {}, remaining: {})",
-                profile["name"].as_str().unwrap_or_default(),
-                profile["source"].as_str().unwrap_or_default(),
-                profile["enabled"],
-                profile["remaining"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter_map(|v| v.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-            for kept in profile["kept"].as_array().unwrap() {
-                println!(
-                    "  kept {} (needed by {})",
-                    kept["key"].as_str().unwrap_or_default(),
-                    kept["dependents"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .filter_map(|v| v.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
-            }
-        }
-        if !catalog_complete {
-            println!("Source scan failed; dependents and hooks may be incomplete.");
-        }
-        for row in &rows {
-            println!(
-                "  {} (store: {})",
-                row["key"].as_str().unwrap_or_default(),
-                row["store"].as_str().unwrap_or_default()
-            );
-            for link in row["links"].as_array().unwrap() {
-                println!("    link: {}", link.as_str().unwrap_or_default());
-            }
-            for dep in row["dependents"].as_array().unwrap() {
-                println!("    dependent: {}", dep.as_str().unwrap_or_default());
-            }
-        }
-        if !hooks.is_empty() {
-            print!("{}", crate::hook::consent::render(&hooks));
-        }
-        Ok(())
+        let hook_rows = hooks
+            .iter()
+            .map(|h| HookRow {
+                source: strip_ansi(&h.key.source),
+                item: h.key.item.as_ref().map(|v| strip_ansi(v)),
+                event: strip_ansi(&h.key.event),
+                command: strip_ansi(&h.label),
+            })
+            .collect();
+        return print_json(&PreviewJson {
+            schema: 1,
+            action,
+            outcome: "preview",
+            items: &rows,
+            hooks: hook_rows,
+            managed: Some(ManagedPreview {
+                catalog_complete,
+                profile,
+            }),
+        });
     }
+    println!("Preview: {action} would remove {} item(s):", rows.len());
+    if let Some(profile) = &profile {
+        println!(
+            "  profile {} of {} (enabled: {}, remaining: {})",
+            profile.name,
+            profile.source,
+            profile.enabled,
+            profile.remaining.join(", ")
+        );
+        for kept in &profile.kept {
+            println!(
+                "  kept {} (needed by {})",
+                kept.key,
+                kept.dependents.join(", ")
+            );
+        }
+    }
+    if !catalog_complete {
+        println!("Source scan failed; dependents and hooks may be incomplete.");
+    }
+    for row in &rows {
+        println!("  {} (store: {})", row.key, row.store);
+        for link in &row.links {
+            println!("    link: {link}");
+        }
+        for dep in &row.dependents {
+            println!("    dependent: {dep}");
+        }
+    }
+    if !hooks.is_empty() {
+        print!("{}", crate::hook::consent::render(&hooks));
+    }
+    Ok(())
 }
 
 /// `mind prune [<source>]` -- remove every installed item that is no longer

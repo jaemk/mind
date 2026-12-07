@@ -194,9 +194,13 @@ pub fn forget_source_profile_preview(
             Vec::new(),
             "forget",
             accept,
-            Some(
-                serde_json::json!({"source":strip_ansi(&source_name),"name":strip_ansi(name),"enabled":false,"remaining":enabled,"kept":[]}),
-            ),
+            Some(ProfilePreview {
+                source: strip_ansi(&source_name),
+                name: strip_ansi(name),
+                enabled: false,
+                remaining: enabled,
+                kept: Vec::new(),
+            }),
         );
     }
     let ProfileDisable {
@@ -206,8 +210,19 @@ pub fn forget_source_profile_preview(
         manifest,
         ..
     } = resolve_profile_disable(paths, &registry, source, name, true)?;
-    let kept: Vec<_> = kept.iter().map(|(key, deps)| serde_json::json!({"key":strip_ansi(key),"dependents":deps.iter().map(|d|strip_ansi(d)).collect::<Vec<_>>()})).collect();
-    let extra = serde_json::json!({"source":strip_ansi(&source_name),"name":strip_ansi(name),"enabled":true,"remaining":plan.remaining_enabled.unwrap_or_default(),"kept":kept});
+    let extra = ProfilePreview {
+        source: strip_ansi(&source_name),
+        name: strip_ansi(name),
+        enabled: true,
+        remaining: plan.remaining_enabled.unwrap_or_default(),
+        kept: kept
+            .iter()
+            .map(|(key, deps)| KeptRow {
+                key: strip_ansi(key),
+                dependents: deps.iter().map(|d| strip_ansi(d)).collect(),
+            })
+            .collect(),
+    };
     preview_removals(paths, &manifest, remove, "forget", accept, Some(extra))
 }
 

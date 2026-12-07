@@ -111,6 +111,8 @@ fn removal_previews_show_managed_and_unmanaged_items_without_removing_them() {
     let value: Value = serde_json::from_str(&r.stdout).unwrap();
     assert_eq!(value["items"], unmanaged_items, "exact preview: {value}");
     assert_eq!(std::fs::read_to_string(&unmanaged).unwrap(), manual);
+    let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["schema", "action", "outcome", "items", "hooks"]);
 
     let r = sb.mind(&["forget", "--unmanaged", "--dry-run", "--json"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
@@ -125,6 +127,20 @@ fn removal_previews_show_managed_and_unmanaged_items_without_removing_them() {
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let value: Value = serde_json::from_str(&r.stdout).unwrap();
     assert_eq!(value["items"][0]["key"], "agent:dev");
+    let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "schema",
+            "action",
+            "outcome",
+            "items",
+            "hooks",
+            "catalog_complete",
+            "profile"
+        ]
+    );
+    assert!(value["profile"].is_null());
     assert_eq!(old, sb.installed_agent());
     assert_eq!(
         manifest,
