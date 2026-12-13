@@ -290,21 +290,39 @@ fn is_id(tok: &str) -> bool {
 
 /// IDs defined in the spec: the backticked token leading a `- ` list item.
 fn defined_ids() -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
+    definitions().into_iter().map(|(id, _)| id).collect()
+}
+
+/// Every spec ID definition, with the `file:line` that defines it.
+fn definitions() -> Vec<(String, String)> {
+    let mut out = Vec::new();
     for md in files_with_ext(&root().join("spec"), "md") {
         let text = std::fs::read_to_string(&md).unwrap();
-        for line in text.lines() {
+        for (n, line) in text.lines().enumerate() {
             if let Some(rest) = line.trim_start().strip_prefix("- `")
                 && let Some(end) = rest.find('`')
             {
                 let tok = &rest[..end];
                 if is_id(tok) {
-                    out.insert(tok.to_string());
+                    let file = md.file_name().unwrap().to_string_lossy();
+                    out.push((tok.to_string(), format!("{file}:{}", n + 1)));
                 }
             }
         }
     }
     out
+}
+
+#[test]
+fn no_spec_id_is_defined_twice() {
+    // A second definition makes a citation ambiguous: a test could verify one
+    // statement while the other drifts. Retire an ID instead of reusing it.
+    let mut seen: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for (id, at) in definitions() {
+        seen.entry(id).or_default().push(at);
+    }
+    let dupes: Vec<_> = seen.into_iter().filter(|(_, at)| at.len() > 1).collect();
+    assert!(dupes.is_empty(), "spec IDs defined more than once: {dupes:?}");
 }
 
 /// IDs cited from TEST code via `// spec:` comments. Only text after a
