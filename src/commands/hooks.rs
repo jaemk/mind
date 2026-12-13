@@ -7,6 +7,7 @@ use crate::discovery::mindfile::{HookEvent, MindToml};
 use crate::error::Result;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
 use crate::source::{HookOrigin, RecordedEvent, Registry};
 
 use super::meld::stamp_origin;
@@ -238,7 +239,11 @@ pub(super) fn run_install_hooks(
                 // aside: stdout in text mode, and unreachable from `--json`
                 // stdout because the run's fd 1 points at stderr (main.rs's
                 // `json_stdout`). spec: CLI-217
-                println!("running install hook '{}' for {}", h.label(), name);
+                println!(
+                    "running install hook '{}' for {}",
+                    strip_ansi(h.label()),
+                    strip_ansi(&name)
+                );
                 // HOOK-53: a non-zero exit (optional or required) is a hard stop.
                 crate::hook::run_hook(
                     &h.run,
@@ -257,8 +262,8 @@ pub(super) fn run_install_hooks(
                 // path), and the meld result object is printed after it.
                 crate::render::note(format!(
                     "note: skipped install hook '{}' for {}; its items may not work until it runs",
-                    h.label(),
-                    name
+                    strip_ansi(h.label()),
+                    strip_ansi(&name)
                 ));
                 crate::hook::log::not_run(&name, site, "install", h.label(), &h.run);
                 record_install_hook(source, &h.run, RecordedEvent::Install, None);
@@ -588,7 +593,11 @@ pub(super) fn run_uninstall_hooks(
             crate::hook::HookAct::Run => {
                 // HOOK-60: indicate the running hook. Same as the install-hook
                 // line above. spec: CLI-217
-                println!("running uninstall hook '{}' for {}", h.label(), source_name);
+                println!(
+                    "running uninstall hook '{}' for {}",
+                    strip_ansi(h.label()),
+                    strip_ansi(source_name)
+                );
                 // HOOK-53: any failure (optional or required) is a hard stop;
                 // the unmeld stops and the source remains.
                 // spec: HOOK-141 -- an unmeld sees the recorded set.
@@ -607,8 +616,8 @@ pub(super) fn run_uninstall_hooks(
                 // spec: CLI-217 -- same for `unmeld --json`.
                 crate::render::note(format!(
                     "note: skipped uninstall hook '{}' for {}",
-                    h.label(),
-                    source_name
+                    strip_ansi(h.label()),
+                    strip_ansi(source_name)
                 ));
                 crate::hook::log::not_run(source_name, site, "uninstall", h.label(), &h.run);
             }

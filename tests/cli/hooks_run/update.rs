@@ -256,3 +256,62 @@ fn a_skipped_source_hook_note_sanitizes_the_declared_label() {
         "no raw escape may reach the note: {out:?}"
     );
 }
+
+/// The `running ... hook` lines and the `meld`/`unmeld` skip notes name a
+/// source hook by its declared label, so each strips it.
+#[test]
+fn source_hook_progress_lines_sanitize_the_declared_label() {
+    // spec: DSC-95 HOOK-91
+    let sb = Sandbox::new("hostile-run-label");
+    sb.write_and_commit(
+        "mind.toml",
+        "[[hooks]]\nname = \"\\u001b[2Jinstaller\"\nrun = \"true\"\n\
+         [[hooks]]\nname = \"\\u001b[2Jremover\"\nrun = \"true\"\nevent = \"uninstall\"\n",
+    );
+    let clean = |what: &str, r: &Run, expect: &str| {
+        let out = format!("{}{}", r.stdout, r.stderr);
+        assert!(out.contains(expect), "{what}: expected {expect:?}: {out:?}");
+        assert!(!out.contains('\u{1b}'), "{what}: raw escape: {out:?}");
+    };
+
+    // Non-TTY meld: the install hook's skip note.
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+    clean("meld skip", &r, "skipped install hook 'installer'");
+
+    // `hooks run`: the running line.
+    let r = sb.mind(&[
+        "hooks",
+        "run",
+        "hostile-run-label",
+        "--force",
+        "--accept-hooks=install",
+    ]);
+    assert!(r.success, "hooks run: {}\n{}", r.stdout, r.stderr);
+    clean("hooks run", &r, "running install hook 'installer'");
+
+    // Non-TTY unmeld: the uninstall hook's skip note.
+    let r = sb.mind(&["unmeld", "hostile-run-label", "--keep-items", "--yes"]);
+    assert!(r.success, "unmeld skip: {}\n{}", r.stdout, r.stderr);
+    clean("unmeld skip", &r, "skipped uninstall hook 'remover'");
+
+    // Re-meld accepting the install hook, then unmeld accepting the
+    // uninstall hook: both running lines.
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--register-only",
+        "--accept-hooks=install",
+    ]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+    clean("meld run", &r, "running install hook 'installer'");
+    let r = sb.mind(&[
+        "unmeld",
+        "hostile-run-label",
+        "--keep-items",
+        "--yes",
+        "--accept-hooks=uninstall",
+    ]);
+    assert!(r.success, "unmeld: {}\n{}", r.stdout, r.stderr);
+    clean("unmeld run", &r, "running uninstall hook 'remover'");
+}

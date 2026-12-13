@@ -27,6 +27,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An unknown kind in a lobe's `kinds` filter is answered with all seven kinds, not five.
 - A `[profiles]` table with a very long inclusion chain is validated without overflowing the stack.
 - The warning for a `sources.json` entry dropped at load strips escape sequences from the entry's name.
+- The `running ... hook` lines of `meld`, `unmeld`, and `hooks run`, and the `meld` and `unmeld` skip notes, strip escape sequences from the hook's declared name.
 
 ## [0.55.2] - 2026-12-07
 
