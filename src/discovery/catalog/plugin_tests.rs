@@ -1073,6 +1073,37 @@ fn marketplace_no_override_uses_entry_name_as_prefix() {
     );
 }
 
+// NS-25: an entry named after any kind word, not only the original four, is
+// not a prefix; `command:alpha` would read as a kind-qualified ref.
+#[test]
+fn marketplace_entry_named_after_any_kind_word_is_not_a_prefix() {
+    // spec: NS-25 MKT-8
+    for word in ["command", "workflow", "resource", "skill"] {
+        let tmp = TmpDir::new();
+        let base = tmp.path();
+        let clone = base.join("sources/local/test/plugin-repo");
+        write_file(
+            &clone.join(".claude-plugin/marketplace.json"),
+            &format!(
+                r#"{{"name": "Market", "plugins": [{{"name": "{word}", "source": "./"}}]}}"#
+            ),
+        );
+        write_file(
+            &clone.join("skills/alpha/SKILL.md"),
+            "---\ndescription: alpha\n---\n",
+        );
+        let paths = paths_for(base);
+        let source = make_plugin_source(&clone);
+        let mut items = Vec::new();
+        scan_source(&paths, &source, &mut items).unwrap();
+        let skill = items
+            .iter()
+            .find(|i| i.kind == ItemKind::Skill && i.name == "alpha")
+            .expect("skill 'alpha' must be discovered");
+        assert_eq!(skill.effective_name(), "alpha", "entry named {word}");
+    }
+}
+
 // Explicit outer prefix set (Some("outer")): items are named outer:entry:skill.
 #[test]
 fn marketplace_outer_prefix_combines_with_entry_name() {

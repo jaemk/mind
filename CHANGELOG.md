@@ -19,6 +19,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `forget` removes a recorded path only inside a lobe mind trusts: a lobe named only by an extra home's own manifest or registry no longer counts, so a doctored entry there cannot have it remove a file.
 - A failed copy or hash no longer leaves a partial staging tree behind.
 - A source's `mind.toml`, `.claude-plugin/plugin.json`, or `marketplace.json` that is a symlink leading outside the source, or to nothing, is refused instead of read, so a source cannot use one to probe or read a file elsewhere on the machine.
+- A marketplace entry named `command`, `workflow`, or `resource` no longer becomes its items' prefix, which made them read as kind-qualified refs (`command:foo`).
 - A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
 
 ## [0.55.2] - 2026-12-07
