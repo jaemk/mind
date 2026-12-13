@@ -15,6 +15,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `meld` and `sync` print git's output with its line breaks intact instead of joined onto one line.
 - A network repo spec whose owner or repo contains a bidi override or invisible character is refused, and the refusal shows such characters as `\u{..}` escapes instead of printing them raw.
 - A malformed `sources.json` or `manifest.json` is named by its path in the error, so an extra home's file is told apart from the default home's.
+- `introspect --fix` recreates a recorded link only inside a lobe mind trusts, so a doctored manifest cannot have it plant a link at an arbitrary path.
+- A failed copy or hash no longer leaves a partial staging tree behind.
 - A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
 
 ## [0.55.2] - 2026-12-07

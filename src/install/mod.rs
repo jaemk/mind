@@ -176,9 +176,13 @@ fn ensure_safe_name(name: &str) -> Result<()> {
     let safe = !name.is_empty()
         && !name.contains('\0')
         && Path::new(name).components().all(|c| {
+            // `.` would make the store path the kind directory itself.
             !matches!(
                 c,
-                Component::RootDir | Component::ParentDir | Component::Prefix(..)
+                Component::RootDir
+                    | Component::CurDir
+                    | Component::ParentDir
+                    | Component::Prefix(..)
             )
         });
     if safe {
@@ -268,19 +272,23 @@ fn stage(
     // the store holds exactly what the recorded hash measures. Computed once
     // and shared rather than derived twice, so the two cannot fall out of step.
     let ignore = item.ignore_set()?;
-    copy_recursive_ignoring(&item.path, staging, &ignore)?;
-    // Record the source hash now, while the tree just copied is still what is
-    // on disk and any failure still aborts before the swap. Hashing it after
-    // the links are made left a window where a source read error surfaced with
-    // the backup already dropped: the new copy swapped in and linked but never
-    // recorded in the manifest.
-    let hash = crate::hash::hash_path_ignoring(&item.path, &ignore)?;
-    let store_root = paths.store_dir_of(&item.source);
-    if let Err(e) = expand_references(staging, item, siblings, &store_root) {
+    let staged = (|| {
+        copy_recursive_ignoring(&item.path, staging, &ignore)?;
+        // Record the source hash now, while the tree just copied is still
+        // what is on disk and any failure still aborts before the swap.
+        // Hashing it after the links are made left a window where a source
+        // read error surfaced with the backup already dropped: the new copy
+        // swapped in and linked but never recorded in the manifest.
+        let hash = crate::hash::hash_path_ignoring(&item.path, &ignore)?;
+        let store_root = paths.store_dir_of(&item.source);
+        expand_references(staging, item, siblings, &store_root)?;
+        Ok(hash)
+    })();
+    // A partial copy is not left behind in staging.
+    if staged.is_err() {
         let _ = remove_path(staging);
-        return Err(e);
     }
-    Ok(hash)
+    staged
 }
 
 /// Link `store` at each target. mind's own old link is removed (recorded with

@@ -222,9 +222,19 @@ pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<usize> {
     }
     // spec: STO-56 -- skip links whose lobe parent is gone.
     let agent_homes = paths.agent_homes()?;
+    // spec: CLI-91 -- a recorded link is recreated only inside a lobe recovery
+    // trusts (LIFE-61), so a doctored manifest cannot plant a link elsewhere.
+    let trusted = crate::transaction::TrustedLobes::of(paths);
     let mut fixed = 0;
     for link_str in &item.links {
         let link = Path::new(link_str);
+        if std::fs::symlink_metadata(link).is_err() && !trusted.contains(link) {
+            eprintln!(
+                "mind: warning: not recreating '{}' -- path is outside every known lobe",
+                crate::sanitize::display_path(link)
+            );
+            continue;
+        }
         // Determine if this link belongs to a reachable lobe. If it is not under
         // any configured lobe path, assume reachable (fallback preserves behavior).
         let reachable = agent_homes

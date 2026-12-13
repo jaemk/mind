@@ -1532,8 +1532,10 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-91` `introspect --fix` repairs what it can without changing versions: it
   recreates missing link(s) for installed items from their file registry
   (re-linking the existing store copy). If the store copy itself is gone the link
-  is left reported, not recreated. Drifted or renamed items are still left to
-  `upgrade`.
+  is left reported, not recreated. A recorded link outside every lobe recovery
+  trusts (LIFE-61) is not recreated either; a warning names it, so a doctored
+  manifest cannot have `--fix` plant a link at an arbitrary path. Drifted or
+  renamed items are still left to `upgrade`.
 - `CLI-92` `introspect --json` emits the findings as JSON on stdout: an object
   with an `issues` array (each carrying a stable `kind` tag, a `target`, and a
   `message`) plus the source and item counts. An empty `issues` array means clean.

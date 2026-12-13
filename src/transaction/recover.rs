@@ -160,6 +160,22 @@ pub(super) fn recover_command_journal(paths: &Paths, file: &Path) -> Result<()> 
     journal.remove().map_err(|e| MindError::io(&file, e))
 }
 
+/// The lobes a recovered journal may act in (LIFE-61), as a check: whether
+/// `path` lies under one, with no symlinked ancestor escaping it. Anything else
+/// that writes at a path read from a manifest (CLI-91) trusts the same set, so
+/// an extra home's manifest cannot name a lobe of its own.
+pub(crate) struct TrustedLobes(Vec<PathBuf>);
+
+impl TrustedLobes {
+    pub(crate) fn of(paths: &Paths) -> Self {
+        Self(Roots::of(paths).lobes)
+    }
+
+    pub(crate) fn contains(&self, path: &Path) -> bool {
+        Roots::under(&normalize_home(path), &[&self.0])
+    }
+}
+
 /// Where a recovered journal may act (LIFE-61): the configured homes' stores
 /// and `.tmp` trees, the lobes, and each home's manifest.
 pub(super) struct Roots {

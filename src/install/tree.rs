@@ -129,8 +129,8 @@ pub(crate) fn remove_path(path: &Path) -> Result<()> {
 /// rejected with an `Io` error carrying the offending path, so a crafted source
 /// cannot exfiltrate secrets or cause unbounded recursion via a directory cycle.
 ///
-/// Exported as `pub(crate)` so the surface shard's `--snapshot` frozen-copy can
-/// reuse this implementation without duplicating the symlink-rejection logic.
+/// `pub(crate)` so `link-project --snapshot`'s frozen copy reuses the same
+/// symlink rejection.
 pub(crate) fn copy_recursive(src: &Path, dst: &Path) -> Result<()> {
     copy_recursive_at(src, dst, 0, src, &crate::ignore::IgnoreSet::default())
 }
