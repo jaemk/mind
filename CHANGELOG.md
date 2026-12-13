@@ -25,6 +25,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
 - A `mind.toml`, plugin manifest, size-cap, or I/O error strips escape sequences from the path it names and the text it echoes, including a nested source's `source` string in its validation errors.
 - An unknown kind in a lobe's `kinds` filter is answered with all seven kinds, not five.
+- A `[profiles]` table with a very long inclusion chain is validated without overflowing the stack.
+- The warning for a `sources.json` entry dropped at load strips escape sequences from the entry's name.
 
 ## [0.55.2] - 2026-12-07
 

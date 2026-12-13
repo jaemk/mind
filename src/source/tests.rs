@@ -2099,6 +2099,25 @@ fn revalidate_sources_warns_once_per_dropped_entry_and_keeps_the_survivors() {
 }
 
 // spec: STO-68
+// The dropped entry failed validation, so its name and the failing part may
+// carry control bytes; the warning shows them stripped.
+#[test]
+fn revalidate_sources_warning_strips_control_bytes() {
+    let mut bad = parse_spec("acme/agents").unwrap();
+    bad.host = "evil\x1b[2Jhost".to_string();
+    bad.name = "evil\x1b[2Jhost/acme/agents".to_string();
+    let mut warnings: Vec<String> = Vec::new();
+    let kept = revalidate_sources(vec![bad], |m| warnings.push(m.to_string()));
+    assert!(kept.is_empty());
+    assert_eq!(warnings.len(), 1);
+    assert!(
+        !warnings[0].chars().any(char::is_control),
+        "warning must not carry control bytes: {:?}",
+        warnings[0]
+    );
+}
+
+// spec: STO-68
 // "The drop is not written back immediately": `Registry::load` must not
 // rewrite sources.json as a side effect of dropping. Losing an entry is
 // recoverable only while the file on disk still holds it, so a read-only

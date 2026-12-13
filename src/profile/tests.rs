@@ -184,6 +184,32 @@ fn cycles_are_named() {
     validate_table(&t, Path::new("mind.toml")).expect("diamond is acyclic");
 }
 
+// spec: PROF-4
+#[test]
+fn a_very_deep_inclusion_chain_validates_without_overflowing_the_stack() {
+    const DEPTH: usize = 200_000;
+    let name = |i: usize| format!("p{i:06}");
+    let mut t: ProfileTable = (0..DEPTH)
+        .map(|i| {
+            let next = if i + 1 < DEPTH { vec![name(i + 1)] } else { vec![] };
+            (name(i), next)
+        })
+        .collect();
+    validate_table(&t, Path::new("mind.toml")).expect("a chain is acyclic");
+
+    // Close the chain back to its head: the cycle is the whole chain.
+    t.insert(name(DEPTH - 1), vec![name(0)]);
+    let msg = validate_msg(&t);
+    let path: Vec<&str> = msg
+        .strip_prefix("[profiles]: profile inclusion cycle: ")
+        .expect("a cycle message")
+        .split(" -> ")
+        .collect();
+    assert_eq!(path.len(), DEPTH + 1);
+    assert_eq!(path[0], "p000000");
+    assert_eq!(path[DEPTH], "p000000");
+}
+
 // spec: PROF-7
 #[test]
 fn enabled_set_default_semantics() {
