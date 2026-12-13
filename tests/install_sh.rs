@@ -5,6 +5,10 @@
 //! to the real `sh`/`tar`/`sha256sum`/`mkdir`/`cp`/`chmod`/`install`/
 //! `basename`/`cat`/`mktemp` utilities install.sh itself shells out to.
 //!
+//! The release helpers in `resources/` are checked here too: the target list
+//! `publish-release.sh` expects, the formula `update-formula.sh` writes, and
+//! the section `changelog-section.sh` extracts.
+//!
 //! Covers the C30/P1 fix: install.sh unconditionally requested the musl
 //! Linux asset, which no published release up to and including v0.21.0
 //! carries (confirmed via `git show v0.21.0:.github/workflows/release.yml`),
@@ -1669,4 +1673,124 @@ fn install_sh_required_attestation_needs_gh() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("needs gh on PATH"), "{stderr}");
     assert!(!fx.install_dir.join("mind").exists());
+}
+
+/// The `targets=(...)` list `resources/publish-release.sh` validates a
+/// release's asset set against.
+fn publish_release_targets(script: &str) -> BTreeSet<String> {
+    let list = script
+        .lines()
+        .find_map(|l| l.strip_prefix("targets=("))
+        .expect("publish-release.sh declares targets=(...)");
+    list.trim_end_matches(')')
+        .split_whitespace()
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+// spec: STO-91
+fn publish_release_expects_exactly_the_release_matrix_targets() {
+    // A target the matrix builds but the script does not list (or the reverse)
+    // fails every release at the asset-set check, after the build.
+    let script = std::fs::read_to_string(repo_root().join("resources/publish-release.sh"))
+        .expect("read resources/publish-release.sh");
+    let yaml = std::fs::read_to_string(release_yml_path()).expect("read release.yml");
+    assert_eq!(
+        publish_release_targets(&script),
+        release_matrix_targets(&yaml)
+    );
+}
+
+/// `s` with every `sha256 "<hex>"` value blanked.
+fn blank_sha256(s: &str) -> String {
+    s.lines()
+        .map(|l| match l.trim_start().strip_prefix("sha256 \"") {
+            Some(_) => format!("{}sha256 \"-\"", &l[..l.len() - l.trim_start().len()]),
+            None => l.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+// spec: STO-83
+fn update_formula_regenerates_the_committed_formula() {
+    // The release workflow overwrites Formula/mind.rb with this script's
+    // output, so the two must agree on everything but the checksums: an edit
+    // to one alone would be undone, or show up as noise, at the next release.
+    let committed =
+        std::fs::read_to_string(repo_root().join("Formula/mind.rb")).expect("read Formula/mind.rb");
+    let version = committed
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("version \""))
+        .and_then(|v| v.strip_suffix('"'))
+        .expect("Formula/mind.rb carries a version line");
+    let dir = scratch_dir("formula");
+    let dist = dir.join("dist");
+    std::fs::create_dir_all(&dist).unwrap();
+    let yaml = std::fs::read_to_string(release_yml_path()).expect("read release.yml");
+    let matrix = release_matrix_targets(&yaml);
+    for target in &matrix {
+        std::fs::write(dist.join(format!("mind-{version}-{target}.tar.gz")), target).unwrap();
+    }
+    let out_file = dir.join("mind.rb");
+    let out = Command::new("bash")
+        .arg(repo_root().join("resources/update-formula.sh"))
+        .arg(version)
+        .arg(&dist)
+        .arg(&out_file)
+        .locked_output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let generated = std::fs::read_to_string(&out_file).unwrap();
+    assert_eq!(blank_sha256(&generated), blank_sha256(&committed));
+    assert!(generated.contains("on_intel"), "{generated}");
+    // Every leg the formula pins is an asset the release builds.
+    for line in generated.lines() {
+        if let Some(url) = line.trim().strip_prefix("url \"") {
+            let asset = url.rsplit('/').next().unwrap().trim_end_matches('"');
+            let target = asset
+                .strip_prefix(&format!("mind-{version}-"))
+                .and_then(|t| t.strip_suffix(".tar.gz"))
+                .unwrap_or_else(|| panic!("unexpected asset name {asset}"));
+            assert!(matrix.contains(target), "{target} is not built");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn changelog_section_prints_only_the_named_version() {
+    let dir = scratch_dir("changelog");
+    let file = dir.join("CHANGELOG.md");
+    std::fs::write(
+        &file,
+        "# Changelog\n\n## [Unreleased]\n\n## [1.2.10]\n\n- ten\n\n## [1.2.1] - 2026-01-01\n\n\
+         ### Fixed\n\n- one\n\n## [1.2.0]\n\n- zero\n",
+    )
+    .unwrap();
+    let run = |version: &str| {
+        Command::new("bash")
+            .arg(repo_root().join("resources/changelog-section.sh"))
+            .arg(version)
+            .arg(&file)
+            .locked_output()
+            .unwrap()
+    };
+    let one = run("1.2.1");
+    assert!(one.status.success());
+    assert_eq!(String::from_utf8_lossy(&one.stdout), "### Fixed\n\n- one\n");
+    // `1.2.1` is not a prefix match for `1.2.10`.
+    let ten = run("1.2.10");
+    assert_eq!(String::from_utf8_lossy(&ten.stdout), "- ten\n");
+    let missing = run("1.3.0");
+    assert!(!missing.status.success());
+    assert!(missing.stdout.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }
