@@ -8,6 +8,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `recall`, `probe`, and the `learn` and profile tables keep their colors on a color terminal.
 - The hook history file is created owner-only, instead of narrowed to owner-only after it is created.
 - A `[[items]] link` that names only a kind directory (`link = "skills"`) is rejected at scan, so it can no longer replace a lobe's whole `skills/` with a link to one item.
 - A git failure's error message strips escape sequences from git's output (including a remote's `remote:` lines), its url, and its arguments on every path, not only the top-level `meld` and `sync`.
