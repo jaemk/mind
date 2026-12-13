@@ -2,26 +2,6 @@
 
 use super::*;
 
-/// Return the `kind:effective_name` keys of `item`'s direct dependencies
-/// (within its own source), in stable discovery order, deduped.
-///
-/// The dependency set is the union of `{{ns:name}}` token references (DEP-1)
-/// and `requires` frontmatter entries (DEP-4), with source-qualified entries
-/// skipped and kind narrowed when the entry is `kind:name` (DEP-5).
-///
-/// `items` is the full catalog slice (for index-based sibling lookup).
-/// `read` is injected so callers and tests can supply synthetic content.
-///
-/// This is the primitive the DEP-62 `probe --json` adjacency field uses and
-/// TUI-50 uses to list an item's children.
-///
-/// L10: the returned `String`s are raw, source-derived identity keys (not an
-/// `ItemKey`, and not sanitized). A caller MUST sanitize (`strip_ansi` /
-/// `.display()`) before putting any of them on a display surface (terminal,
-/// JSON meant for a terminal, etc.) -- the same discipline every current
-/// caller (`commands/`, `tui/data.rs`'s `sanitize_dep_keys`) already
-/// applies. This function does not do it for you.
-///
 /// A sibling-lookup index over one catalog slice, built once and reused for
 /// every row (L10).
 ///
@@ -45,7 +25,11 @@ impl<'a> DepIndex<'a> {
     }
 
     /// The direct dependency keys of the item at `node` (its index in the
-    /// slice this index was built over).
+    /// slice this index was built over): the union of its `{{ns:name}}` and
+    /// path-token references (DEP-1, DEP-8) and its `requires` entries (DEP-4,
+    /// DEP-5), within its own source, in stable discovery order, deduped. The
+    /// primitive behind `probe --json`'s adjacency field (DEP-62) and the TUI's
+    /// child list (TUI-50).
     ///
     /// L10: the returned `String`s are raw, source-derived identity keys (not
     /// an `ItemKey`, and not sanitized). A caller MUST sanitize (`strip_ansi`
@@ -85,7 +69,7 @@ impl<'a> DepIndex<'a> {
 }
 
 // ---------------------------------------------------------------------------
-// resolve() -- unchanged in behavior; routes through item_edges
+// resolve() -- the dependency closure of a selection
 // ---------------------------------------------------------------------------
 
 /// The computed dependency graph for one selection, stored so that both the
