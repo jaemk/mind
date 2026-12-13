@@ -376,8 +376,10 @@ impl Manifest {
         let file = file.to_path_buf();
         match std::fs::read(&file) {
             Ok(bytes) => {
+                // spec: STO-31 -- the path, so an extra home's file is told
+                // apart from the default home's.
                 let m: Manifest = serde_json::from_slice(&bytes)
-                    .map_err(|e| MindError::json("manifest.json", e))?;
+                    .map_err(|e| MindError::json(file.display().to_string(), e))?;
                 // spec: STO-50 STO-51
                 if m.version > MANIFEST_VERSION {
                     return Err(MindError::StateTooNew {
@@ -542,7 +544,9 @@ mod tests {
         let (base, paths) = tmp_paths();
         std::fs::write(base.join("manifest.json"), "{\"items\": [ truncated").unwrap();
         match Manifest::load(&paths) {
-            Err(MindError::Json { what, .. }) => assert_eq!(what, "manifest.json"),
+            Err(MindError::Json { what, .. }) => {
+                assert_eq!(what, base.join("manifest.json").display().to_string())
+            }
             other => panic!("expected a Json error naming manifest.json, got {other:?}"),
         }
         let _ = std::fs::remove_dir_all(&base);

@@ -1859,7 +1859,9 @@ fn malformed_sources_json_is_a_json_error_naming_the_file() {
     let (base, paths) = tmp_paths_src();
     std::fs::write(base.join("sources.json"), "{ not json at all").unwrap();
     match Registry::load(&paths) {
-        Err(MindError::Json { what, .. }) => assert_eq!(what, "sources.json"),
+        Err(MindError::Json { what, .. }) => {
+            assert_eq!(what, base.join("sources.json").display().to_string())
+        }
         other => panic!("expected a Json error naming sources.json, got {other:?}"),
     }
     let _ = std::fs::remove_dir_all(&base);

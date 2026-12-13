@@ -14,6 +14,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The SSH remedy in the authentication hint is shell-quoted, so pasting it cannot run a command carried in a source's owner or repo.
 - `meld` and `sync` print git's output with its line breaks intact instead of joined onto one line.
 - A network repo spec whose owner or repo contains a bidi override or invisible character is refused, and the refusal shows such characters as `\u{..}` escapes instead of printing them raw.
+- A malformed `sources.json` or `manifest.json` is named by its path in the error, so an extra home's file is told apart from the default home's.
 - A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
 
 ## [0.55.2] - 2026-12-07
