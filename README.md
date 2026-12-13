@@ -53,7 +53,8 @@ brew trust jaemk/mind
 brew install mind
 ```
 
-Bottles are provided for macOS and Linux, each on x86_64 and aarch64.
+The formula installs the prebuilt release binary for macOS and Linux, each on
+x86_64 and aarch64.
 
 Linux and macOS with the Rust toolchain:
 
@@ -142,6 +143,6 @@ cargo test
 ```
 
 Merging a version bump to `main` is the release: it builds and signs
-per-platform binaries, creates the GitHub Release, and regenerates
+per-platform binaries, creates the GitHub Release, publishes the crate, and regenerates
 `Formula/mind.rb`. See [CONTRIBUTING.md](CONTRIBUTING.md#release-signing) for
 the signing key.
