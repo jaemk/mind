@@ -27,6 +27,15 @@ fn example_super_source_curate_reports_up_to_date() {
         "super-source example meld failed:\nstdout: {}\nstderr: {}",
         meld.stdout, meld.stderr
     );
+    // The README's "Try it" output: the source's own `onboard` under its
+    // `namespace = "team"`, and the `namespace = "rev"` entry's items.
+    for line in [
+        "learned skill:team:onboard",
+        "learned skill:rev:review",
+        "learned skill:scan",
+    ] {
+        assert!(meld.stdout.contains(line), "{line}: {}", meld.stdout);
+    }
 
     let r = sb.mind(&["curate", "--check"]);
     assert!(r.success, "curate failed: {} {}", r.stdout, r.stderr);

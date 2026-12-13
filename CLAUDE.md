@@ -191,7 +191,7 @@ bypassing the inventory entirely (spec/item-link.md).
 ```toml
 [source]
 description = "James's agent library"
-prefix = "jk"               # namespace: every item installs as jk:<name> (see below)
+namespace = "jk"            # every item installs as jk:<name> (see below; `prefix` is a deprecated alias)
 min-mind-version = "0.2"    # version gate: meld refuses a source the binary is too old for (DSC-40)
 
 # Explicit inventory (authoritative). Omit [[items]] and [discover] to keep
@@ -210,8 +210,9 @@ agents = ["agents/*.md"]
 ```
 
 The frontmatter reader (`frontmatter.rs`) is intentionally minimal: top-level
-scalar keys only, no block scalars. If items grow richer metadata needs, swap in
-a real YAML parser rather than extending the hand-rolled scanner.
+scalar keys only (plain, quoted, and folded/literal block scalars, DSC-22), no
+nested maps or sequences. If items grow richer metadata needs, swap in a real
+YAML parser rather than extending the hand-rolled scanner.
 
 ## Namespacing (`namespace/`)
 
@@ -220,7 +221,7 @@ Two melded sources can both ship a `review`; they would collide at
 installs under `<prefix>:<name>` (identity, store path, symlink, and ref). The
 effective prefix is, in order: the consumer's `meld --namespace <prefix>`
 (`-N`; persisted as `Source.alias`; `--as` is a hidden deprecated alias), else
-the repo's `[source].prefix`, else none.
+the repo's `[source].namespace`, else none.
 
 The catalog is source truth: `CatalogItem.name` is the *bare* name, and the
 prefix is an install-time transform (`CatalogItem::effective_name()`), not baked

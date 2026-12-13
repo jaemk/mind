@@ -13,8 +13,8 @@ A bare `[discover].sources` list (no `[[items]]` and no `[discover]` kind globs)
 is NOT authoritative, so convention scanning stays on. This repo therefore ships
 its own items too: the `onboard` skill under `skills/` is discovered alongside
 the curated sources. That is the "regular plus super-source" combination. This
-repo also sets `[source].prefix = "team"`, so its own `onboard` installs as
-`team-onboard`.
+repo also sets `[source].namespace = "team"`, so its own `onboard` installs as
+`team:onboard`.
 
 ### Per-entry install control (DSC-58/62/64)
 
@@ -145,7 +145,7 @@ path; the bare repo names are used below for brevity:
 + melded starter (4 item(s))
 note: skipped install hook 'build adopted tooling' for starter; its items may not work until it runs
 melded 5 source(s)
-learned skill:team-onboard from super-source
+learned skill:team:onboard from super-source
 learned skill:rev:review from namespacing
 learned agent:rev:dev from namespacing
 learned agent:rev:lead from namespacing
@@ -288,7 +288,7 @@ the super-source; removing it stays an explicit `unmeld` per source.
 
 ## Verified
 
-`tests/cli/discovery.rs::example_super_source_validates` runs `review` on this directory
+`tests/cli/discovery/examples.rs::example_super_source_validates` runs `review` on this directory
 and asserts it validates. `tests/cli/curate.rs::example_super_source_curate_reports_up_to_date`
 melds the real example end to end (all five sources, DSC-59/60/61's fallback
 hook included) and asserts `mind curate --check` reports the curated chain as

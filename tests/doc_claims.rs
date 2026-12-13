@@ -626,3 +626,54 @@ fn a_workflow_kinds_lobe_receives_a_workflow_and_no_other_kind() {
         "the unfiltered lobe must receive both items"
     );
 }
+
+/// The markdown files that point readers at the test verifying a claim.
+fn doc_markdown(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            doc_markdown(&path, out);
+        } else if path.extension().is_some_and(|e| e == "md") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_cited_test_path_names_a_real_test() {
+    // The examples' "Verified" sections and the docs cite the test behind a
+    // claim as `tests/<file>.rs` or `tests/<file>.rs::<fn>`. A moved or renamed
+    // test leaves the citation pointing nowhere.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![root.join("README.md"), root.join("CONTRIBUTING.md")];
+    doc_markdown(&root.join("examples"), &mut files);
+    doc_markdown(&root.join("docs/src"), &mut files);
+    let mut checked = 0;
+    let mut broken = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (at, _) in text.match_indices("tests/") {
+            let cite: String = text[at..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || "_/.:".contains(*c))
+                .collect();
+            let (path, func) = match cite.split_once("::") {
+                Some((p, f)) => (p, Some(f)),
+                None => (cite.as_str(), None),
+            };
+            let path = path.trim_end_matches(['.', ':']);
+            if !path.ends_with(".rs") {
+                continue;
+            }
+            checked += 1;
+            let body = std::fs::read_to_string(root.join(path)).unwrap_or_default();
+            let ok = !body.is_empty()
+                && func.is_none_or(|f| body.contains(&format!("fn {}(", f.trim_end_matches('.'))));
+            if !ok {
+                broken.push(format!("{}: {cite}", file.display()));
+            }
+        }
+    }
+    assert!(checked > 10, "found only {checked} test citations");
+    assert!(broken.is_empty(), "citations of missing tests: {broken:#?}");
+}
