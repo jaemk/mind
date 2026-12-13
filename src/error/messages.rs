@@ -125,15 +125,6 @@ pub(super) fn agent_collision_message(name: &str, existing: &str, incoming: &str
     )
 }
 
-/// The [`MindError::SkillCollision`] message (NS-43/NS-45). The
-/// `mind meld --namespace <prefix> <repo>` remedy is a copy-paste command
-/// (once `<repo>` is filled in), and `suggested` is the prefix derived from the
-/// incoming source's repo name / last URL component -- for a local-path meld
-/// that is a directory basename, which can carry a `;`/`'`/space and is not
-/// restricted against shell metacharacters. It is passed through [`shell_quote`]
-/// before it lands in the runnable command (CLI-225, the same rule as
-/// HOOK-106). The conflict list built by `format_conflicts` is a bulleted
-/// listing, not a command a reader pastes, so its names are not quoted here.
 /// The [`MindError::UpgradeRenameCollision`] message (LIFE-46, CLI-225). The
 /// `mind forget <key>` remedy is a copy-paste command, and `key` is the
 /// colliding manifest key (`kind:name`, the effective name) -- derived from a
@@ -167,6 +158,15 @@ pub(super) fn upgrade_rename_collision_message(
     )
 }
 
+/// The [`MindError::SkillCollision`] message (NS-43/NS-45). The
+/// `mind meld --namespace <prefix> <repo>` remedy is a copy-paste command
+/// (once `<repo>` is filled in), and `suggested` is the prefix derived from the
+/// incoming source's repo name / last URL component -- for a local-path meld
+/// that is a directory basename, which can carry a `;`/`'`/space and is not
+/// restricted against shell metacharacters. It is passed through [`shell_quote`]
+/// before it lands in the runnable command (CLI-225, the same rule as
+/// HOOK-106). The conflict list built by `format_conflicts` is a bulleted
+/// listing, not a command a reader pastes, so its names are not quoted here.
 pub(super) fn skill_collision_message(
     conflicts: &[(String, String, String)],
     suggested: &str,

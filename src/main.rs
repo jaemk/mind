@@ -484,7 +484,8 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
             // plain item ref (an already-melded source) it is a no-op, noted here.
             if pin {
                 eprintln!(
-                    "note: --pin is ignored for '{item}'; it applies only to a deep tree/blob URL"
+                    "note: --pin is ignored for '{}'; it applies only to a deep tree/blob URL",
+                    crate::sanitize::strip_ansi(&item)
                 );
             }
             if no_default_profile && !json {
