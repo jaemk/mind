@@ -24,7 +24,7 @@ use super::pin::{
 };
 use super::profiles::MeldProfiles;
 use super::refresh::refresh_sources;
-use super::shared::{MutationResult, SkippedEntry, print_json, short};
+use super::shared::{MutationResult, SkippedEntry, SourceMeta, print_json, short};
 use super::tracking::record_whole_sources;
 use super::upgrade::{NewItems, SourceScope, UpgradeOpts, upgrade_pass};
 
@@ -326,6 +326,11 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
             Ok((new_commit, pin)) => {
                 source.pin = pin;
                 source.commit = Some(new_commit);
+                // spec: DSC-94 MKT-6 -- as `sync` does. A `mind.toml` that no
+                // longer parses fails the upgrade's own scan of the source.
+                if let Ok(meta) = SourceMeta::read(source, &source.clone_dir(paths)) {
+                    meta.apply(source);
+                }
             }
             Err(e) => {
                 if !out.json {

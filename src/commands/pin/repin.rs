@@ -176,10 +176,8 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
     };
     source.pin = final_pin.clone();
     source.commit = Some(resolved_commit);
-    // spec: DSC-94 -- B4: sanitize at the sync-time re-read too.
-    source.description = MindToml::load(&target)?
-        .and_then(|m| m.source.description)
-        .map(|d| strip_ansi(&d));
+    // spec: DSC-94 MKT-6 -- B4: sanitize at the sync-time re-read too.
+    crate::commands::shared::SourceMeta::read(source, &target)?.apply(source);
     registry.save(paths)?;
 
     if !out.json {

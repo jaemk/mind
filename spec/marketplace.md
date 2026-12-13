@@ -160,7 +160,9 @@ is direct.
 
 - `MKT-6` A plugin's `version` and `description` are read as metadata
   (`description` overrides frontmatter per the DSC-32 precedence; the declared
-  `version` is recorded for display). Drift and upgrade continue to compare source
+  `version` is recorded for display). Both are re-read whenever `sync`, the
+  `upgrade` pre-sync, or a re-pin moves the checkout, with the same precedence
+  as at meld. Drift and upgrade continue to compare source
   content hash and commit (lifecycle.md, namespacing.md drift note), not the
   declared plugin version: the manifest version is informational, not the upgrade
   trigger.
