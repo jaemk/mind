@@ -599,7 +599,7 @@ fn review_lists_item_hooks_from_every_declaration_site() {
     for expected in [
         "skill:scanner: declares a required install hook 'setup.sh'",
         "skill:scanner: declares a required update hook 'migrate.sh'",
-        "skill:scanner: declares a optional install hook 'lint.sh'",
+        "skill:scanner: declares an optional install hook 'lint.sh'",
         "skill:fetcher: declares a required uninstall hook 'teardown.sh'",
     ] {
         assert!(
@@ -608,6 +608,30 @@ fn review_lists_item_hooks_from_every_declaration_site() {
             r.stdout
         );
     }
+}
+
+/// `mind review` discloses a tool's build hook beside its lifecycle hooks: it
+/// runs at install too, and a failed build fails the install.
+///
+/// spec: HOOK-85, HOOK-70
+#[test]
+fn review_discloses_a_tool_build_hook() {
+    let sb = Sandbox::new("agents");
+    write(
+        &sb.source.join("tools/fmt/TOOL.md"),
+        "---\ndescription: fmt\nbin: fmt.sh\nbuild: make fmt.sh\n---\n# fmt\n",
+    );
+    write(&sb.source.join("tools/fmt/Makefile"), "fmt.sh:\n\ttouch fmt.sh\n");
+
+    let target = sb.source_spec();
+    let r = sb.mind(&["review", &target]);
+    assert!(r.success, "the disclosure is advisory: {}", r.stdout);
+    assert!(
+        r.stdout
+            .contains("advisory [item-hook]: tool:fmt: declares a required build hook 'make fmt.sh'"),
+        "review must disclose the build hook: {}",
+        r.stdout
+    );
 }
 
 // ---------------------------------------------------------------------------

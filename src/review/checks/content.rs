@@ -60,7 +60,19 @@ pub(super) fn item_hook_findings(items: &[CatalogItem], f: &mut Findings) {
             f.advisory(
                 "item-hook",
                 format!(
-                    "{}: declares a {req_str} {event} hook '{cmd}'",
+                    "{}: declares {req_str} {event} hook '{cmd}'",
+                    item.key().as_str()
+                ),
+            );
+        }
+        // spec: HOOK-85 HOOK-70 -- a tool's build hook also runs at install,
+        // and a failed build fails the install, so it reads as required.
+        if let Some(build) = item.build.as_deref().filter(|b| !b.trim().is_empty()) {
+            let cmd = crate::sanitize::show_command(build, "\\n");
+            f.advisory(
+                "item-hook",
+                format!(
+                    "{}: declares a required build hook '{cmd}'",
                     item.key().as_str()
                 ),
             );

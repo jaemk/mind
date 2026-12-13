@@ -805,6 +805,47 @@ fn hooks_list_json_source_target_nests_item_hooks_without_a_source_member() {
     );
 }
 
+/// A tool's build hook is in effect like its lifecycle hooks (`hooks run
+/// --event build` runs it), so both list forms report it as a required
+/// `build` row.
+#[test]
+fn hooks_list_reports_a_tool_build_hook() {
+    // spec: HOOK-104 HOOK-70
+    let sb = Sandbox::new("bld-list-src");
+    sb.write_and_commit(
+        "mind.toml",
+        concat!(
+            "[[items]]\n",
+            "kind = \"tool\"\n",
+            "name = \"bt\"\n",
+            "path = \"tools/bt\"\n",
+            "build = \"touch built.sentinel\"\n",
+        ),
+    );
+    sb.write_and_commit("tools/bt/TOOL.md", "---\ndescription: bt\n---\n# bt\n");
+    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    let r = sb.mind(&["learn", "tool:bt", "--accept-hooks=build"]);
+    assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
+
+    let r = sb.mind(&["hooks", "list", "bld-list-src#bt"]);
+    assert!(r.success, "hooks list item: {}\n{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout
+            .contains("[build] required  \"touch built.sentinel\""),
+        "the item form lists the build hook: {}",
+        r.stdout
+    );
+
+    let r = sb.mind(&["--json", "hooks", "list", "bld-list-src"]);
+    assert!(r.success, "hooks list --json: {} {}", r.stdout, r.stderr);
+    let doc: serde_json::Value = serde_json::from_str(r.stdout.trim())
+        .unwrap_or_else(|e| panic!("one JSON document ({e}): {:?}", r.stdout));
+    let hook = &doc["sources"][0]["items"][0]["hooks"][0];
+    assert_eq!(hook["event"], "build", "{doc}");
+    assert_eq!(hook["required"], true, "{doc}");
+    assert_eq!(hook["command"], "touch built.sentinel", "{doc}");
+}
+
 /// `hooks list <source>#<unknown>` fails when the item is not installed.
 #[test]
 fn hooks_list_item_not_installed_fails() {

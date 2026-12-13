@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// An item's hooks as `hooks list` shows them, `(event, optional, command)`:
+/// its lifecycle hooks, then a tool's build hook (HOOK-70), which `hooks run
+/// --event build` runs and a failed run of fails the install, so it is listed
+/// as required.
+// spec: HOOK-104
+fn item_hook_rows(item: &crate::discovery::catalog::CatalogItem) -> Vec<(&'static str, bool, String)> {
+    let mut rows: Vec<(&'static str, bool, String)> = item
+        .hooks
+        .iter()
+        .map(|h| (h.event.as_str(), h.optional, h.run.clone()))
+        .collect();
+    if let Some(build) = item.build.as_deref().filter(|b| !b.trim().is_empty()) {
+        rows.push(("build", false, build.to_string()));
+    }
+    rows
+}
+
 /// List hooks for matching sources (and their installed items) without running.
 // spec: HOOK-104 CLI-196 CLI-220
 pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> Result<()> {
@@ -102,33 +119,28 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
             let _ = crate::discovery::catalog::scan_source(paths, source, &mut catalog_items);
 
             for installed in source_items {
-                let item_hooks: Vec<_> = if let Some(c) = catalog_items
+                let item_hooks = catalog_items
                     .iter()
                     .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
-                {
-                    c.hooks.iter().collect()
-                } else {
-                    vec![]
-                };
+                    .map(item_hook_rows)
+                    .unwrap_or_default();
 
                 if !item_hooks.is_empty() {
                     println!("  item: {}", installed.display_key());
                     let mut item_hooks_json: Vec<ItemHookJson> = Vec::new();
-                    for h in item_hooks {
-                        let kind_str = if h.optional { "optional" } else { "required" };
-                        let event_str = h.event.as_str();
-                        println!("    [{event_str}] {kind_str}  {:?}", h.run);
+                    for (event_str, optional, run) in item_hooks {
+                        let kind_str = if optional { "optional" } else { "required" };
+                        println!("    [{event_str}] {kind_str}  {run:?}");
                         // spec: HOOK-168
                         let key = installed.display_key();
-                        let last =
-                            last_result(&history, &source.name, Some(&key), event_str, &h.run);
+                        let last = last_result(&history, &source.name, Some(&key), event_str, &run);
                         if let Some(r) = last {
-                            println!("        {}", last_result_text(r, &h.run));
+                            println!("        {}", last_result_text(r, &run));
                         }
                         item_hooks_json.push(ItemHookJson {
                             event: event_str,
-                            required: !h.optional,
-                            command: h.run.clone(),
+                            required: !optional,
+                            command: run,
                             last: last.cloned(),
                         });
                     }
@@ -196,13 +208,13 @@ pub(super) fn list_item_hooks(
         );
 
         let source = registry.sources.iter().find(|s| s.name == installed.source);
-        let hooks: Vec<ResolvedHook> = if let Some(src) = source {
+        let hooks = if let Some(src) = source {
             let mut catalog_items = Vec::new();
             let _ = crate::discovery::catalog::scan_source(paths, src, &mut catalog_items);
             catalog_items
                 .iter()
                 .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
-                .map(|c| c.hooks.clone())
+                .map(item_hook_rows)
                 .unwrap_or_default()
         } else {
             vec![]
@@ -212,20 +224,19 @@ pub(super) fn list_item_hooks(
         if hooks.is_empty() {
             println!("  (no hooks declared)");
         } else {
-            for h in &hooks {
-                let kind_str = if h.optional { "optional" } else { "required" };
-                let event_str = h.event.as_str();
-                println!("  [{event_str}] {kind_str}  {:?}", h.run);
+            for (event_str, optional, run) in hooks {
+                let kind_str = if optional { "optional" } else { "required" };
+                println!("  [{event_str}] {kind_str}  {run:?}");
                 // spec: HOOK-168
                 let key = installed.display_key();
-                let last = last_result(&history, &installed.source, Some(&key), event_str, &h.run);
+                let last = last_result(&history, &installed.source, Some(&key), event_str, &run);
                 if let Some(r) = last {
-                    println!("      {}", last_result_text(r, &h.run));
+                    println!("      {}", last_result_text(r, &run));
                 }
                 hooks_json.push(ItemHookJson {
                     event: event_str,
-                    required: !h.optional,
-                    command: h.run.clone(),
+                    required: !optional,
+                    command: run,
                     last: last.cloned(),
                 });
             }

@@ -577,7 +577,9 @@ the item is in place and is for host side effects.
 - `HOOK-85` `mind review <target>` lists an item's declared install and uninstall
   hooks as advisory findings, showing each command and event, so a consumer sees
   before installing that an item will run code (the item-level counterpart of the
-  source-hook disclosure, HOOK-40/58).
+  source-hook disclosure, HOOK-40/58). A tool's `build` hook (HOOK-70) is
+  listed the same way, as a required build hook: it runs at install too, and a
+  failed build fails the install.
 - `HOOK-86` An item may declare lifecycle hooks as an array, `[[items.hooks]]` in
   `mind.toml`, with the same fields and semantics as a source's `[[hooks]]`
   (HOOK-51): `run`, `name`, `optional`, and `event` (`"install"` | `"uninstall"`),
@@ -768,7 +770,9 @@ outside the surrounding verb, under the same consent model.
 - `HOOK-104` `mind hooks list <target>` reports the hooks in effect for a source
   (and its installed items) without running any: per hook, its event, its
   required/optional flag, its command, and -- for a recorded source install hook
-  (HOOK-55) -- whether it is pending and the commit it last ran at. It is the
+  (HOOK-55) -- whether it is pending and the commit it last ran at. An installed
+  tool's `build` hook (HOOK-70) is listed with the item's hooks as a required
+  `build` row, since `hooks run --event build` runs it. It is the
   read-only companion to `hooks run` and the detail view behind the `recall
   --sources` hook marker (HOOK-58).
 - `HOOK-105` Before applying the `#`-split heuristic (source selector vs.
