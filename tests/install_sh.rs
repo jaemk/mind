@@ -1474,6 +1474,36 @@ fn install_sh_accepts_a_prerelease_and_build_version() {
 }
 
 #[test]
+// spec: STO-89
+fn install_sh_strips_one_leading_v_from_a_pinned_version() {
+    let fx = Fixture::new("v-prefixed-version", "1.2.3");
+    write_fake_uname_linux_x86_64(&fx.bin_dir);
+    write_fake_gh_always_fails(&fx.bin_dir);
+    write_fake_curl(&fx.bin_dir, &fx.dir, &fx.log_path);
+    let musl = fx.publish("x86_64-unknown-linux-musl", b"V");
+    fx.publish_sums(&[&musl]);
+
+    let out = run_install_sh_pinned(&fx.bin_dir, &fx.install_dir, "v1.2.3");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(std::fs::read(fx.install_dir.join("mind")).unwrap(), b"V");
+    assert!(!fx.requested().contains("/vv1.2.3/"), "{}", fx.requested());
+
+    // Only one: a lone `v` is an empty version, not a latest-release lookup.
+    let fx = Fixture::new("lone-v-version", "1.2.3");
+    write_fake_uname_linux_x86_64(&fx.bin_dir);
+    write_fake_gh_always_fails(&fx.bin_dir);
+    write_fake_curl(&fx.bin_dir, &fx.dir, &fx.log_path);
+    let out = run_install_sh_pinned(&fx.bin_dir, &fx.install_dir, "v");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid version"));
+    assert_eq!(fx.requested(), "");
+}
+
+#[test]
 // spec: STO-90
 fn install_sh_rejects_directory_at_executable_path() {
     let fx = Fixture::new("directory-collision", "9.9.9");

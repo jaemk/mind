@@ -41,6 +41,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `[profiles]` table whose inclusion chains reach more than 1,000,000 profiles in total is refused when `mind.toml` loads, so `--all-profiles` on it cannot run for hours; `review`'s profile lint and profile expansion no longer redo work per included profile.
 - `--if-stale` and `--every` refuse a duration with a sign (`+1d`), as they already did with a space or a fraction.
 - `config auto-update --json` lists the `settings.json` files it changed (`files`) and the non-Claude lobes it skipped (`skipped_lobes`).
+- `install.sh` strips one leading `v` from `MIND_VERSION`, as `evolve --to` does, instead of requesting a `vv<version>` release that does not exist.
 
 ## [0.55.2] - 2026-12-07
 

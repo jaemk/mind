@@ -99,6 +99,9 @@ if [ -z "$version" ]; then
 		| head -n 1)"
 	[ -n "$tag" ] || err "could not determine the latest release; set MIND_VERSION"
 	version="${tag#v}"
+else
+	# One leading `v` is stripped, as `evolve --to` does.
+	version="${version#v}"
 fi
 
 # The version becomes part of a download URL and of the local archive path, so
