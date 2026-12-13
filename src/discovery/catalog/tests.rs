@@ -1053,7 +1053,17 @@ fn is_confined_link_target_requires_a_kind_directory() {
             "{ok:?} should be accepted"
         );
     }
-    for bad in ["settings.json", "hooks/x.json", ".claude/settings.json", ""] {
+    // A link that is the kind directory itself names no item below it.
+    for bad in [
+        "settings.json",
+        "hooks/x.json",
+        ".claude/settings.json",
+        "",
+        "skills",
+        "./rules",
+        "agents/.",
+        "tools/./",
+    ] {
         assert!(
             !is_confined_link_target(bad, ItemKind::Rule),
             "{bad:?} should be rejected"

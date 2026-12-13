@@ -385,7 +385,11 @@ run = "make build"
   disclosure/prompt machinery): the risk (planting a harness's own config) is
   judged severe enough, and the confined form flexible enough (any name,
   subdirectory nesting, and any of the four non-command kind directories, not
-  just the item's own kind), that a bypass is not offered. `mind review`
+  just the item's own kind), that a bypass is not offered. The link must also
+  name something below the kind directory: `link = "skills"` (or `./rules`,
+  `agents/.`) is rejected too, since it would make the lobe's whole kind
+  directory a symlink to one item's store copy, so every later install of that
+  kind would land inside it. `mind review`
   (CLI-130..133)
   discloses every item's custom `link` target as an advisory finding
   (`custom-link`) alongside the hooks and risky references it already reports,

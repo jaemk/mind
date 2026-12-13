@@ -58,9 +58,10 @@ pub(super) fn is_safe_link_rel(rel: &str) -> bool {
 
 /// True when a (already `is_safe_link_rel`-checked) link target's first real
 /// path component names one of the six kind directories -- `skills`, `agents`,
-/// `rules`, `commands`, `workflows`, or `tools` -- and, for `commands/` and
-/// `workflows/`, the item is itself of that kind (DSC-97, WF-8). A leading `./`
-/// is skipped so `./skills/x` and `skills/x` are treated alike.
+/// `rules`, `commands`, `workflows`, or `tools` -- with a name below it, and,
+/// for `commands/` and `workflows/`, the item is itself of that kind (DSC-97,
+/// WF-8). `.` components are skipped so `./skills/x` and `skills/x` are
+/// treated alike.
 ///
 /// Confines a `[[items]] link` override to landing alongside items an
 /// ordinary (non-`link`) install would produce, so it can change only the
@@ -83,8 +84,15 @@ pub(super) fn is_confined_link_target(rel: &str, kind: ItemKind) -> bool {
     use std::path::Component;
     let mut comps = Path::new(rel)
         .components()
-        .skip_while(|c| matches!(c, Component::CurDir));
-    match comps.next() {
+        .filter(|c| !matches!(c, Component::CurDir));
+    let first = comps.next();
+    // spec: DSC-97 -- a name below the kind directory: a link that IS the
+    // kind directory (`skills`) would turn the lobe's whole `skills/` into a
+    // symlink to one item, and every later install would land inside it.
+    if comps.next().is_none() {
+        return false;
+    }
+    match first {
         Some(Component::Normal(first)) => {
             let first = first.to_string_lossy();
             // spec: DSC-97 WF-8 -- only a command may land in `commands/`, and
