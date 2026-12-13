@@ -13,7 +13,7 @@ pub fn uninstall(paths: &Paths, item: &InstalledItem) -> Result<()> {
     // spec: HOME-7 -- the store root of the allowed home the copy was
     // installed in.
     let store_root = paths.store_root_of_item(&item.store);
-    let roots = link_roots(paths, item)?;
+    let roots = link_roots(paths)?;
 
     // spec: LIFE-59 -- each removal is recorded in the transaction: a link is
     // removed with its target noted, a store copy (or a non-link entry) moves
@@ -71,21 +71,24 @@ pub(super) fn remove_recorded(paths: &Paths, path: &Path, home: &Path) -> Result
 }
 
 /// The canonicalized lobe roots `item`'s recorded links are confined to
-/// (LIFE-44): every configured lobe, the source's own lobe (LOBE-3), and the
-/// lobe the item recorded. Lobe paths may be stored relative to the cwd at
-/// config-load time while the manifest records absolute link paths;
-/// canonicalizing aligns the two.
-pub(super) fn link_roots(paths: &Paths, item: &InstalledItem) -> Result<Vec<PathBuf>> {
-    let mut agent_homes = paths.agent_homes()?;
-    if let Ok(Some(root)) = paths.source_lobe(&item.source) {
-        agent_homes.push(crate::paths::Lobe::all_kinds(root));
-    }
-    if let Some(recorded) = &item.lobe {
-        agent_homes.push(crate::paths::Lobe::all_kinds(PathBuf::from(recorded)));
-    }
-    Ok(agent_homes
+/// (LIFE-44): the lobes recovery trusts (LIFE-61), which are every configured
+/// lobe, a default-home source's own lobe (LOBE-3), a lobe recorded in the
+/// default home's manifest, and `known-lobes`. A lobe read only from an extra
+/// home's files is not one: whoever writes that home could otherwise name any
+/// directory as a lobe and have `forget` remove a file in it. Lobe paths may
+/// be stored relative to the cwd at config-load time while the manifest
+/// records absolute link paths; canonicalizing aligns the two.
+pub(super) fn link_roots(paths: &Paths) -> Result<Vec<PathBuf>> {
+    let mut roots: Vec<PathBuf> = paths.agent_homes()?.into_iter().map(|h| h.path).collect();
+    roots.extend(
+        crate::transaction::TrustedLobes::of(paths)
+            .paths()
+            .iter()
+            .cloned(),
+    );
+    Ok(roots
         .iter()
-        .map(|h| h.path.canonicalize().unwrap_or_else(|_| h.path.clone()))
+        .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))
         .collect())
 }
 
@@ -118,7 +121,7 @@ pub(super) fn link_removable(paths: &Paths, p: &Path, roots: &[PathBuf]) -> bool
 /// [`uninstall`]'s (LIFE-44). A path that fails the check is left in place
 /// with a warning, and is not an error.
 pub fn remove_recorded_link(paths: &Paths, item: &InstalledItem, link: &Path) -> Result<()> {
-    if !link_removable(paths, link, &link_roots(paths, item)?) {
+    if !link_removable(paths, link, &link_roots(paths)?) {
         return Ok(());
     }
     remove_journaled(paths, link, &paths.home_of_item_store(&item.store))

@@ -16,6 +16,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A network repo spec whose owner or repo contains a bidi override or invisible character is refused, and the refusal shows such characters as `\u{..}` escapes instead of printing them raw.
 - A malformed `sources.json` or `manifest.json` is named by its path in the error, so an extra home's file is told apart from the default home's.
 - `introspect --fix` recreates a recorded link only inside a lobe mind trusts, so a doctored manifest cannot have it plant a link at an arbitrary path.
+- `forget` removes a recorded path only inside a lobe mind trusts: a lobe named only by an extra home's own manifest or registry no longer counts, so a doctored entry there cannot have it remove a file.
 - A failed copy or hash no longer leaves a partial staging tree behind.
 - A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
 

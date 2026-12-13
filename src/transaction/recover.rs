@@ -174,6 +174,10 @@ impl TrustedLobes {
     pub(crate) fn contains(&self, path: &Path) -> bool {
         Roots::under(&normalize_home(path), &[&self.0])
     }
+
+    pub(crate) fn paths(&self) -> &[PathBuf] {
+        &self.0
+    }
 }
 
 /// Where a recovered journal may act (LIFE-61): the configured homes' stores

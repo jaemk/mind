@@ -1260,6 +1260,50 @@ fn canonicalize_link_parent_resolves_the_parent_not_the_symlink_target() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A manifest entry's own `lobe` does not make a directory a lobe (LIFE-44):
+/// only a lobe recovery trusts does (LIFE-61), so a doctored entry naming any
+/// directory as its lobe cannot have `forget` remove a real file there.
+#[cfg(unix)]
+#[test]
+fn uninstall_leaves_a_file_under_an_untrusted_recorded_lobe() {
+    // spec: LIFE-44
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("mind-life44-lobe-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let mind_home = base.join("mind");
+    let claude_home = base.join("claude");
+    let store_rel = "store/skill/myskill";
+    std::fs::create_dir_all(mind_home.join(store_rel)).unwrap();
+    std::fs::create_dir_all(&claude_home).unwrap();
+    let victim_dir = base.join("victim");
+    std::fs::create_dir_all(&victim_dir).unwrap();
+    let victim = victim_dir.join("precious");
+    std::fs::write(&victim, b"keep me").unwrap();
+    let paths = crate::paths::Paths::new(mind_home.clone(), claude_home.clone());
+
+    let item = InstalledItem {
+        kind: ItemKind::Skill,
+        name: "myskill".to_string(),
+        bare_name: "myskill".to_string(),
+        source: "local/test".to_string(),
+        commit: "abc".to_string(),
+        hash: "deadbeef".to_string(),
+        store: store_rel.to_string(),
+        links: vec![victim.to_string_lossy().into_owned()],
+        description: None,
+        install_hooks: Vec::new(),
+        dropped_requires: Vec::new(),
+        profiles: Vec::new(),
+        explicit: false,
+        version: None,
+        lobe: Some(victim_dir.to_string_lossy().into_owned()),
+    };
+
+    uninstall(&paths, &item).unwrap();
+    assert_eq!(std::fs::read(&victim).unwrap(), b"keep me");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn is_confined_under_accepts_child_paths() {
     // spec: LIFE-44
