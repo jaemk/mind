@@ -176,8 +176,9 @@ pub enum MindError {
     /// `../rel/path`, or `file:///abs/path`), even though `mind review --help`
     /// documents them as a valid `<target>`. Naming them here closes that gap.
     #[error(
-        "'{spec}' is not a valid repo spec (expected 'owner/repo', a github shorthand, a git URL, \
-         or a local path: '/abs/path', './rel/path', '../rel/path', or 'file:///abs/path')"
+        "'{}' is not a valid repo spec (expected 'owner/repo', a github shorthand, a git URL, \
+         or a local path: '/abs/path', './rel/path', '../rel/path', or 'file:///abs/path')",
+        show_command(spec, "\\n")
     )]
     InvalidRepoSpec { spec: String },
 
@@ -217,7 +218,8 @@ pub enum MindError {
     /// carries the specific defect: missing ref, missing item path, a `blob`
     /// link not ending in `.md`, or an unsafe path/ref value).
     #[error(
-        "'{url}' is not a valid item-link URL ({reason}); expected '<repo-url>/tree/<ref>/<skill-dir>', '<repo-url>/blob/<ref>/<skill-dir>/SKILL.md', or '<repo-url>/blob/<ref>/<file>.md' for a single agent, rule, or command (GitLab's '/-/tree/' and '/-/blob/' forms also work)"
+        "'{}' is not a valid item-link URL ({reason}); expected '<repo-url>/tree/<ref>/<skill-dir>', '<repo-url>/blob/<ref>/<skill-dir>/SKILL.md', or '<repo-url>/blob/<ref>/<file>.md' for a single agent, rule, or command (GitLab's '/-/tree/' and '/-/blob/' forms also work)",
+        show_command(url, "\\n")
     )]
     BadItemLink { url: String, reason: String },
 

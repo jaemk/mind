@@ -156,6 +156,29 @@ fn link_unsafe_path_or_ref_is_rejected_at_parse() {
         parse_spec("https://github.com/o/r/tree/-evil/skills/foo"),
         Err(MindError::BadItemLink { .. })
     ));
+    // A control or bidi character in the item path, which would join the
+    // instance identity. The refusal shows it escaped, never raw.
+    for spec in [
+        "https://github.com/o/r/tree/main/skills/f\u{202e}oo",
+        "https://github.com/o/r/tree/main/skills/\x1b[31mfoo",
+    ] {
+        let err = parse_spec(spec).unwrap_err();
+        assert!(matches!(err, MindError::BadItemLink { .. }), "{err:?}");
+        let msg = err.to_string();
+        assert!(!crate::sanitize::has_blocked_chars(&msg), "{msg:?}");
+    }
+}
+
+// CLI-11: an unparseable spec is echoed with its control and invisible
+// characters escaped, since a curator's mind.toml can supply it.
+// spec: CLI-11
+#[test]
+fn invalid_repo_spec_shows_bad_characters_escaped() {
+    let err = parse_spec("\x1b]0;x\x07nope").unwrap_err();
+    let msg = err.to_string();
+    assert!(matches!(err, MindError::InvalidRepoSpec { .. }), "{err:?}");
+    assert!(msg.contains("\\u{1b}"), "{msg}");
+    assert!(!crate::sanitize::has_blocked_chars(&msg), "{msg:?}");
 }
 
 // spec: LNK-14

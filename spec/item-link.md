@@ -363,9 +363,12 @@ same repo, and a plain meld of that repo, coexist as separate sources.
 ## Safety and policy
 
 - `LNK-10` The `<path>` must be a safe relative path (the DSC-71..73 rule: not
-  absolute, not `~`-rooted, no `..` component, no NUL); the `<ref>` is
-  validated as a git ref value (DSC-66). A violation is `InvalidRepoSpec` at
-  parse, before any clone.
+  absolute, not `~`-rooted, no `..` component, no NUL) with no control
+  character or security-blocked Unicode code point, since it joins the instance
+  identity and clone path (CLI-204); the `<ref>` is validated as a git ref value
+  (DSC-66). A violation is `BadItemLink` (LNK-14) at parse, before any clone.
+  The refusal, like `InvalidRepoSpec`'s, shows the spec with each control or
+  blocked character as a visible `\u{..}` escape.
 - `LNK-11` Managed-policy allowlist matching (POL-11, POL-36) uses the base
   repo identity `host/owner/repo`, not the extended instance identity: a
   policy that allows the repo allows links into it. `require-pinned` (POL-20)

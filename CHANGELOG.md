@@ -20,6 +20,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A failed copy or hash no longer leaves a partial staging tree behind.
 - A source's `mind.toml`, `.claude-plugin/plugin.json`, or `marketplace.json` that is a symlink leading outside the source, or to nothing, is refused instead of read, so a source cannot use one to probe or read a file elsewhere on the machine.
 - A marketplace entry named `command`, `workflow`, or `resource` no longer becomes its items' prefix, which made them read as kind-qualified refs (`command:foo`).
+- An item link whose path contains a control, bidi, or invisible character is refused at parse, since the path joins the source's identity; an unparseable repo spec or item link is echoed with such characters escaped.
+- An item link to a symlinked `.md` file is refused at scan, as a symlinked skill directory already was, instead of failing at install.
 - A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
 
 ## [0.55.2] - 2026-12-07
