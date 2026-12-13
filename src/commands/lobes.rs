@@ -125,7 +125,7 @@ pub fn lobe_add_resolved(
                     agent_homes
                         .iter()
                         .find_map(|h| link.strip_prefix(&h.path).ok())
-                        .filter(|rel| is_plain_rel(rel))
+                        .filter(|rel| install::is_plain_rel(rel))
                         .map(|rel| rel.to_string_lossy().into_owned())
                 })
                 .or_else(|| paths.default_link_rel(item.kind, &item.name));
@@ -298,13 +298,6 @@ fn show_override_note(env_set: bool, lobes_locked: bool) -> bool {
     env_set && !lobes_locked
 }
 
-/// Whether `rel` is made only of plain path components: no `..`, `.`, or root,
-/// so joining it under a lobe stays in that lobe.
-fn is_plain_rel(rel: &std::path::Path) -> bool {
-    rel.components()
-        .all(|c| matches!(c, std::path::Component::Normal(_)))
-}
-
 /// `mind config lobes remove <path> [--snapshot]` — drop an agent home.
 ///
 /// With `--snapshot` (HARN-12): for each manifest item whose recorded link is
@@ -344,7 +337,9 @@ pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
                 // plain components (a `..` would leave it).
                 let confined = link
                     .strip_prefix(lobe_path)
-                    .is_ok_and(|rel| is_plain_rel(rel) && rel.components().next().is_some());
+                    .is_ok_and(|rel| {
+                        install::is_plain_rel(rel) && rel.components().next().is_some()
+                    });
                 if !confined {
                     new_links.push(link_str.clone());
                     continue;

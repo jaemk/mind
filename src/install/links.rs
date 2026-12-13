@@ -286,11 +286,14 @@ pub fn link_into_new_lobes(
 
     // spec: LOBE-3 -- strip the source's own lobe as well as the configured ones.
     let agent_homes = paths.agent_homes_for(&item.source).unwrap_or_default();
+    // A recorded link spelled with `..` (a doctored manifest) would land
+    // outside the new lobe, so only plain components are used.
     let link_rel = item.links.iter().find_map(|link_str| {
         let link = Path::new(link_str);
         agent_homes
             .iter()
             .find_map(|lobe| link.strip_prefix(&lobe.path).ok())
+            .filter(|rel| is_plain_rel(rel))
             .map(|rel| rel.to_string_lossy().into_owned())
     });
     let link_rel = match link_rel.or_else(|| paths.default_link_rel(item.kind, &item.name)) {
@@ -319,6 +322,13 @@ pub fn link_into_new_lobes(
         }
     }
     (created, failed)
+}
+
+/// Whether `rel` is made only of plain path components: no `..`, `.`, or root,
+/// so joining it under a lobe stays in that lobe.
+pub(crate) fn is_plain_rel(rel: &Path) -> bool {
+    rel.components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
 /// Lobe paths already reported unreachable this process (HARN-16), so the note
