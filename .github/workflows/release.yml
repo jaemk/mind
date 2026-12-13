@@ -152,7 +152,7 @@ jobs:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-24.04
           # musl legs: statically linked, glibc-version-independent binaries
-          # for install.sh's direct download (B6). The gnu legs above are kept
+          # for install.sh's direct download (STO-71). The gnu legs above are kept
           # for the Homebrew formula (resources/update-formula.sh).
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
