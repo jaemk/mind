@@ -158,7 +158,7 @@ fn absorb_command_parses() {
 }
 
 // ---- git helper unit tests (in the lib) ------------------------------------
-// These verify the git helpers added to src/git.rs for ABS-5 (git_init, is_repo,
+// These verify the git helpers added to src/git/ for ABS-5 (git_init, is_repo,
 // add_all, commit). They are in this integration test file because they need
 // an on-disk repo.
 

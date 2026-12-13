@@ -107,7 +107,7 @@ fi
 # The version becomes part of a download URL and of the local archive path, so
 # it is a release-tag shape and nothing else (STO-89): a `/`, `..`, `?`, or `#`
 # would send the request to another path or write outside the temp dir.
-# Same rule as `evolve --to`.
+# `evolve --to` refuses the same values and also checks the semver shape.
 case "$version" in
 "" | *[!0-9A-Za-z.+-]* | .* | *..* | -*)
 	err "invalid version: ${version} (expected e.g. 1.2.3 or 1.2.3-rc1)"

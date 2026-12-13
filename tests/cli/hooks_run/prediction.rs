@@ -701,7 +701,7 @@ fn hooks_run_item_install_hook_interactive_decline_records_not_run() {
 /// mean its side effect runs again next time; this test pins that it does not.
 /// The `learn`/`upgrade` path is unaffected: a hook failure there rolls the
 /// whole item back, so there is genuinely no record to keep
-/// (`run_item_install_hooks` in `src/install.rs`, used only by that path,
+/// (`run_item_install_hooks` in `src/install/hooks.rs`, used only by that path,
 /// still discards on error).
 #[test]
 fn hooks_run_item_partial_failure_keeps_the_records_of_hooks_that_already_ran() {

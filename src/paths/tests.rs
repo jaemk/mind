@@ -1633,7 +1633,7 @@ fn lobe_reachable_false_when_parent_missing() {
 /// `base/.gemini/config`), and at that moment the lobe's parent may not
 /// exist yet -- gating there would suppress the very links the backfill
 /// exists to create. This is a unit test (not an integration test in
-/// `tests/`) because `link_into_new_lobes` is a `pub fn` in `src/install.rs`
+/// `tests/`) because `link_into_new_lobes` is a `pub fn` in `src/install/links.rs`
 /// (a module this shard does not own) and the crate ships no `[lib]`
 /// target, so an integration test in `tests/` can only drive the compiled
 /// `mind` binary as a subprocess -- it has no way to call a Rust function
