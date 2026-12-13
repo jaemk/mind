@@ -246,6 +246,31 @@ fn install_items_unknown_ref_errors_at_meld() {
 }
 
 #[test]
+fn install_items_unknown_ref_error_strips_escapes() {
+    // spec: DSC-63 DSC-94 -- the ref is the curator's own text; an escape
+    // encoded in its TOML string must not reach the terminal in the error.
+    let nested = Sandbox::new("nested");
+    let registry = Sandbox::bare("registry");
+    registry.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[discover]\nsources = [{{ source = {:?}, install-items = [\"skill:gh\\u001b]0;pwned\\u0007ost\"] }}]\n",
+            nested.source_spec()
+        ),
+    );
+
+    let r = registry.mind(&["meld", &registry.source_spec()]);
+    assert!(!r.success, "an unknown install-items ref must fail the meld");
+    let combined = format!("{}{}", r.stdout, r.stderr);
+    assert!(
+        !combined.contains('\x1b'),
+        "the escape must be stripped: {combined:?}"
+    );
+    assert!(combined.contains("install-items in"), "{combined}");
+    assert!(combined.contains("skill:gh"), "{combined}");
+}
+
+#[test]
 fn install_items_wrong_kind_ref_errors_at_meld() {
     // spec: DSC-63 — a ref of the wrong kind for an existing bare name is a
     // BadReference at meld. `review` exists only as a skill, so `agent:review`

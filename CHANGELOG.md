@@ -10,6 +10,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The hook history file is created owner-only, instead of narrowed to owner-only after it is created.
 - A `[[items]] link` that names only a kind directory (`link = "skills"`) is rejected at scan, so it can no longer replace a lobe's whole `skills/` with a link to one item.
+- A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
 
 ## [0.55.2] - 2026-12-07
 
