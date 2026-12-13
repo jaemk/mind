@@ -584,8 +584,9 @@ fn dedup_lobes(lobes: Vec<Lobe>) -> Vec<Lobe> {
 ///
 /// In all cases the resolved path is made absolute (STO-16).
 ///
-/// When `base` is explicitly given and that path does not exist, returns
-/// `MindError::LobeBaseMissing` (STO-56). The home directory is not statted.
+/// When `base` is explicitly given as the container of a preset or `subdir`
+/// lobe and that path does not exist, returns `MindError::LobeBaseMissing`
+/// (STO-56). The home directory is not statted, and neither is a bare path.
 // spec: STO-16
 // spec: STO-56
 pub(crate) fn resolve_lobe(
@@ -643,7 +644,8 @@ pub(crate) fn resolve_lobe(
         // --- Case 3: neither preset nor subdir (bare path add) ---
         match base {
             Some(b) => {
-                // Stat the given base (it IS the lobe, not a container).
+                // Not statted: the path IS the lobe, not a container, and a
+                // lobe directory is created on its first link.
                 let expanded = expand_home(b);
                 let lobe_path = make_absolute(expanded)?;
                 Ok((Lobe::all_kinds(lobe_path), None))

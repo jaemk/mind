@@ -292,9 +292,6 @@ impl Paths {
     /// The temp file is placed in the same directory as `target` (required for
     /// `rename` to be atomic within one filesystem). Named
     /// `.<filename>.tmp.<pid>` so it is identifiable on crash.
-    ///
-    /// Called by `source.rs`, `manifest.rs`, and `config.rs` once the
-    /// mechanical shard wires them up; until then the unit tests exercise it.
     // spec: STO-43
     pub fn atomic_write(target: &std::path::Path, bytes: &[u8]) -> Result<()> {
         Self::atomic_write_with(target, bytes, false)
@@ -327,7 +324,17 @@ impl Paths {
         // reached disk (a truncated/zero-length manifest.json/sources.json). The
         // sync_all flushes both the file contents and its length. Clean up on error.
         use std::io::Write as _;
-        let write_result = std::fs::File::create(&tmp_path)
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create(true).truncate(true);
+        // A private file is created 0600, so no other user can open it in the
+        // moment before the `set_permissions` below and keep the descriptor.
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            open.mode(0o600);
+        }
+        let write_result = open
+            .open(&tmp_path)
             .and_then(|mut f| {
                 // On the open file, so a leftover temp from a crashed run is
                 // narrowed too before the new bytes go in.

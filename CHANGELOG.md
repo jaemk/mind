@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The hook history file is created owner-only, instead of narrowed to owner-only after it is created.
+
 ## [0.55.2] - 2026-12-07
 
 ### Changed
