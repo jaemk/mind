@@ -401,10 +401,7 @@ pub enum MindError {
         in_source: String,
     },
 
-    #[error("git {} failed for {url}{}: {}",
-        args.join(" "),
-        status_suffix(*status),
-        if stderr.is_empty() { "<no stderr>" } else { stderr })]
+    #[error("{}", git_failure_message(url, args, *status, stderr))]
     Git {
         url: String,
         args: Vec<String>,

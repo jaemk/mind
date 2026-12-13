@@ -427,7 +427,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   top-level clone path) and sync per-source failures are passed through
   `strip_ansi` before being printed, preventing a hostile remote from embedding
   ANSI escape or Unicode bidi-override sequences to corrupt or spoof terminal
-  output.
+  output. A `MindError::Git`'s own message sanitizes its stderr (line by line,
+  so its lines stay lines), url, and args the same way, so a git failure
+  returned through any other path (a nested clone, `upgrade`, `curate`,
+  `review`) is printed clean too.
 - `CLI-224` A `review` finding's message (built from source-controlled text: a
   token, a hardcoded path, an `item.key()`) is passed through the same
   `strip_ansi` sanitization CLI-186 applies to git stderr, applied once at

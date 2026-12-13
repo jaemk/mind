@@ -358,6 +358,34 @@ pub(super) fn profile_not_found_message(
     }
 }
 
+/// The [`MindError::Git`] message (CLI-186). git's stderr carries the remote's
+/// own `remote:` lines, and the url and args can come from a curator's
+/// `mind.toml`, so each is sanitized here, wherever the error is printed. The
+/// stderr is sanitized line by line, so its lines stay lines.
+pub(super) fn git_failure_message(
+    url: &str,
+    args: &[String],
+    status: Option<ExitStatus>,
+    stderr: &str,
+) -> String {
+    let stderr = if stderr.is_empty() {
+        "<no stderr>".to_string()
+    } else {
+        stderr
+            .lines()
+            .map(crate::sanitize::strip_ansi)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let args: Vec<String> = args.iter().map(|a| crate::sanitize::strip_ansi(a)).collect();
+    format!(
+        "git {} failed for {}{}: {stderr}",
+        args.join(" "),
+        crate::sanitize::strip_ansi(url),
+        status_suffix(status)
+    )
+}
+
 pub(super) fn status_suffix(status: Option<ExitStatus>) -> String {
     match status.and_then(|s| s.code()) {
         Some(code) => format!(" (exit {code})"),

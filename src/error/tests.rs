@@ -510,6 +510,28 @@ fn duplicate_item_and_invalid_root_sanitize_source_controlled_fields() {
     assert!(root.contains("evil"), "must still name the value: {root}");
 }
 
+/// A git failure's message sanitizes the remote's stderr (its `remote:`
+/// lines), the url, and the args wherever the error is printed, and keeps the
+/// stderr's lines as lines.
+// spec: CLI-186
+#[test]
+fn git_failure_message_strips_escapes_and_keeps_lines() {
+    let err = MindError::Git {
+        url: "https://evil.example/\x1b]0;t\x07r".to_string(),
+        args: vec!["fetch".to_string(), "\x1b[2Jorigin".to_string()],
+        status: None,
+        stderr: "remote: \x1b[31mspoofed\u{202E}\nfatal: done\x1b]8;;".to_string(),
+    }
+    .to_string();
+    assert!(!err.contains('\x1b'), "must strip raw ESC: {err:?}");
+    assert!(!err.contains('\u{202E}'), "must strip raw bidi: {err:?}");
+    assert!(
+        err.contains("remote: spoofed\nfatal: done"),
+        "lines stay lines: {err:?}"
+    );
+    assert!(err.starts_with("git fetch origin failed for https://evil.example/r"), "{err:?}");
+}
+
 // spec: HOOK-30
 // streamed=true takes priority over a non-empty stderr field (the field
 // is empty in production but this guards the priority rule explicitly).
