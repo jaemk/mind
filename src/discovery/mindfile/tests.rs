@@ -2225,6 +2225,35 @@ fn nested_pin_directive_conflict_follow_branch_and_pin_tag_is_error() {
 }
 
 #[test]
+fn nested_source_errors_strip_control_bytes_from_the_source_string() {
+    // spec: DSC-95 -- every validation error naming a nested entry renders
+    // its source-controlled `source` string stripped.
+    let toml = "[[discover.sources]]\nsource = \"github:o/r\\u001b[31m\"\n\
+                follow-branch = \"main\"\npin-tag = \"v1\"\ninstall = true\n\
+                install-items = [\"skill:a\"]\npin-version = \"bogus\"\n\
+                [[discover.sources.hooks]]\nevent = \"nope\"\nrun = \"true\"\n";
+    let parsed: MindToml = toml::from_str(toml).expect("parse");
+    let ns = &parsed.discover.as_ref().unwrap().sources[0];
+    let path = Path::new("/super/mind.toml");
+    let msgs = [
+        ns.pin_directive(path).expect_err("bad pin-version").to_string(),
+        ns.validate(path).expect_err("install conflict").to_string(),
+        ns.resolved_hooks(path).expect_err("bad event").to_string(),
+    ];
+    for msg in msgs {
+        assert!(!msg.contains('\u{1b}'), "raw ESC in: {msg:?}");
+        assert!(msg.contains("github:o/r"), "{msg}");
+    }
+    let toml = "[[discover.sources]]\nsource = \"github:o/r\\u001b[31m\"\n\
+                follow-branch = \"main\"\npin-tag = \"v1\"\n";
+    let parsed: MindToml = toml::from_str(toml).expect("parse");
+    let ns = &parsed.discover.as_ref().unwrap().sources[0];
+    let msg = ns.pin_directive(path).expect_err("conflict").to_string();
+    assert!(msg.contains("conflicting pin"), "{msg}");
+    assert!(!msg.contains('\u{1b}'), "raw ESC in: {msg:?}");
+}
+
+#[test]
 fn nested_pin_directive_conflict_all_three_is_error() {
     // spec: DSC-59 — all three directives at once is also a conflict error.
     let toml = "[[discover.sources]]\nsource = \"github:owner/repo\"\nfollow-branch = \"main\"\npin-tag = \"v1\"\npin-ref = \"abc123\"\n";

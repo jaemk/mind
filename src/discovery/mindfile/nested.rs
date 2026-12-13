@@ -162,6 +162,13 @@ impl NestedSource {
         self.namespace.clone().or_else(|| self.alias.clone())
     }
 
+    /// The entry's `source` string for an error message. It is
+    /// source-controlled and the message reaches the terminal unfiltered, so
+    /// it is stripped (DSC-95).
+    fn shown_source(&self) -> String {
+        crate::sanitize::strip_ansi(&self.source)
+    }
+
     /// The parsed `kind =` of this entry (DSC-100), or `None` when absent.
     ///
     /// An unknown kind word is a `MindToml` error naming the entry and the
@@ -179,10 +186,10 @@ impl NestedSource {
         ItemKind::parse(raw)
             .map(Some)
             .ok_or_else(|| MindError::MindToml {
-                path: toml_path.to_path_buf(),
+                path: sanitized_path(toml_path),
                 msg: format!(
                     "nested source '{}': unknown kind '{}'; expected agent, rule, or command",
-                    crate::sanitize::strip_ansi(&self.source),
+                    self.shown_source(),
                     crate::sanitize::strip_ansi(raw)
                 ),
             })
@@ -201,11 +208,11 @@ impl NestedSource {
                 .is_some_and(|items| !items.is_empty())
         {
             return Err(MindError::MindToml {
-                path: toml_path.to_path_buf(),
+                path: sanitized_path(toml_path),
                 msg: format!(
                     "nested source '{}': install = true and install-items are mutually exclusive; \
                      use install-items alone to offer a subset, or install = true to offer all",
-                    self.source
+                    self.shown_source()
                 ),
             });
         }
@@ -215,22 +222,22 @@ impl NestedSource {
         if let Some(profiles) = &self.profiles {
             if self.install && !profiles.is_empty() {
                 return Err(MindError::MindToml {
-                    path: toml_path.to_path_buf(),
+                    path: sanitized_path(toml_path),
                     msg: format!(
                         "nested source '{}': install = true and profiles are mutually exclusive; \
                          use profiles alone to offer those profiles, or install = true to offer \
                          the source's default",
-                        crate::sanitize::strip_ansi(&self.source)
+                        self.shown_source()
                     ),
                 });
             }
             for name in profiles {
                 if let Some(reason) = crate::profile::name_problem(name) {
                     return Err(MindError::MindToml {
-                        path: toml_path.to_path_buf(),
+                        path: sanitized_path(toml_path),
                         msg: format!(
                             "nested source '{}': profile name '{}' {reason}",
-                            crate::sanitize::strip_ansi(&self.source),
+                            self.shown_source(),
                             crate::sanitize::strip_ansi(name)
                         ),
                     });
@@ -262,10 +269,10 @@ impl NestedSource {
         }
         if let Some(v) = &self.pin_version {
             let range = crate::version::Range::parse(v).ok_or_else(|| MindError::MindToml {
-                path: toml_path.to_path_buf(),
+                path: sanitized_path(toml_path),
                 msg: format!(
                     "nested source '{}': pin-version {v:?} is not a version range (such as \"^1.2\" or \"=1.2.3\")",
-                    self.source
+                    self.shown_source()
                 ),
             })?;
             set.push((
@@ -279,10 +286,10 @@ impl NestedSource {
             _ => {
                 let names: Vec<&str> = set.iter().map(|(k, _)| *k).collect();
                 Err(MindError::MindToml {
-                    path: toml_path.to_path_buf(),
+                    path: sanitized_path(toml_path),
                     msg: format!(
                         "nested source '{}': conflicting pin directives: {}; declare at most one of follow-branch, pin-tag, pin-ref, pin-version",
-                        self.source,
+                        self.shown_source(),
                         names.join(", ")
                     ),
                 })
@@ -303,7 +310,7 @@ impl NestedSource {
         resolve_hook_array(
             &self.hooks,
             toml_path,
-            &format!("nested source '{}'", self.source),
+            &format!("nested source '{}'", self.shown_source()),
             HookSite::Source,
         )
     }
@@ -356,7 +363,7 @@ pub(super) fn validate_discover_patterns(discover: &Discover, toml_path: &Path) 
         let shown = crate::sanitize::strip_ansi(pattern);
         if pp.is_absolute() || pattern.starts_with('~') {
             return Err(MindError::MindToml {
-                path: toml_path.to_path_buf(),
+                path: sanitized_path(toml_path),
                 msg: format!(
                     "discover glob '{shown}' is absolute; globs must be relative to the repo root"
                 ),
@@ -365,7 +372,7 @@ pub(super) fn validate_discover_patterns(discover: &Discover, toml_path: &Path) 
         use std::path::Component;
         if pp.components().any(|c| c == Component::ParentDir) {
             return Err(MindError::MindToml {
-                path: toml_path.to_path_buf(),
+                path: sanitized_path(toml_path),
                 msg: format!(
                     "discover glob '{shown}' contains '..'; globs must not escape the repo root"
                 ),

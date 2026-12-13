@@ -103,7 +103,7 @@ pub(super) fn is_valid_semver_identifiers(s: &str) -> bool {
 pub(super) fn validate_version_string(val: &str, field: &str, path: &Path) -> Result<()> {
     let bad = |reason: &str| {
         Err(MindError::MindToml {
-            path: path.to_path_buf(),
+            path: sanitized_path(path),
             msg: format!(
                 "field '{field}' must be a dotted numeric version \
                  (e.g. \"1\", \"0.7\", \"2.3.1\"); got {val:?} ({reason})"

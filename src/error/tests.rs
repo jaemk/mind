@@ -242,10 +242,12 @@ fn lobe_errors_render_actionable_messages() {
     }
     .to_string();
     assert!(unknown_kind.contains("wizard"), "{unknown_kind}");
-    assert!(
-        unknown_kind.contains("skill") && unknown_kind.contains("tool"),
-        "UnknownKind must list the valid kinds: {unknown_kind}"
-    );
+    for kind in crate::kind::ItemKind::ALL {
+        assert!(
+            unknown_kind.contains(kind.as_str()),
+            "UnknownKind must list every valid kind: {unknown_kind}"
+        );
+    }
 
     let unknown_preset = MindError::UnknownPreset {
         name: "emacs".into(),
@@ -603,6 +605,64 @@ fn item_not_found_with_sources_hints_probe_not_sync() {
         !e.contains("mind meld") && !e.contains("meld <"),
         "with sources must not suggest `meld`: {e}"
     );
+}
+
+#[test]
+fn source_derived_paths_and_messages_are_stripped_in_the_error_itself() {
+    // spec: DSC-95 -- whatever the construction site did, these variants
+    // strip the path (a clone path carries source-controlled components) and
+    // any echoed source text before it reaches the terminal.
+    let path = PathBuf::from("/m/sources/h/o\u{1b}[2J/r\u{202e}/mind.toml");
+    let msg = "bad\u{1b}[31m value\nline two\u{7}".to_string();
+    let errs = [
+        MindError::MindToml {
+            path: path.clone(),
+            msg: msg.clone(),
+        },
+        MindError::Toml {
+            path: path.clone(),
+            msg: "plain".into(),
+        },
+        MindError::Manifest {
+            path: path.clone(),
+            msg: msg.clone(),
+        },
+        MindError::MetadataTooLarge {
+            path: path.clone(),
+            limit: 10,
+        },
+        MindError::io(&path, std::io::Error::other("boom")),
+        MindError::MindTomlTooNew {
+            path: path.clone(),
+            required: "9\u{1b}[0m".into(),
+            running: "0.1".into(),
+            msg: msg.clone(),
+        },
+        MindError::LinkOccupied {
+            path: "/c/skills/x\u{1b}[2J".into(),
+        },
+        MindError::ExpandsIgnoredFile {
+            item: "skill:x\u{1b}".into(),
+            file: "a\u{202e}.md".into(),
+            entry: "*\u{7}".into(),
+        },
+        MindError::UnsafeClonePath {
+            path: path.clone(),
+            identity: "h/o\u{1b}/r".into(),
+        },
+    ];
+    for err in errs {
+        let shown = err.to_string();
+        assert!(
+            shown
+                .lines()
+                .all(|l| !crate::sanitize::has_blocked_chars(l) && !l.chars().any(char::is_control)),
+            "{shown:?}"
+        );
+    }
+    // The message's own line breaks survive.
+    let shown = MindError::MindToml { path, msg }.to_string();
+    assert!(shown.contains("value\nline two"), "{shown:?}");
 }
 
 // L17 (partial): a plain ASCII query gets no non-printing-character hint --

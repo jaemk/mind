@@ -225,12 +225,16 @@ run = "make build"
   and `review` sanitizes a finding message (CLI-224); the raw `key()`/`name`
   stays intact for identity, store, link, and manifest matching. Separately,
   every source-controlled string a scan-time error message echoes back (a
-  `[[items]]` name/link/path, a `[discover]` glob pattern, a matched path in a
+  `[[items]]` name/link/path, a `[discover]` glob pattern, a `[[discover.sources]]`
+  entry's `source` string in any of its validation errors, a matched path in a
   confinement error, and the annotated snippet a TOML parse error quotes from
   the file it failed to read, root manifest or item manifest alike) is sanitized
   (DSC-94 rule) before it reaches stderr, so a rejection cannot itself carry an
-  injection payload. The parse-error snippet is not an edge case: a raw ESC byte
-  anywhere in a TOML file is itself a parse error, so quoting the offending line
+  injection payload. The error renders it stripped as well, whatever the
+  construction site did: a `mind.toml` or plugin manifest error, a size-cap
+  error, and an I/O error strip the path they name (a clone path carries
+  source-controlled components) and the message they echo. The parse-error
+  snippet is not an edge case: a raw ESC byte anywhere in a TOML file is itself a parse error, so quoting the offending line
   is the guaranteed path for that byte, and with DSC-98 it is reachable from
   `recall`/`probe`, verbs the user did not point at any particular source. A
   path is sanitized on the same terms as the text: a clone directory carries

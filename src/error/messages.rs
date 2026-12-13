@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// A path for an error message, stripped (DSC-95). A source manifest's path
+/// runs through a clone directory, whose components come from the source.
+pub(super) fn shown_path(path: &std::path::Path) -> String {
+    crate::sanitize::strip_ansi(&path.display().to_string())
+}
+
 /// The [`MindError::AmbiguousHookTarget`] message (HOOK-105/HOOK-106): both
 /// disambiguating forms it prints (`source:<target>` and the kind-qualified
 /// item ref) are runnable `mind hooks run <arg>` commands, and `target` /

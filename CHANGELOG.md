@@ -23,6 +23,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An item link whose path contains a control, bidi, or invisible character is refused at parse, since the path joins the source's identity; an unparseable repo spec or item link is echoed with such characters escaped.
 - An item link to a symlinked `.md` file is refused at scan, as a symlinked skill directory already was, instead of failing at install.
 - A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
+- A `mind.toml`, plugin manifest, size-cap, or I/O error strips escape sequences from the path it names and the text it echoes, including a nested source's `source` string in its validation errors.
+- An unknown kind in a lobe's `kinds` filter is answered with all seven kinds, not five.
 
 ## [0.55.2] - 2026-12-07
 

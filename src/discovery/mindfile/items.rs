@@ -126,7 +126,7 @@ impl ItemDecl {
         resolve_hook_array(
             &self.hooks,
             toml_path,
-            &format!("item '{}'", self.name),
+            &format!("item '{}'", crate::sanitize::strip_ansi(&self.name)),
             HookSite::Item,
         )
     }
