@@ -434,10 +434,12 @@ fn with_captured_stdout<R>(f: impl FnOnce() -> R) -> (R, String) {
         f()
     };
 
-    let mut buf = String::new();
+    // Lossy: a hook may print bytes that are not UTF-8, and `read_to_string`
+    // would then return nothing at all, losing the summary line.
+    let mut buf = Vec::new();
     let _ = file.rewind();
-    let _ = file.read_to_string(&mut buf);
-    (result, buf)
+    let _ = file.read_to_end(&mut buf);
+    (result, String::from_utf8_lossy(&buf).into_owned())
 }
 
 #[cfg(not(unix))]
