@@ -425,6 +425,53 @@ fn remove_snapshot_json_reports_detached_count() {
     assert_eq!(v["count"], 1, "one link frozen: {}", r.stdout);
 }
 
+// HARN-12: `config lobes remove --snapshot` replaces only mind's symlinks. A
+// real directory at a recorded link path is the user's and stays, and a
+// recorded link spelled with `..` (a doctored manifest) is not under the lobe.
+#[test]
+fn remove_snapshot_leaves_real_dirs_and_dotdot_links_alone() {
+    // spec: HARN-12
+    let sb = Sandbox::new();
+    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(sb.mind(&["learn", "review"]).success, "learn skill");
+    let proj = sb.base.join("detachsafe");
+    std::fs::create_dir_all(&proj).unwrap();
+    let proj_str = proj.to_string_lossy().into_owned();
+    assert!(sb.mind(&["link-project", &proj_str, "--yes"]).success);
+    let ws = proj.join(".devin");
+
+    // The user replaced mind's link with a directory of their own.
+    let link = ws.join("skills/review");
+    std::fs::remove_file(&link).unwrap();
+    std::fs::create_dir_all(&link).unwrap();
+    std::fs::write(link.join("mine.md"), "mine").unwrap();
+    // A doctored link that climbs out of the lobe to a real directory.
+    let victim = proj.join("victim");
+    std::fs::create_dir_all(&victim).unwrap();
+    std::fs::write(victim.join("keep.txt"), "keep").unwrap();
+    let manifest_path = sb.mind_home.join("manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    let doctored = ws.join("skills/../../victim").to_string_lossy().into_owned();
+    manifest["items"]["skill:review"]["links"]
+        .as_array_mut()
+        .unwrap()
+        .push(doctored.into());
+    std::fs::write(&manifest_path, manifest.to_string()).unwrap();
+
+    let ws_str = ws.to_string_lossy().into_owned();
+    let r = sb.mind(&["config", "lobes", "remove", &ws_str, "--snapshot"]);
+    assert!(r.success, "remove --snapshot: {}\n{}", r.stdout, r.stderr);
+    assert!(
+        link.join("mine.md").is_file() && !link.join("SKILL.md").exists(),
+        "the user's directory must be left as it was"
+    );
+    assert!(
+        victim.join("keep.txt").is_file() && !victim.join("SKILL.md").exists(),
+        "a `..` link must not be touched"
+    );
+}
+
 // HARN-12: `--snapshot` when nothing is installed is a no-op note, not an error,
 // and it creates no skill directory.
 #[test]

@@ -115,6 +115,8 @@ pub fn lobe_add_resolved(
                 continue;
             }
             // Determine the relative link path (mirrors link_into_new_lobes).
+            // A recorded link spelled with `..` (a doctored manifest) would
+            // land outside the lobe, so only plain components are used.
             let link_rel = item
                 .links
                 .iter()
@@ -123,6 +125,7 @@ pub fn lobe_add_resolved(
                     agent_homes
                         .iter()
                         .find_map(|h| link.strip_prefix(&h.path).ok())
+                        .filter(|rel| is_plain_rel(rel))
                         .map(|rel| rel.to_string_lossy().into_owned())
                 })
                 .or_else(|| paths.default_link_rel(item.kind, &item.name));
@@ -295,6 +298,13 @@ fn show_override_note(env_set: bool, lobes_locked: bool) -> bool {
     env_set && !lobes_locked
 }
 
+/// Whether `rel` is made only of plain path components: no `..`, `.`, or root,
+/// so joining it under a lobe stays in that lobe.
+fn is_plain_rel(rel: &std::path::Path) -> bool {
+    rel.components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
 /// `mind config lobes remove <path> [--snapshot]` — drop an agent home.
 ///
 /// With `--snapshot` (HARN-12): for each manifest item whose recorded link is
@@ -330,20 +340,24 @@ pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
             let mut new_links = Vec::new();
             for link_str in &item.links {
                 let link = std::path::Path::new(link_str);
-                // Only process links confined under this lobe.
-                if !link.starts_with(lobe_path) {
+                // Only process links confined under this lobe, spelled with
+                // plain components (a `..` would leave it).
+                let confined = link
+                    .strip_prefix(lobe_path)
+                    .is_ok_and(|rel| is_plain_rel(rel) && rel.components().next().is_some());
+                if !confined {
                     new_links.push(link_str.clone());
                     continue;
                 }
-                // Replace the symlink with a frozen real-file copy.
+                // Replace the symlink with a frozen real-file copy. A real file
+                // or directory there is not mind's link: it is left alone.
                 let store_src = paths.mind_home.join(&item.store);
-                // Remove the existing symlink (or whatever is there).
-                if std::fs::symlink_metadata(link).is_ok() {
-                    if link.is_dir() && !link.is_symlink() {
-                        std::fs::remove_dir_all(link).map_err(|e| MindError::io(link, e))?;
-                    } else {
+                match std::fs::symlink_metadata(link) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
                         std::fs::remove_file(link).map_err(|e| MindError::io(link, e))?;
                     }
+                    Ok(_) => continue,
+                    Err(_) => {}
                 }
                 install::copy_recursive(&store_src, link)?;
                 frozen += 1;
