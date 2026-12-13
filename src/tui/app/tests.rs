@@ -172,7 +172,7 @@ fn search_filters_tree() {
     assert!(
         app.visible
             .iter()
-            .any(|n| matches!(&n.node, crate::tui::tree::TreeNode::EmptyState(_))),
+            .any(|n| matches!(&n.node, crate::tui::tree::TreeNode::EmptyState)),
         "a search with no matches must show a call-to-action row: {:?}",
         app.visible.iter().map(|n| &n.label).collect::<Vec<_>>()
     );
@@ -421,7 +421,6 @@ fn sources_on_screen_are_the_viewport_rows_and_the_selection() {
     let source = |name: &str| {
         row(TreeNode::Source(crate::tui::tree::SourceInfo {
             name: name.into(),
-            installed: false,
         }))
     };
     let bucket = |name: &str| {
@@ -433,7 +432,6 @@ fn sources_on_screen_are_the_viewport_rows_and_the_selection() {
     let dep = || {
         row(TreeNode::DepChild(crate::tui::tree::DepChildInfo {
             key: "agent:x".into(),
-            name: "x".into(),
             is_cycle: false,
         }))
     };
@@ -946,7 +944,6 @@ fn learn_on_a_source_node_installs_all_from_that_source() {
         expanded: false,
         node: TreeNode::Source(crate::tui::tree::SourceInfo {
             name: "local/agents".into(),
-            installed: false,
         }),
     }];
     app.selected = 0;
@@ -2603,7 +2600,6 @@ fn collapse_on_deep_already_collapsed_leaf_jumps_to_parent() {
             expanded: true,
             node: TreeNode::Source(crate::tui::tree::SourceInfo {
                 name: "local/agents".into(),
-                installed: true,
             }),
         },
         FlatNode {
@@ -2620,7 +2616,6 @@ fn collapse_on_deep_already_collapsed_leaf_jumps_to_parent() {
                 kind: ItemKind::Skill,
                 commit: "abc12345".into(),
                 description: None,
-                deps: vec![],
                 stale: false,
             }),
         },
@@ -2664,7 +2659,6 @@ fn collapse_on_expanded_leaf_collapses_in_place_without_parent_jump() {
             expanded: true,
             node: TreeNode::Source(crate::tui::tree::SourceInfo {
                 name: "local/agents".into(),
-                installed: true,
             }),
         },
         FlatNode {
@@ -2681,7 +2675,6 @@ fn collapse_on_expanded_leaf_collapses_in_place_without_parent_jump() {
                 kind: ItemKind::Skill,
                 commit: "abc12345".into(),
                 description: None,
-                deps: vec![],
                 stale: false,
             }),
         },
@@ -2765,7 +2758,6 @@ fn initiate_unmeld_produces_forget_true_and_opens_modal() {
         expanded: true,
         node: crate::tui::tree::TreeNode::Source(crate::tui::tree::SourceInfo {
             name: "local/agents".into(),
-            installed: true,
         }),
     }];
     app.selected = 0;
@@ -2812,7 +2804,6 @@ fn initiate_unmeld_forget_true_survives_confirmation() {
         expanded: true,
         node: crate::tui::tree::TreeNode::Source(crate::tui::tree::SourceInfo {
             name: "test-source".into(),
-            installed: true,
         }),
     }];
     app.selected = 0;
@@ -3732,8 +3723,6 @@ fn toggle_expand_on_non_expandable_non_auto_node_rebuilds_without_panic() {
             source: "local/agents".into(),
             kind: ItemKind::Agent,
             description: None,
-            path: std::path::PathBuf::from("/fake"),
-            deps: vec![],
         }),
     }];
     app.selected = 0;
@@ -4136,7 +4125,6 @@ fn node_actions_empty_for_dep_child() {
     let app = App::new(String::new(), None, None);
     let dep_node = TreeNode::DepChild(crate::tui::tree::DepChildInfo {
         key: "agent:dev".to_string(),
-        name: "dev".to_string(),
         is_cycle: false,
     });
     assert!(
@@ -4146,7 +4134,6 @@ fn node_actions_empty_for_dep_child() {
     // A cycle dep child likewise has no actions.
     let cycle_node = TreeNode::DepChild(crate::tui::tree::DepChildInfo {
         key: "agent:dev".to_string(),
-        name: "dev".to_string(),
         is_cycle: true,
     });
     assert!(

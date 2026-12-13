@@ -11,9 +11,7 @@
 //! precedence (POL-1, POL-2) is unit-testable without touching `/etc`.
 //!
 //! Enforcement (`meld`/`sync`/`upgrade`/`config lobes`/`review`) consumes the
-//! public API here. A few accessors are retained for completeness and tests beyond
-//! what the call sites use, so the allow keeps the API surface warning-free.
-#![allow(dead_code)]
+//! public API here.
 
 use std::path::{Path, PathBuf};
 
@@ -148,6 +146,7 @@ struct RawPolicy {
     /// (POL-61). The actual version comparison runs in the phase-1 probe before
     /// this struct is ever populated.
     #[serde(default, rename = "min-mind-version")]
+    #[expect(dead_code, reason = "accepted by the strict parse; the probe reads it")]
     min_mind_version: Option<String>,
     #[serde(default)]
     sources: RawSources,
@@ -343,6 +342,7 @@ impl Policy {
     /// `load_file` -> `parse_str` with the real file path so errors cite the
     /// actual file. This convenience wrapper attributes errors to the system
     /// policy path (`system_path()`) and is intended for tests only.
+    #[cfg(test)]
     pub fn validate(&self) -> Result<()> {
         self.validate_at(&system_path())
     }
@@ -427,7 +427,9 @@ impl Policy {
         self.pinned
     }
 
-    /// `[sources].allow-version-ranges` (VER-100).
+    /// `[sources].allow-version-ranges` (VER-100). Production reads it through
+    /// [`Policy::forbids_unpinned`].
+    #[cfg(test)]
     pub fn allow_version_ranges(&self) -> bool {
         self.allow_version_ranges
     }

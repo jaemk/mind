@@ -200,7 +200,6 @@ impl App {
         let standard: Vec<DialogAction> = self
             .node_actions(&TreeNode::Source(crate::tui::tree::SourceInfo {
                 name: name.to_string(),
-                installed: installed > 0,
             }))
             .into_iter()
             .filter_map(|a| {

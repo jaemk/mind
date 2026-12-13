@@ -45,9 +45,6 @@ pub use source_items::*;
 ///
 /// Computed without installing, so the CLI and the interactive TUI confirm step
 /// share one resolution (DEP-21): the TUI calls [`learn_preview`] for its tree.
-// Consumed by the interactive TUI confirm step (DEP-40), which lands in a
-// sibling change; allow until that wiring uses it.
-#[allow(dead_code)]
 pub struct LearnPlan {
     pub tree: String,
     pub adds_dependencies: bool,

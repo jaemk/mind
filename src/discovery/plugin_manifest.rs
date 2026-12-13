@@ -300,7 +300,10 @@ pub struct MarketplaceManifest {
     /// Top-level marketplace name. Parsed to mirror the manifest schema and to
     /// reject a malformed catalog; not otherwise consumed (mind keys a melded
     /// source by its repo identity, not the catalog's declared name).
-    #[allow(dead_code)]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "parsed to validate the manifest, never consumed")
+    )]
     pub name: String,
     entries: Vec<MarketplaceEntry>,
 }

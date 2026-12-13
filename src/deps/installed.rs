@@ -109,8 +109,6 @@ impl DepNode {
 /// installed item appears in the forest. Cycle back-edges are marked `(cycle)`.
 ///
 /// No role tag (`[selected]` / `[dep]`) is added: every node is installed.
-// Consuming shards wire up the callers; allow dead_code until they land.
-#[allow(dead_code)]
 pub struct InstalledGraph {
     /// The installed catalog items that are nodes in this graph, in stable
     /// index order (index == position in this vec).
@@ -136,7 +134,6 @@ pub struct InstalledGraph {
 /// Edges are each installed item's direct dependency set restricted to other
 /// installed items (non-installed dependencies are silently omitted from the
 /// graph edges, though they may be warned about separately at `forget` time).
-#[allow(dead_code)]
 pub fn installed_graph(
     items: &[CatalogItem],
     installed: impl Fn(&CatalogItem) -> bool,
@@ -185,8 +182,6 @@ pub fn installed_graph(
     }
 }
 
-// Consuming shards wire up the callers; allow dead_code until they land.
-#[allow(dead_code)]
 impl InstalledGraph {
     /// Whether the graph contains the installed item with this effective key.
     pub fn contains_key(&self, key: &str) -> bool {

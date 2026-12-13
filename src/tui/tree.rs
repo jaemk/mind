@@ -7,7 +7,6 @@
 //! Pure: no I/O, no ratatui, no lock.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
 
 use crate::discovery::catalog;
 use crate::kind::ItemKind;
@@ -16,7 +15,6 @@ use crate::tui::data::Snapshot;
 
 /// A node in the logical tree (before flattening to display rows).
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // fields used by render/action; present but not all read yet
 pub enum TreeNode {
     /// The "Installed" group header.
     InstalledGroup,
@@ -46,17 +44,14 @@ pub enum TreeNode {
     /// sources melded at all, or a search that matched nothing): a leaf with a
     /// message, not selectable for any action (TUI-68).
     // spec: TUI-68
-    EmptyState(String),
+    EmptyState,
 }
 
 /// Info for a dependency child node under an expanded item node (TUI-50).
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct DepChildInfo {
     /// The `kind:name` key of the dependency.
     pub key: String,
-    /// Human-readable name of the dependency.
-    pub name: String,
     /// True if this dependency would revisit an ancestor on the current path
     /// (DEP-22 cycle safety): shown with a marker and not expanded again.
     // spec: DEP-22
@@ -64,14 +59,11 @@ pub struct DepChildInfo {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct SourceInfo {
     pub name: String,
-    pub installed: bool,
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct InstalledInfo {
     /// Identity, NOT display: drives action dispatch (learn/forget refs). See
     /// `display_key` below and `SnapshotInstalled::key`'s doc (data.rs) for
@@ -86,9 +78,6 @@ pub struct InstalledInfo {
     pub kind: ItemKind,
     pub commit: String,
     pub description: Option<String>,
-    /// Direct dependency keys for TUI-50 dependency subtree expansion.
-    // spec: TUI-50
-    pub deps: Vec<String>,
     /// Whether `upgrade` would act on this item (hash drift or rename); mirrors
     /// the CLI's CLI-75 outdated marker. Drives the drift glyph on the row and
     /// in the item details dialog (TUI-63).
@@ -97,7 +86,6 @@ pub struct InstalledInfo {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct AvailableInfo {
     /// Identity, NOT display: see the identical note on `InstalledInfo::key`.
     pub key: String,
@@ -108,17 +96,12 @@ pub struct AvailableInfo {
     pub source: String,
     pub kind: ItemKind,
     pub description: Option<String>,
-    pub path: PathBuf,
-    /// Direct dependency keys for TUI-50 dependency subtree expansion.
-    // spec: TUI-50
-    pub deps: Vec<String>,
 }
 
 /// Info about a single unmanaged lobe item (UNM-6). `key` is the `kind:name`
 /// form so the forget action resolves it via the same ref path as a managed
 /// item (UNM-4).
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct UnmanagedInfo {
     /// Identity, NOT display: see the identical note on `InstalledInfo::key`.
     /// UNMANAGED names in particular carry NO validation gate equivalent to
@@ -130,19 +113,15 @@ pub struct UnmanagedInfo {
     pub display_key: String,
     pub name: String,
     pub kind: ItemKind,
-    pub paths: Vec<PathBuf>,
 }
 
 /// Info about a not-yet-melded suggested source (TUI-31).
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct SuggestedSourceInfo {
     /// The repo spec (for meld/preview).
     pub spec: String,
     /// Display name.
     pub name: String,
-    /// URL.
-    pub url: String,
 }
 
 /// A node in the tree with its children.
@@ -244,11 +223,6 @@ fn dep_node_id(item_key: &str, dep_key: &str) -> String {
 }
 
 fn dep_node(id: String, dep_key: &str, is_cycle: bool, children: Vec<Node>) -> Node {
-    let name = dep_key
-        .split_once(':')
-        .map(|(_, n)| n)
-        .unwrap_or(dep_key)
-        .to_string();
     let label = if is_cycle {
         format!("{} (cycle)", dep_key)
     } else {
@@ -259,7 +233,6 @@ fn dep_node(id: String, dep_key: &str, is_cycle: bool, children: Vec<Node>) -> N
         label,
         node: TreeNode::DepChild(DepChildInfo {
             key: dep_key.to_string(),
-            name,
             is_cycle,
         }),
         children,
@@ -496,7 +469,6 @@ fn build_installed_group(
                             kind: it.kind,
                             commit: it.commit.clone(),
                             description: it.description.clone(),
-                            deps: it.deps.clone(),
                             stale: it.stale,
                         }),
                         children: dep_children,
@@ -519,7 +491,6 @@ fn build_installed_group(
             label: src_name.clone(),
             node: TreeNode::Source(SourceInfo {
                 name: src_name.clone(),
-                installed: true,
             }),
             children: kind_nodes,
         });
@@ -577,8 +548,8 @@ fn empty_state_row(group: &str, search: &str, no_sources_melded: bool) -> Option
         // collides with a real node id (`empty:<group>` is not a namespace
         // any item/source/kind id uses).
         id: format!("empty:{group}"),
-        label: message.clone(),
-        node: TreeNode::EmptyState(message),
+        label: message,
+        node: TreeNode::EmptyState,
         children: vec![],
     })
 }
@@ -657,8 +628,6 @@ fn build_available_group(
                             source: it.source.clone(),
                             kind: it.kind,
                             description: it.description.clone(),
-                            path: it.path.clone(),
-                            deps: it.deps.clone(),
                         }),
                         children: dep_children,
                     }
@@ -680,7 +649,6 @@ fn build_available_group(
             label: src_name.clone(),
             node: TreeNode::Source(SourceInfo {
                 name: src_name.clone(),
-                installed: false,
             }),
             children: kind_nodes,
         });
@@ -700,7 +668,6 @@ fn build_available_group(
             node: TreeNode::SuggestedSource(SuggestedSourceInfo {
                 spec: sug.spec.clone(),
                 name: sug.name.clone(),
-                url: sug.url.clone(),
             }),
             // No children yet: expanding triggers a preview (handled in event loop).
             children: vec![],
@@ -753,7 +720,6 @@ fn build_unmanaged_children(
                 display_key: it.display_key.clone(),
                 name: it.name.clone(),
                 kind: it.kind,
-                paths: it.paths.clone(),
             }),
             children: vec![],
         })

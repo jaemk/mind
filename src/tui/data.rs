@@ -42,8 +42,8 @@ pub struct Snapshot {
     /// home that `mind` did not install (UNM-6).
     // spec: UNM-6
     pub unmanaged: Vec<SnapshotUnmanaged>,
-    /// Names of all melded sources (for change detection in future: TUI-15).
-    #[allow(dead_code)]
+    /// Names of all melded sources; empty means nothing is melded, which picks
+    /// the empty-state row's wording (TUI-68).
     pub source_names: Vec<String>,
     /// Not-yet-melded sources from the suggested registry (TUI-31).
     pub suggestions: Vec<crate::tui::preview::RegistrySuggestion>,
