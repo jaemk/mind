@@ -2236,7 +2236,9 @@ fn nested_source_errors_strip_control_bytes_from_the_source_string() {
     let ns = &parsed.discover.as_ref().unwrap().sources[0];
     let path = Path::new("/super/mind.toml");
     let msgs = [
-        ns.pin_directive(path).expect_err("bad pin-version").to_string(),
+        ns.pin_directive(path)
+            .expect_err("bad pin-version")
+            .to_string(),
         ns.validate(path).expect_err("install conflict").to_string(),
         ns.resolved_hooks(path).expect_err("bad event").to_string(),
     ];
@@ -2835,12 +2837,18 @@ fn a_mind_toml_link_is_read_only_inside_the_source() {
     let base = make_tmp_root();
     let root = base.join("repo");
     std::fs::create_dir_all(root.join("cfg")).unwrap();
-    std::fs::write(root.join("cfg/mind.toml"), "[source]\ndescription = \"in\"\n").unwrap();
+    std::fs::write(
+        root.join("cfg/mind.toml"),
+        "[source]\ndescription = \"in\"\n",
+    )
+    .unwrap();
     std::fs::write(base.join("out.toml"), "[source]\ndescription = \"out\"\n").unwrap();
     let file = root.join("mind.toml");
 
     std::os::unix::fs::symlink("cfg/mind.toml", &file).unwrap();
-    let mt = MindToml::load(&root).unwrap().expect("an inside link is read");
+    let mt = MindToml::load(&root)
+        .unwrap()
+        .expect("an inside link is read");
     assert_eq!(mt.source.description.as_deref(), Some("in"));
 
     for target in [base.join("out.toml"), base.join("absent.toml")] {

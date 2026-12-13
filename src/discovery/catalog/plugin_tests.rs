@@ -1084,9 +1084,7 @@ fn marketplace_entry_named_after_any_kind_word_is_not_a_prefix() {
         let clone = base.join("sources/local/test/plugin-repo");
         write_file(
             &clone.join(".claude-plugin/marketplace.json"),
-            &format!(
-                r#"{{"name": "Market", "plugins": [{{"name": "{word}", "source": "./"}}]}}"#
-            ),
+            &format!(r#"{{"name": "Market", "plugins": [{{"name": "{word}", "source": "./"}}]}}"#),
         );
         write_file(
             &clone.join("skills/alpha/SKILL.md"),
