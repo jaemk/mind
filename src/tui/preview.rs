@@ -17,7 +17,10 @@ use crate::error::Result;
 use crate::git;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
-use crate::source::{Registry, parse_spec};
+// spec: CLI-216 -- every parse here runs while the TUI holds the terminal, so
+// it is the quiet one: the CLI-215 note would print onto the alternate screen.
+// The meld a preview leads to runs with the TUI suspended and notes it there.
+use crate::source::{Registry, parse_spec_quiet as parse_spec};
 
 /// Process-wide counter ensuring each `preview` call gets a unique temp dir,
 /// even when multiple previews for repos with the same bare name run in the
