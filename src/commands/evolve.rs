@@ -321,10 +321,10 @@ fn homebrew_exe() -> Option<std::path::PathBuf> {
     is_homebrew_install(&exe).then_some(exe)
 }
 
-/// `mind evolve [--check] [--yes] [--version <v>]` — update the running binary.
+/// `mind evolve [--check] [--yes] [--to <v>]` -- update the running binary.
 ///
-/// `--version` resolves the target WITHOUT any network call, so
-/// `evolve --check --version <v>` is fully offline. With no `--version`, the
+/// `--to` (or its hidden deprecated alias `--version`) resolves the target
+/// WITHOUT any network call, so `evolve --check --to <v>` is fully offline. With no `--version`, the
 /// latest release is fetched from the GitHub API. `--check` reports the decision
 /// and returns without downloading. Otherwise, unless `--yes`, it prompts before
 /// replacing the binary.
@@ -465,7 +465,7 @@ pub fn run(
     // release that gets installed is that one even if a newer one is published in
     // between.
     let upd = updater(target, Some(&target_version), download_timeout())?;
-    download_and_swap(upd, current, &target_version, target)
+    download_and_swap(paths, upd, current, &target_version, target)
 }
 
 /// Emit the structured `evolve` result (CLI-153) under `--json`.
@@ -591,14 +591,14 @@ fn latest_version(upd: &github::Update) -> Result<String> {
 /// taken here, after the network-free decision and the prompt, so `evolve
 /// --check` and a declined prompt never contend for it (STO-48).
 fn download_and_swap(
+    paths: &crate::paths::Paths,
     upd: github::Update,
     current: &str,
     target_version: &str,
     target_triple: &str,
 ) -> Result<()> {
     // spec: STO-46 -- hold the exclusive lock for the entire download-and-swap.
-    let paths = crate::paths::Paths::resolve()?;
-    let mut lock = crate::lock::open(&paths)?;
+    let mut lock = crate::lock::open(paths)?;
     let _guard = lock.write()?;
 
     let out = crate::render::ctx();
