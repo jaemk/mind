@@ -264,7 +264,9 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   problem (e.g. "warning: managed policy <path> is group/world-writable; a local
   user could alter enforced policy. chown root and chmod 644."). The warning is
   never a refusal: the policy loads and enforces regardless, so a misprovisioned
-  fleet stays functional while the misconfiguration is visible.
+  fleet stays functional while the misconfiguration is visible. Each distinct
+  warning prints once per process, however many times the command reads the
+  policy.
 - `POL-65` The permission check (POL-64) is skipped when the policy was located
   via `$MIND_POLICY_FILE` (that path is user-trust by definition) and is a no-op
   on non-unix platforms.

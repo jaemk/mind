@@ -306,10 +306,31 @@ impl RawAutoMeld {
 /// is skipped for a `$MIND_POLICY_FILE` path (POL-65).
 pub(crate) fn load_at(path: &Path, is_system: bool) -> Result<Policy> {
     let (policy, warnings) = load_and_check(path, is_system)?;
-    for w in &warnings {
-        eprintln!("{w}");
+    for w in unseen_warnings(warnings) {
+        crate::progress::suspend(|| eprintln!("{w}"));
     }
     Ok(policy)
+}
+
+/// The warnings in `warnings` not yet printed by this process, recording them
+/// as printed. The policy is re-read on every `Settings::policy` call (each
+/// `agent_homes`, each enforcement check, every TUI poll), so without this one
+/// insecure file printed the same POL-64 warning many times per command.
+// spec: POL-64
+fn unseen_warnings(warnings: Vec<String>) -> Vec<String> {
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    warnings
+        .into_iter()
+        .filter(|w| {
+            if seen.contains(w) {
+                false
+            } else {
+                seen.push(w.clone());
+                true
+            }
+        })
+        .collect()
 }
 
 impl Policy {

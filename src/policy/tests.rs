@@ -1461,6 +1461,22 @@ fn load_and_check_system_path_world_writable_warns() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// POL-64: the policy is re-read on every `Settings::policy` call, so each
+// distinct warning prints once per process, not once per read.
+// spec: POL-64
+#[test]
+fn a_policy_warning_prints_once_per_process() {
+    let a = format!("warning: test-once-a-{}", std::process::id());
+    let b = format!("warning: test-once-b-{}", std::process::id());
+    assert_eq!(
+        unseen_warnings(vec![a.clone(), b.clone()]),
+        vec![a.clone(), b.clone()]
+    );
+    assert!(unseen_warnings(vec![a.clone(), b]).is_empty());
+    let c = format!("warning: test-once-c-{}", std::process::id());
+    assert_eq!(unseen_warnings(vec![a, c.clone()]), vec![c]);
+}
+
 // POL-64: load_and_check with is_system_path=true on a mode-secure file
 // does not produce a mode warning (uid warning may still fire in a non-root
 // test environment, which is expected and correct behavior -- the file is not
