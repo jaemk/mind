@@ -54,12 +54,25 @@ impl TermGuard {
             hook_for_panic(info);
         }));
 
-        enable_raw_mode().map_err(|e| MindError::io("<terminal>", e))?;
-        let mut stdout = io::stdout();
-        execute!(stdout, EnterAlternateScreen).map_err(|e| MindError::io("<terminal>", e))?;
+        // From here on a failure returns through the guard's `Drop`, which puts
+        // the previous panic hook back (TUI-41).
+        let guard = TermGuard {
+            prev_hook: Some(prev_hook),
+        };
 
-        let backend = CrosstermBackend::new(io::stdout());
-        let terminal = Terminal::new(backend).map_err(|e| MindError::io("<terminal>", e))?;
+        enable_raw_mode().map_err(|e| MindError::io("<terminal>", e))?;
+        let setup = execute!(io::stdout(), EnterAlternateScreen)
+            .and_then(|()| Terminal::new(CrosstermBackend::new(io::stdout())));
+        let terminal = match setup {
+            Ok(t) => t,
+            Err(e) => {
+                // No terminal is in the slot yet, so `restore` would not undo
+                // raw mode or the alternate screen: do it here.
+                let _ = execute!(io::stdout(), LeaveAlternateScreen);
+                let _ = disable_raw_mode();
+                return Err(MindError::io("<terminal>", e));
+            }
+        };
 
         let mut slot = lock_terminal();
         *slot = Some(terminal);
@@ -72,9 +85,7 @@ impl TermGuard {
         // spec: PRG-9 -- and no progress spinner draws over the TUI.
         crate::progress::set_hidden(true);
 
-        Ok(TermGuard {
-            prev_hook: Some(prev_hook),
-        })
+        Ok(guard)
     }
 }
 
