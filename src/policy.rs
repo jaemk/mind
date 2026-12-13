@@ -4,7 +4,7 @@
 //! present, it is authoritative over user configuration: it restricts melding to
 //! a trusted allowlist, can require pinned sources, declares an auto-meld base
 //! set, and can lock the agent homes ("lobes"). This module is the parsing and
-//! validation barrier the enforcement shards build on; it is pure (no enforcement
+//! validation barrier the enforcing verbs build on; it is pure (no enforcement
 //! side effects) and fail-closed (a malformed or invalid policy is a hard error).
 //!
 //! The locate seam ([`locate_with`]) is factored out so the system-path/env

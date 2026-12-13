@@ -145,8 +145,8 @@ fn dispatch(paths: &Paths, kind: ActionKind, upgrade_keys: &[String], force: boo
             // no source was recorded (e.g. item is unique across all sources).
             // spec: TUI-20
             let item_ref = crate::tui::app::learn_ref(&item_key, &source);
-            // `yes = true`: the TUI confirms in its own UI (the closure prompt
-            // lands in the TUI shard); never block on the CLI's stdin [y/N]
+            // `yes = true`: the TUI confirms in its own UI before dispatching;
+            // never block on the CLI's stdin [y/N]
             // prompt from inside raw mode. `Clobber::Error` surfaces a clobber as
             // an error in the UI rather than reading a terminal prompt; the
             // TUI-80 retry passes `Force`.
