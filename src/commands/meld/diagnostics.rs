@@ -192,7 +192,7 @@ pub(super) fn handle_top_level_clone_err(
     } = e
     {
         if !stderr.is_empty() {
-            eprintln!("{}", strip_ansi(stderr));
+            eprintln!("{}", strip_ansi_lines(stderr));
         }
         if out.verbose {
             eprintln!("  command: git {}", args.join(" "));

@@ -101,7 +101,13 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-204` Each of the `host`, `owner`, and `repo` parts a spec parses to must
   be a single safe path component, or the spec is refused (`UnsafeRepoSpec`,
   naming the offending part). A part is refused when it is empty, is `.` or
-  `..`, contains `/` or `\`, or contains a control character. Those three parts
+  `..`, contains `/` or `\`, or contains a control character. The owner and
+  repo of a network spec are also refused when they contain a security-blocked
+  Unicode code point (a bidi override, zero-width or other invisible character;
+  the set `strip_ansi` drops), so a forge identity prints exactly as it is
+  stored; a local path may carry one. The refusal shows the spec and the part
+  with each control or blocked character written as a visible `\u{..}` escape.
+  Those three parts
   are load-bearing twice: joined with `/` they are the source identity (STO-13),
   which managed policy matches segment by segment (POL-10, POL-67, POL-68), and
   joined as directory components they are the clone path (STO-11), which `meld`
@@ -395,7 +401,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-177` When the top-level `meld` command fails to clone a remote source due
   to an authentication error (DSC-68 patterns), it prints a remediation hint to
   stderr before surfacing the error. The hint lists three alternatives: (1) the
-  SSH remote form of the URL (e.g. `mind meld git@host:owner/repo`), (2) setting
+  SSH remote form of the URL, shell-quoted since a curated source's owner and
+  repo may carry shell metacharacters (e.g. `mind meld 'git@host:owner/repo'`), (2) setting
   `ssh = true` in `~/.mind/config.toml` to always prefer SSH for HTTPS remotes,
   and (3) configuring a git credential helper. The hint is suppressed for local
   sources (no SSH alternative applies).

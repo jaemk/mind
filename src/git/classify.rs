@@ -120,7 +120,9 @@ pub fn auth_hint_lines(ssh_url: &str) -> Vec<String> {
          misspelled -- double check the identity first"
             .to_string(),
         "hint: authentication failed; to use SSH:".to_string(),
-        format!("  mind meld {ssh_url}"),
+        // The owner and repo of a curated source may carry shell
+        // metacharacters, so quote the url before offering it for pasting.
+        format!("  mind meld {}", crate::sanitize::shell_quote(ssh_url)),
         "  or set `ssh = true` in ~/.mind/config.toml to always prefer SSH for HTTPS remotes"
             .to_string(),
         "  or configure a git credential helper: https://git-scm.com/doc/credential-helpers"

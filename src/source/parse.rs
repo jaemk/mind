@@ -548,6 +548,17 @@ pub(super) fn make_source(
             });
         }
         for (part, value) in [("owner", owner), ("repo", repo)] {
+            // A forge identity never carries a bidi override or an invisible
+            // character, which would print differently from what is stored. A
+            // local path may, so only network specs refuse them.
+            if crate::sanitize::has_blocked_chars(value) {
+                return Err(MindError::UnsafeRepoSpec {
+                    spec: spec.to_string(),
+                    part,
+                    value: value.to_string(),
+                    reason: "contains an invisible or bidi character",
+                });
+            }
             if value.contains('?') {
                 return Err(MindError::UnsafeRepoSpec {
                     spec: spec.to_string(),

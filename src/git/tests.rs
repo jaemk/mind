@@ -1853,8 +1853,8 @@ fn auth_hint_lines_include_ssh_url_and_config_and_helper() {
     let lines = auth_hint_lines("git@github.com:owner/private");
     let combined = lines.join("\n");
     assert!(
-        combined.contains("git@github.com:owner/private"),
-        "SSH URL must appear in auth hint: {combined}"
+        combined.contains("mind meld 'git@github.com:owner/private'"),
+        "quoted SSH URL must appear in auth hint: {combined}"
     );
     assert!(
         combined.contains("ssh = true"),

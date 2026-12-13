@@ -262,6 +262,13 @@ pub(crate) fn strip_ansi(s: &str) -> String {
     out
 }
 
+/// [`strip_ansi`] each line of `s` on its own, keeping the line breaks, for
+/// multi-line text such as git's stderr (CLI-186). Sanitizing the whole string
+/// would collapse every newline to a space.
+pub(crate) fn strip_ansi_lines(s: &str) -> String {
+    s.lines().map(strip_ansi).collect::<Vec<_>>().join("\n")
+}
+
 /// Render a shell command a consent surface asks the user to approve (HOOK-91,
 /// HOOK-199), so what is shown is what runs.
 ///

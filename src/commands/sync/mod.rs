@@ -11,7 +11,7 @@ use crate::kind::ItemKind;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
 use crate::resolve::parse_item_ref;
-use crate::sanitize::strip_ansi;
+use crate::sanitize::{strip_ansi, strip_ansi_lines};
 use crate::source::{Registry, parse_spec_quiet};
 
 use super::learn::install_provisioned_items;

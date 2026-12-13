@@ -371,11 +371,7 @@ pub(super) fn git_failure_message(
     let stderr = if stderr.is_empty() {
         "<no stderr>".to_string()
     } else {
-        stderr
-            .lines()
-            .map(crate::sanitize::strip_ansi)
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::sanitize::strip_ansi_lines(stderr)
     };
     let args: Vec<String> = args.iter().map(|a| crate::sanitize::strip_ansi(a)).collect();
     format!(

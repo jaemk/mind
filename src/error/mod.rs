@@ -9,7 +9,7 @@ use std::process::ExitStatus;
 
 use crate::kind::ItemKind;
 use crate::limits::format_metadata_size;
-use crate::sanitize::shell_quote;
+use crate::sanitize::{shell_quote, show_command};
 
 mod messages;
 
@@ -189,7 +189,9 @@ pub enum MindError {
     /// sources tree. Kept distinct from [`MindError::InvalidRepoSpec`] so the
     /// message names the offending part rather than the whole spec.
     #[error(
-        "'{spec}' is not a usable repo spec: its {part} part '{value}' {reason}; each of host, owner, and repo must be a single path component"
+        "'{}' is not a usable repo spec: its {part} part '{}' {reason}; each of host, owner, and repo must be a single path component",
+        show_command(spec, "\\n"),
+        show_command(value, "\\n")
     )]
     UnsafeRepoSpec {
         spec: String,

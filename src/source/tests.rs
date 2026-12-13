@@ -598,6 +598,10 @@ fn rejects_unsafe_identity_parts() {
         ("git@evil#frag:owner/repo", "host"),
         // A traversing owner escapes one level up.
         ("github:../x", "owner"),
+        // A bidi override or zero-width character would print differently
+        // from what is stored.
+        ("https://github.com/ac\u{202e}me/repo", "owner"),
+        ("https://github.com/acme/re\u{200b}po", "repo"),
     ];
     for (spec, part) in cases {
         match parse_spec(spec) {
@@ -606,6 +610,25 @@ fn rejects_unsafe_identity_parts() {
             }
             other => panic!("{spec}: expected UnsafeRepoSpec on {part}, got {other:?}"),
         }
+    }
+}
+
+// CLI-204: the refusal names the rejected part with its control or invisible
+// characters escaped, so the message neither runs an escape sequence nor hides
+// the character it is refusing.
+// spec: CLI-204
+#[test]
+fn unsafe_identity_refusal_shows_the_bad_characters_escaped() {
+    for (spec, shown) in [
+        ("https://github.com/ac\u{202e}me/repo", "ac\\u{202e}me"),
+        ("github:\x1b[31mo/r", "\\u{1b}[31mo"),
+    ] {
+        let err = parse_spec(spec).expect_err(spec).to_string();
+        assert!(err.contains(shown), "{spec:?}: {err}");
+        assert!(
+            !crate::sanitize::has_blocked_chars(&err),
+            "{spec:?}: raw character in {err:?}"
+        );
     }
 }
 
