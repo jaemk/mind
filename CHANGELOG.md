@@ -32,6 +32,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `config lobes remove --snapshot` no longer deletes a real file or directory found at a recorded link path, and neither snapshot direction follows a recorded link spelled with `..` out of the lobe. The same holds for the backfill `config lobes add` runs into a new lobe.
 - The unreachable-lobe note shows a control character in the lobe's path as a visible escape, and the duplicate-source warning strips the home paths it names.
 - The `--dry-run --json` hook rows of `forget`, `prune`, `unmeld`, and `upgrade` report a named hook's command under `command` (it held the hook's name) and add a `label` field.
+- `config auto-update off` keeps a `SessionStart` group in `settings.json` that was already empty; it removes only a group the trigger's removal empties.
 - `sync` and a re-pin keep a plugin source's `plugin.json` description instead of clearing it, and `sync`, `upgrade`, and a re-pin refresh the plugin's description and version.
 
 ## [0.55.2] - 2026-12-07
