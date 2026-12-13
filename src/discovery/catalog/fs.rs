@@ -52,82 +52,78 @@ pub(super) fn glob_paths(root: &Path, pattern: &str, kind: ItemKind) -> Result<V
     })?;
     let mut out = Vec::new();
     for p in paths {
-        {
-            {
-                // spec: DSC-81 -- canonicalize each match and verify it stays
-                // within the clone root. A symlink that points outside the root
-                // would pass a lexical `starts_with` but fail after canonicalization.
-                let canonical = p.canonicalize().unwrap_or_else(|_| p.clone());
-                if !canonical.starts_with(&canonical_root) {
-                    return Err(MindError::MindToml {
-                        path: root.join("mind.toml"),
-                        msg: format!(
-                            "discover glob '{}' matched '{}' which is outside the repo root",
-                            crate::sanitize::strip_ansi(pattern),
-                            crate::sanitize::strip_ansi(&p.display().to_string())
-                        ),
-                    });
-                }
-                // spec: DSC-114 DSC-109 -- a workflow IS one `.js` file (WF-1),
-                // so a glob match that is not a regular, non-symlink `.js` file
-                // (a directory, a `README.md`, a link) is not a workflow. Dropped
-                // silently, like the DSC-108 filter below, and placed after the
-                // DSC-81 escape check so an escaping link stays a hard error.
-                if kind == ItemKind::Workflow
-                    && !(is_regular_file_nofollow(&p) && p.extension().is_some_and(|e| e == "js"))
-                {
-                    continue;
-                }
-                // Derive the item name from the matched path and verify it is safe.
-                // spec: DSC-83 -- for skill globs the pattern points at SKILL.md;
-                // the bare skill name is the parent directory name. For all other
-                // kinds the matched path's stem is the bare name.
-                let item_name = if kind == ItemKind::Skill {
-                    p.parent()
-                        .and_then(|d| d.file_name())
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                } else if kind == ItemKind::Resource {
-                    // spec: RES-2 RES-4 -- the full file name, extension kept.
-                    file_name(&p)
-                } else {
-                    p.file_stem()
-                        .or_else(|| p.file_name())
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                };
-                if !is_safe_item_name(&item_name) {
-                    return Err(MindError::MindToml {
-                        path: root.join("mind.toml"),
-                        msg: format!(
-                            "discover glob '{}' matched '{}' whose derived name '{}' is unsafe",
-                            crate::sanitize::strip_ansi(pattern),
-                            crate::sanitize::strip_ansi(&p.display().to_string()),
-                            crate::sanitize::strip_ansi(&item_name)
-                        ),
-                    });
-                }
-                // spec: DSC-108 -- a glob matches by NAME, so without this the
-                // authoritative layer is a second route to the very oracle the
-                // convention scan's no-follow classification closes. Dropped
-                // silently (as the convention scan drops such an entry) rather
-                // than refused: a pattern matching a stray link is not an
-                // authoring error the way an escaping or unsafely-named match
-                // is. Placed AFTER the DSC-81 escape check on purpose, so a link
-                // resolving outside the root stays the hard error it was.
-                // For a skill glob the match is the anchor and the ITEM is its
-                // parent directory, so both have to be the repo's own entries.
-                let linked = is_symlink(&p)
-                    || (kind == ItemKind::Skill && p.parent().is_some_and(is_symlink));
-                if linked {
-                    continue;
-                }
-                // The glob ran under the canonical root; hand back the match
-                // under the root the caller named, so the item's path keeps the
-                // non-canonical form every other scan path carries (DSC-81).
-                out.push(root.join(p.strip_prefix(&canonical_root).unwrap_or(&p)));
-            }
+        // spec: DSC-81 -- canonicalize each match and verify it stays
+        // within the clone root. A symlink that points outside the root
+        // would pass a lexical `starts_with` but fail after canonicalization.
+        let canonical = p.canonicalize().unwrap_or_else(|_| p.clone());
+        if !canonical.starts_with(&canonical_root) {
+            return Err(MindError::MindToml {
+                path: root.join("mind.toml"),
+                msg: format!(
+                    "discover glob '{}' matched '{}' which is outside the repo root",
+                    crate::sanitize::strip_ansi(pattern),
+                    crate::sanitize::strip_ansi(&p.display().to_string())
+                ),
+            });
         }
+        // spec: DSC-114 DSC-109 -- a workflow IS one `.js` file (WF-1),
+        // so a glob match that is not a regular, non-symlink `.js` file
+        // (a directory, a `README.md`, a link) is not a workflow. Dropped
+        // silently, like the DSC-108 filter below, and placed after the
+        // DSC-81 escape check so an escaping link stays a hard error.
+        if kind == ItemKind::Workflow
+            && !(is_regular_file_nofollow(&p) && p.extension().is_some_and(|e| e == "js"))
+        {
+            continue;
+        }
+        // Derive the item name from the matched path and verify it is safe.
+        // spec: DSC-83 -- for skill globs the pattern points at SKILL.md;
+        // the bare skill name is the parent directory name. For all other
+        // kinds the matched path's stem is the bare name.
+        let item_name = if kind == ItemKind::Skill {
+            p.parent()
+                .and_then(|d| d.file_name())
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else if kind == ItemKind::Resource {
+            // spec: RES-2 RES-4 -- the full file name, extension kept.
+            file_name(&p)
+        } else {
+            p.file_stem()
+                .or_else(|| p.file_name())
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        if !is_safe_item_name(&item_name) {
+            return Err(MindError::MindToml {
+                path: root.join("mind.toml"),
+                msg: format!(
+                    "discover glob '{}' matched '{}' whose derived name '{}' is unsafe",
+                    crate::sanitize::strip_ansi(pattern),
+                    crate::sanitize::strip_ansi(&p.display().to_string()),
+                    crate::sanitize::strip_ansi(&item_name)
+                ),
+            });
+        }
+        // spec: DSC-108 -- a glob matches by NAME, so without this the
+        // authoritative layer is a second route to the very oracle the
+        // convention scan's no-follow classification closes. Dropped
+        // silently (as the convention scan drops such an entry) rather
+        // than refused: a pattern matching a stray link is not an
+        // authoring error the way an escaping or unsafely-named match
+        // is. Placed AFTER the DSC-81 escape check on purpose, so a link
+        // resolving outside the root stays the hard error it was.
+        // For a skill glob the match is the anchor and the ITEM is its
+        // parent directory, so both have to be the repo's own entries.
+        let linked =
+            is_symlink(&p) || (kind == ItemKind::Skill && p.parent().is_some_and(is_symlink));
+        if linked {
+            continue;
+        }
+        // The glob ran under the canonical root; hand back the match
+        // under the root the caller named, so the item's path keeps the
+        // non-canonical form every other scan path carries (DSC-81).
+        out.push(root.join(p.strip_prefix(&canonical_root).unwrap_or(&p)));
     }
     out.sort();
     Ok(out)

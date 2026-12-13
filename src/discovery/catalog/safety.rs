@@ -44,16 +44,7 @@ pub(crate) fn is_safe_item_name(name: &str) -> bool {
 /// path lives inside the clone, not the agent home, so "which kind directory"
 /// does not apply to it.
 pub(super) fn is_safe_link_rel(rel: &str) -> bool {
-    if rel.is_empty() || rel.contains('\0') || rel.starts_with('~') {
-        return false;
-    }
-    let p = Path::new(rel);
-    if p.is_absolute() {
-        return false;
-    }
-    use std::path::Component;
-    p.components()
-        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+    crate::discovery::plugin_manifest::is_safe_manifest_path(rel)
 }
 
 /// True when a (already `is_safe_link_rel`-checked) link target's first real

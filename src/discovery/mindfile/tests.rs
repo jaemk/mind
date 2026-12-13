@@ -2797,6 +2797,31 @@ fn make_tmp_root() -> std::path::PathBuf {
     p
 }
 
+// DSC-126: a root mind.toml linking outside its source (or to nothing) is
+// refused, not read and not treated as absent; one linking inside is read.
+#[cfg(unix)]
+#[test]
+fn a_mind_toml_link_is_read_only_inside_the_source() {
+    // spec: DSC-126
+    let base = make_tmp_root();
+    let root = base.join("repo");
+    std::fs::create_dir_all(root.join("cfg")).unwrap();
+    std::fs::write(root.join("cfg/mind.toml"), "[source]\ndescription = \"in\"\n").unwrap();
+    std::fs::write(base.join("out.toml"), "[source]\ndescription = \"out\"\n").unwrap();
+    let file = root.join("mind.toml");
+
+    std::os::unix::fs::symlink("cfg/mind.toml", &file).unwrap();
+    let mt = MindToml::load(&root).unwrap().expect("an inside link is read");
+    assert_eq!(mt.source.description.as_deref(), Some("in"));
+
+    for target in [base.join("out.toml"), base.join("absent.toml")] {
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&target, &file).unwrap();
+        assert!(MindToml::load(&root).is_err(), "{target:?} must be refused");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn discover_glob_absolute_pattern_is_rejected_at_load() {
     // spec: DSC-81 -- an absolute discover glob is rejected when the

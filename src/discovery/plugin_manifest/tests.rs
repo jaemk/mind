@@ -83,6 +83,29 @@ fn find_marketplace_manifest_returns_some_when_present() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// DSC-126: a `.claude-plugin/` manifest linking outside its repo, or to
+// nothing, is found and then refused, never read or treated as absent.
+#[cfg(unix)]
+#[test]
+fn a_plugin_manifest_linking_outside_the_repo_is_refused() {
+    // spec: DSC-126
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("mind-pm-link-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let repo = base.join("repo");
+    std::fs::create_dir_all(repo.join(".claude-plugin")).unwrap();
+    std::fs::write(base.join("outside.json"), r#"{"name":"leak"}"#).unwrap();
+    let manifest = repo.join(".claude-plugin/plugin.json");
+    for target in [base.join("outside.json"), base.join("absent.json")] {
+        let _ = std::fs::remove_file(&manifest);
+        std::os::unix::fs::symlink(&target, &manifest).unwrap();
+        let found = find_plugin_manifest(&repo).expect("a link is found, dangling or not");
+        let err = load_plugin_manifest(&found).unwrap_err();
+        assert!(matches!(err, MindError::Io { .. }), "{target:?}: {err:?}");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 // ---------------------------------------------------------------------------
 // is_safe_manifest_path
 // ---------------------------------------------------------------------------

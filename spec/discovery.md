@@ -61,6 +61,14 @@ super-source on top of the manifest (MKT-15, MKT-16). See
     resolves outside the repo root remains DSC-81's hard error, which takes
     precedence.
 
+- `DSC-126` A source's own manifest (its root or a nested source's
+  `mind.toml`, an item directory's `mind.toml`, `.claude-plugin/plugin.json`,
+  `.claude-plugin/marketplace.json`) is read through a symlink only when the
+  link resolves inside the directory the manifest describes. A link that
+  resolves elsewhere, or to nothing, is refused with the same error either way,
+  so the result says nothing about a file outside the source. A dangling link
+  is refused, not read as an absent manifest.
+
 - `DSC-124` The walk over a discovered item's own files (token expansion at
   scan time, the meld warnings, `review` and `review --fix`, `init-source`, the
   `probe` preview) does not follow a symlink: a symlinked file or directory
