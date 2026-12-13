@@ -312,6 +312,7 @@ Installed items do not change. Alias `update`.
 | flag | effect |
 |------|--------|
 | `--upgrade` | then run `upgrade` over the same sources (prefer plain `upgrade`, which syncs first) |
+| `--skip-new`, `--ignore-new` | with `--upgrade`, as on [`upgrade`](#upgrade) |
 | `--accept-hooks[=EVENTS]` | with `--upgrade`, run hooks without asking: all, or only the listed events |
 
 An unscoped `sync` also provisions [managed policy](policy.md#auto-meld-org-provisioning)
@@ -342,6 +343,8 @@ mind upgrade owner/repo            # one source
 | `--no-sync` | skip the fetch; compare against the clones on disk |
 | `-n`, `--dry-run` | preview against current checkouts without fetching, running hooks, or changing installed items |
 | `--allow-breaking` | take a version-pinned source's breaking release (the next major) without a prompt; see [Follow release versions](pinning.md#follow-release-versions) |
+| `--skip-new` | do not install items new to a source installed whole, or newly in an enabled profile, this run; the next `upgrade` offers them again |
+| `--ignore-new` | record those new items as seen without installing them, so later upgrades do not offer them |
 | `--accept-hooks[=EVENTS]` | run hooks without asking: all, or only the listed events |
 
 The preview also lists breaking releases it would leave unapplied, source
