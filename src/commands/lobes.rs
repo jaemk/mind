@@ -335,11 +335,9 @@ pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
                 let link = std::path::Path::new(link_str);
                 // Only process links confined under this lobe, spelled with
                 // plain components (a `..` would leave it).
-                let confined = link
-                    .strip_prefix(lobe_path)
-                    .is_ok_and(|rel| {
-                        install::is_plain_rel(rel) && rel.components().next().is_some()
-                    });
+                let confined = link.strip_prefix(lobe_path).is_ok_and(|rel| {
+                    install::is_plain_rel(rel) && rel.components().next().is_some()
+                });
                 if !confined {
                     new_links.push(link_str.clone());
                     continue;

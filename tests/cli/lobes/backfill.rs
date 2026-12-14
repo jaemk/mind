@@ -50,7 +50,11 @@ fn lobe_add_backfill_ignores_a_dotdot_link() {
     let new_lobe = sb.base.join("newlobe");
     let new_lobe_str = new_lobe.to_string_lossy().into_owned();
     let added = sb.mind(&["config", "lobes", "add", "--yes", "--force", &new_lobe_str]);
-    assert!(added.success, "lobe add: {}\n{}", added.stdout, added.stderr);
+    assert!(
+        added.success,
+        "lobe add: {}\n{}",
+        added.stdout, added.stderr
+    );
     assert!(
         victim.join("keep.txt").is_file(),
         "the backfill must not replace a path outside the new lobe"

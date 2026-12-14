@@ -531,7 +531,10 @@ fn git_failure_message_strips_escapes_and_keeps_lines() {
         err.contains("remote: spoofed\nfatal: done"),
         "lines stay lines: {err:?}"
     );
-    assert!(err.starts_with("git fetch origin failed for https://evil.example/r"), "{err:?}");
+    assert!(
+        err.starts_with("git fetch origin failed for https://evil.example/r"),
+        "{err:?}"
+    );
 }
 
 // spec: HOOK-30

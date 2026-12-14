@@ -89,7 +89,10 @@ fn harn16_unreachable_lobe_note_escapes_control_bytes() {
     sb.write_config(&format!(
         "lobes = [\"{}\", \"{}\"]\n",
         sb.claude_home.display(),
-        unreachable_lobe.display().to_string().replace('\u{1b}', "\\u001b")
+        unreachable_lobe
+            .display()
+            .to_string()
+            .replace('\u{1b}', "\\u001b")
     ));
 
     assert!(sb.mind(&["meld", &sb.source_spec()]).success);
@@ -97,7 +100,11 @@ fn harn16_unreachable_lobe_note_escapes_control_bytes() {
     assert!(learn.success, "learn failed: {}", learn.stderr);
     assert!(learn.stdout.contains("is unreachable"), "{}", learn.stdout);
     assert!(!learn.stdout.contains('\u{1b}'), "{:?}", learn.stdout);
-    assert!(learn.stdout.contains("gone\\u{1b}[2Jproject"), "{}", learn.stdout);
+    assert!(
+        learn.stdout.contains("gone\\u{1b}[2Jproject"),
+        "{}",
+        learn.stdout
+    );
 }
 
 // HARN-17: `link-project` in a fresh project backfills already-installed items

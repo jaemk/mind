@@ -260,7 +260,10 @@ fn install_items_unknown_ref_error_strips_escapes() {
     );
 
     let r = registry.mind(&["meld", &registry.source_spec()]);
-    assert!(!r.success, "an unknown install-items ref must fail the meld");
+    assert!(
+        !r.success,
+        "an unknown install-items ref must fail the meld"
+    );
     let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
         !combined.contains('\x1b'),

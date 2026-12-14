@@ -379,7 +379,10 @@ pub(super) fn git_failure_message(
     } else {
         crate::sanitize::strip_ansi_lines(stderr)
     };
-    let args: Vec<String> = args.iter().map(|a| crate::sanitize::strip_ansi(a)).collect();
+    let args: Vec<String> = args
+        .iter()
+        .map(|a| crate::sanitize::strip_ansi(a))
+        .collect();
     format!(
         "git {} failed for {}{}: {stderr}",
         args.join(" "),

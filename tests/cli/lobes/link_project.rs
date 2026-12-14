@@ -452,7 +452,10 @@ fn remove_snapshot_leaves_real_dirs_and_dotdot_links_alone() {
     let manifest_path = sb.mind_home.join("manifest.json");
     let mut manifest: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
-    let doctored = ws.join("skills/../../victim").to_string_lossy().into_owned();
+    let doctored = ws
+        .join("skills/../../victim")
+        .to_string_lossy()
+        .into_owned();
     manifest["items"]["skill:review"]["links"]
         .as_array_mut()
         .unwrap()

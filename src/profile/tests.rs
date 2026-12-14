@@ -191,7 +191,11 @@ fn a_very_deep_inclusion_chain_validates_without_overflowing_the_stack() {
     let name = |i: usize| format!("p{i:06}");
     let mut t: ProfileTable = (0..DEPTH)
         .map(|i| {
-            let next = if i + 1 < DEPTH { vec![name(i + 1)] } else { vec![] };
+            let next = if i + 1 < DEPTH {
+                vec![name(i + 1)]
+            } else {
+                vec![]
+            };
             (name(i), next)
         })
         .collect();
