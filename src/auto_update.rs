@@ -71,7 +71,12 @@ pub fn parse_duration(s: &str) -> Result<u64> {
         'd' => 24 * 60 * 60,
         _ => return Err(bad()),
     };
-    let n: u64 = s[..s.len() - 1].parse().map_err(|_| bad())?;
+    let digits = &s[..s.len() - 1];
+    // `u64::from_str` also takes a leading `+`; the spec allows digits only.
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad());
+    }
+    let n: u64 = digits.parse().map_err(|_| bad())?;
     if n == 0 {
         return Err(bad());
     }
@@ -447,6 +452,8 @@ mod tests {
             "1w",
             "1.5h",
             "-1d",
+            "+1d",
+            " 1d",
             "1 d",
             "99999999999999999999d",
         ] {

@@ -648,6 +648,18 @@ fn spawn_detached_run(if_stale: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// `mind config auto-update on|off`'s `--json` result (AUP-20): the
+/// `settings.json` files it changed and, for `on`, the lobes it skipped.
+#[derive(Serialize)]
+struct ConfigAutoUpdateJson {
+    #[serde(flatten)]
+    result: MutationResult,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    files: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped_lobes: Vec<String>,
+}
+
 /// `mind config auto-update on|off` (AUP-20): add or remove the
 /// `SessionStart` trigger in each Claude lobe's `settings.json`.
 // spec: AUP-20 AUP-30
@@ -683,13 +695,17 @@ pub fn config_auto_update(paths: &Paths, on: bool, every: &str) -> Result<()> {
         }
     }
     if out.json {
-        let mut r = MutationResult::new(
+        let mut result = MutationResult::new(
             "config auto-update",
             if on { "on" } else { "off" },
             if changed.is_empty() { "no-op" } else { "ok" },
         );
-        r.count = Some(changed.len());
-        return print_json(&r);
+        result.count = Some(changed.len());
+        return print_json(&ConfigAutoUpdateJson {
+            result,
+            files: changed,
+            skipped_lobes: skipped,
+        });
     }
     for file in &changed {
         if on {
