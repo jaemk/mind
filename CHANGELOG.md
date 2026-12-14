@@ -38,9 +38,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The `probe` TUI keeps an action's status-bar summary when a hook it ran printed bytes that are not UTF-8.
 - `config auto-update off` keeps a `SessionStart` group in `settings.json` that was already empty; it removes only a group the trigger's removal empties.
 - `sync` and a re-pin keep a plugin source's `plugin.json` description instead of clearing it, and `sync`, `upgrade`, and a re-pin refresh the plugin's description and version.
+- A `[profiles]` table whose inclusion chains reach more than 1,000,000 profiles in total is refused when `mind.toml` loads, so `--all-profiles` on it cannot run for hours; `review`'s profile lint and profile expansion no longer redo work per included profile.
 - `--if-stale` and `--every` refuse a duration with a sign (`+1d`), as they already did with a space or a fraction.
 - `config auto-update --json` lists the `settings.json` files it changed (`files`) and the non-Claude lobes it skipped (`skipped_lobes`).
-- `install.sh` strips one leading `v` from `MIND_VERSION`, as `evolve --to` does, instead of requesting a `vv<version>` release that does not exist.
 
 ## [0.55.2] - 2026-12-07
 

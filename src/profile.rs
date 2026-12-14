@@ -174,7 +174,57 @@ pub fn validate_table(table: &ProfileTable, toml_path: &Path) -> Result<()> {
             cycle.join(" -> ")
         )));
     }
+    // spec: PROF-42
+    if closures_exceed(table, MAX_CLOSURE_TOTAL) {
+        return Err(err(format!(
+            "profile inclusion reaches more than {MAX_CLOSURE_TOTAL} profiles in total \
+             across the table's profiles; flatten the inclusion chains"
+        )));
+    }
     Ok(())
+}
+
+/// The bound on the summed size of every profile's inclusion closure
+/// (PROF-42): the work `--all-profiles` and `review`'s lint can be made to do.
+const MAX_CLOSURE_TOTAL: usize = 1_000_000;
+
+/// Whether the closures of `table`'s profiles, summed, exceed `limit`. Stops
+/// as soon as they do, so the check itself is bounded by `limit`.
+fn closures_exceed(table: &ProfileTable, limit: usize) -> bool {
+    // The inclusion graph by index, built once, so each step of the walk is
+    // a vector lookup rather than a member parse.
+    let index: BTreeMap<&str, usize> = table
+        .keys()
+        .enumerate()
+        .map(|(i, k)| (k.as_str(), i))
+        .collect();
+    let edges: Vec<Vec<usize>> = table
+        .keys()
+        .map(|k| {
+            includes(table, k)
+                .filter_map(|p| index.get(p.as_str()).copied())
+                .collect()
+        })
+        .collect();
+    // `seen[p] == root + 1` marks `p` visited in `root`'s walk.
+    let mut seen = vec![0usize; edges.len()];
+    let mut todo: Vec<usize> = Vec::new();
+    let mut total = 0usize;
+    for root in 0..edges.len() {
+        todo.push(root);
+        while let Some(p) = todo.pop() {
+            if seen[p] == root + 1 {
+                continue;
+            }
+            seen[p] = root + 1;
+            total += 1;
+            if total > limit {
+                return true;
+            }
+            todo.extend(&edges[p]);
+        }
+    }
+    false
 }
 
 /// The profiles `name` includes directly, in declaration order. Unparseable
@@ -408,36 +458,56 @@ pub fn expand(
 ) -> Result<Expansion> {
     let own: Vec<&CatalogItem> = items.iter().filter(|i| i.source == source_name).collect();
     let mut out = Expansion::default();
+    // Each profile's own members are matched once, however many enabled roots
+    // reach it (`--all-profiles` on a long inclusion chain reaches most
+    // profiles from most roots).
+    let mut direct: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for root in enabled {
         for profile in closure(table, root) {
-            for raw in &table[&profile] {
-                let Ok(member) = parse_member(raw) else {
-                    continue;
-                };
-                if matches!(member, Member::Profile(_)) {
-                    continue;
-                }
-                let mut hit = false;
-                for item in own.iter().filter(|i| member.matches(i)) {
-                    hit = true;
-                    out.keys
-                        .entry(bare_key(item))
-                        .or_default()
-                        .insert(root.clone());
-                }
-                if !hit && matches!(member, Member::Item { glob: None, .. }) {
-                    // spec: PROF-5
-                    return Err(MindError::BadReference {
-                        item: format!("profile '{profile}'"),
-                        referent: strip_ansi(raw),
-                        reason: BadRefReason::NoMatch,
-                        in_source: strip_ansi(source_name),
-                    });
-                }
+            if !direct.contains_key(&profile) {
+                let keys = direct_keys(table, &profile, &own, source_name)?;
+                direct.insert(profile.clone(), keys);
+            }
+            for key in &direct[&profile] {
+                out.keys
+                    .entry(key.clone())
+                    .or_default()
+                    .insert(root.clone());
             }
         }
     }
     Ok(out)
+}
+
+/// The bare keys `profile`'s own (non-inclusion) members match among `own`.
+/// An exact member that matches nothing is `BadReference` (PROF-5).
+fn direct_keys(
+    table: &ProfileTable,
+    profile: &str,
+    own: &[&CatalogItem],
+    source_name: &str,
+) -> Result<Vec<String>> {
+    let mut keys = Vec::new();
+    for raw in &table[profile] {
+        let Ok(member) = parse_member(raw) else {
+            continue;
+        };
+        if matches!(member, Member::Profile(_)) {
+            continue;
+        }
+        let before = keys.len();
+        keys.extend(own.iter().filter(|i| member.matches(i)).map(|i| bare_key(i)));
+        if keys.len() == before && matches!(member, Member::Item { glob: None, .. }) {
+            // spec: PROF-5
+            return Err(MindError::BadReference {
+                item: format!("profile '{profile}'"),
+                referent: strip_ansi(raw),
+                reason: BadRefReason::NoMatch,
+                in_source: strip_ansi(source_name),
+            });
+        }
+    }
+    Ok(keys)
 }
 
 /// Problems in a profile table against a catalog, collected rather than
@@ -483,11 +553,31 @@ pub fn lint(table: &ProfileTable, items: &[CatalogItem], source_name: &str) -> P
         }
         direct_hit.insert(profile, any);
     }
+    // A profile's expansion is non-empty when it reaches a profile whose own
+    // members matched. Walk the inclusion edges backward from every such
+    // profile once, rather than taking each profile's closure (quadratic on a
+    // long inclusion chain).
+    let mut included_by: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for profile in table.keys() {
-        let reaches = closure(table, profile)
-            .iter()
-            .any(|p| direct_hit.get(p.as_str()).copied().unwrap_or(false));
-        if !reaches {
+        for child in includes(table, profile) {
+            included_by.entry(child).or_default().push(profile);
+        }
+    }
+    let mut reached: BTreeSet<&str> = BTreeSet::new();
+    let mut todo: Vec<&str> = direct_hit
+        .iter()
+        .filter(|(_, hit)| **hit)
+        .map(|(p, _)| *p)
+        .collect();
+    while let Some(p) = todo.pop() {
+        if reached.insert(p)
+            && let Some(parents) = included_by.get(p)
+        {
+            todo.extend(parents.iter().copied());
+        }
+    }
+    for profile in table.keys() {
+        if !reached.contains(profile.as_str()) {
             out.empty_profiles.push(profile.clone());
         }
     }
