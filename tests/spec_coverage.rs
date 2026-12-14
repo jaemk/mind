@@ -65,8 +65,7 @@ const ALLOWLIST: &[&str] = &[
     "STO-66",
     // `evolve` locking: the serialization needs two concurrent processes and a
     // real binary swap, so it has no headless test.
-    "STO-46",
-    // The interactive TUI launch requires a physical TTY.
+    "STO-46", // The interactive TUI launch requires a physical TTY.
     "TUI-1",
     // Tombstone: the `-n` short form of `--no-tui` was removed (TUI-54,
     // CLI-163).
@@ -175,7 +174,10 @@ fn no_spec_id_is_defined_twice() {
         seen.entry(id).or_default().push(at);
     }
     let dupes: Vec<_> = seen.into_iter().filter(|(_, at)| at.len() > 1).collect();
-    assert!(dupes.is_empty(), "spec IDs defined more than once: {dupes:?}");
+    assert!(
+        dupes.is_empty(),
+        "spec IDs defined more than once: {dupes:?}"
+    );
 }
 
 /// IDs cited from TEST code via `// spec:` comments. Only text after a
