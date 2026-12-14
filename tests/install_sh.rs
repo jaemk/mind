@@ -1733,6 +1733,7 @@ fn publish_release_expects_exactly_the_release_matrix_targets() {
 }
 
 /// `s` with every `sha256 "<hex>"` value blanked.
+#[cfg(target_os = "linux")]
 fn blank_sha256(s: &str) -> String {
     s.lines()
         .map(|l| match l.trim_start().strip_prefix("sha256 \"") {
