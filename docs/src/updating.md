@@ -41,9 +41,13 @@ leaves the previous version in place.
 
 `upgrade` also:
 
+- installs items new to a source you installed whole. `--skip-new` leaves them
+  for the next `upgrade`; `--ignore-new` records them as seen, so later upgrades
+  do not offer them (`mind learn` still installs one).
 - offers items a source added to an [install profile](choosing-items.md#install-profiles)
   you enabled, and reports items that left one without removing them. This
   runs on a plain `upgrade` or `upgrade <source>`, not on `upgrade <item>`.
+  `--skip-new` and `--ignore-new` apply to these too.
 - removes the installed items a source dropped, when the source declares
   `prune = true` (see [Remove the items you drop](releasing.md#remove-the-items-you-drop)).
   Otherwise they stay installed until `mind prune`.

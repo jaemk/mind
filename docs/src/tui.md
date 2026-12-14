@@ -74,7 +74,8 @@ running.
 Each action invokes the same verb the CLI exposes, against the same registry,
 manifest, and store, with one exception: upgrade does not fetch first (see
 below). Every mutating action confirms before applying; destructive actions
-(`forget`, `unmeld --forget`) require an explicit confirmation. Results and
+(`forget`, and an `unmeld` that forgets the source's items) require an
+explicit confirmation. Results and
 errors are shown inline. When an action stops on a hook failure or interruption,
 the error is followed by a pointer to `mind hooks history --limit 1 --show`,
 since the hook's output went to a terminal the TUI has since redrawn.

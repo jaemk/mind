@@ -5,7 +5,7 @@ source reference each other and survive a namespace prefix.
 
 ## Why tokens
 
-A prefix (`meld --namespace <prefix>`, or a repo's `[source].prefix`) installs every
+A prefix (`meld --namespace <prefix>`, or a repo's `[source].namespace`) installs every
 skill, rule, and tool from a source under `<prefix>:<name>`, so two sources can
 both ship a `review` without colliding. The Claude harness resolves a skill at
 runtime by the name in the text, so a plain-prose reference like "run the review

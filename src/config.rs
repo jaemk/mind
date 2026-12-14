@@ -133,8 +133,9 @@ impl<'de> Deserialize<'de> for LobeEntry {
     }
 }
 
-/// Persistent settings. Currently just the agent homes ("lobes") to link items
-/// into.
+/// Persistent settings in `config.toml`: the agent homes ("lobes"), SSH
+/// preference, absorb destination, metadata cap, hook history and logging, and
+/// the extra mind homes.
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {

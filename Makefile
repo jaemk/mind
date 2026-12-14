@@ -14,7 +14,7 @@ help:
 	@echo "  clippy     cargo clippy (workspace, all targets + features, warnings as errors)"
 	@echo "  test       cargo test (workspace, all features)"
 	@echo "  audit      cargo audit (RustSec advisories; skipped if not installed or SKIP_AUDIT=1)"
-	@echo "  mutants    mutation-test one file against the full suite: make mutants FILE=src/transaction.rs (local only, slow)"
+	@echo "  mutants    mutation-test one file against the full suite: make mutants FILE=src/transaction/journal.rs (local only, slow)"
 	@echo "  check      local gate: fmt (fix) + clippy + test + audit"
 	@echo "  ci         CI gate: fmt-check + clippy + test + audit"
 	@echo "  ci-local   like ci but formats in place (fmt) instead of fmt-check"
@@ -80,12 +80,12 @@ audit:
 
 # Mutation testing (cargo-mutants): rewrites one expression at a time in FILE and
 # reruns the whole suite; a mutant no test fails on is an assertion gap. Local
-# only and slow (about 50 minutes for src/transaction.rs), so it is not part of
-# `ci`. Install: cargo install cargo-mutants --locked
+# only and slow (tens of minutes per file), so it is not part of `ci`.
+# Install: cargo install cargo-mutants --locked
 #
-#   make mutants FILE=src/transaction.rs
-#   make mutants FILE=src/git.rs MUTANTS_JOBS=4
-#   make mutants FILE=src/transaction.rs MUTANTS_ARGS=--iterate   # rerun only past misses
+#   make mutants FILE=src/transaction/journal.rs
+#   make mutants FILE=src/git/exec.rs MUTANTS_JOBS=4
+#   make mutants FILE=src/transaction/journal.rs MUTANTS_ARGS=--iterate   # rerun only past misses
 #
 # Results: $(MUTANTS_DIR)/out/mutants.out/{missed,caught,timeout,unviable}.txt.
 #
@@ -98,7 +98,7 @@ MUTANTS_DIR ?= $(abspath $(CURDIR)/../.mind-mutants)
 MUTANTS_JOBS ?= 2
 MUTANTS_TIMEOUT ?= 300
 mutants:
-	@test -n "$(FILE)" || { echo "error: set FILE, e.g. make mutants FILE=src/transaction.rs"; exit 1; }
+	@test -n "$(FILE)" || { echo "error: set FILE, e.g. make mutants FILE=src/transaction/journal.rs"; exit 1; }
 	@command -v cargo-mutants >/dev/null || { echo "error: cargo-mutants not found; install with 'cargo install cargo-mutants --locked'"; exit 1; }
 	mkdir -p "$(MUTANTS_DIR)/tmp" "$(MUTANTS_DIR)/home"
 	env HOME="$(MUTANTS_DIR)/home" TMPDIR="$(MUTANTS_DIR)/tmp" \

@@ -14,7 +14,6 @@ use super::learn::{InstallFlow, learn, set_lobe};
 use super::meld::{is_melded, meld};
 use super::pin::PinRequest;
 
-/// The set of bare item names belonging to a source, for reference validation.
 /// Every catalog item belonging to `source`, used to validate and expand an
 /// item's reference tokens at install (the `{{ns:}}` names plus the `{{self}}` /
 /// `{{tools:}}` / `{{path:}}` path tokens, which need each sibling's kind/bin).
@@ -26,37 +25,6 @@ pub(super) fn siblings_of(items: &[CatalogItem], source: &str) -> Vec<CatalogIte
         .collect()
 }
 
-/// The remedy an item link's unsatisfiable reference points at (LNK-18): drop
-/// the link instance, then meld the whole repo and install just this skill,
-/// which brings the skill's dependency closure with it (DEP-30).
-///
-/// The `unmeld` step is required. The link instance is registered before the
-/// install runs, so it is registered on both paths when this is printed -- the
-/// warning path goes on to install the skill, the error path installs nothing
-/// -- and a bare `meld ... --learn` would therefore leave a second source for
-/// the same repo, and collide with the name the link already installed on the
-/// warning path (NS-43/CLI-33). Removing the instance first is what makes the
-/// printed command work when pasted.
-///
-/// `add_root` emits the `--add-root .` form (DSC-84), for the repo whose
-/// declared inventory does not offer the linked skill at all -- the case item
-/// links exist for. Without it the meld half of the command would fail with
-/// `LearnPatternNoMatch` AFTER the unmeld half already succeeded, leaving the
-/// user with the skill uninstalled, the link gone, and a stray whole-repo
-/// source. The caller decides by scanning the clone
-/// ([`plain_meld_reaches_link`]), never by name.
-///
-/// spec: DSC-95 -- the identity, the clone URL, and the item name are all
-/// source-controlled, so each is sanitized and shell-quoted BEFORE being
-/// composed into the command line handed to the user.
-/// spec: CLI-236 -- `--learn` matches its pattern as a glob when it carries
-/// glob metacharacters, and an item name may contain them (`is_safe_item_name`
-/// rejects path separators and the DSC-96 blocked classes, not `*`/`?`/`[`).
-/// A skill named `pdf[x]` would otherwise make this command install some OTHER
-/// item, so the name is glob-escaped and the emitted pattern matches literally.
-/// The pattern is also kind-qualified (`skill:`): an item link is always a
-/// skill (LNK-7), and a bare name would additionally match a same-named agent
-/// or rule in the repo, dropping prompt content the user never asked for.
 /// The `--add-root` value that would make a plain meld reach the skill at
 /// `item_path` (LNK-18, DSC-84).
 ///
@@ -145,6 +113,36 @@ fn link_is_conventionally_placed(source: &crate::source::Source, kind: ItemKind)
         .is_some_and(|n| n == kind.dir())
 }
 
+/// The remedy an item link's unsatisfiable reference points at (LNK-18): drop
+/// the link instance, then meld the whole repo and install just this item,
+/// which brings the item's dependency closure with it (DEP-30).
+///
+/// The `unmeld` step is required. The link instance is registered before the
+/// install runs, so it is registered on both paths when this is printed -- the
+/// warning path goes on to install the item, the error path installs nothing
+/// -- and a bare `meld ... --learn` would therefore leave a second source for
+/// the same repo, and collide with the name the link already installed on the
+/// warning path (NS-43/CLI-33). Removing the instance first is what makes the
+/// printed command work when pasted.
+///
+/// `add_root` emits the `--add-root <dir>` form (DSC-84, [`link_add_root`]),
+/// for the repo whose declared inventory does not offer the linked item at all
+/// -- the case item links exist for. Without it the meld half of the command
+/// would fail with `LearnPatternNoMatch` AFTER the unmeld half already
+/// succeeded, leaving the user with the item uninstalled, the link gone, and a
+/// stray whole-repo source. The caller decides by scanning the clone
+/// ([`plain_meld_reaches_link`]), never by name.
+///
+/// spec: DSC-95 -- the identity, the clone URL, and the item name are all
+/// source-controlled, so each is sanitized and shell-quoted BEFORE being
+/// composed into the command line handed to the user.
+/// spec: CLI-236 -- `--learn` matches its pattern as a glob when it carries
+/// glob metacharacters, and an item name may contain them (`is_safe_item_name`
+/// rejects path separators and the DSC-96 blocked classes, not `*`/`?`/`[`).
+/// A skill named `pdf[x]` would otherwise make this command install some OTHER
+/// item, so the name is glob-escaped and the emitted pattern matches literally.
+/// The pattern is also kind-qualified (`<kind>:`), so a bare name cannot also
+/// match a same-named item of another kind in the repo.
 fn link_meld_remedy(
     identity: &str,
     url: &str,

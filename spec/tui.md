@@ -96,7 +96,8 @@ manifest, and store.
 - `TUI-23` View and manage agent homes (`config lobes` list / add / remove,
   CLI-111..113).
 - `TUI-24` Every mutating action confirms before applying; destructive actions
-  (`forget`, `unmeld --forget`) require an explicit confirmation. Results and
+  (`forget`, and an `unmeld` that forgets the source's items) require an
+  explicit confirmation. Results and
   errors are shown inline; a `MindError` is surfaced in the UI, not printed to a
   hidden stderr. The verb's own stdout is captured for the duration of the action
   so it cannot corrupt the alternate screen; a one-line summary of it is shown in

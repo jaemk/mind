@@ -1,6 +1,6 @@
 [source]
 description = "Worked example of a curated super-source: a repo that ships its own items AND registers a chain of other sources (see README.md)."
-prefix = "team"
+namespace = "team"
 
 # The nested sources below are LOCAL paths to the sibling example repos in this
 # tree (../explicit, ../namespacing, ../tooling, ../starter), not remote `owner/repo` specs.

@@ -5,7 +5,9 @@
 //! - `agents/<name>.md`        -> agent   `<name>`
 //! - `rules/<name>.md`         -> rule    `<name>`
 //! - `commands/<name>.md`      -> command `<name>`
+//! - `workflows/<name>.js`     -> workflow `<name>`
 //! - `tools/<name>/`           -> tool    `<name>` (no anchor file required)
+//! - `resources/<entry>`       -> resource `<entry>` (offered only when referenced)
 //!
 //! A source may instead ship a `mind.toml` (see [`crate::discovery::mindfile`]) declaring
 //! its inventory explicitly via `[[items]]` or `[discover]` globs; that takes

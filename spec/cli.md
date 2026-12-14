@@ -625,11 +625,13 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   and all. `--all` is rejected with `InvalidItemRef` when the ref already carries
   a `#` selector, since the selector would be doubled.
 - `CLI-157` When every item in a `learn` selection is already installed (the
-  dependency closure after DEP-23 filtering is empty), `learn` exits 0 but treats
-  this as a distinct no-op, not a silent success. In human output it prints a line
-  such as "already installed; nothing to do". Under `--json` the outcome token is
-  `"up-to-date"` rather than `"installed"`, so callers can distinguish a real
-  install from a re-run that changed nothing.
+  dependency closure after DEP-23 filtering is empty, with no dry-run in effect),
+  `learn` exits 0 but treats this as a distinct no-op, not a silent success. In
+  human output it prints "already installed; nothing to do" to stdout. Under
+  `--json` it emits a single result object whose outcome token is `"up-to-date"`
+  rather than `"installed"` (which requires at least one item was actually
+  installed), so callers can distinguish a real install from a re-run that
+  changed nothing.
 - `CLI-179` When `learn <name>` finds no item matching the query and at least one
   source is melded (`sources > 0`), a hint is printed to stderr directing the user
   to `mind probe <query>` to search the available catalog. The zero-sources case
@@ -1852,12 +1854,6 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   between installed-and-current and not-installed, so the out-of-date condition is
   visible from the marker alone and not only from the trailing `(outdated)` text.
   The marker is a human-view concern; the JSON output is unchanged.
-
-- `CLI-157` `learn` when every item in the requested set is already installed (the
-  closure is empty after DEP-23 exclusion, with no dry-run in effect) prints
-  "already installed; nothing to do" to stdout and under `--json` emits a single
-  result object with `outcome: "up-to-date"` (distinct from `"installed"`, which
-  requires at least one item was actually installed). Exit 0 in both cases.
 
 - `CLI-162` `--verbose` (short `-v`) is a global flag accepted before or after the
   verb, resolved at the top level like `--json`, `--yes`, and `--ascii` (CLI-150).

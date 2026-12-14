@@ -1,4 +1,4 @@
-//! The nested subcommands of  and .
+//! The nested subcommands of `config` and `hooks`.
 
 use super::*;
 
@@ -33,7 +33,7 @@ pub enum ConfigCmd {
 pub enum LobesCmd {
     /// Add an agent home, by path or by a `--preset <name>` harness preset.
     ///
-    /// With `--preset`, the lobe path is `[base]/preset.rel_path`. For a global
+    /// With `--preset`, the lobe is the preset's directory under `[base]`. For a global
     /// preset (gemini, codex, universal, devin-cli) the default base is `~`; for
     /// a project preset (devin, windsurf) the default base is cwd. An explicit
     /// positional `base`
@@ -41,8 +41,8 @@ pub enum LobesCmd {
     /// `[base]/<REL>` with a skill-only kinds filter; base defaults to cwd.
     // spec: HARN-10 CLI-199
     Add {
-        /// Base directory for the lobe. With `--preset`, the lobe lives at
-        /// `base/preset.rel_path`; with `--subdir`, at `base/<REL>`; as a bare
+        /// Base directory for the lobe. With `--preset`, the lobe is the
+        /// preset's directory under `base`; with `--subdir`, `base/<REL>`; as a bare
         /// argument, the lobe IS the directory (all kinds, no filter). A leading
         /// `~` is expanded. Omitting this for a project preset defaults to cwd;
         /// omitting it with no preset and no `--subdir` is an error: `add` needs
@@ -117,7 +117,7 @@ pub enum HooksCmd {
     /// always run.
     ///
     /// Every hook goes through the same disclosure and consent prompt as an
-    /// automatic run; it is never more silently than meld/learn would run it.
+    /// automatic run; it never runs more silently than meld/learn would run it.
     // spec: CLI-194 CLI-195
     #[command(after_help = "\
 EXAMPLES:
@@ -164,7 +164,7 @@ EXAMPLES:
     /// with their event, required/optional flag, and command; for recorded
     /// source install and update hooks, also shows whether the hook is pending
     /// and the commit it last ran at. Also lists any hooks declared by the
-    /// source's installed items.
+    /// source's installed items, including a tool's build hook.
     ///
     /// For an item ref `<source>#<item>`, shows only that item's hooks.
     ///

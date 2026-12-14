@@ -2,8 +2,8 @@
 
 The behavioral spec for `mind`, a manager for agent tooling (skills, agents,
 rules, commands, workflows, tools) that melds arbitrary git repos and links
-installed items into `~/.claude` (a tool is store-only and reached by
-reference, not linked). This directory is the reference the implementation
+installed items into one or more agent homes, default `~/.claude` (a tool or
+resource is store-only and reached by reference, not linked). This directory is the reference the implementation
 and tests verify against.
 
 ## Feature status
@@ -47,12 +47,12 @@ and verified.
 | Transactional install, upgrade, rename, uninstall, drift | done | [lifecycle.md](lifecycle.md) |
 | `forget`/`recall`/`upgrade` honor kind + source qualifier, error on ambiguity | done | CLI-40, CLI-63, CLI-71 |
 | Clobber guard: refuse to overwrite a non-mind link target | done | LIFE-41 |
-| Release pipeline + Homebrew tap (tag-driven) | done | `.github/workflows/release.yml`, `Formula/mind.rb` |
+| Release pipeline + Homebrew tap (a merged version bump on `main` releases; the workflow creates the tag) | done | `.github/workflows/release.yml`, `Formula/mind.rb` |
 | `curl \| sh` install script (Linux/macOS) | done | `resources/install.sh` |
 | Intel macOS release artifact (`x86_64-apple-darwin`) for install.sh, `evolve`, and Homebrew | done | STO-83 |
 | `forget` glob selection | done | CLI-41 |
 | `upgrade` glob selection (mirrors `forget`; namespace/kind/source in one pass) | done | CLI-65 |
-| `unmeld` uninstalls source items by default; `--unlink-only` keeps them | done | CLI-21, CLI-22 |
+| `unmeld` uninstalls source items by default; `--keep-items` keeps them | done | CLI-21, CLI-22 |
 | `unmeld` glob/partial source selection (multi-source, mirrors `learn`/`forget` globs) | done | CLI-28 |
 | `introspect --fix` (re-link missing symlinks) | done | CLI-91 |
 | `sync --upgrade` (refresh then upgrade) | done | CLI-53 |
@@ -378,11 +378,11 @@ and verified.
   version-controlled source the user owns, then install it through the managed path.
 - [dump.md](dump.md) - `dump`: generate a pinned super-source `mind.toml` from the
   melded and installed state, to reproduce or share an agent home.
-- [unmanaged.md](unmanaged.md) - unmanaged lobe items: skills/agents/rules present
-  in an agent home that `mind` did not install, surfaced in `recall`/`probe` and
+- [unmanaged.md](unmanaged.md) - unmanaged lobe items: skills, agents, rules,
+  commands, and workflows present in an agent home that `mind` did not install, surfaced in `recall`/`probe` and
   removable via `forget` with a distinct not-managed-by-mind warning.
 - [harness-lobes.md](harness-lobes.md) - cross-harness lobes: link skills and
-  agents into non-Claude agent homes (Gemini CLI, Codex CLI, Antigravity) via a
+  agents into non-Claude agent homes (Gemini CLI, Codex CLI, Antigravity, Devin) via a
   per-lobe `kinds` filter and detected-home presets.
 - [item-link.md](item-link.md) - item links: a deep `tree`/`blob` URL to one
   skill, or one agent/rule/command file, inside a repo, consumed as its own
@@ -427,7 +427,8 @@ and verified.
   requirement therefore forces a coverage decision: write a citing test, or
   allowlist it with a reason.
 - "item" means a skill, agent, rule, command, workflow, tool, or resource. "source" means a melded
-  repo. "store" means `~/.mind/store`. "link" means a symlink under `~/.claude`.
+  repo. "store" means `~/.mind/store`. "link" means a symlink in a lobe (an agent
+  home, default `~/.claude`).
 - Statements use present-tense declaratives ("`mind learn` installs ..."). Where
   ordering matters it is stated explicitly.
 - Paths honor the `MIND_HOME` and `CLAUDE_HOME` overrides (see storage.md).

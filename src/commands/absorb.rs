@@ -250,7 +250,7 @@ pub fn absorb(
     //
     // The invariant: if anything fails before learn completes, the original
     // lobe entry must be restored exactly as it was and the manifest left
-    // unchanged. We mirror the staging/backup pattern from src/install.rs:
+    // unchanged. We mirror the staging/backup pattern from src/install/:
     //
     //  1. Copy the lobe item into the destination convention path (do NOT
     //     remove the original yet; the original is still in the lobe).

@@ -1745,7 +1745,7 @@ fn force_true_would_have_clobbered_the_foreign_target_proving_the_guard_is_load_
     //
     // This shard owns only src/tui/action.rs and spec/tui.md; the guard
     // itself (`ensure_unoccupied` / `link_into_new_lobes`'s `force` check)
-    // lives in src/install.rs, and the hardcoded `force = false` the TUI
+    // lives in src/install/links.rs, and the hardcoded `force = false` the TUI
     // relies on lives in commands::lobe_add (src/commands/lobes.rs), neither of
     // which this shard may edit. So instead of using `Edit` to invert the
     // guard's condition in place, this test flips the exact boolean the

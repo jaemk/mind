@@ -14,15 +14,16 @@ prefix is needed.
 
 Two ways, in precedence order:
 
-1. **Consumer-side**: `meld --namespace <prefix>` (short `-n`). Stored as the
+1. **Consumer-side**: `meld --namespace <prefix>` (short `-N`). Stored as the
    source alias and takes priority over anything the repo declares.
    `meld --namespace ''` removes a prefix. (`--as <prefix>` is a deprecated alias
    for `--namespace`.)
-2. **Repo-side**: `[source].prefix` in `mind.toml`.
+2. **Repo-side**: `[source].namespace` in `mind.toml` (`prefix` is a deprecated
+   alias).
 
 ```toml
 [source]
-prefix = "jk"
+namespace = "jk"
 ```
 
 With prefix `jk`, every item in the source installs as `jk:<bare-name>`. The
