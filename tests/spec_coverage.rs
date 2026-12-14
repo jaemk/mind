@@ -22,208 +22,61 @@ const ALLOWLIST: &[&str] = &[
     // reads/writes the registry or manifest, or installs an item.
     "STO-1", "STO-3", "STO-10", "STO-12", "STO-20", "STO-21", "STO-22", "STO-23", "STO-30",
     // An accepted risk, not a behavior: it states that `mind` does NOT cap the
-    // size of the ITEM CONTENT it reads from a source tree ({{ns:}} expansion,
-    // the reference scan, `review`, the TUI preview, hashing). Metadata reads
-    // are no longer in scope here: they are capped by DSC-91, which has real
-    // tests. Asserting the absence of a cap would mean allocating a file large
-    // enough to matter, which is exactly the cost the decision declines to pay.
-    // Carries an ID so the decision is findable and so a future cap is
-    // recognizable as a behavior change.
+    // size of the ITEM CONTENT it hashes and copies. Asserting the absence of a
+    // cap would mean allocating a file large enough to matter, which is exactly
+    // the cost the decision declines to pay. Carries an ID so the decision is
+    // findable and so a future cap is recognizable as a behavior change.
     "DSC-90",
     // Lifecycle invariants covered indirectly: swap mechanics, idempotent
-    // reinstall, removing an absent path. (LIFE-15, the source-content hash
-    // basis, is now cited by example_drift_upgrade.)
+    // reinstall, removing an absent path.
     "LIFE-3", "LIFE-6", "LIFE-21",
     // Namespacing: install-time application is definitional, exercised by the
-    // expansion tests. (NS-10, the token's written form, is now cited directly
-    // by the `sibling_reference_tokens` tests in namespace/, which assert the
-    // scanner recognizes exactly the literal `{{ns:` spelling `expand` does.)
+    // expansion tests.
     "NS-3",
-    // A curated super-source adopting an un-onboarded nested source (DSC-59/60/61)
-    // is implemented and cited from tests/cli/ (the apply, gate-with-warning,
-    // and consumer-pin-override tests); no longer allowlisted.
-    // Retired (never implemented): INIT-8 proposed an `init-source` scaffold of a
-    // `[source].install` stub; dropped when that field was deprecated (HOOK-90).
-    // The statement is kept (marked removed) so the number is not reused; it has
-    // no behavior and so no citing test.
+    // Tombstone: INIT-8 proposed an `init-source` scaffold of a
+    // `[source].install` stub, dropped when that field was deprecated
+    // (HOOK-90). Kept, marked removed, so the number is not reused.
     "INIT-8",
     // Tombstone: the `private = true` flag was dropped before implementation in
-    // favor of the DSC-68 `on-auth-failure` inline-table form. The statement is
-    // kept (marked removed) so the number is not reused; it has no behavior and
-    // so no citing test.
+    // favor of the DSC-68 `on-auth-failure` inline-table form.
     "DSC-67",
-    // Planned features (see spec/README.md feature status = planned): documented
-    // with stable IDs ahead of implementation. Each must move to a citing test
-    // when built, at which point it is removed from this allowlist.
-    //   items hooks (spec/install-hooks.md, HOOK-190..198) are now implemented
-    //   and cited from tests/cli/items_hooks.rs and unit tests; no longer
-    //   allowlisted.
-    //   ignored files (spec/ignore.md, IGN-1..21) are now implemented and cited
-    //   from src/ignore.rs and tests/cli/ignore.rs.
-    //   unmanaged lobe items (see spec/unmanaged.md): the scan + recall + probe
-    //   listing + forget (UNM-1..5) are implemented and cited from src/unmanaged.rs
-    //   and tests/cli/; the interactive TUI group node (UNM-6) is implemented
-    //   and cited from src/tui/tree.rs and src/tui/app/tests.rs. Bulk-forget of unmanaged
-    //   items via `forget --unmanaged [glob]` (UNM-7/UNM-8) is now implemented and
-    //   cited from src/unmanaged.rs and tests/cli/; removed from the allowlist.
-    //   absorb (see spec/absorb.md): claim an unmanaged lobe item into a
-    //   version-controlled source and install it managed (ABS-1..10) is now
-    //   implemented and cited from src/commands/, src/git.rs, and
-    //   tests/cli/absorb_suite.rs; no longer allowlisted. `dump` (spec/dump.md,
-    //   DUMP-1..8), the nested-source `install_items` subset directive
-    //   (DSC-62/63/64, discovery.md) that dump emits and the install flow honors,
-    //   and the authoritative nested-entry pin (DSC-65) dump relies on are now
-    //   implemented and cited from src/commands/dump.rs, src/discovery/mindfile.rs, src/commands/,
-    //   tests/cli/install_items.rs, tests/cli/dump_suite.rs, and tests/cli/; no longer
-    //   allowlisted.
-    //   explicit item dependencies (see spec/dependencies.md): an optional
-    //   `requires:` frontmatter key unioned with the `{{ns:}}`-derived edges
-    //   (DEP-4/5/6) are now implemented and cited from src/discovery/catalog/, src/deps.rs,
-    //   src/install.rs, src/review/, and tests/cli/. Dependency-graph operations
-    //   across the verbs (DEP-60/61/62) are now implemented and cited from
-    //   tests/cli/; no longer allowlisted. TUI dependency navigation (TUI-50/51)
-    //   is now implemented and cited from src/tui/tree.rs and src/tui/app/tests.rs;
-    //   no longer allowlisted.
-    //   super-source install gating + discovery (DSC-54..57, see spec/discovery.md)
-    //   is implemented and cited from tests/cli/: the default gating (DSC-54),
-    //   `meld --install-super-sources` (DSC-55), the post-meld probe hint (DSC-56),
-    //   and the `sync` re-walk of the discover chain (DSC-57).
-    //   version pinning: now implemented; IDs removed from allowlist and cited in tests.
-    //   review verb: now implemented; IDs removed from allowlist and cited in tests.
-    //   meld no-arg defaults to `.` (CLI-25, cited in tests/cli/) and the
-    //   maintainer `init-source` scaffolder (INIT-1..6; src/namespace/ +
-    //   tests/cli/) are now implemented and cited; no IDs remain allowlisted.
-    //   Claude plugin marketplaces (spec/marketplace.md, MKT-1..16): now
-    //   implemented and cited from tests/cli/ and unit tests in src/discovery/catalog/
-    //   and src/discovery/mindfile.rs; no MKT IDs remain allowlisted. This includes the
-    //   marketplace + curator compose (MKT-15/16): a co-present mind.toml's
-    //   own-item directives (roots/flat-skills/[[items]]/[discover] globs) suppress
-    //   the manifest's own-item layer, while [discover].sources composes a curator
-    //   on top.
-    //   self-update `evolve` verb: in-place upgrade of the mind binary using the
-    //   same native curl/wget downloader as resources/install.sh (no external
-    //   crate). The pure logic (platform triple, version compare/decision, the
-    //   --check report) is cited from src/commands/evolve.rs and tests/cli/
-    //   (CLI-140, CLI-141). CLI-142 is artifact *selection*, which is pure and
-    //   is now cited from the asset-name and unsupported-platform tests. The
-    //   binary swap (CLI-143) needs a real release and a writable install path,
-    //   so it cannot run headlessly and stays allowlisted.
+    // `evolve`'s atomic binary swap needs a real release and a writable install
+    // path, so it cannot run headlessly.
     "CLI-143",
-    // The `workflow` item kind (spec/workflows.md, WF-1..60) is cited by tests
-    // throughout: its discovery, storage, linking, namespacing, token expansion,
-    // the plugin mapping (WF-40..42), and the reporting it does instead of
-    // enforcing (WF-24/WF-29/WF-30..32).
-    //
-    // Two stay allowlisted permanently: WF-11 (the harness loader admits a
-    // symlinked workflow file) and WF-20 (the harness keys a workflow by
-    // `meta.name`, not its file name) are observations about Claude Code, not
-    // mind behavior. Nothing in mind can assert either; what mind does about
-    // WF-20 is WF-21 and WF-24, which are cited.
+    // Observations about Claude Code, not mind behavior: WF-11 (the harness
+    // loader admits a symlinked workflow file) and WF-20 (the harness keys a
+    // workflow by `meta.name`). What mind does about WF-20 is WF-21 and WF-24,
+    // which are cited.
     "WF-11", "WF-20",
     // `evolve`'s download, verification, extraction, and in-place swap are the
-    // `self_update` crate's, so the statements describing them have no mind-side
-    // code path a test here could drive without a real release and a real
-    // network. Each is tested in that crate instead.
+    // `self_update` crate's, so these have no mind-side code path a test could
+    // drive without a real release and network; that crate tests them.
     //   STO-45: the atomic same-filesystem swap and the pre-download
     //   writability probe.
     //   STO-57: reading GH_TOKEN/GITHUB_TOKEN and gating the header to the API
     //   host.
     "STO-45", "STO-57",
     // Tombstones: STO-61 (the curl `--config` file that kept the bearer token
-    // off argv) and STO-62 (its fail-closed/fail-open token handling) described
-    // a downloader `evolve` no longer has. The statements are kept, marked
-    // removed and superseded by STO-57, so the numbers are not reused; they have
-    // no behavior and so no citing test.
+    // off argv) and STO-62 (its token handling) described a downloader `evolve`
+    // no longer has; superseded by STO-57.
     "STO-61", "STO-62",
     // Tombstone: STO-66 (the `gh attestation verify` check), superseded by
-    // STO-88's signature check; no behavior, so no citing test.
+    // STO-88's signature check.
     "STO-66",
-    //   evolve locking (STO-46): the serialization behavior needs two concurrent
-    //   processes and a real binary swap, so it has no headless test. The lock
-    //   acquisition site in src/commands/evolve.rs carries a `// spec:` comment for
-    //   the reader, but a production-code comment is not coverage, so the
-    //   decision is recorded here.
+    // `evolve` locking: the serialization needs two concurrent processes and a
+    // real binary swap, so it has no headless test.
     "STO-46",
-    //   install hooks (source-declared or user-supplied build command gated by a
-    //   safety prompt; see spec/install-hooks.md) is fully cited: the core
-    //   (parse/resolve/disclosure/run) from src/hook/mod.rs, the data/error/parse
-    //   pieces from src/source.rs, src/error.rs, src/discovery/mindfile.rs, the `review`
-    //   advisory from src/review/, the meld/upgrade wiring (run/skip/abort,
-    //   re-run gating, recording) from tests/cli/ and src/commands/. No HOOK
-    //   IDs remain allowlisted.
-    //   enterprise managed policy (see spec/policy.md) is fully cited: the core
-    //   (parse/locate/allow_matches/validate) from src/policy.rs, the enforcement
-    //   (lock/pinned refusal, learn/sync/evolve gating, auto-meld provisioning,
-    //   lobe lock) from tests/cli/ and src/paths.rs, and `mind review --policy`
-    //   from src/review/. No POL IDs remain allowlisted.
-    //   within-source dependency resolution (a partial `learn` pulls in the
-    //   siblings its items reference; see spec/dependencies.md) is fully cited:
-    //   the resolution core (DEP-1..23, DEP-31 interaction) from tests in
-    //   src/deps.rs and src/namespace/, the `learn` wiring (DEP-30/31/32) and
-    //   the explicit non-goal (DEP-50) from tests/cli/, and the interactive TUI
-    //   confirm-and-install of the closure (DEP-40/41) from tests in src/tui/*.rs.
-    //   No DEP IDs remain allowlisted.
-    //   interactive TUI: IDs with automatable logic are now cited from tests
-    //   in src/tui/*.rs. Only the following remains allowlisted because it
-    //   requires a real TTY to observe and cannot be verified in a headless CI:
-    //     TUI-1:  interactive launch requires a physical TTY - untestable headlessly.
-    //   TUI-40 (terminal restore on panic) is now cited: the poison-recovery path
-    //   is exercised by a unit test in src/tui/term.rs.
+    // The interactive TUI launch requires a physical TTY.
     "TUI-1",
-    // TUI-3: tombstone - the `-n` short form of `--no-tui` was removed (TUI-54,
-    // CLI-163). The spec entry is kept so the ID is not reused; it has no
-    // current behavior and so no citing test.
+    // Tombstone: the `-n` short form of `--no-tui` was removed (TUI-54,
+    // CLI-163).
     "TUI-3",
-    // Resource and helper tooling (spec/tooling.md) is cited: the `tool` kind and
-    // discovery (TOOL-1/2/5/7) from src/discovery/catalog/, the path-token expander
-    // (TOOL-10/11/12/14) from src/namespace/, and the end-to-end install
-    // behavior (TOOL-3/4/6/13/15) from tests/cli/. Item build hooks: the
-    // declaration (HOOK-70), the non-TTY skip (HOOK-72), the run-in-staging +
-    // rollback (HOOK-71), the re-run on reinstall/upgrade (HOOK-73), and the
-    // headless flag (HOOK-74) are all cited from src/install.rs and
-    // tests/cli/build_hooks.rs.
-    //   cross-harness lobes (spec/harness-lobes.md) are implemented and cited:
-    //   HARN-1 (kinds filter) from src/config.rs + src/paths.rs + tests/cli/lobes.rs,
-    //   HARN-2/HARN-3 (link filtering / rules Claude-only) from tests/cli/lobes.rs,
-    //   HARN-4 (presets) from src/paths.rs + tests/cli/lobes.rs, HARN-5
-    //   (auto-detect-and-prompt) from src/paths.rs + tests/cli/lobes.rs, and
-    //   HARN-6 (verbatim link, no frontmatter rewrite) from tests/cli/lobes.rs.
-    //   HARN-7 (backfill on lobe-add), HARN-8 (introspect --fix missing-lobe
-    //   coverage), and HARN-9 are cited from tests/cli/lobes.rs. HARN-15 (create
-    //   the resolved lobe path immediately), HARN-16 (one-time unreachable-lobe
-    //   note), HARN-17 (unconditional fan-out backfill, with the foreign-target
-    //   guard), and HARN-18 (a repaired vanished-lobe finding is dropped from
-    //   introspect's exit summary) are also cited from tests/cli/lobes.rs.
-    //   HARN-19: umbrella statement for the selective/local lobe mode; its
-    //   sub-behaviors HARN-20 (`--local` scoping) and HARN-21 (project-lobe
-    //   detection) carry the citations (src/paths.rs, src/main.rs,
-    //   tests/cli/lobes.rs). HARN-19 itself names no independently testable
-    //   behavior beyond what HARN-20/HARN-21 already assert, so it stays
-    //   allowlisted rather than duplicating a citation.
+    // An umbrella statement for the selective/local lobe mode; HARN-20
+    // (`--local` scoping) and HARN-21 (project-lobe detection) carry its
+    // citations, and it names no behavior beyond them.
     "HARN-19",
-    //   cross-source skill/rule/tool collision detection: NS-43 (detection) and
-    //   NS-45 (non-interactive error) are now implemented and cited from
-    //   src/error.rs and src/commands/. NS-44 (interactive TTY prompt, prompt
-    //   parsing, and abort sentinel) is now cited from unit tests in
-    //   src/commands/.
-    //   rename mindfile `as` key to `namespace` in [discover].sources entries;
-    //   `as` stays as a backwards-compatible alias (DSC-78): implemented and cited.
-    // Namespace ergonomics: CLI-159 (--namespace flag), NS-30, and CLI-161
-    // (namespace mutability lock) are now implemented and cited from tests/cli/.
-    // TUI-53 (TUI namespace edit) is now implemented and cited from src/tui/app/tests.rs.
-    // Polished output: CLI-150 (global flags) is cited from unit tests in
-    // src/main.rs; the capability gate (CLI-151), glyph/color semantics and the
-    // ASCII fallback (CLI-152), the structured JSON result for mutating verbs
-    // (CLI-153), and the NO_COLOR/non-UTF-8/--ascii gate-off conditions (CLI-154)
-    // are now cited from integration tests in tests/cli/. The rich (TTY) branch
-    // of the gate is unit-tested in src/render.rs (it needs a real PTY headlessly).
-    // CLI-162 (--verbose global flag) is cited from unit tests in src/main.rs
-    // and integration tests in tests/cli/.
-    //   `mind hooks run` / `hooks list` (HOOK-100..104, CLI-194..196) are now
-    //   implemented and cited from tests/cli/hooks_run.rs and unit tests in
-    //   src/main.rs, src/resolve.rs, and src/commands/hooks_run.rs.
-    // Release versions (spec/versions.md): VER-45 states a limitation (a moved
-    // non-resolved tag is not detected), which no test can observe.
+    // A limitation (a moved non-resolved tag is not detected), which no test
+    // can observe.
     "VER-45",
 ];
 
