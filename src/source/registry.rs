@@ -66,13 +66,11 @@ impl Registry {
             let extra = Self::load_file(&home.join("sources.json"))?;
             for src in extra.sources {
                 if let Some(first) = reg.find(&src.name) {
-                    let first_home = paths.home_of(&first.name);
+                    let first_home = crate::sanitize::display_path(&paths.home_of(&first.name));
                     crate::render::scan_warn(format!(
-                        "warning: source '{}' is melded in both {} and {}; using the one in {}",
+                        "warning: source '{}' is melded in both {first_home} and {}; using the one in {first_home}",
                         crate::sanitize::strip_ansi(&src.name),
-                        first_home.display(),
-                        home.display(),
-                        first_home.display()
+                        crate::sanitize::display_path(&home),
                     ));
                     continue;
                 }
@@ -96,8 +94,10 @@ impl Registry {
         let file = file.to_path_buf();
         match std::fs::read(&file) {
             Ok(bytes) => {
+                // spec: STO-31 -- the path, so an extra home's file is told
+                // apart from the default home's.
                 let raw: RegistryWithVersion = serde_json::from_slice(&bytes)
-                    .map_err(|e| MindError::json("sources.json", e))?;
+                    .map_err(|e| MindError::json(file.display().to_string(), e))?;
                 // spec: STO-50 STO-51
                 if raw.version > REGISTRY_VERSION {
                     return Err(MindError::StateTooNew {

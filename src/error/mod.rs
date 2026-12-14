@@ -9,7 +9,7 @@ use std::process::ExitStatus;
 
 use crate::kind::ItemKind;
 use crate::limits::format_metadata_size;
-use crate::sanitize::shell_quote;
+use crate::sanitize::{shell_quote, show_command};
 
 mod messages;
 
@@ -29,7 +29,7 @@ pub enum MindError {
     #[error("could not locate the home directory")]
     HomeDirNotFound,
 
-    #[error("I/O error at '{path}': {source}")]
+    #[error("I/O error at '{}': {source}", shown_path(path))]
     Io {
         path: PathBuf,
         #[source]
@@ -44,12 +44,12 @@ pub enum MindError {
     },
 
     /// A `mind.toml` that does not parse. `msg` is the `toml` crate's rendered
-    /// error, already sanitized where it is composed (mindfile.rs): that text
+    /// error, already sanitized where it is composed (`mindfile/mod.rs`): that text
     /// quotes the offending input line verbatim, and a raw ESC byte in a TOML
     /// file is itself a parse error, so the snippet is a source-controlled
     /// string that reaches the terminal (DSC-95). Carrying a `String` rather
     /// than the `toml::de::Error` is what makes that sanitizing possible.
-    #[error("invalid mind.toml at {path}: {msg}")]
+    #[error("invalid mind.toml at {}: {msg}", shown_path(path))]
     Toml { path: PathBuf, msg: String },
 
     #[error("invalid config at {path}: {msg}")]
@@ -69,7 +69,9 @@ pub enum MindError {
     UnknownLobe { path: String },
 
     #[error(
-        "'{kind}' is not a valid item kind (expected one of: skill, agent, rule, command, tool)"
+        "'{}' is not a valid item kind (expected one of: {})",
+        crate::sanitize::strip_ansi(kind),
+        crate::kind::ItemKind::word_list()
     )]
     UnknownKind { kind: String },
 
@@ -136,15 +138,23 @@ pub enum MindError {
         target: PathBuf,
     },
 
-    #[error("mind.toml at {path}: {msg}")]
+    /// A `mind.toml` that parses but breaks a rule. Both fields can carry
+    /// source-controlled text (a clone path, an echoed value), so both are
+    /// stripped here, whatever the construction site already did (DSC-95).
+    #[error(
+        "mind.toml at {}: {}",
+        shown_path(path),
+        crate::sanitize::strip_ansi_lines(msg)
+    )]
     MindToml { path: PathBuf, msg: String },
 
     /// A non-`mind.toml` source manifest (a Claude `plugin.json` /
     /// `marketplace.json`) that is malformed or schema-invalid. Kept distinct from
     /// [`MindError::MindToml`] so the message names the actual file rather than
     /// mislabeling a JSON manifest as "mind.toml at ..."; `{path}` and the caller's
-    /// `{msg}` (which already names the file kind) carry the specifics.
-    #[error("{path}: {msg}")]
+    /// `{msg}` (which already names the file kind) carry the specifics. Both
+    /// are stripped, as for `MindToml` (DSC-95).
+    #[error("{}: {}", shown_path(path), crate::sanitize::strip_ansi_lines(msg))]
     Manifest { path: PathBuf, msg: String },
 
     /// DSC-91: a hand-authored source-controlled metadata file (`mind.toml`, an
@@ -153,9 +163,10 @@ pub enum MindError {
     /// Refused before the whole file is read into memory (see
     /// [`crate::limits::read_capped_metadata`]).
     #[error(
-        "'{path}' exceeds the {} size cap for a hand-authored metadata file (mind.toml, an \
+        "'{}' exceeds the {} size cap for a hand-authored metadata file (mind.toml, an \
          item's frontmatter, or a plugin/marketplace manifest); trim the file, move large \
          content out of it, or raise the cap with --max-metadata-size",
+        shown_path(path),
         format_metadata_size(*limit)
     )]
     MetadataTooLarge { path: PathBuf, limit: u64 },
@@ -176,8 +187,9 @@ pub enum MindError {
     /// `../rel/path`, or `file:///abs/path`), even though `mind review --help`
     /// documents them as a valid `<target>`. Naming them here closes that gap.
     #[error(
-        "'{spec}' is not a valid repo spec (expected 'owner/repo', a github shorthand, a git URL, \
-         or a local path: '/abs/path', './rel/path', '../rel/path', or 'file:///abs/path')"
+        "'{}' is not a valid repo spec (expected 'owner/repo', a github shorthand, a git URL, \
+         or a local path: '/abs/path', './rel/path', '../rel/path', or 'file:///abs/path')",
+        show_command(spec, "\\n")
     )]
     InvalidRepoSpec { spec: String },
 
@@ -189,7 +201,9 @@ pub enum MindError {
     /// sources tree. Kept distinct from [`MindError::InvalidRepoSpec`] so the
     /// message names the offending part rather than the whole spec.
     #[error(
-        "'{spec}' is not a usable repo spec: its {part} part '{value}' {reason}; each of host, owner, and repo must be a single path component"
+        "'{}' is not a usable repo spec: its {part} part '{}' {reason}; each of host, owner, and repo must be a single path component",
+        show_command(spec, "\\n"),
+        show_command(value, "\\n")
     )]
     UnsafeRepoSpec {
         spec: String,
@@ -215,7 +229,8 @@ pub enum MindError {
     /// carries the specific defect: missing ref, missing item path, a `blob`
     /// link not ending in `.md`, or an unsafe path/ref value).
     #[error(
-        "'{url}' is not a valid item-link URL ({reason}); expected '<repo-url>/tree/<ref>/<skill-dir>', '<repo-url>/blob/<ref>/<skill-dir>/SKILL.md', or '<repo-url>/blob/<ref>/<file>.md' for a single agent, rule, or command (GitLab's '/-/tree/' and '/-/blob/' forms also work)"
+        "'{}' is not a valid item-link URL ({reason}); expected '<repo-url>/tree/<ref>/<skill-dir>', '<repo-url>/blob/<ref>/<skill-dir>/SKILL.md', or '<repo-url>/blob/<ref>/<file>.md' for a single agent, rule, or command (GitLab's '/-/tree/' and '/-/blob/' forms also work)",
+        show_command(url, "\\n")
     )]
     BadItemLink { url: String, reason: String },
 
@@ -375,7 +390,10 @@ pub enum MindError {
     /// `min-mind-version` (DSC-117): the parse error is likely a key added
     /// after this release.
     #[error(
-        "mind.toml at {path} requires mind >= {required} and cannot be read by mind {running} ({msg}); run `mind evolve` to update"
+        "mind.toml at {} requires mind >= {} and cannot be read by mind {running} ({}); run `mind evolve` to update",
+        shown_path(path),
+        crate::sanitize::strip_ansi(required),
+        crate::sanitize::strip_ansi_lines(msg)
     )]
     MindTomlTooNew {
         path: PathBuf,
@@ -385,7 +403,8 @@ pub enum MindError {
     },
 
     #[error(
-        "'{path}' already exists and is not managed by mind; remove it (or `mind forget` the item) before installing, or re-run with `--force` to overwrite"
+        "'{}' already exists and is not managed by mind; remove it (or `mind forget` the item) before installing, or re-run with `--force` to overwrite",
+        crate::sanitize::strip_ansi(path)
     )]
     LinkOccupied { path: String },
 
@@ -401,10 +420,7 @@ pub enum MindError {
         in_source: String,
     },
 
-    #[error("git {} failed for {url}{}: {}",
-        args.join(" "),
-        status_suffix(*status),
-        if stderr.is_empty() { "<no stderr>" } else { stderr })]
+    #[error("{}", git_failure_message(url, args, *status, stderr))]
     Git {
         url: String,
         args: Vec<String>,
@@ -617,7 +633,10 @@ pub enum MindError {
     /// `ignore` list, or the literal `mind.toml [source].ignore` for a
     /// source-level one.
     #[error(
-        "{item}: '{file}' is listed in `expand:` but is excluded by the ignore pattern '{entry}'; a file cannot be both expanded and ignored"
+        "{}: '{}' is listed in `expand:` but is excluded by the ignore pattern '{}'; a file cannot be both expanded and ignored",
+        crate::sanitize::strip_ansi(item),
+        crate::sanitize::strip_ansi(file),
+        crate::sanitize::strip_ansi(entry)
     )]
     ExpandsIgnoredFile {
         item: String,
@@ -1046,7 +1065,9 @@ pub enum MindError {
     /// user's own working tree by design.
     // spec: STO-69
     #[error(
-        "refusing to use clone path '{path}' for source '{identity}': it resolves outside the managed sources tree"
+        "refusing to use clone path '{}' for source '{}': it resolves outside the managed sources tree",
+        shown_path(path),
+        crate::sanitize::strip_ansi(identity)
     )]
     UnsafeClonePath { path: PathBuf, identity: String },
 

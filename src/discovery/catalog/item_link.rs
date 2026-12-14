@@ -157,7 +157,9 @@ pub(super) fn scan_item_link(
     // catalog.
     let item_path_abs = clone_root.join(item_path);
     let (kind, path, meta) = if file_link {
-        if !target.is_file() {
+        // spec: DSC-108 -- no-follow, as the skill branch below: a symlinked
+        // file is not an item (and LIFE-42 would refuse it at install).
+        if !is_regular_file_nofollow(&target) {
             return Err(bad_target());
         }
         // spec: LNK-21 -- a file item is its own metadata anchor.

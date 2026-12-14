@@ -97,7 +97,10 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   update (HARN-2). A lobe that was already present before the command runs is
   not backfilled (only newly-added lobes receive the offer); items that fail to
   link into a new lobe are reported individually and do not abort the rest of
-  the backfill.
+  the backfill. The link path in the new lobe mirrors the item's recorded link
+  relative to an existing lobe only when that relative path is made of plain
+  components; a recorded link spelled with `..` falls back to the kind's
+  default link path, so the backfill never writes outside the new lobe.
 
 - `HARN-8` `introspect --fix` (CLI-91) also repairs missing lobe coverage: for
   each installed item and each configured lobe whose `kinds` admits the item's
@@ -149,7 +152,8 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   converting its symlinks to frozen copies: for each manifest item link confined
   under the lobe path, the symlink is replaced with a recursive real-file copy of
   the store content, the link is stripped from the manifest, and the config entry is
-  removed.
+  removed. A recorded path that holds a real file or directory is the user's and
+  is left in place; a recorded link spelled with `..` is not under the lobe.
 
 - `HARN-14` Under `--json`, a snapshot emits a machine-readable [`MutationResult`]
   (CLI-153, schema 1) instead of the prose lines. `config lobes add --snapshot`

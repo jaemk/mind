@@ -799,8 +799,9 @@ fn revalidate_sources(sources: Vec<Source>, mut warn: impl FnMut(&str)) -> Vec<S
             Err((part, e)) => {
                 warn(&format!(
                     "warning: sources.json: dropping source '{}': its {part} part failed \
-                     validation ({e})",
-                    src.name
+                     validation ({})",
+                    crate::sanitize::strip_ansi(&src.name),
+                    crate::sanitize::strip_ansi(&e)
                 ));
                 None
             }

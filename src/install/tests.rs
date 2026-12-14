@@ -9,6 +9,19 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 static N: AtomicU32 = AtomicU32::new(0);
 
+// NS-28 backstop: an effective name that is not a plain path component never
+// reaches a store path, `.` included (it would name the kind directory).
+// spec: NS-28
+#[test]
+fn ensure_safe_name_refuses_non_components() {
+    for bad in ["", ".", "..", "/abs", "a/../b", "nul\0"] {
+        assert!(ensure_safe_name(bad).is_err(), "{bad:?} must be refused");
+    }
+    for good in ["review", "jk:review", "frontend:build"] {
+        assert!(ensure_safe_name(good).is_ok(), "{good:?} must be allowed");
+    }
+}
+
 // ---- STO-56: reachability gate -------------------------------------------
 
 /// `Lobe::reachable()` returns true when the parent dir exists, false when it
@@ -133,6 +146,52 @@ fn relink_skips_link_in_unreachable_lobe() {
         "project lobe link must not be created for an unreachable lobe (STO-56)"
     );
 
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A recorded link outside every trusted lobe is not recreated: a doctored
+/// manifest must not have `introspect --fix` plant a link at an arbitrary path.
+#[cfg(unix)]
+#[test]
+fn relink_skips_a_link_outside_every_known_lobe() {
+    // spec: CLI-91
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("mind-relink-out-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let mind_home = base.join("mind");
+    let claude_home = base.join("claude");
+    let store_rel = "store/skill/myskill";
+    std::fs::create_dir_all(mind_home.join(store_rel)).unwrap();
+    std::fs::create_dir_all(&claude_home).unwrap();
+    let paths = crate::paths::Paths::new(mind_home.clone(), claude_home.clone());
+
+    let inside = claude_home.join("skills").join("myskill");
+    let outside = base.join("elsewhere").join("planted");
+    let item = InstalledItem {
+        kind: ItemKind::Skill,
+        name: "myskill".to_string(),
+        bare_name: "myskill".to_string(),
+        source: "local/test".to_string(),
+        commit: "abc".to_string(),
+        hash: "deadbeef".to_string(),
+        store: store_rel.to_string(),
+        links: vec![
+            inside.to_string_lossy().into_owned(),
+            outside.to_string_lossy().into_owned(),
+        ],
+        description: None,
+        install_hooks: Vec::new(),
+        dropped_requires: Vec::new(),
+        profiles: Vec::new(),
+        explicit: false,
+        version: None,
+        lobe: None,
+    };
+
+    assert_eq!(relink(&paths, &item).unwrap(), 1);
+    assert!(std::fs::symlink_metadata(&inside).is_ok());
+    assert!(std::fs::symlink_metadata(&outside).is_err());
+    assert!(!base.join("elsewhere").exists(), "no parent created either");
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -1198,6 +1257,50 @@ fn canonicalize_link_parent_resolves_the_parent_not_the_symlink_target() {
              under the lobe -- this is the LIFE-44 bug the fix avoids: {old_buggy_approach:?}"
     );
 
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A manifest entry's own `lobe` does not make a directory a lobe (LIFE-44):
+/// only a lobe recovery trusts does (LIFE-61), so a doctored entry naming any
+/// directory as its lobe cannot have `forget` remove a real file there.
+#[cfg(unix)]
+#[test]
+fn uninstall_leaves_a_file_under_an_untrusted_recorded_lobe() {
+    // spec: LIFE-44
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("mind-life44-lobe-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let mind_home = base.join("mind");
+    let claude_home = base.join("claude");
+    let store_rel = "store/skill/myskill";
+    std::fs::create_dir_all(mind_home.join(store_rel)).unwrap();
+    std::fs::create_dir_all(&claude_home).unwrap();
+    let victim_dir = base.join("victim");
+    std::fs::create_dir_all(&victim_dir).unwrap();
+    let victim = victim_dir.join("precious");
+    std::fs::write(&victim, b"keep me").unwrap();
+    let paths = crate::paths::Paths::new(mind_home.clone(), claude_home.clone());
+
+    let item = InstalledItem {
+        kind: ItemKind::Skill,
+        name: "myskill".to_string(),
+        bare_name: "myskill".to_string(),
+        source: "local/test".to_string(),
+        commit: "abc".to_string(),
+        hash: "deadbeef".to_string(),
+        store: store_rel.to_string(),
+        links: vec![victim.to_string_lossy().into_owned()],
+        description: None,
+        install_hooks: Vec::new(),
+        dropped_requires: Vec::new(),
+        profiles: Vec::new(),
+        explicit: false,
+        version: None,
+        lobe: Some(victim_dir.to_string_lossy().into_owned()),
+    };
+
+    uninstall(&paths, &item).unwrap();
+    assert_eq!(std::fs::read(&victim).unwrap(), b"keep me");
     let _ = std::fs::remove_dir_all(&base);
 }
 

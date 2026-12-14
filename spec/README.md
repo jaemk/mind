@@ -307,6 +307,7 @@ and verified.
 | One collision finding per colliding harness name, claimants capped with "and N more" | done | [workflows.md](workflows.md) (WF-59) |
 | `recall <item> --json` carries the harness-facing name and divergence/collision findings | done | [workflows.md](workflows.md) (WF-60) |
 | The convention scan classifies entries with `symlink_metadata`, not `is_file` | done | [discovery.md](discovery.md) (DSC-108) |
+| A source manifest is read through a symlink only when it resolves inside the source | done | [discovery.md](discovery.md) (DSC-126) |
 | A declared workflow item's path must be a file, not a directory | done | [discovery.md](discovery.md) (DSC-109) |
 | One zero/unlimited rule for the metadata cap across flag, env, config, and library | done | [discovery.md](discovery.md) (DSC-110) |
 | A present-but-undecodable `MIND_MAX_METADATA_SIZE` is a hard error, never a silent fallback | done | [discovery.md](discovery.md) (DSC-111) |

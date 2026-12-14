@@ -802,4 +802,5 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
 
 - `STO-30` Filesystem failures carry the offending path (`Io { path, source }`).
 - `STO-31` Malformed `sources.json` or `manifest.json` is a `Json` error naming
-  the file.
+  the file by its path, so an extra home's file is told apart from the default
+  home's.

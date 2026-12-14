@@ -13,6 +13,42 @@ fn cap_tmp(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!("mind-metacap-{}-{label}-{n}", std::process::id()))
 }
 
+// DSC-126: a manifest symlink is read only when it resolves inside the
+// directory it describes; outside and dangling get the same refusal.
+#[cfg(unix)]
+#[test]
+fn read_capped_manifest_follows_a_link_only_inside_its_dir() {
+    // spec: DSC-126
+    let base = cap_tmp("manifest");
+    let dir = base.join("src");
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    std::fs::write(dir.join("config/real.toml"), "inside").unwrap();
+    std::fs::write(base.join("secret.toml"), "outside").unwrap();
+    let file = dir.join("mind.toml");
+
+    std::fs::write(&file, "plain").unwrap();
+    assert_eq!(read_capped_manifest(&dir, &file).unwrap(), "plain");
+
+    std::fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink("config/real.toml", &file).unwrap();
+    assert_eq!(read_capped_manifest(&dir, &file).unwrap(), "inside");
+
+    let refusal = |target: &std::path::Path| {
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(target, &file).unwrap();
+        let err = read_capped_manifest(&dir, &file).unwrap_err();
+        let MindError::Io { source, .. } = &err else {
+            panic!("expected Io, got {err:?}");
+        };
+        assert_eq!(source.kind(), std::io::ErrorKind::InvalidInput);
+        source.to_string()
+    };
+    let outside = refusal(&base.join("secret.toml"));
+    let dangling = refusal(&base.join("absent.toml"));
+    assert_eq!(outside, dangling, "the two refusals must not differ");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn read_capped_metadata_reads_a_normal_file() {
     // spec: DSC-91

@@ -61,6 +61,14 @@ super-source on top of the manifest (MKT-15, MKT-16). See
     resolves outside the repo root remains DSC-81's hard error, which takes
     precedence.
 
+- `DSC-126` A source's own manifest (its root or a nested source's
+  `mind.toml`, an item directory's `mind.toml`, `.claude-plugin/plugin.json`,
+  `.claude-plugin/marketplace.json`) is read through a symlink only when the
+  link resolves inside the directory the manifest describes. A link that
+  resolves elsewhere, or to nothing, is refused with the same error either way,
+  so the result says nothing about a file outside the source. A dangling link
+  is refused, not read as an absent manifest.
+
 - `DSC-124` The walk over a discovered item's own files (token expansion at
   scan time, the meld warnings, `review` and `review --fix`, `init-source`, the
   `probe` preview) does not follow a symlink: a symlinked file or directory
@@ -217,12 +225,16 @@ run = "make build"
   and `review` sanitizes a finding message (CLI-224); the raw `key()`/`name`
   stays intact for identity, store, link, and manifest matching. Separately,
   every source-controlled string a scan-time error message echoes back (a
-  `[[items]]` name/link/path, a `[discover]` glob pattern, a matched path in a
+  `[[items]]` name/link/path, a `[discover]` glob pattern, a `[[discover.sources]]`
+  entry's `source` string in any of its validation errors, a matched path in a
   confinement error, and the annotated snippet a TOML parse error quotes from
   the file it failed to read, root manifest or item manifest alike) is sanitized
   (DSC-94 rule) before it reaches stderr, so a rejection cannot itself carry an
-  injection payload. The parse-error snippet is not an edge case: a raw ESC byte
-  anywhere in a TOML file is itself a parse error, so quoting the offending line
+  injection payload. The error renders it stripped as well, whatever the
+  construction site did: a `mind.toml` or plugin manifest error, a size-cap
+  error, and an I/O error strip the path they name (a clone path carries
+  source-controlled components) and the message they echo. The parse-error
+  snippet is not an edge case: a raw ESC byte anywhere in a TOML file is itself a parse error, so quoting the offending line
   is the guaranteed path for that byte, and with DSC-98 it is reachable from
   `recall`/`probe`, verbs the user did not point at any particular source. A
   path is sanitized on the same terms as the text: a clone directory carries
@@ -385,7 +397,11 @@ run = "make build"
   disclosure/prompt machinery): the risk (planting a harness's own config) is
   judged severe enough, and the confined form flexible enough (any name,
   subdirectory nesting, and any of the four non-command kind directories, not
-  just the item's own kind), that a bypass is not offered. `mind review`
+  just the item's own kind), that a bypass is not offered. The link must also
+  name something below the kind directory: `link = "skills"` (or `./rules`,
+  `agents/.`) is rejected too, since it would make the lobe's whole kind
+  directory a symlink to one item's store copy, so every later install of that
+  kind would land inside it. `mind review`
   (CLI-130..133)
   discloses every item's custom `link` target as an advisory finding
   (`custom-link`) alongside the hooks and risky references it already reports,

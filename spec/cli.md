@@ -101,7 +101,13 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-204` Each of the `host`, `owner`, and `repo` parts a spec parses to must
   be a single safe path component, or the spec is refused (`UnsafeRepoSpec`,
   naming the offending part). A part is refused when it is empty, is `.` or
-  `..`, contains `/` or `\`, or contains a control character. Those three parts
+  `..`, contains `/` or `\`, or contains a control character. The owner and
+  repo of a network spec are also refused when they contain a security-blocked
+  Unicode code point (a bidi override, zero-width or other invisible character;
+  the set `strip_ansi` drops), so a forge identity prints exactly as it is
+  stored; a local path may carry one. The refusal shows the spec and the part
+  with each control or blocked character written as a visible `\u{..}` escape.
+  Those three parts
   are load-bearing twice: joined with `/` they are the source identity (STO-13),
   which managed policy matches segment by segment (POL-10, POL-67, POL-68), and
   joined as directory components they are the clone path (STO-11), which `meld`
@@ -395,7 +401,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-177` When the top-level `meld` command fails to clone a remote source due
   to an authentication error (DSC-68 patterns), it prints a remediation hint to
   stderr before surfacing the error. The hint lists three alternatives: (1) the
-  SSH remote form of the URL (e.g. `mind meld git@host:owner/repo`), (2) setting
+  SSH remote form of the URL, shell-quoted since a curated source's owner and
+  repo may carry shell metacharacters (e.g. `mind meld 'git@host:owner/repo'`), (2) setting
   `ssh = true` in `~/.mind/config.toml` to always prefer SSH for HTTPS remotes,
   and (3) configuring a git credential helper. The hint is suppressed for local
   sources (no SSH alternative applies).
@@ -427,7 +434,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   top-level clone path) and sync per-source failures are passed through
   `strip_ansi` before being printed, preventing a hostile remote from embedding
   ANSI escape or Unicode bidi-override sequences to corrupt or spoof terminal
-  output.
+  output. A `MindError::Git`'s own message sanitizes its stderr (line by line,
+  so its lines stay lines), url, and args the same way, so a git failure
+  returned through any other path (a nested clone, `upgrade`, `curate`,
+  `review`) is printed clean too.
 - `CLI-224` A `review` finding's message (built from source-controlled text: a
   token, a hardcoded path, an `item.key()`) is passed through the same
   `strip_ansi` sanitization CLI-186 applies to git stderr, applied once at
@@ -1522,8 +1532,10 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-91` `introspect --fix` repairs what it can without changing versions: it
   recreates missing link(s) for installed items from their file registry
   (re-linking the existing store copy). If the store copy itself is gone the link
-  is left reported, not recreated. Drifted or renamed items are still left to
-  `upgrade`.
+  is left reported, not recreated. A recorded link outside every lobe recovery
+  trusts (LIFE-61) is not recreated either; a warning names it, so a doctored
+  manifest cannot have `--fix` plant a link at an arbitrary path. Drifted or
+  renamed items are still left to `upgrade`.
 - `CLI-92` `introspect --json` emits the findings as JSON on stdout: an object
   with an `issues` array (each carrying a stable `kind` tag, a `target`, and a
   `message`) plus the source and item counts. An empty `issues` array means clean.

@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// A path for an error message, stripped (DSC-95). A source manifest's path
+/// runs through a clone directory, whose components come from the source.
+pub(super) fn shown_path(path: &std::path::Path) -> String {
+    crate::sanitize::strip_ansi(&path.display().to_string())
+}
+
 /// The [`MindError::AmbiguousHookTarget`] message (HOOK-105/HOOK-106): both
 /// disambiguating forms it prints (`source:<target>` and the kind-qualified
 /// item ref) are runnable `mind hooks run <arg>` commands, and `target` /
@@ -125,15 +131,6 @@ pub(super) fn agent_collision_message(name: &str, existing: &str, incoming: &str
     )
 }
 
-/// The [`MindError::SkillCollision`] message (NS-43/NS-45). The
-/// `mind meld --namespace <prefix> <repo>` remedy is a copy-paste command
-/// (once `<repo>` is filled in), and `suggested` is the prefix derived from the
-/// incoming source's repo name / last URL component -- for a local-path meld
-/// that is a directory basename, which can carry a `;`/`'`/space and is not
-/// restricted against shell metacharacters. It is passed through [`shell_quote`]
-/// before it lands in the runnable command (CLI-225, the same rule as
-/// HOOK-106). The conflict list built by `format_conflicts` is a bulleted
-/// listing, not a command a reader pastes, so its names are not quoted here.
 /// The [`MindError::UpgradeRenameCollision`] message (LIFE-46, CLI-225). The
 /// `mind forget <key>` remedy is a copy-paste command, and `key` is the
 /// colliding manifest key (`kind:name`, the effective name) -- derived from a
@@ -167,6 +164,15 @@ pub(super) fn upgrade_rename_collision_message(
     )
 }
 
+/// The [`MindError::SkillCollision`] message (NS-43/NS-45). The
+/// `mind meld --namespace <prefix> <repo>` remedy is a copy-paste command
+/// (once `<repo>` is filled in), and `suggested` is the prefix derived from the
+/// incoming source's repo name / last URL component -- for a local-path meld
+/// that is a directory basename, which can carry a `;`/`'`/space and is not
+/// restricted against shell metacharacters. It is passed through [`shell_quote`]
+/// before it lands in the runnable command (CLI-225, the same rule as
+/// HOOK-106). The conflict list built by `format_conflicts` is a bulleted
+/// listing, not a command a reader pastes, so its names are not quoted here.
 pub(super) fn skill_collision_message(
     conflicts: &[(String, String, String)],
     suggested: &str,
@@ -356,6 +362,33 @@ pub(super) fn profile_not_found_message(
             names.join(", ")
         )
     }
+}
+
+/// The [`MindError::Git`] message (CLI-186). git's stderr carries the remote's
+/// own `remote:` lines, and the url and args can come from a curator's
+/// `mind.toml`, so each is sanitized here, wherever the error is printed. The
+/// stderr is sanitized line by line, so its lines stay lines.
+pub(super) fn git_failure_message(
+    url: &str,
+    args: &[String],
+    status: Option<ExitStatus>,
+    stderr: &str,
+) -> String {
+    let stderr = if stderr.is_empty() {
+        "<no stderr>".to_string()
+    } else {
+        crate::sanitize::strip_ansi_lines(stderr)
+    };
+    let args: Vec<String> = args
+        .iter()
+        .map(|a| crate::sanitize::strip_ansi(a))
+        .collect();
+    format!(
+        "git {} failed for {}{}: {stderr}",
+        args.join(" "),
+        crate::sanitize::strip_ansi(url),
+        status_suffix(status)
+    )
 }
 
 pub(super) fn status_suffix(status: Option<ExitStatus>) -> String {

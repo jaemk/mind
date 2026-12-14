@@ -85,7 +85,7 @@ pub(super) fn fetch_sources(
                     println!("{}", out.red("failed"));
                     // spec: CLI-186 -- sanitize git stderr before printing to
                     // prevent ANSI/bidi injection from a hostile remote.
-                    let safe_e = strip_ansi(&e.to_string());
+                    let safe_e = strip_ansi_lines(&e.to_string());
                     eprintln!("  {} {}: {safe_e}", out.err(), source.name);
                     // spec: CLI-177, CLI-178 -- auth and proxy hints on a direct
                     // per-source sync git failure, mirroring the meld top-level hints.

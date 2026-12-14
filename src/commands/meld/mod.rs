@@ -11,7 +11,7 @@ use crate::kind::ItemKind;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
 use crate::policy::Policy;
-use crate::sanitize::strip_ansi;
+use crate::sanitize::{strip_ansi, strip_ansi_lines};
 use crate::source::{
     HookOrigin, ManifestOrigin, Pin, RecordedEvent, Registry, parse_spec, parse_spec_quiet,
 };

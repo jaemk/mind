@@ -58,7 +58,9 @@ The rest of this document states these rules normatively.
 - `NS-3` The prefix is applied at install time, not stored in the catalog. The
   catalog and the stable identity `(source, kind, bare_name)` are prefix-free.
 - `NS-25` A prefix may not be a reserved kind word (`skill`, `agent`, `rule`,
-  `tool`). `meld --as <prefix>` and a `mind.toml` `[source].prefix` declaring
+  `command`, `workflow`, `tool`, `resource`). A prefix derived from a plugin or
+  marketplace entry name that is a kind word falls back to no prefix.
+  `meld --as <prefix>` and a `mind.toml` `[source].prefix` declaring
   such a value are rejected, since the resulting `skill:foo` effective name would
   be indistinguishable from a kind-qualified ref (NS-26). The check runs at every
   `mind.toml` load, not only at `meld`: a reserved-word prefix found in an

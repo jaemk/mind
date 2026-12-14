@@ -114,8 +114,8 @@ pub(super) fn scan_source_layers(
                 scan_plugin_components(clone_root, source, &plugin_prefix, out)?;
 
                 // MKT-6/DSC-32: The plugin-level `description` describes the source
-                // (not each item); recording it on the Source is commands/meld.rs's job
-                // (shard 4). Per-item descriptions continue to come from frontmatter.
+                // (not each item); recording it on the Source is commands/meld.rs's job.
+                // Per-item descriptions continue to come from frontmatter.
 
                 // spec: DSC-86 -- add-root items share the plugin's namespace.
                 return Ok(plugin_prefix);

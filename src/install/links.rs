@@ -13,7 +13,7 @@ pub fn uninstall(paths: &Paths, item: &InstalledItem) -> Result<()> {
     // spec: HOME-7 -- the store root of the allowed home the copy was
     // installed in.
     let store_root = paths.store_root_of_item(&item.store);
-    let roots = link_roots(paths, item)?;
+    let roots = link_roots(paths)?;
 
     // spec: LIFE-59 -- each removal is recorded in the transaction: a link is
     // removed with its target noted, a store copy (or a non-link entry) moves
@@ -71,21 +71,24 @@ pub(super) fn remove_recorded(paths: &Paths, path: &Path, home: &Path) -> Result
 }
 
 /// The canonicalized lobe roots `item`'s recorded links are confined to
-/// (LIFE-44): every configured lobe, the source's own lobe (LOBE-3), and the
-/// lobe the item recorded. Lobe paths may be stored relative to the cwd at
-/// config-load time while the manifest records absolute link paths;
-/// canonicalizing aligns the two.
-pub(super) fn link_roots(paths: &Paths, item: &InstalledItem) -> Result<Vec<PathBuf>> {
-    let mut agent_homes = paths.agent_homes()?;
-    if let Ok(Some(root)) = paths.source_lobe(&item.source) {
-        agent_homes.push(crate::paths::Lobe::all_kinds(root));
-    }
-    if let Some(recorded) = &item.lobe {
-        agent_homes.push(crate::paths::Lobe::all_kinds(PathBuf::from(recorded)));
-    }
-    Ok(agent_homes
+/// (LIFE-44): the lobes recovery trusts (LIFE-61), which are every configured
+/// lobe, a default-home source's own lobe (LOBE-3), a lobe recorded in the
+/// default home's manifest, and `known-lobes`. A lobe read only from an extra
+/// home's files is not one: whoever writes that home could otherwise name any
+/// directory as a lobe and have `forget` remove a file in it. Lobe paths may
+/// be stored relative to the cwd at config-load time while the manifest
+/// records absolute link paths; canonicalizing aligns the two.
+pub(super) fn link_roots(paths: &Paths) -> Result<Vec<PathBuf>> {
+    let mut roots: Vec<PathBuf> = paths.agent_homes()?.into_iter().map(|h| h.path).collect();
+    roots.extend(
+        crate::transaction::TrustedLobes::of(paths)
+            .paths()
+            .iter()
+            .cloned(),
+    );
+    Ok(roots
         .iter()
-        .map(|h| h.path.canonicalize().unwrap_or_else(|_| h.path.clone()))
+        .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))
         .collect())
 }
 
@@ -118,7 +121,7 @@ pub(super) fn link_removable(paths: &Paths, p: &Path, roots: &[PathBuf]) -> bool
 /// [`uninstall`]'s (LIFE-44). A path that fails the check is left in place
 /// with a warning, and is not an error.
 pub fn remove_recorded_link(paths: &Paths, item: &InstalledItem, link: &Path) -> Result<()> {
-    if !link_removable(paths, link, &link_roots(paths, item)?) {
+    if !link_removable(paths, link, &link_roots(paths)?) {
         return Ok(());
     }
     remove_journaled(paths, link, &paths.home_of_item_store(&item.store))
@@ -222,9 +225,19 @@ pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<usize> {
     }
     // spec: STO-56 -- skip links whose lobe parent is gone.
     let agent_homes = paths.agent_homes()?;
+    // spec: CLI-91 -- a recorded link is recreated only inside a lobe recovery
+    // trusts (LIFE-61), so a doctored manifest cannot plant a link elsewhere.
+    let trusted = crate::transaction::TrustedLobes::of(paths);
     let mut fixed = 0;
     for link_str in &item.links {
         let link = Path::new(link_str);
+        if std::fs::symlink_metadata(link).is_err() && !trusted.contains(link) {
+            eprintln!(
+                "mind: warning: not recreating '{}' -- path is outside every known lobe",
+                crate::sanitize::display_path(link)
+            );
+            continue;
+        }
         // Determine if this link belongs to a reachable lobe. If it is not under
         // any configured lobe path, assume reachable (fallback preserves behavior).
         let reachable = agent_homes
@@ -273,11 +286,14 @@ pub fn link_into_new_lobes(
 
     // spec: LOBE-3 -- strip the source's own lobe as well as the configured ones.
     let agent_homes = paths.agent_homes_for(&item.source).unwrap_or_default();
+    // A recorded link spelled with `..` (a doctored manifest) would land
+    // outside the new lobe, so only plain components are used.
     let link_rel = item.links.iter().find_map(|link_str| {
         let link = Path::new(link_str);
         agent_homes
             .iter()
             .find_map(|lobe| link.strip_prefix(&lobe.path).ok())
+            .filter(|rel| is_plain_rel(rel))
             .map(|rel| rel.to_string_lossy().into_owned())
     });
     let link_rel = match link_rel.or_else(|| paths.default_link_rel(item.kind, &item.name)) {
@@ -308,6 +324,13 @@ pub fn link_into_new_lobes(
     (created, failed)
 }
 
+/// Whether `rel` is made only of plain path components: no `..`, `.`, or root,
+/// so joining it under a lobe stays in that lobe.
+pub(crate) fn is_plain_rel(rel: &Path) -> bool {
+    rel.components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+}
+
 /// Lobe paths already reported unreachable this process (HARN-16), so the note
 /// is printed once per lobe rather than once per skipped item.
 pub(super) static WARNED_UNREACHABLE_LOBES: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
@@ -329,11 +352,16 @@ pub(super) fn note_unreachable_lobe_once(path: &Path) {
         // spec: CLI-225 -- the lobe path comes from user config (`~/.mind/config.toml`),
         // not restricted against shell metacharacters, and lands in a pasteable
         // `mind config lobes remove <path>` remedy, so it is shell-quoted first.
-        let quoted_path = crate::sanitize::shell_quote(&path.display().to_string());
+        // The path may also come from a source's `[source] lobe` (LOBE-1), so a
+        // control byte in it is shown as a visible escape, not printed raw.
+        let quoted_path = crate::sanitize::show_command(
+            &crate::sanitize::shell_quote(&path.display().to_string()),
+            "\\n",
+        );
         crate::render::note(format!(
             "note: lobe '{}' is unreachable (its parent directory does not exist); \
              create the missing directory, or run `mind config lobes remove {quoted_path}` to drop it",
-            path.display()
+            crate::sanitize::show_command(&path.display().to_string(), "\\n")
         ));
     }
 }

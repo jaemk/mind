@@ -188,6 +188,32 @@ pub fn read_capped_metadata(path: &Path) -> Result<String> {
     read_capped_metadata_with(path, metadata_size_limit())
 }
 
+/// [`read_capped_metadata`] for a source's own manifest `file` describing `dir`
+/// (DSC-126): a symlink is followed only when it resolves inside `dir`. One
+/// that resolves elsewhere, or to nothing, gets the same refusal, so the result
+/// says nothing about a file outside the source. A missing (non-link) file is
+/// still a `NotFound` I/O error the caller may read as "no manifest".
+pub fn read_capped_manifest(dir: &Path, file: &Path) -> Result<String> {
+    // spec: DSC-126
+    if std::fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_symlink()) {
+        let inside = match (file.canonicalize(), dir.canonicalize()) {
+            (Ok(target), Ok(dir)) => target.starts_with(&dir),
+            _ => false,
+        };
+        if !inside {
+            return Err(MindError::io(
+                file,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "is a symlink that does not resolve inside the source; a source manifest \
+                     must be the source's own file",
+                ),
+            ));
+        }
+    }
+    read_capped_metadata(file)
+}
+
 /// [`read_capped_metadata`] against an explicit cap rather than the process
 /// one, so a test can exercise the bound without touching global state that
 /// every other test in the binary shares.

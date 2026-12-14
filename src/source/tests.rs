@@ -156,6 +156,29 @@ fn link_unsafe_path_or_ref_is_rejected_at_parse() {
         parse_spec("https://github.com/o/r/tree/-evil/skills/foo"),
         Err(MindError::BadItemLink { .. })
     ));
+    // A control or bidi character in the item path, which would join the
+    // instance identity. The refusal shows it escaped, never raw.
+    for spec in [
+        "https://github.com/o/r/tree/main/skills/f\u{202e}oo",
+        "https://github.com/o/r/tree/main/skills/\x1b[31mfoo",
+    ] {
+        let err = parse_spec(spec).unwrap_err();
+        assert!(matches!(err, MindError::BadItemLink { .. }), "{err:?}");
+        let msg = err.to_string();
+        assert!(!crate::sanitize::has_blocked_chars(&msg), "{msg:?}");
+    }
+}
+
+// CLI-11: an unparseable spec is echoed with its control and invisible
+// characters escaped, since a curator's mind.toml can supply it.
+// spec: CLI-11
+#[test]
+fn invalid_repo_spec_shows_bad_characters_escaped() {
+    let err = parse_spec("\x1b]0;x\x07nope").unwrap_err();
+    let msg = err.to_string();
+    assert!(matches!(err, MindError::InvalidRepoSpec { .. }), "{err:?}");
+    assert!(msg.contains("\\u{1b}"), "{msg}");
+    assert!(!crate::sanitize::has_blocked_chars(&msg), "{msg:?}");
 }
 
 // spec: LNK-14
@@ -598,6 +621,10 @@ fn rejects_unsafe_identity_parts() {
         ("git@evil#frag:owner/repo", "host"),
         // A traversing owner escapes one level up.
         ("github:../x", "owner"),
+        // A bidi override or zero-width character would print differently
+        // from what is stored.
+        ("https://github.com/ac\u{202e}me/repo", "owner"),
+        ("https://github.com/acme/re\u{200b}po", "repo"),
     ];
     for (spec, part) in cases {
         match parse_spec(spec) {
@@ -606,6 +633,25 @@ fn rejects_unsafe_identity_parts() {
             }
             other => panic!("{spec}: expected UnsafeRepoSpec on {part}, got {other:?}"),
         }
+    }
+}
+
+// CLI-204: the refusal names the rejected part with its control or invisible
+// characters escaped, so the message neither runs an escape sequence nor hides
+// the character it is refusing.
+// spec: CLI-204
+#[test]
+fn unsafe_identity_refusal_shows_the_bad_characters_escaped() {
+    for (spec, shown) in [
+        ("https://github.com/ac\u{202e}me/repo", "ac\\u{202e}me"),
+        ("github:\x1b[31mo/r", "\\u{1b}[31mo"),
+    ] {
+        let err = parse_spec(spec).expect_err(spec).to_string();
+        assert!(err.contains(shown), "{spec:?}: {err}");
+        assert!(
+            !crate::sanitize::has_blocked_chars(&err),
+            "{spec:?}: raw character in {err:?}"
+        );
     }
 }
 
@@ -1836,7 +1882,9 @@ fn malformed_sources_json_is_a_json_error_naming_the_file() {
     let (base, paths) = tmp_paths_src();
     std::fs::write(base.join("sources.json"), "{ not json at all").unwrap();
     match Registry::load(&paths) {
-        Err(MindError::Json { what, .. }) => assert_eq!(what, "sources.json"),
+        Err(MindError::Json { what, .. }) => {
+            assert_eq!(what, base.join("sources.json").display().to_string())
+        }
         other => panic!("expected a Json error naming sources.json, got {other:?}"),
     }
     let _ = std::fs::remove_dir_all(&base);
@@ -2048,6 +2096,25 @@ fn revalidate_sources_warns_once_per_dropped_entry_and_keeps_the_survivors() {
     assert_eq!(warnings.len(), 2, "one warning per drop: {warnings:?}");
     assert!(warnings.iter().any(|w| w.contains("a/bad")));
     assert!(warnings.iter().any(|w| w.contains("b/bad")));
+}
+
+// spec: STO-68
+// The dropped entry failed validation, so its name and the failing part may
+// carry control bytes; the warning shows them stripped.
+#[test]
+fn revalidate_sources_warning_strips_control_bytes() {
+    let mut bad = parse_spec("acme/agents").unwrap();
+    bad.host = "evil\x1b[2Jhost".to_string();
+    bad.name = "evil\x1b[2Jhost/acme/agents".to_string();
+    let mut warnings: Vec<String> = Vec::new();
+    let kept = revalidate_sources(vec![bad], |m| warnings.push(m.to_string()));
+    assert!(kept.is_empty());
+    assert_eq!(warnings.len(), 1);
+    assert!(
+        !warnings[0].chars().any(char::is_control),
+        "warning must not carry control bytes: {:?}",
+        warnings[0]
+    );
 }
 
 // spec: STO-68

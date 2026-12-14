@@ -22,6 +22,49 @@ fn lobe_add_backfills_installed_items_with_yes() {
     );
 }
 
+// HARN-7: the backfill places a link at the item's recorded path relative to a
+// lobe, so a recorded link spelled with `..` (a doctored manifest) is not used:
+// even under `--force` the backfill stays inside the new lobe.
+#[test]
+fn lobe_add_backfill_ignores_a_dotdot_link() {
+    // spec: HARN-7
+    let sb = Sandbox::new();
+    sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
+    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(sb.mind(&["learn", "review"]).success, "learn skill");
+
+    let victim = sb.base.join("victim");
+    std::fs::create_dir_all(&victim).unwrap();
+    std::fs::write(victim.join("keep.txt"), "keep").unwrap();
+    let manifest_path = sb.mind_home.join("manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    let doctored = sb
+        .claude_home
+        .join("skills/../../victim")
+        .to_string_lossy()
+        .into_owned();
+    manifest["items"]["skill:review"]["links"] = serde_json::json!([doctored]);
+    std::fs::write(&manifest_path, manifest.to_string()).unwrap();
+
+    let new_lobe = sb.base.join("newlobe");
+    let new_lobe_str = new_lobe.to_string_lossy().into_owned();
+    let added = sb.mind(&["config", "lobes", "add", "--yes", "--force", &new_lobe_str]);
+    assert!(
+        added.success,
+        "lobe add: {}\n{}",
+        added.stdout, added.stderr
+    );
+    assert!(
+        victim.join("keep.txt").is_file(),
+        "the backfill must not replace a path outside the new lobe"
+    );
+    assert!(
+        std::fs::symlink_metadata(new_lobe.join("skills/review")).is_ok(),
+        "the backfill uses the default link path instead"
+    );
+}
+
 // HARN-7: `config lobes add --preset <name> --yes` backfills installed items into
 // the preset's lobe.
 #[test]

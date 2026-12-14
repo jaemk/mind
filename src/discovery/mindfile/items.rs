@@ -126,7 +126,7 @@ impl ItemDecl {
         resolve_hook_array(
             &self.hooks,
             toml_path,
-            &format!("item '{}'", self.name),
+            &format!("item '{}'", crate::sanitize::strip_ansi(&self.name)),
             HookSite::Item,
         )
     }
@@ -170,7 +170,7 @@ impl ItemToml {
     /// where the message is composed, rather than at each print site.
     pub fn load(item_dir: &Path) -> Result<Option<ItemToml>> {
         let file = item_dir.join("mind.toml");
-        let text = match crate::limits::read_capped_metadata(&file) {
+        let text = match crate::limits::read_capped_manifest(item_dir, &file) {
             Ok(text) => text,
             Err(MindError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(None);

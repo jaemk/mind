@@ -145,12 +145,11 @@ pub(super) fn warn_agent_collisions(paths: &Paths, items: &[CatalogItem]) {
                     .any(|p| p.as_path() == std::path::Path::new(link.as_str()))
             });
             if collides {
-                // spec: CLI-225 DSC-95 -- `entry.key()` is `kind:name` built from
-                // the installed item's (source-influenced) name, which
-                // `is_safe_item_name` does not restrict against shell
-                // metacharacters OR ANSI/control/bidi code points, and lands in a
-                // pasteable `mind forget` remedy, so it is sanitized (DSC-95) and
-                // then shell-quoted before printing.
+                // spec: CLI-225 -- `entry.key()` is `kind:name` built from the
+                // installed item's (source-influenced) name, which
+                // `is_safe_item_name` keeps free of control and bidi code points
+                // (DSC-96) but not of shell metacharacters, and lands in a
+                // pasteable `mind forget` remedy, so it is shell-quoted.
                 let quoted_key = crate::sanitize::shell_quote(&entry.display_key());
                 eprintln!(
                     "warning: agent '{harness_name}' from '{}' would collide with the installed \

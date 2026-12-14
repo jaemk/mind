@@ -178,7 +178,7 @@ impl MindToml {
         // spec: DSC-91 -- size-capped read: refuses an oversized mind.toml with
         // MindError::MetadataTooLarge before allocating the whole file, instead
         // of the earlier unconditional `std::fs::read_to_string`.
-        let text = match crate::limits::read_capped_metadata(&file) {
+        let text = match crate::limits::read_capped_manifest(root, &file) {
             Ok(text) => text,
             Err(MindError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(None);

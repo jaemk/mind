@@ -222,8 +222,8 @@ fn offer_source_hook(
             // spec: CLI-217
             println!(
                 "running {event_name} hook '{}' for {}",
-                h.label(),
-                source_name
+                strip_ansi(h.label()),
+                strip_ansi(source_name)
             );
             // spec: HOOK-53 -- a non-zero exit is a hard stop; propagate
             // the error after saving whatever was recorded so far.

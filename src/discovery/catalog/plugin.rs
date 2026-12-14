@@ -166,38 +166,13 @@ pub(super) fn scan_marketplace_in_repo_plugins(
                     // entry_name was empty/ANSI-only after sanitization; use outer alone.
                     Some(p.clone())
                 }
-                None => {
-                    // Outer prefix explicitly cleared (namespace=""); per-plugin prefix
-                    // (entry name) is still intact per MKT-13.
-                    // Resilience (NS-25/NS-28): fall back to no prefix when entry name is
-                    // a reserved kind word or not a safe path component, rather than making
-                    // the entry un-installable.  Note: we use is_safe_prefix_component here
-                    // rather than validate_prefix because the NS-29 extended reserved list
-                    // is a gate for user-supplied prefixes only; auto-generated names from
-                    // marketplace entry names (e.g. "plugin") must remain usable.
-                    if !entry_name.is_empty()
-                        && namespace::is_safe_prefix_component(&entry_name)
-                        && !matches!(entry_name.as_str(), "skill" | "agent" | "rule" | "tool")
-                    {
-                        Some(entry_name.clone())
-                    } else {
-                        None
-                    }
-                }
+                // Outer prefix explicitly cleared (namespace=""); per-plugin prefix
+                // (entry name) is still intact per MKT-13.
+                None => entry_name_prefix(&entry_name),
             }
         } else {
             // No override; use entry name as default namespace prefix (MKT-8).
-            // Resilience (NS-25/NS-28): same rationale as above -- use the
-            // is_safe_prefix_component check rather than the full validate_prefix so
-            // that NS-29 words (e.g. "plugin") remain valid auto-generated prefixes.
-            if !entry_name.is_empty()
-                && namespace::is_safe_prefix_component(&entry_name)
-                && !matches!(entry_name.as_str(), "skill" | "agent" | "rule" | "tool")
-            {
-                Some(entry_name.clone())
-            } else {
-                None
-            }
+            entry_name_prefix(&entry_name)
         };
 
         // 3. Scan skills.
@@ -278,6 +253,19 @@ pub(super) fn scan_marketplace_in_repo_plugins(
         scan_plugin_flat_items(&plugin_root, source, &plugin_prefix, out)?;
     }
     Ok(())
+}
+
+/// A marketplace entry name as the default prefix for its items (MKT-8), or
+/// `None` when it cannot be one: empty, not a safe path component (NS-28), or
+/// a kind word (NS-25), which would make `command:foo` read as a kind-qualified
+/// ref. Falling back to no prefix keeps the entry installable. The NS-29
+/// extended list is not applied: it gates prefixes a user types, and a
+/// generated name such as `plugin` stays usable.
+fn entry_name_prefix(entry_name: &str) -> Option<String> {
+    (!entry_name.is_empty()
+        && namespace::is_safe_prefix_component(entry_name)
+        && ItemKind::parse(entry_name).is_none())
+    .then(|| entry_name.to_string())
 }
 
 /// Count unsupported Claude plugin components present at a plugin root (MKT-4).

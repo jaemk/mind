@@ -2,7 +2,7 @@
 //!
 //! Provides pure parsing and validation for `.claude-plugin/plugin.json`
 //! (single plugin, MKT-3) and `.claude-plugin/marketplace.json` (marketplace
-//! catalog, MKT-7). No filesystem walking: that is catalog's job (shard 3).
+//! catalog, MKT-7). No filesystem walking: that is catalog's job.
 //!
 //! # Display sanitization
 //! Names and descriptions are returned raw from this module. The consumer
@@ -39,14 +39,31 @@ pub fn marketplace_manifest_path(root: &Path) -> PathBuf {
 
 /// Returns `Some(path)` when `.claude-plugin/plugin.json` exists under `root`.
 pub fn find_plugin_manifest(root: &Path) -> Option<PathBuf> {
-    let p = plugin_manifest_path(root);
-    p.is_file().then_some(p)
+    present(plugin_manifest_path(root))
 }
 
 /// Returns `Some(path)` when `.claude-plugin/marketplace.json` exists under `root`.
 pub fn find_marketplace_manifest(root: &Path) -> Option<PathBuf> {
-    let p = marketplace_manifest_path(root);
-    p.is_file().then_some(p)
+    present(marketplace_manifest_path(root))
+}
+
+/// `p` when an entry that is not a directory is there, classified without
+/// following a symlink: a dangling link is found, so the load refuses it
+/// (DSC-126) rather than the source reading as having no manifest.
+fn present(p: PathBuf) -> Option<PathBuf> {
+    std::fs::symlink_metadata(&p)
+        .is_ok_and(|m| !m.is_dir())
+        .then_some(p)
+}
+
+/// The capped read of a manifest at `<root>/.claude-plugin/<file>`, which
+/// may be a symlink only within `<root>` (DSC-126).
+fn read_manifest(path: &Path) -> Result<String> {
+    let root = path
+        .parent()
+        .and_then(Path::parent)
+        .unwrap_or_else(|| Path::new("."));
+    crate::limits::read_capped_manifest(root, path)
 }
 
 // ---------------------------------------------------------------------------
@@ -57,10 +74,8 @@ pub fn find_marketplace_manifest(root: &Path) -> Option<PathBuf> {
 /// non-empty, not absolute, not `~`-rooted, and containing no `..` (parent)
 /// component or NUL byte. Subdirectories separated by `/` are allowed.
 ///
-/// Mirrors the private `is_safe_link_rel` function in `catalog/safety.rs` (DSC-72,
-/// DSC-73) exactly. Duplicated here because that function is private to its
-/// module and this module must stand alone per the shard spec. The logic
-/// is attributed to that original (`catalog/safety.rs`).
+/// The one definition: `catalog/safety.rs`'s `is_safe_link_rel` (DSC-72,
+/// DSC-73) calls this.
 pub fn is_safe_manifest_path(rel: &str) -> bool {
     if rel.is_empty() || rel.contains('\0') || rel.starts_with('~') {
         return false;
@@ -115,7 +130,7 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest> {
     // spec: DSC-91 -- size-capped read: refuses an oversized plugin.json before
     // allocating the whole file, instead of the earlier unconditional
     // `std::fs::read_to_string`.
-    let text = crate::limits::read_capped_metadata(path)?;
+    let text = read_manifest(path)?;
     let manifest: PluginManifest =
         serde_json::from_str(&text).map_err(|e| MindError::Manifest {
             path: path.to_path_buf(),
@@ -153,8 +168,8 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest> {
 /// the `workflow` kind and is installed, and what that scan leaves behind is
 /// counted in `workflows`.
 ///
-/// Populated by the consumer (catalog/commands shard) from what it finds on
-/// disk and in the manifest. This module owns the type and its rendering only.
+/// Populated by the consumer (catalog, commands) from what it finds on disk
+/// and in the manifest. This module owns the type and its rendering only.
 #[derive(Debug, Default)]
 pub struct SkippedComponents {
     pub hooks: u32,
@@ -354,7 +369,7 @@ enum RawSource {
 /// failure. I/O failures return `MindError::Io`.
 pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
     // spec: DSC-91 -- size-capped read, matching load_plugin_manifest.
-    let text = crate::limits::read_capped_metadata(path)?;
+    let text = read_manifest(path)?;
     let raw: RawMarketplace = serde_json::from_str(&text).map_err(|e| MindError::Manifest {
         path: path.to_path_buf(),
         msg: format!("invalid marketplace.json: {e}"),

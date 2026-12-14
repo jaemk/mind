@@ -192,37 +192,43 @@ fn includes<'a>(table: &'a ProfileTable, name: &str) -> impl Iterator<Item = Str
 
 /// The first inclusion cycle in `table`, as the path that closes it
 /// (`["full", "basic", "full"]`), or `None` (PROF-4). Depth-first, keys in
-/// table order, so the reported cycle is deterministic.
+/// table order, so the reported cycle is deterministic. Iterative with an
+/// explicit stack: a source-controlled inclusion chain can be as deep as the
+/// metadata size cap allows, which would overflow a recursive walk.
 fn find_cycle(table: &ProfileTable) -> Option<Vec<String>> {
-    fn dfs(
-        table: &ProfileTable,
-        node: &str,
-        stack: &mut Vec<String>,
-        done: &mut BTreeSet<String>,
-    ) -> Option<Vec<String>> {
-        if let Some(at) = stack.iter().position(|s| s == node) {
-            let mut cycle = stack[at..].to_vec();
-            cycle.push(node.to_string());
-            return Some(cycle);
-        }
-        if done.contains(node) || !table.contains_key(node) {
-            return None;
-        }
-        stack.push(node.to_string());
-        for next in includes(table, node) {
-            if let Some(c) = dfs(table, &next, stack, done) {
-                return Some(c);
+    // The path from the root to the current node, and each node's position on it.
+    let mut path: Vec<String> = Vec::new();
+    let mut on_path: BTreeMap<String, usize> = BTreeMap::new();
+    // One frame per path entry: the included profiles still to visit, reversed.
+    let mut frames: Vec<Vec<String>> = Vec::new();
+    let mut done: BTreeSet<String> = BTreeSet::new();
+    for root in table.keys() {
+        let mut next = Some(root.clone());
+        loop {
+            if let Some(node) = next.take() {
+                if let Some(&at) = on_path.get(&node) {
+                    let mut cycle = path[at..].to_vec();
+                    cycle.push(node);
+                    return Some(cycle);
+                }
+                if !done.contains(&node) && table.contains_key(&node) {
+                    let mut todo: Vec<String> = includes(table, &node).collect();
+                    todo.reverse();
+                    on_path.insert(node.clone(), path.len());
+                    path.push(node);
+                    frames.push(todo);
+                }
             }
-        }
-        stack.pop();
-        done.insert(node.to_string());
-        None
-    }
-    let mut done = BTreeSet::new();
-    for name in table.keys() {
-        let mut stack = Vec::new();
-        if let Some(c) = dfs(table, name, &mut stack, &mut done) {
-            return Some(c);
+            let Some(todo) = frames.last_mut() else { break };
+            match todo.pop() {
+                Some(child) => next = Some(child),
+                None => {
+                    frames.pop();
+                    let node = path.pop().expect("a frame per path entry");
+                    on_path.remove(&node);
+                    done.insert(node);
+                }
+            }
         }
     }
     None

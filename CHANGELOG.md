@@ -6,6 +6,31 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The hook history file is created owner-only, instead of narrowed to owner-only after it is created.
+- A `[[items]] link` that names only a kind directory (`link = "skills"`) is rejected at scan, so it can no longer replace a lobe's whole `skills/` with a link to one item.
+- A git failure's error message strips escape sequences from git's output (including a remote's `remote:` lines), its url, and its arguments on every path, not only the top-level `meld` and `sync`.
+- The SSH remedy in the authentication hint is shell-quoted, so pasting it cannot run a command carried in a source's owner or repo.
+- `meld` and `sync` print git's output with its line breaks intact instead of joined onto one line.
+- A network repo spec whose owner or repo contains a bidi override or invisible character is refused, and the refusal shows such characters as `\u{..}` escapes instead of printing them raw.
+- A malformed `sources.json` or `manifest.json` is named by its path in the error, so an extra home's file is told apart from the default home's.
+- `introspect --fix` recreates a recorded link only inside a lobe mind trusts, so a doctored manifest cannot have it plant a link at an arbitrary path.
+- `forget` removes a recorded path only inside a lobe mind trusts: a lobe named only by an extra home's own manifest or registry no longer counts, so a doctored entry there cannot have it remove a file.
+- A failed copy or hash no longer leaves a partial staging tree behind.
+- A source's `mind.toml`, `.claude-plugin/plugin.json`, or `marketplace.json` that is a symlink leading outside the source, or to nothing, is refused instead of read, so a source cannot use one to probe or read a file elsewhere on the machine.
+- A marketplace entry named `command`, `workflow`, or `resource` no longer becomes its items' prefix, which made them read as kind-qualified refs (`command:foo`).
+- An item link whose path contains a control, bidi, or invisible character is refused at parse, since the path joins the source's identity; an unparseable repo spec or item link is echoed with such characters escaped.
+- An item link to a symlinked `.md` file is refused at scan, as a symlinked skill directory already was, instead of failing at install.
+- A curated source's unknown `install-items` ref is stripped of escape sequences in the error that names it.
+- A `mind.toml`, plugin manifest, size-cap, or I/O error strips escape sequences from the path it names and the text it echoes, including a nested source's `source` string in its validation errors.
+- An unknown kind in a lobe's `kinds` filter is answered with all seven kinds, not five.
+- A `[profiles]` table with a very long inclusion chain is validated without overflowing the stack.
+- The warning for a `sources.json` entry dropped at load strips escape sequences from the entry's name.
+- The `running ... hook` lines of `meld`, `unmeld`, and `hooks run`, and the `meld` and `unmeld` skip notes, strip escape sequences from the hook's declared name.
+- `config lobes remove --snapshot` no longer deletes a real file or directory found at a recorded link path, and neither snapshot direction follows a recorded link spelled with `..` out of the lobe. The same holds for the backfill `config lobes add` runs into a new lobe.
+- The unreachable-lobe note shows a control character in the lobe's path as a visible escape, and the duplicate-source warning strips the home paths it names.
+
 ## [0.55.2] - 2026-12-07
 
 ### Changed

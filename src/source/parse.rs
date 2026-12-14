@@ -344,6 +344,13 @@ pub(super) fn parse_link_tail(spec: &str, marker: &str, rest: &str) -> Result<(P
     if !crate::discovery::plugin_manifest::is_safe_manifest_path(&item_path) {
         return Err(bad("the item path is not a safe repo-relative path"));
     }
+    // spec: LNK-10 -- the path joins the instance identity and its clone
+    // path, so it is held to CLI-204's rule for the other identity parts.
+    if crate::sanitize::has_blocked_chars(&item_path) {
+        return Err(bad(
+            "the item path contains a control, bidi, or invisible character",
+        ));
+    }
     // spec: LNK-16 -- the same collision STO-64 closes for `repo`, one segment
     // over. A link instance's identity is `host/owner/repo#<item_path>`, and an
     // identity alias appends `@<alias>` to the whole thing, so an unaliased link
@@ -548,6 +555,17 @@ pub(super) fn make_source(
             });
         }
         for (part, value) in [("owner", owner), ("repo", repo)] {
+            // A forge identity never carries a bidi override or an invisible
+            // character, which would print differently from what is stored. A
+            // local path may, so only network specs refuse them.
+            if crate::sanitize::has_blocked_chars(value) {
+                return Err(MindError::UnsafeRepoSpec {
+                    spec: spec.to_string(),
+                    part,
+                    value: value.to_string(),
+                    reason: "contains an invisible or bidi character",
+                });
+            }
             if value.contains('?') {
                 return Err(MindError::UnsafeRepoSpec {
                     spec: spec.to_string(),

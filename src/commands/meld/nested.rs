@@ -291,11 +291,15 @@ fn check_install_items(st: &MeldState<'_>, entry: &NestedSource, super_source: &
     };
     let nested_items = catalog::scan(st.paths, &single(nested_src))?;
     for item_ref in refs {
+        // spec: DSC-94 -- the ref is the curator's source-controlled text.
         let no_match = || MindError::BadReference {
-            item: format!("install-items in '{super_source}'"),
-            referent: item_ref.clone(),
+            item: format!(
+                "install-items in '{}'",
+                crate::sanitize::strip_ansi(super_source)
+            ),
+            referent: crate::sanitize::strip_ansi(item_ref),
             reason: crate::error::BadRefReason::NoMatch,
-            in_source: spec.name.clone(),
+            in_source: crate::sanitize::strip_ansi(&spec.name),
         };
         // Each ref must be a bare kind:name (DSC-63).
         let parsed = crate::resolve::parse_item_ref(item_ref).map_err(|_| no_match())?;

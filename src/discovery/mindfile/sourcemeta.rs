@@ -130,7 +130,7 @@ impl SourceMeta {
     // spec: VER-1 VER-2
     pub fn release_template(&self, toml_path: &Path) -> Result<Option<Template>> {
         let bad = |msg: String| MindError::MindToml {
-            path: toml_path.to_path_buf(),
+            path: sanitized_path(toml_path),
             msg,
         };
         match &self.release_tags {
@@ -152,7 +152,7 @@ impl SourceMeta {
             .flatten()
             .map(|s| {
                 Version::parse(s).ok_or_else(|| MindError::MindToml {
-                    path: toml_path.to_path_buf(),
+                    path: sanitized_path(toml_path),
                     msg: format!("yanked entry {s:?} is not a semver version (MAJOR.MINOR.PATCH)"),
                 })
             })
@@ -165,7 +165,7 @@ impl SourceMeta {
     pub fn auto_update_level(&self, toml_path: &Path) -> Result<Option<crate::auto_update::Level>> {
         use crate::auto_update::Level;
         let bad = |shown: String| MindError::MindToml {
-            path: toml_path.to_path_buf(),
+            path: sanitized_path(toml_path),
             msg: format!("auto-update {shown} must be true, \"compatible\", or \"breaking\""),
         };
         match &self.auto_update {
@@ -222,7 +222,7 @@ impl SourceMeta {
         }
         if let Some(v) = &self.pin_version {
             let range = crate::version::Range::parse(v).ok_or_else(|| MindError::MindToml {
-                path: toml_path.to_path_buf(),
+                path: sanitized_path(toml_path),
                 msg: format!("pin-version {v:?} is not a version range (such as \"^1.2\")"),
             })?;
             let range = source_range(range);
@@ -237,7 +237,7 @@ impl SourceMeta {
             _ => {
                 let names: Vec<&str> = set.iter().map(|(k, _)| *k).collect();
                 Err(MindError::MindToml {
-                    path: toml_path.to_path_buf(),
+                    path: sanitized_path(toml_path),
                     msg: format!(
                         "conflicting pin directives: {}; declare at most one of follow-branch, pin-tag, pin-ref, pin-version",
                         names.join(", ")

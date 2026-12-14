@@ -418,7 +418,9 @@ fn is_already_melded(st: &mut MeldState<'_>, source: &Source, top_level: bool) -
     if existing.url != source.url {
         eprintln!(
             "warning: source name '{}' already melded from {}; skipping {}",
-            source.name, existing.url, source.url
+            strip_ansi(&source.name),
+            strip_ansi(&existing.url),
+            strip_ansi(&source.url)
         );
     }
     Ok(true)
