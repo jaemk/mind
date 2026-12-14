@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.55.3] - 2026-12-14
+
 ### Fixed
 
 - `recall`, `probe`, and the `learn` and profile tables keep their colors on a color terminal.
@@ -2703,7 +2705,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovery, frontmatter descriptions, transactional install/upgrade/uninstall
   with a file registry, and a tag-driven release pipeline with a Homebrew tap.
 
-[Unreleased]: https://github.com/jaemk/mind/compare/v0.55.2...HEAD
+[Unreleased]: https://github.com/jaemk/mind/compare/v0.55.3...HEAD
+[0.55.3]: https://github.com/jaemk/mind/compare/v0.55.2...v0.55.3
 [0.55.2]: https://github.com/jaemk/mind/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/jaemk/mind/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/jaemk/mind/compare/v0.54.0...v0.55.0
