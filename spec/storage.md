@@ -776,7 +776,8 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   `[0-9A-Za-z.+-]`, does not start with `.` or `-`, and has no `..`. Anything
   else exits non-zero with `invalid version` before any download, so the
   version cannot add a path segment or query to the release URL or move the
-  local archive path out of the temp dir.
+  local archive path out of the temp dir. One leading `v` is stripped first,
+  as `evolve --to` does (STO-76), so `MIND_VERSION=v1.2.3` installs `1.2.3`.
 - `STO-90` `resources/install.sh` rejects a directory at the executable path.
   It stages the executable in the install directory, sets its mode, and renames
   it into place only after staging succeeds, preserving an existing executable

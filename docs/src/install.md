@@ -24,7 +24,7 @@ Options, set as environment variables on the `sh` side of the pipe:
 | Variable | Effect |
 |----------|--------|
 | `MIND_INSTALL_DIR` | Install here instead of `~/.local/bin`. |
-| `MIND_VERSION` | Install this version (e.g. `0.12.0`) instead of the latest release. |
+| `MIND_VERSION` | Install this version (e.g. `0.12.0`; a leading `v` is dropped) instead of the latest release. |
 | `MIND_REQUIRE_ATTESTATION` | Set to `1` to require a valid build-provenance check (below). |
 
 ```
@@ -64,9 +64,9 @@ brew trust jaemk/mind
 brew install mind
 ```
 
-The repo is not named `homebrew-mind`, so the tap needs its clone URL. Homebrew
-bottles are provided for macOS (arm64 and x86_64) and Linux (x86_64 and
-aarch64, glibc-linked).
+The repo is not named `homebrew-mind`, so the tap needs its clone URL. The
+formula installs the prebuilt release binary for macOS (arm64 and x86_64) and
+Linux (x86_64 and aarch64, glibc-linked).
 
 ## cargo install (Linux and macOS)
 
@@ -75,8 +75,8 @@ cargo install --locked mind-cli
 ```
 
 Builds from source using the Rust toolchain. This is the path for any Linux or
-macOS host not covered by the install script or Homebrew tap. Requires Rust 1.98 or later (`rustup` is the standard way to
-install it).
+macOS host not covered by the install script or Homebrew tap. Requires Rust
+1.98 or later (`rustup` is the standard way to install it).
 
 Use `--locked`. Without it `cargo install` re-resolves dependencies instead of
 using the published `Cargo.lock`, and that lockfile is the one tested against
