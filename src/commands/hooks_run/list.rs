@@ -7,7 +7,9 @@ use super::*;
 /// --event build` runs and a failed run of fails the install, so it is listed
 /// as required.
 // spec: HOOK-104
-fn item_hook_rows(item: &crate::discovery::catalog::CatalogItem) -> Vec<(&'static str, bool, String)> {
+fn item_hook_rows(
+    item: &crate::discovery::catalog::CatalogItem,
+) -> Vec<(&'static str, bool, String)> {
     let mut rows: Vec<(&'static str, bool, String)> = item
         .hooks
         .iter()

@@ -787,7 +787,10 @@ impl SourceMeta {
     /// else, for a source melded from a `plugin.json` (MKT-10), the plugin's
     /// `description`, the same precedence `meld` records (DSC-32). Every
     /// string is stripped.
-    pub(super) fn read(source: &crate::source::Source, dir: &std::path::Path) -> Result<SourceMeta> {
+    pub(super) fn read(
+        source: &crate::source::Source,
+        dir: &std::path::Path,
+    ) -> Result<SourceMeta> {
         use crate::discovery::plugin_manifest;
         let mut description = crate::discovery::mindfile::MindToml::load(dir)?
             .and_then(|m| m.source.description)

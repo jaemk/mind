@@ -952,7 +952,10 @@ fn config_auto_update_installs_and_removes_the_trigger() {
     let skipped = v["skipped_lobes"].as_array().expect("skipped_lobes");
     assert_eq!(skipped.len(), 1, "{v}");
     assert!(
-        skipped[0].as_str().unwrap().starts_with(&*gemini.to_string_lossy()),
+        skipped[0]
+            .as_str()
+            .unwrap()
+            .starts_with(&*gemini.to_string_lossy()),
         "{v}"
     );
 }

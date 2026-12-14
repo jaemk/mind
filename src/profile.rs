@@ -496,7 +496,11 @@ fn direct_keys(
             continue;
         }
         let before = keys.len();
-        keys.extend(own.iter().filter(|i| member.matches(i)).map(|i| bare_key(i)));
+        keys.extend(
+            own.iter()
+                .filter(|i| member.matches(i))
+                .map(|i| bare_key(i)),
+        );
         if keys.len() == before && matches!(member, Member::Item { glob: None, .. }) {
             // spec: PROF-5
             return Err(MindError::BadReference {

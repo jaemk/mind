@@ -621,14 +621,18 @@ fn review_discloses_a_tool_build_hook() {
         &sb.source.join("tools/fmt/TOOL.md"),
         "---\ndescription: fmt\nbin: fmt.sh\nbuild: make fmt.sh\n---\n# fmt\n",
     );
-    write(&sb.source.join("tools/fmt/Makefile"), "fmt.sh:\n\ttouch fmt.sh\n");
+    write(
+        &sb.source.join("tools/fmt/Makefile"),
+        "fmt.sh:\n\ttouch fmt.sh\n",
+    );
 
     let target = sb.source_spec();
     let r = sb.mind(&["review", &target]);
     assert!(r.success, "the disclosure is advisory: {}", r.stdout);
     assert!(
-        r.stdout
-            .contains("advisory [item-hook]: tool:fmt: declares a required build hook 'make fmt.sh'"),
+        r.stdout.contains(
+            "advisory [item-hook]: tool:fmt: declares a required build hook 'make fmt.sh'"
+        ),
         "review must disclose the build hook: {}",
         r.stdout
     );

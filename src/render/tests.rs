@@ -561,7 +561,10 @@ fn print_rows_cells_keep_own_color_and_strip_everything_else() {
     let hostile = format!("evil\x1b]8;;x\x07name\x1b[8m{}", out.dim("tail"));
     let clean = out.sanitize_cell(&hostile);
     assert!(!clean.contains("\x1b]"), "OSC must be stripped: {clean:?}");
-    assert!(!clean.contains("\x1b[8m"), "conceal must be stripped: {clean:?}");
+    assert!(
+        !clean.contains("\x1b[8m"),
+        "conceal must be stripped: {clean:?}"
+    );
     assert!(clean.ends_with(&out.dim("tail")), "{clean:?}");
 
     let dangling = format!("evil\x1b]{}", out.green("kept"));

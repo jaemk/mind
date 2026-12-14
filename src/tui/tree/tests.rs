@@ -214,9 +214,7 @@ fn empty_state_absent_when_legitimately_empty_with_sources_melded() {
     let nodes = build_tree(&snap, "", None, None, false, false);
     let flat = flatten_tree(&nodes, &HashSet::new(), &HashSet::new());
     assert!(
-        !flat
-            .iter()
-            .any(|n| matches!(&n.node, TreeNode::EmptyState)),
+        !flat.iter().any(|n| matches!(&n.node, TreeNode::EmptyState)),
         "a legitimately empty (but sourced) Installed group must show no CTA: {:?}",
         flat.iter().map(|n| &n.label).collect::<Vec<_>>()
     );
