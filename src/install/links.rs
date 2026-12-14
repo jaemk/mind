@@ -352,11 +352,16 @@ pub(super) fn note_unreachable_lobe_once(path: &Path) {
         // spec: CLI-225 -- the lobe path comes from user config (`~/.mind/config.toml`),
         // not restricted against shell metacharacters, and lands in a pasteable
         // `mind config lobes remove <path>` remedy, so it is shell-quoted first.
-        let quoted_path = crate::sanitize::shell_quote(&path.display().to_string());
+        // The path may also come from a source's `[source] lobe` (LOBE-1), so a
+        // control byte in it is shown as a visible escape, not printed raw.
+        let quoted_path = crate::sanitize::show_command(
+            &crate::sanitize::shell_quote(&path.display().to_string()),
+            "\\n",
+        );
         crate::render::note(format!(
             "note: lobe '{}' is unreachable (its parent directory does not exist); \
              create the missing directory, or run `mind config lobes remove {quoted_path}` to drop it",
-            path.display()
+            crate::sanitize::show_command(&path.display().to_string(), "\\n")
         ));
     }
 }

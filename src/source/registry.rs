@@ -66,13 +66,11 @@ impl Registry {
             let extra = Self::load_file(&home.join("sources.json"))?;
             for src in extra.sources {
                 if let Some(first) = reg.find(&src.name) {
-                    let first_home = paths.home_of(&first.name);
+                    let first_home = crate::sanitize::display_path(&paths.home_of(&first.name));
                     crate::render::scan_warn(format!(
-                        "warning: source '{}' is melded in both {} and {}; using the one in {}",
+                        "warning: source '{}' is melded in both {first_home} and {}; using the one in {first_home}",
                         crate::sanitize::strip_ansi(&src.name),
-                        first_home.display(),
-                        home.display(),
-                        first_home.display()
+                        crate::sanitize::display_path(&home),
                     ));
                     continue;
                 }

@@ -28,9 +28,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `[profiles]` table with a very long inclusion chain is validated without overflowing the stack.
 - The warning for a `sources.json` entry dropped at load strips escape sequences from the entry's name.
 - The `running ... hook` lines of `meld`, `unmeld`, and `hooks run`, and the `meld` and `unmeld` skip notes, strip escape sequences from the hook's declared name.
-- The `--dry-run --json` hook rows of `forget`, `prune`, `unmeld`, and `upgrade` report a named hook's command under `command` (it held the hook's name) and add a `label` field.
 - `config lobes remove --snapshot` no longer deletes a real file or directory found at a recorded link path, and neither snapshot direction follows a recorded link spelled with `..` out of the lobe. The same holds for the backfill `config lobes add` runs into a new lobe.
-- `sync` and a re-pin keep a plugin source's `plugin.json` description instead of clearing it, and `sync`, `upgrade`, and a re-pin refresh the plugin's description and version.
+- The unreachable-lobe note shows a control character in the lobe's path as a visible escape, and the duplicate-source warning strips the home paths it names.
 
 ## [0.55.2] - 2026-12-07
 

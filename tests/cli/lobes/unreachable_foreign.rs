@@ -79,6 +79,27 @@ fn harn16_unreachable_lobe_note_shell_quotes_a_metachar_path() {
     );
 }
 
+// HARN-16: a control byte in the unreachable lobe's path is shown as a visible
+// escape in the note, never written to the terminal raw.
+#[test]
+fn harn16_unreachable_lobe_note_escapes_control_bytes() {
+    // spec: HARN-16
+    let sb = Sandbox::new();
+    let unreachable_lobe = sb.base.join("gone\u{1b}[2Jproject").join(".devin");
+    sb.write_config(&format!(
+        "lobes = [\"{}\", \"{}\"]\n",
+        sb.claude_home.display(),
+        unreachable_lobe.display().to_string().replace('\u{1b}', "\\u001b")
+    ));
+
+    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    let learn = sb.mind(&["learn", "*"]);
+    assert!(learn.success, "learn failed: {}", learn.stderr);
+    assert!(learn.stdout.contains("is unreachable"), "{}", learn.stdout);
+    assert!(!learn.stdout.contains('\u{1b}'), "{:?}", learn.stdout);
+    assert!(learn.stdout.contains("gone\\u{1b}[2Jproject"), "{}", learn.stdout);
+}
+
 // HARN-17: `link-project` in a fresh project backfills already-installed items
 // immediately (no introspect --fix note), matching `config lobes add`.
 #[test]
