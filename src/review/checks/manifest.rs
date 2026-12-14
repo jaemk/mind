@@ -71,7 +71,7 @@ pub(super) fn source_hook_findings(mf: &MindToml, toml_path: &Path, f: &mut Find
         f.advisory(
             "install-hook",
             format!(
-                "source declares a {} {} hook '{}': {}",
+                "source declares {} {} hook '{}': {}",
                 required_or_optional(hook.optional),
                 hook.event.as_str(),
                 label,
@@ -97,8 +97,13 @@ pub(super) fn source_hook_findings(mf: &MindToml, toml_path: &Path, f: &mut Find
     true
 }
 
+/// `a required` / `an optional`, for "declares {} install hook".
 pub(super) fn required_or_optional(optional: bool) -> &'static str {
-    if optional { "optional" } else { "required" }
+    if optional {
+        "an optional"
+    } else {
+        "a required"
+    }
 }
 
 /// Check 6b: a `[[discover.sources]]` entry using the deprecated `as` key

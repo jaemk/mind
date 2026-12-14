@@ -78,8 +78,6 @@ pub(super) fn resolve_learn(
 /// Resolve a `learn` selection's dependency closure without installing it
 /// (DEP-21). Used by the CLI dry-run/prompt path and by the interactive TUI's
 /// confirm step so both compute identical trees.
-// Consumed by the interactive TUI confirm step (DEP-40); allow until wired.
-#[allow(dead_code)]
 pub fn learn_preview(paths: &Paths, item_ref: &str) -> Result<LearnPlan> {
     learn_plan(paths, Selection::Ref(item_ref))
 }

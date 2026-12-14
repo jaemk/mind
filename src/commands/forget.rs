@@ -151,7 +151,7 @@ struct PreviewJson<'a, R> {
     action: &'a str,
     outcome: &'static str,
     items: &'a [R],
-    hooks: Vec<HookRow>,
+    hooks: Vec<crate::hook::consent::PreviewRow>,
     #[serde(flatten)]
     managed: Option<ManagedPreview>,
 }
@@ -178,14 +178,6 @@ struct ManagedRow {
     links: Vec<String>,
     dependents: Vec<String>,
     managed: bool,
-}
-
-#[derive(Serialize)]
-struct HookRow {
-    source: String,
-    item: Option<String>,
-    event: String,
-    command: String,
 }
 
 /// The profile a `forget --profile` preview would disable.
@@ -293,15 +285,7 @@ pub(super) fn preview_removals(
         ));
     }
     if crate::render::ctx().json {
-        let hook_rows = hooks
-            .iter()
-            .map(|h| HookRow {
-                source: strip_ansi(&h.key.source),
-                item: h.key.item.as_ref().map(|v| strip_ansi(v)),
-                event: strip_ansi(&h.key.event),
-                command: strip_ansi(&h.label),
-            })
-            .collect();
+        let hook_rows = hooks.iter().map(|h| h.preview_row()).collect();
         return print_json(&PreviewJson {
             schema: 1,
             action,

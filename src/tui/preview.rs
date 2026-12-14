@@ -17,7 +17,10 @@ use crate::error::Result;
 use crate::git;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
-use crate::source::{Registry, parse_spec};
+// spec: CLI-216 -- every parse here runs while the TUI holds the terminal, so
+// it is the quiet one: the CLI-215 note would print onto the alternate screen.
+// The meld a preview leads to runs with the TUI suspended and notes it there.
+use crate::source::{Registry, parse_spec_quiet as parse_spec};
 
 /// Process-wide counter ensuring each `preview` call gets a unique temp dir,
 /// even when multiple previews for repos with the same bare name run in the
@@ -28,18 +31,13 @@ static PREVIEW_NONCE: AtomicU64 = AtomicU64::new(0);
 /// Constructed by `preview()` and dropped (which cleans up the temp clone)
 /// when the user declines or cancels (TUI-30).
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // fields read by TUI display layer; function called from TUI flow
 pub struct SourcePreview {
     /// The temp directory where the clone lives.
     pub temp_dir: PathBuf,
-    /// The spec used to clone (for promoting to a real meld).
-    pub spec: String,
     /// Catalog items found in the preview clone.
     pub items: Vec<CatalogItem>,
     /// Source name as parsed from the spec.
     pub name: String,
-    /// URL of the source.
-    pub url: String,
 }
 
 impl Drop for SourcePreview {
@@ -59,7 +57,6 @@ fn preview_temp_name(repo: &str, pid: u32, nonce: u64) -> String {
 /// Shallow-clone a repo spec to a temp area and return its preview catalog.
 /// Does not register the source. On error, any partial clone is cleaned up.
 // spec: TUI-30
-#[allow(dead_code)] // called from TUI interactive meld flow (TUI-30)
 pub fn preview(paths: &Paths, spec: &str) -> Result<SourcePreview> {
     let source = parse_spec(spec)?;
     let nonce = PREVIEW_NONCE.fetch_add(1, Ordering::SeqCst);
@@ -91,21 +88,16 @@ pub fn preview(paths: &Paths, spec: &str) -> Result<SourcePreview> {
         return Err(e);
     }
 
-    let name = source.name.clone();
-    let url = source.url.clone();
     Ok(SourcePreview {
         temp_dir,
-        spec: spec.to_string(),
         items,
-        name,
-        url,
+        name: source.name,
     })
 }
 
 /// A registry suggestion: a not-yet-melded source declared by a melded super-source.
 // `PartialEq` so `Snapshot` can be compared by value across poll ticks (TUI-15).
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)] // fields read by TUI display layer
 pub struct RegistrySuggestion {
     /// The repo spec for this source.
     pub spec: String,
@@ -123,7 +115,6 @@ pub struct RegistrySuggestion {
 // spec: TUI-60 - suggestion fields are source-controlled (a melded source's
 // own `[discover].sources` entries) and are sanitized through strip_ansi
 // before entering the snapshot model, matching the installed/available path.
-#[allow(dead_code)] // called from TUI registry display (TUI-31)
 pub fn suggested_registry(paths: &Paths) -> Result<Vec<RegistrySuggestion>> {
     let registry = Registry::load(paths)?;
     let melded_urls: std::collections::HashSet<String> =

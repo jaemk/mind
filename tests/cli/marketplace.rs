@@ -256,6 +256,49 @@ fn marketplace_plugin_description_and_version_recorded() {
 }
 
 #[test]
+fn marketplace_plugin_description_survives_sync() {
+    // spec: MKT-6
+    let sb = Sandbox::from_example("marketplace-plugin");
+    let spec = sb.source_spec();
+    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    let r = sb.mind(&["sync"]);
+    assert!(r.success, "sync: {}\n{}", r.stdout, r.stderr);
+    let sources = sb.mind(&["recall", "--sources"]);
+    assert!(
+        sources.stdout.contains("Acme developer tools plugin"),
+        "a sync must keep the plugin description: {}",
+        sources.stdout
+    );
+
+    // A changed description and version are picked up by `sync` and by the
+    // `upgrade` pre-sync alike.
+    for (verb, n) in [(&["sync"][..], 2), (&["upgrade", "--yes"][..], 3)] {
+        sb.write_and_commit(
+            ".claude-plugin/plugin.json",
+            &format!(
+                "{{\"name\":\"acme-tools\",\"version\":\"{n}.0.0\",\
+                 \"description\":\"Acme tools v{n}\",\
+                 \"workflows\":\"./elsewhere/workflows\"}}"
+            ),
+        );
+        let r = sb.mind(verb);
+        assert!(r.success, "{verb:?}: {}\n{}", r.stdout, r.stderr);
+        let sources = sb.mind(&["recall", "--sources"]);
+        assert!(
+            sources.stdout.contains(&format!("Acme tools v{n}")),
+            "{verb:?} must refresh the plugin description: {}",
+            sources.stdout
+        );
+        let json = sb.mind(&["recall", "--sources", "--json"]);
+        assert!(
+            json.stdout.contains(&format!("{n}.0.0")),
+            "{verb:?} must refresh the plugin version: {}",
+            json.stdout
+        );
+    }
+}
+
+#[test]
 fn marketplace_plugin_description_strips_bidi_directional_and_zero_width() {
     // spec: MKT-9, DSC-69 -- a plugin.json `description` is untrusted,
     // attacker-controlled content. It used to reach display through a private

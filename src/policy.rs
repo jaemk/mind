@@ -11,9 +11,7 @@
 //! precedence (POL-1, POL-2) is unit-testable without touching `/etc`.
 //!
 //! Enforcement (`meld`/`sync`/`upgrade`/`config lobes`/`review`) consumes the
-//! public API here. A few accessors are retained for completeness and tests beyond
-//! what the call sites use, so the allow keeps the API surface warning-free.
-#![allow(dead_code)]
+//! public API here.
 
 use std::path::{Path, PathBuf};
 
@@ -148,6 +146,7 @@ struct RawPolicy {
     /// (POL-61). The actual version comparison runs in the phase-1 probe before
     /// this struct is ever populated.
     #[serde(default, rename = "min-mind-version")]
+    #[expect(dead_code, reason = "accepted by the strict parse; the probe reads it")]
     min_mind_version: Option<String>,
     #[serde(default)]
     sources: RawSources,
@@ -307,10 +306,43 @@ impl RawAutoMeld {
 /// is skipped for a `$MIND_POLICY_FILE` path (POL-65).
 pub(crate) fn load_at(path: &Path, is_system: bool) -> Result<Policy> {
     let (policy, warnings) = load_and_check(path, is_system)?;
-    for w in &warnings {
-        eprintln!("{w}");
+    for w in warnings_to_print(warnings, crate::render::scan_quiet()) {
+        crate::progress::suspend(|| eprintln!("{w}"));
     }
     Ok(policy)
+}
+
+/// The warnings to print now. While the TUI owns the terminal (`quiet`,
+/// DSC-102) none print and none are recorded, so a warning would otherwise be
+/// written onto its screen; the TUI reads the policy once before taking the
+/// terminal, so a warning prints there first.
+// spec: POL-64
+fn warnings_to_print(warnings: Vec<String>, quiet: bool) -> Vec<String> {
+    if quiet {
+        return Vec::new();
+    }
+    unseen_warnings(warnings)
+}
+
+/// The warnings in `warnings` not yet printed by this process, recording them
+/// as printed. The policy is re-read on every `Settings::policy` call (each
+/// `agent_homes`, each enforcement check, every TUI poll), so without this one
+/// insecure file printed the same POL-64 warning many times per command.
+// spec: POL-64
+fn unseen_warnings(warnings: Vec<String>) -> Vec<String> {
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    warnings
+        .into_iter()
+        .filter(|w| {
+            if seen.contains(w) {
+                false
+            } else {
+                seen.push(w.clone());
+                true
+            }
+        })
+        .collect()
 }
 
 impl Policy {
@@ -343,6 +375,7 @@ impl Policy {
     /// `load_file` -> `parse_str` with the real file path so errors cite the
     /// actual file. This convenience wrapper attributes errors to the system
     /// policy path (`system_path()`) and is intended for tests only.
+    #[cfg(test)]
     pub fn validate(&self) -> Result<()> {
         self.validate_at(&system_path())
     }
@@ -427,7 +460,9 @@ impl Policy {
         self.pinned
     }
 
-    /// `[sources].allow-version-ranges` (VER-100).
+    /// `[sources].allow-version-ranges` (VER-100). Production reads it through
+    /// [`Policy::forbids_unpinned`].
+    #[cfg(test)]
     pub fn allow_version_ranges(&self) -> bool {
         self.allow_version_ranges
     }

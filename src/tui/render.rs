@@ -372,7 +372,7 @@ fn node_icon(node: &TreeNode, unicode: bool) -> &'static str {
             TreeNode::DepChild(dep) if dep.is_cycle => "\u{21ba} ", // cycle arrow
             TreeNode::DepChild(_) => "\u{21b3} ",                   // dep arrow
             // spec: TUI-68 - a call-to-action row carries no marker.
-            TreeNode::EmptyState(_) => "",
+            TreeNode::EmptyState => "",
         }
     } else {
         match node {
@@ -385,7 +385,7 @@ fn node_icon(node: &TreeNode, unicode: bool) -> &'static str {
             TreeNode::SuggestedSource(_) => "? ",
             TreeNode::DepChild(dep) if dep.is_cycle => "^ ",
             TreeNode::DepChild(_) => "> ",
-            TreeNode::EmptyState(_) => "",
+            TreeNode::EmptyState => "",
         }
     }
 }
@@ -449,7 +449,7 @@ fn node_style(node: &TreeNode, color: bool) -> Style {
             }
         }
         // spec: TUI-68 - a call-to-action row is dim/secondary, like a hint.
-        TreeNode::EmptyState(_) => Style::default().add_modifier(Modifier::DIM),
+        TreeNode::EmptyState => Style::default().add_modifier(Modifier::DIM),
     }
 }
 

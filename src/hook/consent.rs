@@ -133,6 +133,32 @@ pub struct PlannedHook {
     pub accepted: bool,
 }
 
+/// One planned hook in a `--dry-run` JSON document (CLI-263, CLI-264).
+#[derive(Debug, serde::Serialize)]
+pub struct PreviewRow {
+    pub source: String,
+    pub item: Option<String>,
+    pub event: String,
+    /// The hook's `name`, or its command when it has none (HOOK-51).
+    pub label: String,
+    /// The command `sh -c` would run, every byte shown (HOOK-199).
+    pub command: String,
+}
+
+impl PlannedHook {
+    /// This hook as a preview row: identity fields stripped (HOOK-91), the
+    /// command escaped rather than stripped (HOOK-199).
+    pub fn preview_row(&self) -> PreviewRow {
+        PreviewRow {
+            source: strip_ansi(&self.key.source),
+            item: self.key.item.as_deref().map(strip_ansi),
+            event: strip_ansi(&self.key.event),
+            label: strip_ansi(&self.label),
+            command: crate::sanitize::show_command(&self.key.command, "\n"),
+        }
+    }
+}
+
 /// Render the hooks section of a plan (HOOK-180, HOOK-184). Every
 /// source-derived field is sanitized (HOOK-91); the labels and the warning are
 /// static text.

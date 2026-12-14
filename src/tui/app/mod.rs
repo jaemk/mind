@@ -619,7 +619,6 @@ impl App {
             Intent::CancelAction => self.cancel_action(),
             Intent::SpecInputChar(_)
             | Intent::SpecInputBackspace
-            | Intent::SpecInputSubmit
             | Intent::PreviewReady { .. }
             | Intent::PreviewError { .. } => self.apply_spec_intent(intent),
             // spec: TUI-64 - toggle the `?` keymap help overlay.
@@ -631,7 +630,6 @@ impl App {
             | Intent::ActionLobeRemove
             | Intent::LobeInputChar(_)
             | Intent::LobeInputBackspace
-            | Intent::LobeInputSubmit
             | Intent::NamespaceInputChar(_)
             | Intent::NamespaceInputBackspace
             | Intent::LobeSelectUp
@@ -822,11 +820,8 @@ impl App {
                     self.error = None;
                 }
             }
-            // SpecInputSubmit: the event loop will call preview() and wire the result.
-            // Handled in mod.rs event_loop, not here, because it requires I/O.
-            Intent::SpecInputSubmit => {
-                // Handled in mod.rs where I/O is available.
-            }
+            // Enter in the spec-input box is handled by the event loop
+            // (`handle_spec_input_key`), which needs I/O.
             // Set a preview result (called by the event loop after preview() succeeds).
             // This creates a Meld PendingAction and shows the confirm modal.
             // spec: TUI-30
@@ -892,10 +887,8 @@ impl App {
                     self.lobe_input_text.pop();
                 }
             }
-            // LobeInputSubmit: handled in mod.rs (needs to trigger an action).
-            Intent::LobeInputSubmit => {
-                // Handled in mod.rs where action dispatch is available.
-            }
+            // Enter in the lobe-path box is handled by the event loop
+            // (`handle_lobe_input_key`), which dispatches the action.
             // Namespace-input intents (TUI-53): route text into the namespace-input box.
             // spec: TUI-53
             Intent::NamespaceInputChar(c) => {

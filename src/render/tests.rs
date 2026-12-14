@@ -541,6 +541,42 @@ fn print_rows_sanitizes_each_cell_before_composing_the_line() {
     );
 }
 
+/// With color on, a cell keeps the SGR codes mind's own wrappers emit (a
+/// green marker, a dimmed column) while every other escape is still
+/// stripped, and an unterminated escape cannot consume a kept code after it.
+// spec: DSC-95
+#[test]
+fn print_rows_cells_keep_own_color_and_strip_everything_else() {
+    let out = rich();
+    let marker = format!("  {}", out.ok());
+    assert_eq!(out.sanitize_cell(&marker), marker, "own color must survive");
+
+    let mixed = format!(
+        "installed @ {}  {}",
+        out.green("abc1234"),
+        out.yellow("(outdated)")
+    );
+    assert_eq!(out.sanitize_cell(&mixed), mixed);
+
+    let hostile = format!("evil\x1b]8;;x\x07name\x1b[8m{}", out.dim("tail"));
+    let clean = out.sanitize_cell(&hostile);
+    assert!(!clean.contains("\x1b]"), "OSC must be stripped: {clean:?}");
+    assert!(
+        !clean.contains("\x1b[8m"),
+        "conceal must be stripped: {clean:?}"
+    );
+    assert!(clean.ends_with(&out.dim("tail")), "{clean:?}");
+
+    let dangling = format!("evil\x1b]{}", out.green("kept"));
+    assert!(
+        out.sanitize_cell(&dangling).ends_with(&out.green("kept")),
+        "an unterminated OSC must not eat the code after it"
+    );
+
+    // Color off: mind emits no SGR, so every escape is stripped.
+    assert_eq!(plain().sanitize_cell("\x1b[32mx\x1b[0m"), "x");
+}
+
 // ==========================================================================
 // verbose orthogonality (CLI-162)
 // ==========================================================================

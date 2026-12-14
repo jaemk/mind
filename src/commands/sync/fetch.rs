@@ -59,17 +59,15 @@ pub(super) fn fetch_sources(
         }
         let refreshed = fetched.and_then(|(new_commit, pin)| {
             let changed = source.commit.as_deref() != Some(new_commit.as_str());
-            // spec: DSC-94 -- B4: sanitize at the sync-time re-read too.
-            let desc = MindToml::load(&source.clone_dir(paths))?
-                .and_then(|mt| mt.source.description)
-                .map(|d| strip_ansi(&d));
-            Ok((new_commit, changed, desc, pin))
+            // spec: DSC-94 MKT-6 -- B4: sanitize at the sync-time re-read too.
+            let meta = SourceMeta::read(source, &source.clone_dir(paths))?;
+            Ok((new_commit, changed, meta, pin))
         });
         match refreshed {
-            Ok((new_commit, changed, desc, pin)) => {
+            Ok((new_commit, changed, meta, pin)) => {
                 source.pin = pin;
                 source.commit = Some(new_commit.clone());
-                source.description = desc;
+                meta.apply(source);
                 synced += 1;
                 if !out.json {
                     let label = if changed {

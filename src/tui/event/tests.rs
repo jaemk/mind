@@ -200,11 +200,9 @@ fn spec_input_intents_are_distinct_and_constructible() {
     // Verify the spec-input intents exist and compare equal to themselves.
     let char_intent = Intent::SpecInputChar('a');
     let bs_intent = Intent::SpecInputBackspace;
-    let sub_intent = Intent::SpecInputSubmit;
     assert_eq!(char_intent, Intent::SpecInputChar('a'));
     assert_ne!(char_intent, Intent::SpecInputChar('b'));
     assert_eq!(bs_intent, Intent::SpecInputBackspace);
-    assert_eq!(sub_intent, Intent::SpecInputSubmit);
 }
 
 #[test]
@@ -259,11 +257,9 @@ fn lobe_input_intents_are_distinct_and_constructible() {
     // spec: TUI-23 CLI-112 CLI-113 - lobe-input intents exist and are comparable.
     let char_intent = Intent::LobeInputChar('x');
     let bs_intent = Intent::LobeInputBackspace;
-    let sub_intent = Intent::LobeInputSubmit;
     assert_eq!(char_intent, Intent::LobeInputChar('x'));
     assert_ne!(char_intent, Intent::LobeInputChar('y'));
     assert_eq!(bs_intent, Intent::LobeInputBackspace);
-    assert_eq!(sub_intent, Intent::LobeInputSubmit);
 }
 
 #[test]

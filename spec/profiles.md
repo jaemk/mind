@@ -51,6 +51,11 @@ mind forget owner/repo --profile full       # disable it again
 - `PROF-4` Profile inclusion is acyclic. A cycle, including a profile that lists
   itself, is a `MindToml` error whose message names the cycle (`full -> basic ->
   full`).
+- `PROF-42` The table's inclusion closures are bounded: when the profiles
+  reachable from each profile, summed over every profile, exceed 1,000,000,
+  the table is a `MindToml` error naming the bound. Expanding every profile
+  (`--all-profiles`) and `review`'s profile lint therefore stay bounded on a
+  source-controlled table. The cycle check (PROF-4) runs first.
 - `PROF-5` A profile's expansion is the union of its item patterns' matches and
   the expansions of the profiles it includes. An exact item pattern (no glob
   metacharacters) naming an item the source does not offer is `BadReference`

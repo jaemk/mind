@@ -132,10 +132,7 @@ pub(super) fn preview_upgrade(
             "key": u.old.display_key(), "source": strip_ansi(&u.old.source),
             "new_name": strip_ansi(&u.new_name), "links": u.old.links.iter().map(|s| strip_ansi(s)).collect::<Vec<_>>()
         })).collect();
-        let hook_rows: Vec<_> = hooks.iter().map(|h| serde_json::json!({
-            "source": strip_ansi(&h.key.source), "item": h.key.item.as_ref().map(|v| strip_ansi(v)),
-            "event": strip_ansi(&h.key.event), "command": strip_ansi(&h.label),
-        })).collect();
+        let hook_rows: Vec<_> = hooks.iter().map(|h| h.preview_row()).collect();
         print_json(
             &serde_json::json!({"schema": 1, "action": "upgrade", "outcome": "preview",
             "basis": "current checkouts", "upgrades": items,

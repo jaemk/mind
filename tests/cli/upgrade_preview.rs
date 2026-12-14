@@ -453,6 +453,49 @@ fn unmeld_preview_keeps_linked_source_and_matches_removal() {
     assert!(!f.home.join("store/skill/one").exists());
 }
 
+// spec: CLI-264 HOOK-199
+#[test]
+fn removal_previews_report_a_named_hooks_command_and_label() {
+    let f = Fixture::new(
+        "[[hooks]]\nname = \"Teardown\"\nevent = \"uninstall\"\nrun = \"echo bye\\u001b]x\"\n",
+    );
+    write(
+        &f.source.join("skills/one/SKILL.md"),
+        "---\ndescription: one\nuninstall: echo gone\n---\n# one\n",
+    );
+    git(&f.source, &["add", "-A"]);
+    git(&f.source, &["commit", "-qm", "hooks"]);
+    f.run(&["meld", &f.source(), "--yes", "--json"]);
+
+    let doc = f.run(&["unmeld", "*source", "--dry-run", "--json"]);
+    let hooks = doc["hooks"].as_array().unwrap();
+    let source_hook = hooks
+        .iter()
+        .find(|h| h["item"].is_null())
+        .unwrap_or_else(|| panic!("a source hook row: {doc}"));
+    assert_eq!(source_hook["label"], "Teardown", "{doc}");
+    assert_eq!(
+        source_hook["command"], "echo bye\\u{1b}]x",
+        "the command, escaped, not the label: {doc}"
+    );
+    assert!(
+        hooks
+            .iter()
+            .any(|h| h["item"] == "skill:one" && h["command"] == "echo gone"),
+        "{doc}"
+    );
+
+    let doc = f.run(&["forget", "skill:one", "--dry-run", "--json"]);
+    assert!(
+        doc["hooks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| h["item"] == "skill:one" && h["command"] == "echo gone"),
+        "{doc}"
+    );
+}
+
 #[test]
 fn read_command_finishes_committed_manifest_journal_and_rejects_bad_destination() {
     let f = Fixture::new("");

@@ -285,6 +285,10 @@ impl OutputCtx {
     /// keeps the damage contained to the cell that carried it. This is a
     /// single chokepoint: every `print_rows` caller is covered without having
     /// to sanitize at each call site.
+    ///
+    /// With color on, the SGR codes this type's own wrappers emit
+    /// ([`Self::green`], [`Self::dim`], ...) are kept, so a status marker or a
+    /// dimmed column keeps its color; every other escape is still stripped.
     // spec: CLI-232 DSC-95
     pub fn print_rows(&self, rows: &[Vec<String>]) {
         let Some(ncols) = rows.iter().map(Vec::len).max() else {
@@ -292,11 +296,7 @@ impl OutputCtx {
         };
         let rows: Vec<Vec<String>> = rows
             .iter()
-            .map(|row| {
-                row.iter()
-                    .map(|cell| crate::sanitize::strip_ansi(cell))
-                    .collect()
-            })
+            .map(|row| row.iter().map(|cell| self.sanitize_cell(cell)).collect())
             .collect();
         let mut widths = vec![0usize; ncols];
         for row in &rows {
@@ -323,7 +323,36 @@ impl OutputCtx {
             println!("{}", line.trim_end());
         }
     }
+
+    /// One [`Self::print_rows`] cell, sanitized: [`crate::sanitize::strip_ansi`]
+    /// over the text between the [`OWN_SGR`] codes, which are kept when color
+    /// is on. Each run of text is stripped on its own, so an unterminated
+    /// escape in one run cannot consume a kept code after it.
+    fn sanitize_cell(&self, cell: &str) -> String {
+        if !self.color {
+            return crate::sanitize::strip_ansi(cell);
+        }
+        let mut out = String::with_capacity(cell.len());
+        let mut rest = cell;
+        while let Some((at, code)) = OWN_SGR
+            .iter()
+            .filter_map(|code| rest.find(code).map(|at| (at, *code)))
+            .min_by_key(|(at, _)| *at)
+        {
+            out.push_str(&crate::sanitize::strip_ansi(&rest[..at]));
+            out.push_str(code);
+            rest = &rest[at + code.len()..];
+        }
+        out.push_str(&crate::sanitize::strip_ansi(rest));
+        out
+    }
 }
+
+/// The SGR codes [`OutputCtx`]'s color wrappers emit: reset, bold, dim, red,
+/// green, yellow. None of them moves the cursor or hides text.
+const OWN_SGR: &[&str] = &[
+    "\x1b[0m", "\x1b[1m", "\x1b[2m", "\x1b[31m", "\x1b[32m", "\x1b[33m",
+];
 
 /// Visible (display) width of `s`, ignoring ANSI SGR escape sequences like
 /// `"\x1b[32m"` ... `"\x1b[0m"`. Uses `unicode-width` for each surviving char's

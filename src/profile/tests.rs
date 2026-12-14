@@ -199,9 +199,16 @@ fn a_very_deep_inclusion_chain_validates_without_overflowing_the_stack() {
             (name(i), next)
         })
         .collect();
-    validate_table(&t, Path::new("mind.toml")).expect("a chain is acyclic");
+    // Acyclic, but its closures sum to ~2*10^10 (PROF-42); the check stops
+    // at the bound instead of walking them all.
+    let msg = validate_msg(&t);
+    assert!(
+        msg.starts_with("[profiles]: profile inclusion reaches more than 1000000 profiles"),
+        "{msg}"
+    );
 
-    // Close the chain back to its head: the cycle is the whole chain.
+    // Close the chain back to its head: the cycle is the whole chain, and
+    // the cycle check runs first.
     t.insert(name(DEPTH - 1), vec![name(0)]);
     let msg = validate_msg(&t);
     let path: Vec<&str> = msg
@@ -212,6 +219,72 @@ fn a_very_deep_inclusion_chain_validates_without_overflowing_the_stack() {
     assert_eq!(path.len(), DEPTH + 1);
     assert_eq!(path[0], "p000000");
     assert_eq!(path[DEPTH], "p000000");
+}
+
+// spec: PROF-42
+#[test]
+fn a_chain_within_the_closure_bound_validates() {
+    // 1000 chained profiles: closures sum to 500,500, under the bound.
+    let name = |i: usize| format!("p{i:04}");
+    let t: ProfileTable = (0..1000)
+        .map(|i| (name(i), if i < 999 { vec![name(i + 1)] } else { vec![] }))
+        .collect();
+    validate_table(&t, Path::new("mind.toml")).expect("within the bound");
+    assert!(!closures_exceed(&t, 500_500));
+    assert!(closures_exceed(&t, 500_499));
+}
+
+// spec: PROF-30
+#[test]
+fn lint_of_a_very_deep_inclusion_chain_is_linear() {
+    // Taking each profile's closure made this quadratic (2*10^10 steps here).
+    const DEPTH: usize = 200_000;
+    let name = |i: usize| format!("p{i:06}");
+    let mut t: ProfileTable = (0..DEPTH)
+        .map(|i| {
+            let members = if i + 1 < DEPTH {
+                vec![name(i + 1)]
+            } else {
+                vec!["skill:review".to_string()]
+            };
+            (name(i), members)
+        })
+        .collect();
+    t.insert("lonely".to_string(), vec!["skill:nothing-*".to_string()]);
+    let l = lint(&t, &catalog(), SRC);
+    // Only the tail matches directly, and every profile above it reaches it.
+    assert_eq!(l.empty_profiles, vec!["lonely".to_string()]);
+    assert_eq!(
+        l.empty_globs,
+        vec![("lonely".to_string(), "skill:nothing-*".to_string())]
+    );
+    assert!(l.missing_exact.is_empty());
+}
+
+// spec: PROF-5
+#[test]
+fn expand_matches_each_profile_once_however_many_roots_reach_it() {
+    // A chain where every profile is enabled: each item is attributed to every
+    // enabled profile above it, the same as before the per-profile cache.
+    let t = table(&[
+        ("a", &["b", "skill:review"]),
+        ("b", &["c", "skill:test"]),
+        ("c", &["rule:style"]),
+    ]);
+    let enabled = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+    let e = expand(&t, &enabled, &catalog(), SRC).unwrap();
+    assert_eq!(e.keys["skill:review"], set(&["a"]));
+    assert_eq!(e.keys["skill:test"], set(&["a", "b"]));
+    assert_eq!(e.keys["rule:style"], set(&["a", "b", "c"]));
+    // The PROF-5 miss still names the profile that lists it.
+    let bad = table(&[("a", &["b"]), ("b", &["skill:missing"])]);
+    match expand(&bad, &["a".to_string()], &catalog(), SRC) {
+        Err(MindError::BadReference { item, referent, .. }) => {
+            assert_eq!(item, "profile 'b'");
+            assert_eq!(referent, "skill:missing");
+        }
+        other => panic!("expected a BadReference, got {other:?}"),
+    }
 }
 
 // spec: PROF-7

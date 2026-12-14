@@ -71,7 +71,12 @@ pub fn parse_duration(s: &str) -> Result<u64> {
         'd' => 24 * 60 * 60,
         _ => return Err(bad()),
     };
-    let n: u64 = s[..s.len() - 1].parse().map_err(|_| bad())?;
+    let digits = &s[..s.len() - 1];
+    // `u64::from_str` also takes a leading `+`; the spec allows digits only.
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(bad());
+    }
+    let n: u64 = digits.parse().map_err(|_| bad())?;
     if n == 0 {
         return Err(bad());
     }
@@ -386,22 +391,26 @@ fn strip_trigger(v: &mut serde_json::Value) -> bool {
     let Some(list) = hooks.get_mut("SessionStart").and_then(|s| s.as_array_mut()) else {
         return false;
     };
+    // Only a group the trigger's removal emptied goes; a group that was
+    // already empty is the user's and stays.
     let mut dropped = false;
-    for group in list.iter_mut() {
+    let mut emptied = vec![false; list.len()];
+    for (group, emptied) in list.iter_mut().zip(emptied.iter_mut()) {
         if let Some(inner) = group.get_mut("hooks").and_then(|h| h.as_array_mut()) {
             let n = inner.len();
             inner.retain(|h| !is_trigger(h));
-            dropped |= inner.len() != n;
+            if inner.len() != n {
+                dropped = true;
+                *emptied = inner.is_empty();
+            }
         }
     }
     if !dropped {
         return false;
     }
-    list.retain(|g| {
-        g.get("hooks")
-            .and_then(|h| h.as_array())
-            .is_none_or(|h| !h.is_empty())
-    });
+    // `retain` visits each element once, in order.
+    let mut emptied = emptied.into_iter();
+    list.retain(|_| !emptied.next().unwrap_or(false));
     if list.is_empty() {
         hooks.shift_remove("SessionStart");
     }
@@ -443,6 +452,8 @@ mod tests {
             "1w",
             "1.5h",
             "-1d",
+            "+1d",
+            " 1d",
             "1 d",
             "99999999999999999999d",
         ] {
@@ -520,6 +531,26 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(v, original, "only the trigger went");
         assert!(!remove_trigger(&file).unwrap(), "nothing left to remove");
+    }
+
+    #[test]
+    fn off_keeps_a_group_that_was_already_empty() {
+        // spec: AUP-20
+        let dir = temp("settings-empty-group");
+        let file = dir.join("settings.json");
+        let original = serde_json::json!({
+            "hooks": {"SessionStart": [
+                {"matcher": "startup", "hooks": []},
+                {"hooks": [{"type": "command", "command": "echo hi"}]}
+            ]}
+        });
+        std::fs::write(&file, original.to_string()).unwrap();
+        assert!(install_trigger(&file, "1d").unwrap());
+        assert!(remove_trigger(&file).unwrap());
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(v, original, "only the trigger went");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

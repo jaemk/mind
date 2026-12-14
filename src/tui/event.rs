@@ -8,7 +8,6 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 /// What the user intends to do, independent of the actual key binding.
 // spec: TUI-11
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)] // all variants are part of the public TUI event API
 pub enum Intent {
     /// Move selection up.
     MoveUp,
@@ -56,8 +55,6 @@ pub enum Intent {
     SpecInputChar(char),
     /// Delete the last character in the spec-input box (TUI-30).
     SpecInputBackspace,
-    /// Submit the spec-input box (TUI-30).
-    SpecInputSubmit,
     /// Preview result ready: spec and name from the shallow clone (TUI-30).
     PreviewReady { spec: String, name: String },
     /// Preview failed with the given error message (TUI-30).
@@ -77,9 +74,6 @@ pub enum Intent {
     /// Delete the last character in the lobe-path input box (TUI-23).
     // spec: TUI-23
     LobeInputBackspace,
-    /// Submit the lobe-path input box (TUI-23).
-    // spec: TUI-23
-    LobeInputSubmit,
     /// Move selection up within the lobes modal list.
     LobeSelectUp,
     /// Move selection down within the lobes modal list.

@@ -88,6 +88,35 @@ fn with_captured_stdout_also_captures_stderr() {
 }
 
 #[test]
+// spec: TUI-24
+fn with_captured_stdout_keeps_the_summary_when_output_is_not_utf8() {
+    // A hook can print bytes that are not UTF-8; the summary line after them
+    // must still come through (lossily), not vanish with the whole buffer.
+    // The redirect is process-wide, so libtest's progress lines from other
+    // test threads can land in the capture too: assert containment, not the
+    // last line.
+    let (status, captured) = with_captured_stdout(|| {
+        std::process::Command::new("sh")
+            .args(["-c", "printf 'bin \\377\\376\\n'; echo installed tool:bt"])
+            .status()
+            .expect("run sh")
+    });
+    assert!(status.success());
+    assert!(
+        captured.contains("bin \u{FFFD}\u{FFFD}"),
+        "the invalid bytes must be replaced, not drop the buffer: {captured:?}"
+    );
+    assert!(
+        captured.contains("installed tool:bt"),
+        "the summary must survive the invalid bytes before it: {captured:?}"
+    );
+    assert_eq!(
+        summary_line("bin \u{FFFD}\u{FFFD}\ninstalled tool:bt\n"),
+        "installed tool:bt"
+    );
+}
+
+#[test]
 // spec: TUI-61
 fn create_capture_file_is_owner_only_0600() {
     // Mirrors the STO-61 `curl_auth_config_file_is_owner_only_0600` test:

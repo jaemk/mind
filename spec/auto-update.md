@@ -119,7 +119,9 @@ mind auto-update run                    # what the trigger runs; also usable fro
   symlinked `settings.json` is written through with its mode kept. `off`
   removes exactly the hook `on` added (that command, with any valid duration),
   and any container that leaves empty. A non-Claude lobe gets no trigger;
-  `config auto-update on` names it and suggests cron.
+  `config auto-update on` names it and suggests cron. Under `--json` the
+  result lists the `settings.json` files it changed (`files`) and the lobes
+  it skipped (`skipped_lobes`), each omitted when empty.
 - `AUP-21` A run prints each source it moved, held, or failed
   (`auto-update: moved acme/skills 1.4.2 -> 1.5.0`), each item it pruned
   because the source declares `prune` (LIFE-57, `auto-update: pruned

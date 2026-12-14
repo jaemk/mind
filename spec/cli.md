@@ -884,7 +884,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   also previews unmanaged entries, including an exact unmanaged fallback;
   `--profile` reports the profile disable plan, retained dependents, and the
   profiles that would remain. `unmeld` uses the same source selection and
-  hook plan as removal and honors `--keep-items`. The normal shared-lock
+  hook plan as removal and honors `--keep-items`. A JSON hook row here and in
+  `upgrade --dry-run` (CLI-263) carries the hook's `label` (HOOK-51) and its
+  `command`, shown as HOOK-199 shows it. The normal shared-lock
   initialization may create the mind home and lock file.
 - `CLI-64` With nothing pending, `upgrade` reports up to date and changes nothing.
 - `CLI-263` `upgrade --dry-run` previews the current local checkouts without

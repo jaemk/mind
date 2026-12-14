@@ -195,15 +195,6 @@ struct PreviewSource {
     clone: Option<String>,
 }
 
-/// One hook an unmeld would offer.
-#[derive(serde::Serialize)]
-struct PreviewHook {
-    source: String,
-    item: Option<String>,
-    event: String,
-    command: String,
-}
-
 /// The `--json` document of an unmeld preview.
 #[derive(serde::Serialize)]
 struct Preview<'a> {
@@ -211,7 +202,7 @@ struct Preview<'a> {
     action: &'static str,
     outcome: &'static str,
     sources: &'a [PreviewSource],
-    hooks: Vec<PreviewHook>,
+    hooks: Vec<crate::hook::consent::PreviewRow>,
     keep_items: bool,
 }
 
@@ -258,15 +249,7 @@ fn preview_matched(
         });
     }
     if out.json {
-        let hook_rows = hooks
-            .iter()
-            .map(|h| PreviewHook {
-                source: strip_ansi(&h.key.source),
-                item: h.key.item.as_ref().map(|v| strip_ansi(v)),
-                event: strip_ansi(&h.key.event),
-                command: strip_ansi(&h.label),
-            })
-            .collect();
+        let hook_rows = hooks.iter().map(|h| h.preview_row()).collect();
         return print_json(&Preview {
             schema: 1,
             action: "unmeld",

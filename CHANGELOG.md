@@ -8,6 +8,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `recall`, `probe`, and the `learn` and profile tables keep their colors on a color terminal.
 - The hook history file is created owner-only, instead of narrowed to owner-only after it is created.
 - A `[[items]] link` that names only a kind directory (`link = "skills"`) is rejected at scan, so it can no longer replace a lobe's whole `skills/` with a link to one item.
 - A git failure's error message strips escape sequences from git's output (including a remote's `remote:` lines), its url, and its arguments on every path, not only the top-level `meld` and `sync`.
@@ -30,6 +31,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The `running ... hook` lines of `meld`, `unmeld`, and `hooks run`, and the `meld` and `unmeld` skip notes, strip escape sequences from the hook's declared name.
 - `config lobes remove --snapshot` no longer deletes a real file or directory found at a recorded link path, and neither snapshot direction follows a recorded link spelled with `..` out of the lobe. The same holds for the backfill `config lobes add` runs into a new lobe.
 - The unreachable-lobe note shows a control character in the lobe's path as a visible escape, and the duplicate-source warning strips the home paths it names.
+- The `--dry-run --json` hook rows of `forget`, `prune`, `unmeld`, and `upgrade` report a named hook's command under `command` (it held the hook's name) and add a `label` field.
+- `review` and `hooks list` report a tool's `build` hook (`review` as an `item-hook` advisory, `hooks list` as a required `build` row); both left it out. `review`'s hook advisories read "an optional" instead of "a optional".
+- An insecurely owned or permissioned system policy file warns once per command instead of once per policy read; the `probe` TUI prints the warning before it takes the terminal and never writes it onto its screen. The TUI's repo-spec preview and registry suggestions no longer print the "also a directory here" note onto its screen.
+- The `probe` TUI leaves raw mode and restores the previous panic hook when it fails to start after enabling raw mode.
+- The `probe` TUI keeps an action's status-bar summary when a hook it ran printed bytes that are not UTF-8.
+- `config auto-update off` keeps a `SessionStart` group in `settings.json` that was already empty; it removes only a group the trigger's removal empties.
+- `sync` and a re-pin keep a plugin source's `plugin.json` description instead of clearing it, and `sync`, `upgrade`, and a re-pin refresh the plugin's description and version.
+- A `[profiles]` table whose inclusion chains reach more than 1,000,000 profiles in total is refused when `mind.toml` loads, so `--all-profiles` on it cannot run for hours; `review`'s profile lint and profile expansion no longer redo work per included profile.
+- `--if-stale` and `--every` refuse a duration with a sign (`+1d`), as they already did with a space or a fraction.
+- `config auto-update --json` lists the `settings.json` files it changed (`files`) and the non-Claude lobes it skipped (`skipped_lobes`).
 
 ## [0.55.2] - 2026-12-07
 

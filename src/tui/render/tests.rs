@@ -17,7 +17,6 @@ fn installed_node(stale: bool) -> TreeNode {
         kind: crate::kind::ItemKind::Skill,
         commit: "abc12345".to_string(),
         description: None,
-        deps: vec![],
         stale,
     })
 }
@@ -75,7 +74,6 @@ fn node_style_drops_fg_color_under_no_color() {
     let installed = installed_node(false);
     let src = TreeNode::Source(SourceInfo {
         name: "local/agents".to_string(),
-        installed: true,
     });
     assert_eq!(
         node_style(&installed, false).fg,

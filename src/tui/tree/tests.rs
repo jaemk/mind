@@ -82,7 +82,7 @@ fn empty_state_shows_no_sources_melded_when_registry_is_empty() {
     let flat = flatten_tree(&nodes, &HashSet::new(), &HashSet::new());
     let cta_count = flat
         .iter()
-        .filter(|n| matches!(&n.node, TreeNode::EmptyState(_)))
+        .filter(|n| matches!(&n.node, TreeNode::EmptyState))
         .count();
     assert_eq!(
         cta_count,
@@ -214,9 +214,7 @@ fn empty_state_absent_when_legitimately_empty_with_sources_melded() {
     let nodes = build_tree(&snap, "", None, None, false, false);
     let flat = flatten_tree(&nodes, &HashSet::new(), &HashSet::new());
     assert!(
-        !flat
-            .iter()
-            .any(|n| matches!(&n.node, TreeNode::EmptyState(_))),
+        !flat.iter().any(|n| matches!(&n.node, TreeNode::EmptyState)),
         "a legitimately empty (but sourced) Installed group must show no CTA: {:?}",
         flat.iter().map(|n| &n.label).collect::<Vec<_>>()
     );
@@ -1014,7 +1012,6 @@ fn normal_item_node_still_requires_expanded_membership() {
             kind: ItemKind::Skill,
             commit: "abc".to_string(),
             description: None,
-            deps: vec![],
             stale: false,
         }),
         children: vec![Node {
@@ -1028,7 +1025,6 @@ fn normal_item_node_still_requires_expanded_membership() {
                 kind: ItemKind::Skill,
                 commit: "abc".to_string(),
                 description: None,
-                deps: vec![],
                 stale: false,
             }),
             children: vec![],
