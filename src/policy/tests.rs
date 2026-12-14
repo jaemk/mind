@@ -1477,6 +1477,17 @@ fn a_policy_warning_prints_once_per_process() {
     assert_eq!(unseen_warnings(vec![a, c.clone()]), vec![c]);
 }
 
+// spec: POL-64
+#[test]
+fn a_policy_warning_waits_while_the_tui_owns_the_terminal() {
+    let w = format!("warning: test-quiet-{}", std::process::id());
+    // Muted: nothing prints and nothing is recorded as printed...
+    assert!(warnings_to_print(vec![w.clone()], true).is_empty());
+    // ...so it still prints once the terminal is back, and only once.
+    assert_eq!(warnings_to_print(vec![w.clone()], false), vec![w.clone()]);
+    assert!(warnings_to_print(vec![w], false).is_empty());
+}
+
 // POL-64: load_and_check with is_system_path=true on a mode-secure file
 // does not produce a mode warning (uid warning may still fire in a non-root
 // test environment, which is expected and correct behavior -- the file is not

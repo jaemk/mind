@@ -48,6 +48,10 @@ pub fn run(
 ) -> Result<()> {
     // Install terminal restore + panic hook before entering raw mode so a
     // crash or early return always leaves the terminal usable (TUI-40).
+    // spec: POL-64 -- read the policy before taking the terminal, so a
+    // permission warning prints on the normal screen; it is muted while the
+    // TUI runs and printed once per process.
+    let _ = paths.settings().policy();
     let _guard = term::TermGuard::enter()?;
     // spec: DSC-102 -- the scan and the registry load run again on every poll
     // tick, so their degraded-state warnings would be written into the

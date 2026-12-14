@@ -306,10 +306,22 @@ impl RawAutoMeld {
 /// is skipped for a `$MIND_POLICY_FILE` path (POL-65).
 pub(crate) fn load_at(path: &Path, is_system: bool) -> Result<Policy> {
     let (policy, warnings) = load_and_check(path, is_system)?;
-    for w in unseen_warnings(warnings) {
+    for w in warnings_to_print(warnings, crate::render::scan_quiet()) {
         crate::progress::suspend(|| eprintln!("{w}"));
     }
     Ok(policy)
+}
+
+/// The warnings to print now. While the TUI owns the terminal (`quiet`,
+/// DSC-102) none print and none are recorded, so a warning would otherwise be
+/// written onto its screen; the TUI reads the policy once before taking the
+/// terminal, so a warning prints there first.
+// spec: POL-64
+fn warnings_to_print(warnings: Vec<String>, quiet: bool) -> Vec<String> {
+    if quiet {
+        return Vec::new();
+    }
+    unseen_warnings(warnings)
 }
 
 /// The warnings in `warnings` not yet printed by this process, recording them

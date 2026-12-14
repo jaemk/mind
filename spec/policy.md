@@ -266,7 +266,8 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   never a refusal: the policy loads and enforces regardless, so a misprovisioned
   fleet stays functional while the misconfiguration is visible. Each distinct
   warning prints once per process, however many times the command reads the
-  policy.
+  policy. The `probe` TUI reads the policy before it takes the terminal, so a
+  warning prints on the normal screen, and none print while it runs.
 - `POL-65` The permission check (POL-64) is skipped when the policy was located
   via `$MIND_POLICY_FILE` (that path is user-trust by definition) and is a no-op
   on non-unix platforms.
