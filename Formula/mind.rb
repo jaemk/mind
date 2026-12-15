@@ -3,28 +3,28 @@
 class Mind < Formula
   desc "Manager for agent tooling: skills, agents, rules, commands, workflows, tools"
   homepage "https://github.com/jaemk/mind"
-  version "0.55.3"
+  version "0.56.0"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/jaemk/mind/releases/download/v0.55.3/mind-0.55.3-aarch64-apple-darwin.tar.gz"
-      sha256 "8156f003825474540abe20f86e868476131013cc585af27fea15f331584e94f7"
+      url "https://github.com/jaemk/mind/releases/download/v0.56.0/mind-0.56.0-aarch64-apple-darwin.tar.gz"
+      sha256 "8bd3c4cb277cc3ee74ce1c3a97b1355cacc120e402e3376bb95282f3578c1409"
     end
     on_intel do
-      url "https://github.com/jaemk/mind/releases/download/v0.55.3/mind-0.55.3-x86_64-apple-darwin.tar.gz"
-      sha256 "ebb041a0d24f50b347709078f0576f4090f43fc8ec45db33a588fe0f1fc08a2b"
+      url "https://github.com/jaemk/mind/releases/download/v0.56.0/mind-0.56.0-x86_64-apple-darwin.tar.gz"
+      sha256 "2336027972d824d9d04058dd1766f070e72889c1301b340b57bccb2755913d1c"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/jaemk/mind/releases/download/v0.55.3/mind-0.55.3-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "80d47986f8ddd8e28f3e42002e1abe8e2471784b9cdcbedbd69c16267384be6f"
+      url "https://github.com/jaemk/mind/releases/download/v0.56.0/mind-0.56.0-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "0f28a3543b47aac528a4136a73d1be53da4753f6edfe45ebe1466ba7bd66c999"
     end
     on_intel do
-      url "https://github.com/jaemk/mind/releases/download/v0.55.3/mind-0.55.3-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "aa31f44a70a8abc974640bee7af68b0aac08e8ec31f5ca992ce2296d35e7603e"
+      url "https://github.com/jaemk/mind/releases/download/v0.56.0/mind-0.56.0-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "ecec4b03027c115d3736f9f4d107310c7c3237c10b3320a1aa83ac45ae992a91"
     end
   end
 
