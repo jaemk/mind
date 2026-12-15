@@ -1797,6 +1797,58 @@ fn update_formula_regenerates_the_committed_formula() {
 }
 
 #[test]
+// spec: STO-93
+fn formula_installs_the_completions_and_man_page_the_binary_generates() {
+    let script = std::fs::read_to_string(repo_root().join("resources/update-formula.sh"))
+        .expect("read resources/update-formula.sh");
+    assert!(
+        script.contains(r#"generate_completions_from_executable(bin/"mind", "completions")"#),
+        "the formula must install the completion scripts"
+    );
+    assert!(
+        script.contains(r#"(man1/"mind.1").write Utils.safe_popen_read(bin/"mind", "man")"#),
+        "the formula must install the man page"
+    );
+    // Homebrew runs these in its install sandbox: an empty home and a
+    // scrubbed environment. `generate_completions_from_executable` passes each
+    // of its default shells as the last argument.
+    let home = scratch_dir("brew-home");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mind"))
+            .args(args)
+            .env_clear()
+            .env("HOME", &home)
+            .locked_output()
+            .unwrap()
+    };
+    for shell in ["bash", "zsh", "fish"] {
+        let out = run(&["completions", shell]);
+        assert!(
+            out.status.success(),
+            "{shell}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("mind"),
+            "{shell} completions are empty"
+        );
+    }
+    let man = run(&["man"]);
+    assert!(
+        man.status.success(),
+        "{}",
+        String::from_utf8_lossy(&man.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&man.stdout).contains(".TH mind 1"),
+        "mind man must print the mind(1) page"
+    );
+    let left: Vec<_> = std::fs::read_dir(&home).unwrap().collect();
+    assert!(left.is_empty(), "wrote to the home: {left:?}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn changelog_section_prints_only_the_named_version() {
     let dir = scratch_dir("changelog");
     let file = dir.join("CHANGELOG.md");

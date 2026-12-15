@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The Homebrew formula installs bash, zsh, and fish completions and the `mind(1)` man page.
+
 ## [0.55.3] - 2026-12-14
 
 ### Fixed

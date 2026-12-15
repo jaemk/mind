@@ -66,7 +66,8 @@ brew install mind
 
 The repo is not named `homebrew-mind`, so the tap needs its clone URL. The
 formula installs the prebuilt release binary for macOS (arm64 and x86_64) and
-Linux (x86_64 and aarch64, glibc-linked).
+Linux (x86_64 and aarch64, glibc-linked), with bash, zsh, and fish completions
+and the `mind(1)` man page.
 
 ## cargo install (Linux and macOS)
 
