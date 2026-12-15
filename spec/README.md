@@ -50,6 +50,7 @@ and verified.
 | Release pipeline + Homebrew tap (a merged version bump on `main` releases; the workflow creates the tag) | done | `.github/workflows/release.yml`, `Formula/mind.rb` |
 | `curl \| sh` install script (Linux/macOS) | done | `resources/install.sh` |
 | Intel macOS release artifact (`x86_64-apple-darwin`) for install.sh, `evolve`, and Homebrew | done | STO-83 |
+| Homebrew formula installs the bash, zsh, and fish completions and the man page | done | STO-93 |
 | `forget` glob selection | done | CLI-41 |
 | `upgrade` glob selection (mirrors `forget`; namespace/kind/source in one pass) | done | CLI-65 |
 | `unmeld` uninstalls source items by default; `--keep-items` keeps them | done | CLI-21, CLI-22 |

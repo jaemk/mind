@@ -59,10 +59,13 @@ class Mind < Formula
 
   def install
     bin.install "mind"
+    generate_completions_from_executable(bin/"mind", "completions")
+    (man1/"mind.1").write Utils.safe_popen_read(bin/"mind", "man")
   end
 
   test do
     system "#{bin}/mind", "--version"
+    assert_path_exists man1/"mind.1"
   end
 end
 EOF
