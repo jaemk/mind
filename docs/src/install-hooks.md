@@ -370,8 +370,9 @@ is installed or removed.
 
 ## Visibility
 
-`recall --sources` marks a source that carries hooks in its status bracket:
-`hook` for one, `hooks(3)` for three. `mind review <repo>` lists every
+`recall --sources` marks a source with recorded install, update, or items hooks
+in its status bracket: `hook` for one, `hooks(3)` for three.
+Uninstall hooks are not counted. `mind review <repo>` lists every
 declared hook (source and item, whichever event), showing each hook's command,
 event, and whether it is required or optional. `mind hooks list <target>` shows the same
 detail plus the pending/last-ran state of recorded install and update hooks.
