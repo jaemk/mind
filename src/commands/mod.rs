@@ -23,6 +23,7 @@ mod learn;
 mod link;
 mod lobes;
 mod meld;
+mod missing_deps;
 mod pin;
 mod probe;
 mod profiles;

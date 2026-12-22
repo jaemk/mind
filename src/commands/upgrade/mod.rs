@@ -24,6 +24,7 @@ use super::learn::{
     Clobber, InstallFlow, InstallOpts, LearnTarget, install_item, learn_plans, uninstall_item,
 };
 use super::link::{link_reconciled, siblings_of};
+use super::missing_deps::missing_dependencies;
 use super::pin::{
     BreakingMoveJson, SourceVersionJson, pin_description, release_version, settle_breaking_moves,
     source_versions,

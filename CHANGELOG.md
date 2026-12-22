@@ -40,6 +40,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `dump` warns about the installed items it leaves out because their source is not melded.
 - `introspect` no longer reports a lobe written with `~` in `config.toml`, including the default `~/.claude`, as vanished, and `introspect --fix` no longer removes it from the config. A relative entry is left alone too.
 - `config lobes remove` matches a lobe however its path is spelled (`~/.agents`, `./.devin`, or the full path), and `--snapshot` freezes its links. `config lobes add` and `detect` recognize a lobe configured under another spelling.
+- `forget`, `prune`, and `upgrade` warn when they leave an installed item without a dependency, and `introspect` reports it as `missing-dependency`. Each names the `mind learn` command that installs it.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14

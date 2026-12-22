@@ -178,6 +178,14 @@ pub(super) fn apply_upgrade(
     // an upgrade is never failed or altered by one.
     warn_workflows(paths, &manifest, &applied_keys);
     applied.extend(install_additions(paths, &tracking, &whole, accept)?);
+    // spec: DEP-65 -- after the additions, which can be what an upgraded item
+    // now depends on.
+    let installed = Manifest::load(paths)?;
+    for m in missing_dependencies(&catalog, &installed, |m| {
+        applied_keys.iter().any(|k| k == m.key().as_str())
+    }) {
+        eprintln!("warning: {m}");
+    }
     if out.json {
         // spec: LIFE-58
         let outcome = if renamed {

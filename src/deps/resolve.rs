@@ -36,13 +36,25 @@ impl<'a> DepIndex<'a> {
     /// / `.display()`) before putting any of them on a display surface. This
     /// does not do it for you.
     pub fn direct_keys(&self, node: usize, read: &impl Fn(&CatalogItem) -> String) -> Vec<String> {
+        self.direct(node, read)
+            .into_iter()
+            .map(|it| it.key().as_str().to_string())
+            .collect()
+    }
+
+    /// The items [`direct_keys`](Self::direct_keys) names.
+    pub fn direct(
+        &self,
+        node: usize,
+        read: &impl Fn(&CatalogItem) -> String,
+    ) -> Vec<&'a CatalogItem> {
         let Some(item) = self.items.get(node) else {
             return Vec::new();
         };
         let text = read(item);
         item_edges(node, self.items, &self.by_name, &text)
             .into_iter()
-            .map(|i| self.items[i].key().as_str().to_string())
+            .map(|i| &self.items[i])
             .collect()
     }
 

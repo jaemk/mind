@@ -13,6 +13,7 @@ use crate::sanitize::strip_ansi;
 use crate::source::Registry;
 use crate::{git, install};
 
+use super::missing_deps::missing_dependencies;
 use super::shared::print_json;
 
 /// One diagnostic finding from `introspect`. `kind` is a stable machine tag;
@@ -59,6 +60,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
     check_clones(paths, &registry, &mut found);
 
     let lobes_locked = paths.settings().policy()?.is_some_and(|p| p.lobes_lock());
+    let mut current: HashSet<String> = HashSet::new();
     for it in manifest.items.values_mut() {
         check_store_copy(paths, it, &offered, &mut found);
         check_missing_links(paths, it, fix, &mut found)?;
@@ -80,7 +82,16 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
             Err(e) => return Err(e),
         };
         check_lobe_links(paths, it, &live_lobes, fix, &mut found);
-        check_upstream(it, &offered, &registry, &mut found);
+        if check_upstream(it, &offered, &registry, &mut found) {
+            current.insert(it.key().into());
+        }
+    }
+    // spec: DEP-65 -- only for an item at the version its source offers: the
+    // references of another version are not the installed ones.
+    for m in missing_dependencies(&offered.catalog, &manifest, |it| {
+        current.contains(it.key().as_str())
+    }) {
+        found.issue("missing-dependency", m.item.key(), m.to_string());
     }
     // Reported after the structural checks so it never displaces a broken link
     // or a missing store.
@@ -421,13 +432,14 @@ fn check_lobe_links(
     }
 }
 
-/// Compare an item with its catalog entry.
+/// Compare an item with its catalog entry. Returns whether it is installed at
+/// the version its source offers now.
 fn check_upstream(
     it: &InstalledItem,
     offered: &Offered,
     registry: &Registry,
     found: &mut Findings,
-) {
+) -> bool {
     let Some(cat) = offered.upstream(it) else {
         // spec: CLI-277
         if registry.find(&it.source).is_none() {
@@ -440,11 +452,11 @@ fn check_upstream(
                     it.source
                 ),
             );
-            return;
+            return false;
         }
         // The `source-scan-failed` finding covers it.
         if offered.unscanned.contains(&it.source) {
-            return;
+            return false;
         }
         // spec: DSC-123 -- skipped by the scan for an unreadable manifest, so
         // still shipped: not a removal.
@@ -470,7 +482,7 @@ fn check_upstream(
                 ),
             );
         }
-        return;
+        return false;
     };
     if cat.effective_name() != it.name {
         found.issue(
@@ -482,9 +494,12 @@ fn check_upstream(
                 cat.effective_name()
             ),
         );
-    } else if let Ok(h) = cat.content_hash()
-        && h != it.hash
-    {
+        return false;
+    }
+    let Ok(h) = cat.content_hash() else {
+        return false;
+    };
+    if h != it.hash {
         found.issue(
             "drifted",
             it.key(),
@@ -493,7 +508,9 @@ fn check_upstream(
                 it.key().as_str()
             ),
         );
+        return false;
     }
+    true
 }
 
 /// Report each item installed with a dropped requirement.
