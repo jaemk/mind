@@ -130,7 +130,11 @@ pub fn run(
     force: bool,
     accept: crate::hook::Accept,
 ) -> Result<()> {
-    let tally = match resolve_hook_target(paths, target)? {
+    let resolved = resolve_hook_target(paths, target)?;
+    if event != HookEventArg::Uninstall {
+        refuse_locked_out(paths, &resolved)?;
+    }
+    let tally = match resolved {
         HookTarget::Source(selector) => {
             // spec: HOOK-103 CLI-195 - --event build is invalid for a source target.
             if event == HookEventArg::Build {

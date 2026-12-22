@@ -90,6 +90,11 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   only on sources whose identity matches `allow`. A source already in the registry
   that is no longer allowed is reported and skipped, not updated or installed from.
   With `lock` off, `allow` is advisory and these verbs are not restricted.
+- `POL-72` When `lock` is true, `hooks run` on a target that includes a source
+  whose identity does not match `allow` is refused (`SourceNotAllowed`, with the
+  POL-37 hint) before any hook runs: such a source runs no hook on demand
+  either. `--event uninstall` is not refused, since `forget` and `unmeld` run a
+  removed item's or source's uninstall hooks whatever `allow` says.
 - `POL-13` With `lock` absent or false, `allow` is advisory: a non-matching
   `meld` is warned about but not refused. `lock` is the enforcement switch.
 - `POL-37` When `meld` returns `SourceNotAllowed` (POL-11), the effective policy

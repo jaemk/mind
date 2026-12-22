@@ -157,7 +157,7 @@ needs to name a `#path` or `@prefix` suffix.
   `allow` (`source-not-allowed`) before any clone or egress. `learn`,
   `sync`, and `upgrade` operate only on allow-matching sources. A registered
   source that is no longer allowed is reported and skipped, not updated or
-  installed from.
+  installed from. `hooks run` refuses it, except for its uninstall hooks.
 - With `lock` absent or false, `allow` is advisory: a non-matching `meld` is
   warned about but not refused, and the verbs above are not restricted.
 
