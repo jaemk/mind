@@ -1455,19 +1455,25 @@ fn repo_config_commands_do_not_run_in_a_foreign_working_tree() {
     cleanup(&base);
 }
 
-/// The fsmonitor override goes after config pairs the user already set,
-/// leaving them in place.
-// spec: CLI-268
+/// The forced settings go after config pairs the user already set, leaving them
+/// in place.
+// spec: CLI-268 CLI-280
 #[test]
-fn fsmonitor_override_appends_after_existing_config_pairs() {
-    let pairs = fsmonitor_off_env(2);
-    assert_eq!(
-        pairs[0],
-        ("GIT_CONFIG_KEY_2".into(), "core.fsmonitor".into())
-    );
-    assert_eq!(pairs[1], ("GIT_CONFIG_VALUE_2".into(), "false".into()));
-    assert_eq!(pairs[2], ("GIT_CONFIG_COUNT".into(), "3".into()));
-    assert_eq!(fsmonitor_off_env(0)[2].1, "1");
+fn forced_config_appends_after_existing_config_pairs() {
+    let pairs = forced_config_env(2);
+    let want = [
+        ("GIT_CONFIG_KEY_2", "core.fsmonitor"),
+        ("GIT_CONFIG_VALUE_2", "false"),
+        ("GIT_CONFIG_KEY_3", "clone.defaultRemoteName"),
+        ("GIT_CONFIG_VALUE_3", "origin"),
+        ("GIT_CONFIG_COUNT", "4"),
+    ];
+    let got: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(got, want);
+    assert_eq!(forced_config_env(0).last().unwrap().1, "2");
 }
 
 /// `is_repo` is false for a plain directory and true after `git_init`.

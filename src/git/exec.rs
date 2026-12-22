@@ -28,18 +28,28 @@ pub(super) fn run(url: &str, cwd: Option<&Path>, args: &[&str]) -> Result<String
     with_prompt_retry(batch, |batch| exec(url, cwd, args, remote, batch))
 }
 
-/// The env pairs that append `core.fsmonitor=false` as config entry `count`
-/// (the `GIT_CONFIG_COUNT` already set), raising the count by one (CLI-268).
-// spec: CLI-268
-pub(super) fn fsmonitor_off_env(count: usize) -> [(String, String); 3] {
-    [
-        (
-            format!("GIT_CONFIG_KEY_{count}"),
-            "core.fsmonitor".to_string(),
-        ),
-        (format!("GIT_CONFIG_VALUE_{count}"), "false".to_string()),
-        ("GIT_CONFIG_COUNT".to_string(), (count + 1).to_string()),
-    ]
+/// The git settings every `git` child runs with, whatever the user's config
+/// says: `core.fsmonitor` names a command a read-only call would run (CLI-268),
+/// and `clone.defaultRemoteName` renames the `origin` that fetches ask for
+/// (CLI-280).
+// spec: CLI-268 CLI-280
+const FORCED_CONFIG: [(&str, &str); 2] = [
+    ("core.fsmonitor", "false"),
+    ("clone.defaultRemoteName", "origin"),
+];
+
+/// The env pairs that append [`FORCED_CONFIG`] after the `count` config entries
+/// already set (`GIT_CONFIG_COUNT`), raising the count to match.
+pub(super) fn forced_config_env(count: usize) -> Vec<(String, String)> {
+    let mut env = Vec::new();
+    for (i, (key, value)) in FORCED_CONFIG.iter().enumerate() {
+        let n = count + i;
+        env.push((format!("GIT_CONFIG_KEY_{n}"), key.to_string()));
+        env.push((format!("GIT_CONFIG_VALUE_{n}"), value.to_string()));
+    }
+    let total = count + FORCED_CONFIG.len();
+    env.push(("GIT_CONFIG_COUNT".to_string(), total.to_string()));
+    env
 }
 
 /// One `git <args>` run. A `remote` one gets the non-interactive env when
@@ -60,7 +70,7 @@ pub(super) fn exec(
     // can name a command in its own `.git/config`; `core.fsmonitor` is the one
     // a read-only call like `ls-files` runs. Set through the environment,
     // after any pairs already there, so the argv stays `git <args>`.
-    for (k, v) in fsmonitor_off_env(crate::settings::Env.git_config_count()) {
+    for (k, v) in forced_config_env(crate::settings::Env.git_config_count()) {
         cmd.env(k, v);
     }
     // spec: CLI-272 -- failures are classified by their text (`classify.rs`),

@@ -139,6 +139,26 @@ fn a_missing_pin_is_named_on_a_first_meld_a_repin_and_a_sync() {
 }
 
 #[test]
+fn a_renamed_default_remote_does_not_break_meld_or_sync() {
+    // spec: CLI-280 -- the user's git config names a clone's remote `upstream`.
+    let (sb, _v1, v2) = make_pinnable_repo("pintest-remote-name");
+    let url = format!("file://{}", sb.source.display());
+    let env = [
+        ("GIT_CONFIG_COUNT", "1"),
+        ("GIT_CONFIG_KEY_0", "clone.defaultRemoteName"),
+        ("GIT_CONFIG_VALUE_0", "upstream"),
+    ];
+    for pin in ["branch=main", "tag=v1.0", "HEAD", &v2] {
+        let r = sb.mind_env(&["meld", &url, "--pin", pin, "--register-only"], &env);
+        assert!(r.success, "{pin}: {} {}", r.stdout, r.stderr);
+        let r = sb.mind_env(&["sync"], &env);
+        assert!(r.success, "{pin}: {} {}", r.stdout, r.stderr);
+        let r = sb.mind_env(&["unmeld", "*", "--yes"], &env);
+        assert!(r.success, "{pin}: {} {}", r.stdout, r.stderr);
+    }
+}
+
+#[test]
 fn recall_shows_what_a_source_is_pinned_to() {
     // spec: CLI-278
     let (sb, v1, v2) = make_pinnable_repo("pintest-shown");
