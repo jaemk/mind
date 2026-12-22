@@ -63,6 +63,11 @@ pub(super) fn exec(
     for (k, v) in fsmonitor_off_env(crate::settings::Env.git_config_count()) {
         cmd.env(k, v);
     }
+    // spec: CLI-272 -- failures are classified by their text (`classify.rs`),
+    // so ask for it untranslated. `LANGUAGE` selects gettext's catalog alone;
+    // `LC_ALL` would also change the character set a credential helper or
+    // askpass program sees.
+    cmd.env("LANGUAGE", "en");
     // spec: POL-70 -- on every git child, not only the remote verbs: a local
     // checkout can still fetch (submodules, a partial clone's missing blobs).
     if FORBID_INSECURE_TRANSPORT.load(Ordering::Relaxed) {

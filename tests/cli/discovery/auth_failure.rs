@@ -138,6 +138,50 @@ fn on_auth_failure_skip_continues_meld() {
     );
 }
 
+/// git translates "Authentication failed" (gettext reads `LANGUAGE` first), so
+/// `mind` asks for its messages in English. The fake answers in German to any
+/// other `LANGUAGE`, as a git with a German catalog does.
+#[test]
+fn an_auth_failure_is_recognized_when_git_speaks_another_language() {
+    // spec: CLI-272 DSC-68 CLI-177
+    let registry = Sandbox::bare("registry");
+    let bin_dir = fake_git_bin_dir(&registry.base);
+    let script = bin_dir.join("git");
+    let english = std::fs::read_to_string(&script).unwrap();
+    let german = english.replace(
+        "echo \"fatal: Authentication failed for '$a'\" >&2",
+        "if [ \"$LANGUAGE\" = en ]; then echo \"fatal: Authentication failed for '$a'\" >&2; \
+         else echo \"fatal: Authentifizierung fehlgeschlagen für '$a'\" >&2; fi",
+    );
+    assert_ne!(english, german, "the fake git must have been patched");
+    std::fs::write(&script, german).unwrap();
+    let new_path = prepend_path(&bin_dir);
+    let env = [
+        ("PATH", new_path.as_str()),
+        ("LANG", "de_DE.UTF-8"),
+        ("LANGUAGE", "de"),
+    ];
+
+    registry.write_and_commit(
+        "mind.toml",
+        "[[discover.sources]]\nsource = \"https://example.com/owner/private-repo\"\non-auth-failure = { action = \"skip\" }\n",
+    );
+    let r = registry.mind_env(&["meld", &registry.source_spec()], &env);
+    assert!(
+        r.success && r.stderr.contains("skipping"),
+        "the skip action must apply: {}",
+        r.stderr
+    );
+
+    let r = registry.mind_env(&["meld", "https://example.com/owner/private-repo"], &env);
+    assert!(!r.success);
+    assert!(
+        r.stderr.contains("hint: authentication failed"),
+        "a direct meld must print the auth hint: {}",
+        r.stderr
+    );
+}
+
 #[test]
 fn on_auth_failure_skip_json_output_has_skipped_array() {
     // spec: DSC-68, DSC-69

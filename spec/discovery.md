@@ -890,9 +890,8 @@ field lets the curator opt in to named handling.
   `the requested url returned error: 401`,
   `the requested url returned error: 403`, `invalid username or password`,
   `invalid credentials`, `http basic: access denied`,
-  `fatal: unable to authenticate`. Detection depends on English-language git
-  stderr; under a non-English locale (`LANG`/`LC_ALL` not `en`), patterns may
-  not match and the entry degrades to the generic hard-error path. Patterns
+  `fatal: unable to authenticate`. Git's messages are requested in
+  English whatever the user's locale (CLI-272). Patterns
   that conflate access denial with a missing repository (e.g. `repository not
   found`) are intentionally excluded. The same handling applies during `sync`,
   which re-walks `[discover].sources` through the same path (DSC-57); a
