@@ -864,6 +864,46 @@ fn relative_parent_dir_local_path_derives_owner_from_the_real_grandparent() {
     );
 }
 
+// spec: STO-97
+// A `~` that no shell expanded: quoted, in a `mind.toml`, or typed into the
+// TUI. `~/agents` used to read as the GitHub repo `agents` of an owner `~`.
+#[test]
+fn a_home_relative_spec_is_a_local_path() {
+    let home = crate::settings::Env
+        .home_dir()
+        .expect("must have a home directory");
+    let in_home = |path: &str| lexically_normalize(&home.join(path));
+    for (spec, url) in [
+        ("~", in_home("")),
+        ("~/", in_home("")),
+        ("~/agents", in_home("agents")),
+        ("~/dev/./x/../agents/", in_home("dev/agents")),
+        ("file://~/agents", in_home("agents")),
+    ] {
+        let s = parse_spec(spec).unwrap_or_else(|e| panic!("{spec}: {e}"));
+        assert_eq!((s.host.as_str(), &s.url), ("local", &url), "{spec}");
+        assert_eq!(s.name, parse_spec(&url).unwrap().name, "{spec}");
+    }
+
+    let s = parse_spec("file://~/agents/tree/main/skills/greet").expect("an item link");
+    assert_eq!(s.url, in_home("agents"));
+    assert_eq!(s.item_path.as_deref(), Some("skills/greet"));
+
+    // Only a leading `~` component is the home directory.
+    let s = parse_spec("./~/agents").expect("a directory named '~'");
+    assert_eq!(s.url, absolutize("./~/agents"));
+}
+
+// spec: STO-97
+#[test]
+fn a_bare_dot_or_dot_dot_is_a_local_path() {
+    for spec in [".", ".."] {
+        assert!(is_relative_local_spec(spec), "{spec}");
+        let s = parse_spec(spec).unwrap_or_else(|e| panic!("{spec}: {e}"));
+        assert_eq!((s.host.as_str(), s.url), ("local", absolutize(spec)));
+    }
+}
+
 // spec: STO-72 LNK-4
 // The third form STO-72 names: "the local branch of a `file://` item link".
 // This branch has its OWN absolutize call (a separate code path from the
@@ -2778,7 +2818,8 @@ fn every_spec_form_yields_the_identity_and_a_url_that_reparses_to_it() {
             .pick(&["github.com", "gitlab.example.org", "git.local"])
             .to_string();
         let (spec, want_host) = match g.below(6) {
-            0 => (format!("{owner}/{repo}{dot_git}"), "github.com".to_string()),
+            // `~/repo` is a local path (STO-97).
+            0 if owner != "~" => (format!("{owner}/{repo}{dot_git}"), "github.com".to_string()),
             1 => (
                 format!("github:{owner}/{repo}{dot_git}"),
                 "github.com".to_string(),

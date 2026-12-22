@@ -203,7 +203,8 @@ pub enum MindError {
     /// documents them as a valid `<target>`. Naming them here closes that gap.
     #[error(
         "'{}' is not a valid repo spec (expected 'owner/repo', a github shorthand, a git URL, \
-         or a local path: '/abs/path', './rel/path', '../rel/path', or 'file:///abs/path')",
+         or a local path: '/abs/path', './rel/path', '../rel/path', '~/path', or \
+         'file:///abs/path')",
         show_command(spec, "\\n")
     )]
     InvalidRepoSpec { spec: String },

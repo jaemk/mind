@@ -349,7 +349,9 @@ install = true
 ```
 
 - **`source`**: any repo spec `meld` accepts (`owner/repo`, a host-qualified
-  spec, or a local path).
+  spec, or a local path). A relative path (`../sibling`) is taken from the
+  directory of this `mind.toml`, and `~/repo` from the home directory of whoever
+  melds it.
 - **`namespace`** (previously `as`): impose a namespace on that nested source.
   The old key `as` still parses as a deprecated alias.
 - **`install`** (default `false`): when `true`, melding the super-source offers

@@ -9,7 +9,8 @@ use super::*;
 pub struct MeldArgs {
     /// Repo spec to meld. Supported forms:
     ///
-    /// - Local path:   `/path/to/repo`  or  `file:///path/to/repo`  or  `.`
+    /// - Local path:   `/path/to/repo`, `./repo`, `~/repo`, `.`, or
+    ///   `file:///path/to/repo`
     ///
     /// - GitHub HTTPS: `owner/repo`  or  `https://github.com/owner/repo`
     ///

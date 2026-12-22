@@ -295,6 +295,10 @@ The on-disk layout and the two persisted JSON files.
   `..` segment at all: it resolves to `/a` first, so the identity is built
   from a real, traversal-free path component - a strictly safer outcome than
   refusing the syntax after the fact.
+- `STO-97` `~` and `~/path` (also after `file://`) are local-path specs under the
+  home directory, for a spec no shell expanded: quoted, read from a `mind.toml`,
+  or typed into the TUI. `.` and `..` alone are relative local paths, like `./`
+  and `../`. Each is then resolved as STO-72 says.
 - `STO-73` `Registry::load` migrates a local source's relative `url` to an
   absolute form, using the same resolution `STO-72` applies at parse time,
   once the process cwd is known. This covers a source melded before STO-72
