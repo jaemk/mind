@@ -72,14 +72,154 @@ fn malformed_or_unknown_journal_fails_closed() {
 fn a_journal_of_a_newer_schema_names_its_version() {
     let dir = dir();
     let file = dir.join("journal.json");
-    fs::write(&file, br#"{"version":2,"phase":"x","steps":{}}"#).unwrap();
-    let err = Journal::load(&file).unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-    let msg = err.to_string();
-    assert!(
-        msg.contains("schema version 2") && msg.contains("mind evolve"),
-        "{msg}"
-    );
+    for newer in [
+        r#"{"version":3,"phase":"x","steps":{}}"#,
+        "{\n  \"version\": 3\n}",
+        "{\"version\":3,\"id\":\"x\"}\n{\"Begin\":1}\n",
+    ] {
+        fs::write(&file, newer).unwrap();
+        let err = Journal::load(&file).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        let msg = err.to_string();
+        assert!(
+            msg.contains("schema version 3") && msg.contains("mind evolve"),
+            "{newer}: {msg}"
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn hook(label: &str) -> Intent {
+    Intent::Hook {
+        label: label.into(),
+    }
+}
+
+// spec: LIFE-59
+#[test]
+fn each_change_is_one_appended_line() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let mut journal = Journal::begin(&file).unwrap();
+    let mut before = fs::read(&file).unwrap();
+    assert_eq!(before, b"{\"version\":2}\n");
+    let mut grew_by_one_line = || {
+        let now = fs::read(&file).unwrap();
+        assert!(
+            now.starts_with(&before),
+            "what was written is not rewritten"
+        );
+        let added = now[before.len()..].iter().filter(|b| **b == b'\n').count();
+        assert_eq!(added, 1);
+        assert_eq!(now.last(), Some(&b'\n'));
+        before = now;
+    };
+    journal.record(hook("a")).unwrap();
+    grew_by_one_line();
+    journal.record(hook("b")).unwrap();
+    grew_by_one_line();
+    journal.pop().unwrap();
+    grew_by_one_line();
+    assert_eq!(Journal::load(&file).unwrap(), journal);
+    journal.commit().unwrap();
+    grew_by_one_line();
+    assert_eq!(Journal::load(&file).unwrap(), journal);
+    assert_eq!(journal.intents, vec![hook("a")]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A crash during an append leaves part of a line. What it announced never
+/// began, so the entries before it are the journal.
+// spec: LIFE-59
+#[test]
+fn a_cut_short_last_line_is_dropped() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let mut journal = Journal::begin(&file).unwrap();
+    journal.record(hook("kept")).unwrap();
+    let whole = fs::read(&file).unwrap();
+    journal.record(hook("cut")).unwrap();
+    let full = fs::read(&file).unwrap();
+    for end in whole.len()..full.len() {
+        fs::write(&file, &full[..end]).unwrap();
+        let mut journal = Journal::load(&file).unwrap();
+        assert_eq!(journal.intents, vec![hook("kept")], "cut at {end}");
+        // The next entry replaces the partial line instead of joining it.
+        journal.record(hook("next")).unwrap();
+        assert_eq!(
+            Journal::load(&file).unwrap().intents,
+            vec![hook("kept"), hook("next")],
+            "cut at {end}"
+        );
+    }
+    // A commit decision cut short is not a decision.
+    fs::write(&file, [&whole[..], b"\"Commit\""].concat()).unwrap();
+    assert_eq!(Journal::load(&file).unwrap().decision, Decision::Preparing);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// spec: LIFE-61
+#[test]
+fn a_log_that_no_transaction_writes_fails_closed() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let header = "{\"version\":2}\n";
+    for (body, reason) in [
+        ("\"Undo\"\n", "no intent before it"),
+        ("\"Commit\"\n\"Undo\"\n", "follows the commit"),
+        ("\"Commit\"\n\"Commit\"\n", "follows the commit"),
+        ("\"Rewind\"\n", "unknown variant"),
+        ("\n\"Commit\"\n", "EOF"),
+        ("{\"Add\":\"HookDone\"} trailing\n", "trailing characters"),
+    ] {
+        fs::write(&file, format!("{header}{body}")).unwrap();
+        let err = Journal::load(&file).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{body:?}");
+        assert!(err.to_string().contains(reason), "{body:?}: {err}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A mind of schema version 1 kept one JSON document. Recovery reads it, and
+/// writes the log form once it changes anything.
+// spec: LIFE-61
+#[test]
+fn a_whole_file_journal_is_read_and_continued_as_a_log() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let doc = |decision: &str| {
+        serde_json::json!({
+            "version": 1, "decision": decision, "intents": [hook("a"), hook("b")]
+        })
+        .to_string()
+    };
+    fs::write(&file, doc("Commit")).unwrap();
+    assert_eq!(Journal::load(&file).unwrap().decision, Decision::Commit);
+    fs::write(&file, doc("Preparing")).unwrap();
+    let mut journal = Journal::load(&file).unwrap();
+    assert_eq!(journal.intents, vec![hook("a"), hook("b")]);
+    journal.pop().unwrap();
+    assert!(fs::read(&file).unwrap().starts_with(b"{\"version\":2}\n"));
+    assert_eq!(Journal::load(&file).unwrap(), journal);
+    assert_eq!(journal.intents, vec![hook("a")]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The commit syncs every directory a step changed; one that is gone by then
+/// (a staging directory) is not an error.
+// spec: LIFE-59
+#[test]
+fn a_commit_tolerates_a_changed_directory_that_is_gone() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let staging = dir.join("staging");
+    fs::create_dir(&staging).unwrap();
+    fs::write(staging.join("x"), b"new").unwrap();
+    let mut journal = Journal::begin(&file).unwrap();
+    moved(&mut journal, &staging.join("x"), &dir.join("store"));
+    fs::remove_dir(&staging).unwrap();
+    journal.commit().unwrap();
+    assert_eq!(Journal::load(&file).unwrap().decision, Decision::Commit);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -432,25 +572,29 @@ fn the_journal_size_limit_is_exact() {
     let dir = dir();
     let file = dir.join("journal.json");
     let mut journal = Journal::begin(&file).unwrap();
-    journal.intents.push(Intent::Hook {
-        label: String::new(),
-    });
-    let base = journal.serialized().unwrap().len();
-    let hook = |n: usize| Intent::Hook {
-        label: "x".repeat(n),
-    };
+    let header = fs::metadata(&file).unwrap().len() as usize;
+    journal.record(hook("")).unwrap();
+    let empty = fs::metadata(&file).unwrap().len() as usize - header;
+    journal.pop().unwrap();
     assert_eq!(MAX_JOURNAL_BYTES, 16 * 1024 * 1024);
-    // A journal well under the limit round-trips.
-    journal.intents[0] = hook(2 * 1024 * 1024);
-    journal.save().unwrap();
-    assert_eq!(Journal::load(&file).unwrap().intents, journal.intents);
-    journal.intents[0] = hook(MAX_JOURNAL_BYTES - base);
-    assert_eq!(journal.serialized().unwrap().len(), MAX_JOURNAL_BYTES);
-    journal.save().unwrap();
-    assert_eq!(Journal::load(&file).unwrap().intents.len(), 1);
-    journal.intents[0] = hook(MAX_JOURNAL_BYTES - base + 1);
-    let err = journal.serialized().unwrap_err();
+    // Room for the intent's own undo and for the commit is held back.
+    let used = fs::metadata(&file).unwrap().len() as usize;
+    let largest = MAX_JOURNAL_BYTES - used - empty - 2 * SETTLE_BYTES;
+    let err = journal.record(hook(&"x".repeat(largest + 1))).unwrap_err();
     assert!(err.to_string().contains("exceeds size limit"), "{err}");
+    assert_eq!(
+        fs::metadata(&file).unwrap().len() as usize,
+        used,
+        "a refused intent writes nothing"
+    );
+    journal.record(hook(&"x".repeat(largest))).unwrap();
+    assert_eq!(Journal::load(&file).unwrap(), journal);
+    // A full journal takes no more intents, and still settles either way.
+    assert!(journal.record(Intent::HookDone).is_err());
+    journal.pop().unwrap();
+    journal.commit().unwrap();
+    assert_eq!(Journal::load(&file).unwrap(), journal);
+    assert!(fs::metadata(&file).unwrap().len() as usize <= MAX_JOURNAL_BYTES);
     // A file one byte over is refused on load, not parsed.
     fs::write(&file, vec![b' '; MAX_JOURNAL_BYTES + 1]).unwrap();
     let err = Journal::load(&file).unwrap_err();

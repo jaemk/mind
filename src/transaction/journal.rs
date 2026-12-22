@@ -1,31 +1,103 @@
 //! The journal record and its operations.
+//!
+//! The file is a log: a header line, then one JSON [`Entry`] per line. Each
+//! entry is appended and synced before what it announces happens, so a crash
+//! can only cut the last line short, and what that line announced never began.
+
+use std::borrow::Cow;
 
 use super::*;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The first line of the file.
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Header {
+    version: u32,
+}
+
+/// One appended line.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+enum Entry<'a> {
+    /// An intent, recorded before its operation.
+    Add(Cow<'a, Intent>),
+    /// The newest intent still held was undone, or never ran.
+    Undo,
+    /// The commit decision.
+    Commit,
+}
+
+/// The whole-file form schema version 1 used, rewritten for every change. A
+/// mind of that version can have left one behind.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WholeFile {
+    version: u32,
+    decision: Decision,
+    intents: Vec<Intent>,
+}
+
+const WHOLE_FILE_VERSION: u32 = 1;
+
+/// Room kept under the size limit for each intent's `Undo` line and for the
+/// `Commit` line, so a journal that took an intent can always settle it.
+pub(super) const SETTLE_BYTES: usize = 16;
+
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Journal {
-    pub(super) version: u32,
     pub(crate) decision: Decision,
     pub(crate) intents: Vec<Intent>,
     /// The journal's file; `None` for a volatile (in-memory) journal.
-    #[serde(skip)]
     pub(super) file: Option<PathBuf>,
+    /// How much of the file is whole entries. Anything past it is an append
+    /// that failed or was cut short, dropped by the next one. `None`: the file
+    /// is not in the log form yet, and the next append rewrites it.
+    pub(super) len: Option<usize>,
+}
+
+/// `value` as one line, or an error when it is over `limit` bytes. Bounded
+/// while it is written, so an oversized value is not built in memory first.
+fn line<T: Serialize>(value: &T, limit: usize) -> io::Result<Vec<u8>> {
+    struct Bounded(Vec<u8>, usize);
+    impl Write for Bounded {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if bytes.len() > self.1.saturating_sub(self.0.len()) {
+                return Err(too_large());
+            }
+            self.0.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut output = Bounded(Vec::new(), limit);
+    serde_json::to_writer(&mut output, value).map_err(io::Error::other)?;
+    output.write_all(b"\n")?;
+    Ok(output.0)
+}
+
+fn too_large() -> io::Error {
+    invalid_data("transaction journal exceeds size limit")
+}
+
+fn invalid_data(reason: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, reason)
 }
 
 impl Journal {
-    pub(super) fn new(file: Option<PathBuf>) -> Self {
+    fn new(file: Option<PathBuf>, len: Option<usize>) -> Self {
         Self {
-            version: VERSION,
             decision: Decision::Preparing,
             intents: Vec::new(),
             file,
+            len,
         }
     }
 
     /// An in-memory journal: the same undo bookkeeping with nothing on disk.
     pub(crate) fn volatile() -> Self {
-        Self::new(None)
+        Self::new(None, None)
     }
 
     /// Persist a new intent before the corresponding action. Callers must not
@@ -37,20 +109,76 @@ impl Journal {
                 "transaction already committed",
             ));
         }
-        let mut next = self.clone();
-        next.intents.push(intent);
-        next.save()?;
-        *self = next;
+        // This intent's own `Undo` line and the `Commit` line are the two.
+        let reserve = SETTLE_BYTES * (self.intents.len() + 2);
+        self.append(&Entry::Add(Cow::Borrowed(&intent)), reserve)?;
+        self.intents.push(intent);
         Ok(())
     }
 
     /// Drop the last intent once it is undone (or never ran).
     pub(super) fn pop(&mut self) -> io::Result<()> {
-        let mut next = self.clone();
-        next.intents.pop();
-        next.save()?;
-        *self = next;
+        self.append(&Entry::Undo, 0)?;
+        self.intents.pop();
         Ok(())
+    }
+
+    /// Append one entry and sync it, leaving `reserve` bytes under the limit.
+    fn append(&mut self, entry: &Entry, reserve: usize) -> io::Result<()> {
+        let Some(file) = &self.file else {
+            return Ok(());
+        };
+        let len = match self.len {
+            Some(len) => len,
+            None => self.rewrite(file)?,
+        };
+        self.len = Some(len);
+        let limit = MAX_JOURNAL_BYTES.saturating_sub(len + reserve);
+        let bytes = line(entry, limit)?;
+        let mut options = OpenOptions::new();
+        options.write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut output = options.open(file)?;
+        // Drops what a failed or interrupted append left past the last whole
+        // entry, so this one starts a line of its own.
+        output.set_len(len as u64)?;
+        output.seek(io::SeekFrom::End(0))?;
+        let written = output.write_all(&bytes).and_then(|()| output.sync_data());
+        if let Err(e) = written {
+            let _ = output.set_len(len as u64);
+            return Err(e);
+        }
+        self.len = Some(len + bytes.len());
+        Ok(())
+    }
+
+    /// Replace `file` with this journal in the log form, returning its length.
+    fn rewrite(&self, file: &Path) -> io::Result<usize> {
+        let mut bytes = line(&Header { version: VERSION }, MAX_JOURNAL_BYTES)?;
+        let entries = self
+            .intents
+            .iter()
+            .map(|i| Entry::Add(Cow::Borrowed(i)))
+            .chain((self.decision == Decision::Commit).then_some(Entry::Commit));
+        for entry in entries {
+            bytes.extend(line(&entry, MAX_JOURNAL_BYTES - bytes.len())?);
+        }
+        let temp = temp_path(file)?;
+        let result = (|| {
+            let mut output = open_private_new(&temp)?;
+            output.write_all(&bytes)?;
+            output.sync_all()?;
+            fs::rename(&temp, file)?;
+            sync_parent(file)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temp);
+        }
+        result.map(|()| bytes.len())
     }
 
     /// Undo every intent past `start`, newest first, dropping each from the
@@ -198,10 +326,38 @@ impl Journal {
                 "transaction already committed",
             ));
         }
-        let mut next = self.clone();
-        next.decision = Decision::Commit;
-        next.save()?;
-        *self = next;
+        self.sync_changed_dirs()?;
+        self.append(&Entry::Commit, 0)?;
+        self.decision = Decision::Commit;
+        Ok(())
+    }
+
+    /// Sync every directory the intents changed, each once. Until the commit
+    /// decision an intent undoes its operation whether or not it reached the
+    /// disk; after it nothing does, so all of them must have by then.
+    // spec: LIFE-59
+    fn sync_changed_dirs(&self) -> io::Result<()> {
+        let mut dirs = std::collections::BTreeSet::new();
+        for intent in &self.intents {
+            match intent {
+                Intent::Move { from, to, .. } => {
+                    dirs.extend(from.parent());
+                    dirs.extend(to.parent());
+                }
+                Intent::CreateLink { path, .. } | Intent::RemoveLink { path, .. } => {
+                    dirs.extend(path.parent());
+                }
+                Intent::Manifest { .. } | Intent::Hook { .. } | Intent::HookDone => {}
+            }
+        }
+        for dir in dirs {
+            match File::open(dir) {
+                Ok(dir) => dir.sync_all()?,
+                // A staging directory already cleaned up holds nothing to keep.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
         Ok(())
     }
 
@@ -215,47 +371,72 @@ impl Journal {
         }
         let input = options.open(file)?;
         if !input.metadata()?.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "transaction journal must be a regular file",
-            ));
+            return Err(invalid_data("transaction journal must be a regular file"));
         }
         let mut bytes = Vec::new();
         input
             .take((MAX_JOURNAL_BYTES + 1) as u64)
             .read_to_end(&mut bytes)?;
         if bytes.len() > MAX_JOURNAL_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "transaction journal exceeds size limit",
-            ));
+            return Err(too_large());
         }
+        let first = bytes.split(|b| *b == b'\n').next().unwrap_or_default();
         // spec: STO-94 -- before the strict parse, whose "unknown field" error
-        // would not say that another mind has to finish this change.
-        if let Some(found) = crate::state_version::newer_than(&bytes, VERSION) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "it uses schema version {found} but this mind only supports up to version {VERSION}; run any command with the newer `mind` that wrote it, or run `mind evolve` first"
-                ),
-            ));
+        // would not say that another mind has to finish this change. A schema
+        // may keep its version on the first line or in the whole file.
+        let newer = crate::state_version::newer_than(first, VERSION)
+            .or_else(|| crate::state_version::newer_than(&bytes, VERSION));
+        if let Some(found) = newer {
+            return Err(invalid_data(format!(
+                "it uses schema version {found} but this mind only supports up to version {VERSION}; run any command with the newer `mind` that wrote it, or run `mind evolve` first"
+            )));
         }
-        let mut journal: Self = serde_json::from_slice(&bytes)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        if journal.version != VERSION {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "unsupported transaction journal version",
-            ));
-        }
+        let mut journal = match serde_json::from_slice::<Header>(first) {
+            Ok(Header { version: VERSION }) => Self::replay(&bytes)?,
+            _ => {
+                let whole: WholeFile = serde_json::from_slice(&bytes).map_err(invalid_data)?;
+                if whole.version != WHOLE_FILE_VERSION {
+                    return Err(invalid_data("unsupported transaction journal version"));
+                }
+                Self {
+                    decision: whole.decision,
+                    intents: whole.intents,
+                    file: None,
+                    len: None,
+                }
+            }
+        };
         journal.file = Some(file.to_path_buf());
+        Ok(journal)
+    }
+
+    /// Rebuild a journal from its log. An unterminated last line is an append
+    /// the crash cut short, before what it announced began, so it is dropped.
+    /// Any other line that does not fit fails closed.
+    fn replay(bytes: &[u8]) -> io::Result<Self> {
+        let len = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        let mut journal = Self::new(None, Some(len));
+        for entry in bytes[..len].split_inclusive(|b| *b == b'\n').skip(1) {
+            if journal.decision == Decision::Commit {
+                return Err(invalid_data("an entry follows the commit decision"));
+            }
+            match serde_json::from_slice(entry).map_err(invalid_data)? {
+                Entry::Add(intent) => journal.intents.push(intent.into_owned()),
+                Entry::Undo => {
+                    if journal.intents.pop().is_none() {
+                        return Err(invalid_data("an undo has no intent before it"));
+                    }
+                }
+                Entry::Commit => journal.decision = Decision::Commit,
+            }
+        }
         Ok(journal)
     }
 
     /// Create a new journal exclusively; never replace an unfinished one.
     pub(crate) fn begin(file: &Path) -> io::Result<Self> {
-        let journal = Self::new(Some(file.to_path_buf()));
-        let bytes = journal.serialized()?;
+        let bytes = line(&Header { version: VERSION }, MAX_JOURNAL_BYTES)?;
+        let journal = Self::new(Some(file.to_path_buf()), Some(bytes.len()));
         let temp = temp_path(file)?;
         let result = (|| {
             let mut output = open_private_new(&temp)?;
@@ -283,47 +464,6 @@ impl Journal {
             Err(e) => return Err(e),
         }
         sync_parent(file)
-    }
-
-    pub(super) fn save(&self) -> io::Result<()> {
-        let bytes = self.serialized()?;
-        let Some(file) = &self.file else {
-            return Ok(());
-        };
-        let temp = temp_path(file)?;
-        let result = (|| {
-            let mut output = open_private_new(&temp)?;
-            output.write_all(&bytes)?;
-            output.sync_all()?;
-            fs::rename(&temp, file)?;
-            sync_parent(file)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(temp);
-        }
-        result
-    }
-
-    pub(super) fn serialized(&self) -> io::Result<Vec<u8>> {
-        struct Bounded(Vec<u8>);
-        impl Write for Bounded {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                if bytes.len() > MAX_JOURNAL_BYTES.saturating_sub(self.0.len()) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "transaction journal exceeds size limit",
-                    ));
-                }
-                self.0.extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let mut output = Bounded(Vec::new());
-        serde_json::to_writer(&mut output, self).map_err(io::Error::other)?;
-        Ok(output.0)
     }
 
     /// Hooks that started and did not finish, oldest first.
