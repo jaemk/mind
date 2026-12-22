@@ -59,6 +59,56 @@ fn a_relative_local_meld_keeps_working_after_the_caller_moves() {
     assert!(sb.claude_home.join("skills/review/SKILL.md").exists());
 }
 
+/// A `~` that reaches `mind` unexpanded names the home directory, on the
+/// command line and in a curator's `mind.toml`, and nothing is cloned.
+#[test]
+fn a_home_relative_spec_melds_the_local_directory() {
+    // spec: STO-97 CLI-11
+    let sb = Sandbox::new();
+    let home = sb.base.to_string_lossy().into_owned();
+    // Read as a GitHub repo, the spec fails here instead of on the network.
+    let env = [("HOME", home.as_str()), ("GIT_ALLOW_PROTOCOL", "file")];
+    let url = sb.source.to_string_lossy().into_owned();
+    let melded = || std::fs::read_to_string(sb.mind_home.join("sources.json")).unwrap();
+
+    let r = sb.mind_env(&["review", "~/agents"], &env);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let r = sb.mind_env(&["meld", "~/agents", "--register-only"], &env);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(melded().contains(&format!("\"{url}\"")), "{}", melded());
+    assert!(sb.mind(&["unmeld", "agents", "--yes"]).success);
+
+    let curator = sb.base.join("curator");
+    write(
+        &curator.join("mind.toml"),
+        "[[discover.sources]]\nsource = \"~/agents\"\n",
+    );
+    git(&curator, &["init", "-q", "-b", "main"]);
+    git(&curator, &["config", "user.email", "t@t"]);
+    git(&curator, &["config", "user.name", "t"]);
+    git(&curator, &["add", "-A"]);
+    git(&curator, &["commit", "-qm", "curate"]);
+    let r = sb.mind_env(&["meld", "~/curator", "--register-only"], &env);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(melded().contains(&format!("\"{url}\"")), "{}", melded());
+}
+
+#[test]
+fn meld_and_review_take_the_parent_directory() {
+    // spec: STO-97 CLI-11
+    let sb = Sandbox::new();
+    let below = sb.source.join("skills");
+    let r = sb.mind_cwd(&["review", ".."], &below);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let r = sb.mind_cwd(&["meld", "..", "--register-only"], &below);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let sources = std::fs::read_to_string(sb.mind_home.join("sources.json")).unwrap();
+    // The working directory is reported with symlinks resolved, and a macOS
+    // temp dir is under one.
+    let url = format!("\"{}\"", sb.source.canonicalize().unwrap().display());
+    assert!(sources.contains(&url), "{sources}");
+}
+
 #[test]
 fn meld_as_different_prefix_creates_coexisting_instance() {
     // spec: STO-58 STO-59 - melding the same repo under a different --namespace is

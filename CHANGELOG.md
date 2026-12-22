@@ -41,6 +41,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `introspect` no longer reports a lobe written with `~` in `config.toml`, including the default `~/.claude`, as vanished, and `introspect --fix` no longer removes it from the config. A relative entry is left alone too.
 - `config lobes remove` matches a lobe however its path is spelled (`~/.agents`, `./.devin`, or the full path), and `--snapshot` freezes its links. `config lobes add` and `detect` recognize a lobe configured under another spelling.
 - `forget`, `prune`, and `upgrade` warn when they leave an installed item without a dependency, and `introspect` reports it as `missing-dependency`. Each names the `mind learn` command that installs it.
+- `~/repo` in a repo spec that no shell expanded (quoted, in a `mind.toml`, or typed into the TUI) is the local directory. It was read as a GitHub repo owned by `~`. `mind meld ..` works, as `mind meld .` does.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14

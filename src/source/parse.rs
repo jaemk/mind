@@ -44,7 +44,10 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
     // the path's parent directory, so local repos sharing a basename stay
     // distinct (e.g. `/a/agents` -> `a/agents`, `/b/agents` -> `b/agents`).
     let local = spec.strip_prefix("file://");
-    if local.is_some() || spec.starts_with('/') || spec.starts_with("./") || spec.starts_with("../")
+    if local.is_some()
+        || spec.starts_with('/')
+        || is_relative_local_spec(spec)
+        || is_home_relative(spec)
     {
         let path = local.unwrap_or(spec);
         // Item link on a local repo (LNK-1): only the explicit `file://` form
@@ -181,18 +184,27 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
 /// to the `local` placeholder), producing the wrong `local/local/foo`
 /// identity; and after a later `cd`, the same relative string recorded in
 /// `Source::url` no longer resolves to the melded directory at all (U40).
+///
+/// A leading `~` that no shell expanded (quoted, or read from a `mind.toml`)
+/// is the home directory (STO-97).
 pub(super) fn absolutize(path: &str) -> String {
+    let path = crate::settings::Env.expand_tilde(path);
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    absolutize_against(&cwd, path)
+    absolutize_against(&cwd, &path.to_string_lossy())
 }
 
-/// Whether `spec` is the RELATIVE local-path form of a repo spec (`./rel/path`
-/// or `../rel/path`), as opposed to an already-absolute local path or a remote
-/// spec. Used by `mindfile::MindToml::load` (DSC-92) to find a curated
+/// Whether `spec` is a path under the home directory: `~` or `~/path`.
+fn is_home_relative(spec: &str) -> bool {
+    spec == "~" || spec.starts_with("~/")
+}
+
+/// Whether `spec` is the RELATIVE local-path form of a repo spec (`.`, `..`,
+/// `./rel/path`, or `../rel/path`), as opposed to an absolute local path or a
+/// remote spec. Used by `mindfile::MindToml::load` (DSC-92) to find a curated
 /// `[discover].sources` entry's `source` that needs rewriting against the
 /// mind.toml's own directory rather than the consumer's cwd.
 pub(crate) fn is_relative_local_spec(spec: &str) -> bool {
-    spec.starts_with("./") || spec.starts_with("../")
+    matches!(spec, "." | "..") || spec.starts_with("./") || spec.starts_with("../")
 }
 
 /// Pure half of [`absolutize`]: join `path` onto `base` unless it is already

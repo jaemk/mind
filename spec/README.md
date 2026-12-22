@@ -216,6 +216,7 @@ and verified.
 | `introspect` reports a per-source scan failure as an issue and completes the run | done | CLI-210 |
 | `upgrade` reports a source it could not scan instead of reporting everything up to date | done | CLI-211 |
 | A local-path spec is made absolute before the source is constructed; identity derives from the absolute path | done | STO-72 |
+| `~`, `~/path`, `.`, and `..` are local-path specs | done | STO-97 |
 | `Registry::load` migrates a relative local url to absolute when it resolves to an existing directory, rewriting `url` only, never `name` | done | STO-73 |
 | `install.sh`'s `fetch_to` requires curl or wget on `PATH`, matching `fetch`'s check, instead of surfacing a misleading generic download failure | done | STO-74 |
 | A nested `[discover].sources` relative local path resolves against the declaring `mind.toml`'s directory; a curator's own relative entry that resolves to a never-cloned sibling inside mind's managed sources tree is skipped with a warning rather than hard-failing the meld, since `dump`'s absolute entry for the same nested source still installs it | done | DSC-92, DSC-93 |
