@@ -870,7 +870,8 @@ fn upgrade_takes_a_plain_source_when_no_installed_item_matches() {
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     assert!(!r.stdout.contains("upgraded skill:deploy"), "{}", r.stdout);
 
-    // A ref matching neither is still up to date, exit 0 (CLI-64).
+    // A ref matching neither is still up to date, exit 0 (CLI-64), and says so.
+    let no_match = "no installed item or melded source matches";
     let r = sb.mind(&["upgrade", "nothing-here"]);
     assert!(r.success, "{}", r.stderr);
     assert!(
@@ -878,6 +879,16 @@ fn upgrade_takes_a_plain_source_when_no_installed_item_matches() {
         "{}",
         r.stdout
     );
+    assert!(
+        r.stderr.contains(&format!("{no_match} 'nothing-here'")),
+        "{}",
+        r.stderr
+    );
+    for matched in ["review", "tools", "skill:*"] {
+        let r = sb.mind(&["upgrade", matched, "--yes"]);
+        assert!(r.success, "{matched}: {}", r.stderr);
+        assert!(!r.stderr.contains(no_match), "{matched}: {}", r.stderr);
+    }
 }
 
 #[test]

@@ -716,6 +716,16 @@ fn learn_source_profile_uses_learns_gate_and_records() {
     assert_eq!(sb.recorded_profiles(), Some(svec(&["full"])));
     assert_eq!(sb.installed().len(), 5, "{:?}", sb.installed());
 
+    // spec: CLI-157 -- a dry run with nothing left to install says so.
+    let r = sb.mind(&["learn", "src", "--profile", "full", "--dry-run"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("already installed; nothing to do"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("would learn"), "{}", r.stdout);
+
     let r = sb.mind(&["learn", "src", "--all-profiles", "--yes"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     assert_eq!(

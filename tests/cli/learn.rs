@@ -338,6 +338,11 @@ fn relearn_already_installed_signals_noop() {
         v["outcome"], "up-to-date",
         "json outcome for re-learn must be 'up-to-date', not 'installed': {v}"
     );
+
+    // A dry run has nothing to list, and says why.
+    let r4 = sb.mind(&["learn", "skill:review", "--dry-run"]);
+    assert!(r4.success, "{}", r4.stderr);
+    assert_eq!(r4.stdout, "already installed; nothing to do\n");
 }
 
 // ---- DSC-74..77 / STO-44 / CLI-158 / DUMP-10: flat skill layout -------------
@@ -356,7 +361,24 @@ fn learn_not_found_with_sources_hints_probe_not_sync() {
         "hint must point at `mind probe <query>`: {}",
         r.stderr
     );
-    // Neither the ItemNotFound Display nor the hint line may mention sync.
+    assert_eq!(
+        r.stderr.matches("mind probe").count(),
+        1,
+        "said once: {}",
+        r.stderr
+    );
+    // `probe` searches for a substring: a ref passes on its bare name, a glob
+    // nothing.
+    for (query, search) in [
+        ("skill:nope", "run `mind probe 'nope'` to"),
+        ("agents#nope", "run `mind probe 'nope'` to"),
+        ("nope-*", "run `mind probe` to"),
+    ] {
+        let r = sb.mind(&["learn", query]);
+        assert!(!r.success, "{query}: {}", r.stdout);
+        assert!(r.stderr.contains(search), "{query}: {}", r.stderr);
+    }
+    // The error does not mention sync.
     assert!(
         !r.stderr.contains("sync"),
         "with sources, no line in stderr may mention sync: {}",
