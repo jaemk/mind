@@ -87,6 +87,16 @@ CLI-17).
   interactive default (HOOK-20), it takes the skip path (the source and its items
   install, the tooling is not built) and reports it, unless
   `--accept-hooks` accepts the hook's event (HOOK-150).
+- `HOOK-200` A successful run that skipped `install`, `update`, or `build` hooks
+  per HOOK-22 ends with one note: how many hooks were skipped, then the
+  `mind hooks run <target> --event <event> --accept-hooks=<event>` command for
+  each, one per line. `<target>` is the source identity, or
+  `<source>#<kind>:<name>` for an item's hook, shell-quoted (CLI-225). Hooks
+  that share a command are listed once, and after 10 commands the note only
+  counts the rest. The note is an aside (stderr under `--json`, CLI-217). It
+  leaves out an uninstall hook, whose source or item is gone, and the hooks
+  whose own message already carries the command: an items hook, and any hook
+  `hooks run` skipped (HOOK-106, HOOK-107).
 - `HOOK-23` `--accept-hooks` runs the hook without prompting, and is what
   enables hooks in non-interactive use. Bare, it accepts every hook;
   `--accept-hooks=<events>` accepts only the listed events (HOOK-150, CLI-250).
@@ -759,7 +769,9 @@ outside the surrounding verb, under the same consent model.
   offered, mirroring HOOK-101's source-side filter. Uninstall hooks carry no
   recorded run-state (HOOK-84) and always run. `hooks run` requires the target
   item to be installed; running against an item that is not installed is an
-  error naming it (there is no store copy to run against).
+  error naming it (there is no store copy to run against). An installed item
+  its source no longer offers is an error too (kind `item-dropped`), since its
+  hooks are read from the source; it names `mind forget`.
 - `HOOK-103` `--event build` is valid only for an item target and re-runs the
   item's build hook (HOOK-70). Because a build hook is staging-bound and its output
   must land in the store transactionally (HOOK-71), `hooks run --event build`

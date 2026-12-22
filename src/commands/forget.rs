@@ -116,7 +116,7 @@ pub fn forget_preview(
         let matches = select_installed(&manifest.items, &parsed);
         if matches.is_empty() {
             return Err(MindError::NotInstalled {
-                name: parsed.name.clone(),
+                name: parsed.to_string(),
             });
         }
         matches.iter().map(|i| i.key().into()).collect()
@@ -506,7 +506,7 @@ fn forget_ref_keys(
         let matches = select_installed(&manifest.items, parsed);
         if matches.is_empty() {
             return Err(MindError::NotInstalled {
-                name: parsed.name.clone(),
+                name: parsed.to_string(),
             });
         }
         matches.iter().map(|it| it.key().into()).collect()

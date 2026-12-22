@@ -241,15 +241,17 @@ pub(super) fn item_not_found_message(query: &str, sources: usize) -> String {
             "no item matches '{query}'; no sources are melded yet -- run `mind meld <repo>` to add one"
         )
     } else {
-        // `probe` searches for a plain substring, so only a plain name is worth
-        // passing on: not a glob, or a `kind:` / `source#` ref.
+        // `probe` searches for a plain substring, so a `kind:` / `source#` ref
+        // passes on its bare name, and a glob nothing.
         // spec: CLI-225
-        let search = if query.contains(['*', '?', '[', ':', '#'])
-            || crate::sanitize::has_blocked_chars(query)
+        let name = crate::resolve::parse_item_ref(query)
+            .map_or_else(|_| query.to_string(), |parsed| parsed.name);
+        let search = if name.contains(['*', '?', '[', ':', '#'])
+            || crate::sanitize::has_blocked_chars(&name)
         {
             "mind probe".to_string()
         } else {
-            format!("mind probe {}", crate::sanitize::shell_quote(query))
+            format!("mind probe {}", crate::sanitize::shell_quote(&name))
         };
         format!(
             "no item matches '{query}' across {sources} melded source(s); run `{search}` to search available items"
@@ -279,7 +281,7 @@ pub(super) fn not_installed_message(name: &str) -> String {
              that makes it untypeable as shown; compare it byte-for-byte with `mind recall`)"
         )
     } else {
-        format!("'{name}' is not installed")
+        format!("'{name}' is not installed; run `mind recall` to see what is")
     }
 }
 

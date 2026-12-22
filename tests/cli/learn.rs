@@ -385,3 +385,35 @@ fn learn_not_found_with_sources_hints_probe_not_sync() {
         r.stderr
     );
 }
+
+/// A miss names the whole ref. `review` exists here, so blaming the bare name
+/// would be false.
+#[test]
+fn a_qualified_ref_that_matches_nothing_is_named_in_full() {
+    // spec: CLI-273 CLI-179
+    let sb = melded();
+    let r = sb.mind(&["learn", "review"]);
+    assert!(r.success, "{}", r.stderr);
+    for query in ["elsewhere#review", "agent:review", "elsewhere#rev*"] {
+        let r = sb.mind(&["learn", query]);
+        assert!(
+            r.stderr.contains(&format!("no item matches '{query}'")),
+            "learn {query}: {}",
+            r.stderr
+        );
+        for args in [&["forget", query][..], &["forget", query, "--dry-run"]] {
+            let r = sb.mind(args);
+            assert!(
+                r.stderr.contains(&format!("'{query}' is not installed")),
+                "{args:?}: {}",
+                r.stderr
+            );
+        }
+    }
+    let r = sb.mind(&["recall", "elsewhere#review"]);
+    assert!(
+        r.stderr.contains("'elsewhere#review' is not installed"),
+        "{}",
+        r.stderr
+    );
+}

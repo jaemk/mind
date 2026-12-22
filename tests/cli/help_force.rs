@@ -187,7 +187,8 @@ fn forget_accepts_new_flag_and_legacy_spellings() {
             r.stderr
         );
         assert!(
-            r.stderr.contains("is not installed"),
+            r.stderr
+                .contains("'skill:no-such-item' is not installed; run `mind recall`"),
             "{flag} must fail with NotInstalled, not a parse error: {}",
             r.stderr
         );

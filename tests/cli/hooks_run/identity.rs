@@ -295,10 +295,40 @@ fn hooks_list_unknown_hash_target_errors_cleanly_as_item_not_found() {
     );
     let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
-        combined.contains("'ghost-item' is not installed"),
+        combined.contains("'totally/unknown-repo#ghost-item' is not installed"),
         "should be the ordinary item-ref error, not a source-not-found misreport: {combined}"
     );
     assert!(!combined.contains("panic"), "must not panic: {combined}");
+}
+
+/// An installed item its source has since dropped is not "not installed": the
+/// error says what happened and names the command that removes it.
+#[test]
+fn hooks_run_on_an_item_its_source_dropped_says_so() {
+    // spec: HOOK-102
+    let sb = Sandbox::new("dropped-item");
+    sb.write_and_commit("skills/gone/SKILL.md", "---\ndescription: g\n---\n# gone\n");
+    sb.write_and_commit("skills/kept/SKILL.md", "---\ndescription: k\n---\n# kept\n");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "meld: {}", r.stderr);
+    crate::common::git(&sb.source, &["rm", "-rq", "skills/gone"]);
+    crate::common::git(&sb.source, &["commit", "-qm", "drop"]);
+    let r = sb.mind(&["sync"]);
+    assert!(r.success, "sync: {}", r.stderr);
+
+    for event in ["install", "build"] {
+        let r = sb.mind(&["hooks", "run", "dropped-item#gone", "--event", event]);
+        assert!(!r.success, "{event}: {}", r.stdout);
+        assert!(
+            r.stderr.contains("no longer offers 'skill:gone'")
+                && r.stderr.contains("`mind forget 'skill:gone'`")
+                && !r.stderr.contains("is not installed"),
+            "{event}: {}",
+            r.stderr
+        );
+    }
+    let r = sb.mind(&["forget", "skill:gone"]);
+    assert!(r.success, "the named command must work: {}", r.stderr);
 }
 
 /// Leading/trailing whitespace around a link-instance identity target is

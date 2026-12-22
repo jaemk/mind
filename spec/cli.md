@@ -643,6 +643,11 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   `mind sync` is not mentioned because syncing cannot surface an item that does not
   exist in any melded source; only browsing with `probe` can confirm what is
   available.
+- `CLI-273` An error about an item ref that matched nothing (`learn`, `forget`,
+  `recall <item>`, `hooks run`, `hooks list`) names the whole ref, its `source#`
+  and `kind:` qualifiers included. The bare name alone can be false: `review`
+  may be installed from another source. The not-installed error also names
+  `mind recall`.
 - `CLI-208` When `learn <name>` finds no item matching the query (`ItemNotFound`)
   and the query names -- exactly, or as an unambiguous trailing suffix (the same
   match rule as a source qualifier, CLI-5) -- exactly one already-melded source, a

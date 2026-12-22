@@ -23,7 +23,7 @@ pub(super) fn resolve_learn(
                 let matches = select(&items, &parsed);
                 if matches.is_empty() {
                     return Err(MindError::ItemNotFound {
-                        query: parsed.name.clone(),
+                        query: parsed.to_string(),
                         sources: registry.sources.len(),
                     });
                 }

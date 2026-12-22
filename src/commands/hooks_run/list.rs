@@ -192,7 +192,7 @@ pub(super) fn list_item_hooks(
 
     if matches.is_empty() {
         return Err(MindError::NotInstalled {
-            name: item_ref.name.clone(),
+            name: item_ref.to_string(),
         });
     }
 

@@ -151,7 +151,7 @@ fn absorb_command_parses() {
     let r = sb.mind(&["absorb", "skill:foo", "--to", &dest, "--force"]);
     assert!(!r.success, "nothing to absorb: {} {}", r.stdout, r.stderr);
     assert!(
-        r.stderr.contains("'foo' is not installed") && !r.stderr.contains("Usage:"),
+        r.stderr.contains("'skill:foo' is not installed") && !r.stderr.contains("Usage:"),
         "absorb skill:foo --to <dest> --force must parse and reach the lookup: {}",
         r.stderr
     );

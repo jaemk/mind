@@ -372,6 +372,16 @@ pub enum MindError {
     #[error("{}", not_installed_message(name))]
     NotInstalled { name: String },
 
+    /// An installed item cannot be worked on because its source no longer
+    /// offers it, so what it declares cannot be read. Both fields are sanitized
+    /// (DSC-95) by [`MindError::item_dropped`].
+    // spec: HOOK-102 CLI-225
+    #[error(
+        "source '{source_name}' no longer offers '{key}', so its hooks cannot be read; run `mind forget {}` to remove it",
+        crate::sanitize::shell_quote(key)
+    )]
+    ItemDropped { key: String, source_name: String },
+
     #[error("sync failed for {failed} of {total} source(s); see the messages above")]
     SyncFailed { failed: usize, total: usize },
 
