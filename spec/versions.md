@@ -245,8 +245,8 @@ nudge is a hint only. Taking it still requires the consumer's consent.
   another re-pin.
 - `VER-81` A local source accepts a version pin like any other pin: it is
   snapshotted into the sources tree (CLI-27) and resolved against the local
-  repo's tags. A local directory that is not a git repository fails with the
-  git error. An item-link instance
+  repo's tags. A local directory that is not the root of a git repository is
+  refused (CLI-274). An item-link instance
   (item-link.md) accepts one: it resolves against the repo's default-branch
   `release-tags` and checks out the item's path at the selected release.
 - `VER-82` `recall` adds a one-line suggestion for a source with a `tag` pin

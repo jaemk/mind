@@ -333,6 +333,58 @@ fn meld_pin_tag_equals_tracks_moving_tag() {
 }
 
 #[test]
+fn pinning_a_local_directory_that_is_not_a_repo_root_names_the_cause() {
+    // spec: CLI-274 VER-81 -- a pin clones the directory, which only works at
+    // the root of a repo, so both a plain directory and one inside a repo are
+    // refused by name instead of with git's "does not exist".
+    let sb = Sandbox::new();
+    let plain = sb.base.join("plain");
+    write(
+        &plain.join("agents/solo.md"),
+        "---\nname: solo\n---\n# solo\n",
+    );
+    let inside = sb.source.join("nested");
+    write(
+        &inside.join("agents/solo.md"),
+        "---\nname: solo\n---\n# solo\n",
+    );
+
+    for dir in [&plain, &inside] {
+        let spec = dir.to_string_lossy().into_owned();
+        for pin in ["HEAD", "v1", "branch=main", "tag=v1", "version=^1"] {
+            let r = sb.mind(&["meld", &spec, "--pin", pin, "--yes"]);
+            assert!(!r.success, "{spec} {pin}: {}", r.stdout);
+            assert!(
+                r.stderr.contains("is not the root of a git repository")
+                    && !r.stderr.contains("fatal:"),
+                "{spec} {pin}: {}",
+                r.stderr
+            );
+        }
+        let r = sb.mind(&["meld", &spec, "--pin", "HEAD", "--json"]);
+        assert!(
+            r.stdout.contains("\"not-a-repo-root\""),
+            "{} {}",
+            r.stdout,
+            r.stderr
+        );
+        // Without a pin the directory is linked as it is; pinning it later is
+        // refused the same way and leaves it linked.
+        let r = sb.mind(&["meld", &spec, "--yes"]);
+        assert!(r.success, "{}", r.stderr);
+        let r = sb.mind(&["meld", &spec, "--pin", "HEAD", "--yes"]);
+        assert!(!r.success, "{}", r.stdout);
+        assert!(
+            r.stderr.contains("is not the root of a git repository"),
+            "{}",
+            r.stderr
+        );
+        let name = dir.file_name().unwrap().to_string_lossy();
+        assert!(sb.mind(&["unmeld", &name, "--yes"]).success);
+    }
+}
+
+#[test]
 fn meld_pin_bad_key_is_usage_error() {
     // spec: CLI-201 - a value with an unrecognized `key=` form is a BadPinSpec
     // error, so a mistyped key is not silently treated as a ref name.

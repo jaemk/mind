@@ -130,7 +130,8 @@ following the default branch. A release whose `min-mind-version` this `mind`
 does not meet is passed over for the next-highest one. The meld prints the
 range it chose. With no stable release yet it follows the default branch and
 says so. A local path meld stays linked to the working tree; pass
-`--pin version=<range>` to pin it.
+`--pin version=<range>` to pin it. Any pin of a local path needs the path to be
+the root of a git repository.
 
 `recall` shows a version-pinned source's release and range
 (`release 1.4.2 (^1.4.2)`), and marks a breaking release available or a

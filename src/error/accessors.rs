@@ -160,6 +160,7 @@ impl MindError {
             MindError::ReleaseAssetEmpty => "release-asset-empty",
             MindError::TargetNotWritable { .. } => "target-not-writable",
             MindError::NotADirectory { .. } => "not-a-directory",
+            MindError::NotARepoRoot { .. } => "not-a-repo-root",
             MindError::ConfirmationRequired { .. } => "confirmation-required",
             MindError::DestinationNotRepo { .. } => "destination-not-repo",
             MindError::NestedInHook => "nested-in-hook",

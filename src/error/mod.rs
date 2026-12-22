@@ -875,6 +875,13 @@ pub enum MindError {
     #[error("'{path}' is not a directory")]
     NotADirectory { path: String },
 
+    /// CLI-274: a pin was asked of a local directory git cannot clone.
+    #[error(
+        "'{path}' is not the root of a git repository, so it cannot be pinned; meld it without \
+         a pin to read it as it is"
+    )]
+    NotARepoRoot { path: String },
+
     #[error("{action} needs confirmation; re-run with --yes (or in an interactive terminal)")]
     ConfirmationRequired { action: String },
 

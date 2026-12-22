@@ -233,6 +233,10 @@ fn choose_pin(
     //   - `--pin <ref>` names its own point (branch, tag, or sha), checked out
     //     via the ref path (`git checkout <ref>` accepts all three) and frozen.
     let (checkout_pin, freeze) = resolve_checkout_pin(layers.consumer, base_pin);
+    // spec: CLI-274
+    if source.is_local() && (freeze || checkout_pin != Pin::DefaultBranch) {
+        git::require_repo_root(Path::new(&source.url))?;
+    }
 
     // spec: VER-42 -- a version pin resolves now, against the default branch's
     // release-tags (VER-3, VER-4), and fails the meld when nothing is in range.

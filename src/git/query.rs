@@ -161,6 +161,27 @@ pub fn is_repo(dir: &Path) -> bool {
     .is_ok()
 }
 
+/// Refuse a local `dir` that a pin cannot clone: one outside any repository, or
+/// a subdirectory of one. Any other git failure is returned as it is.
+// spec: CLI-274
+pub fn require_repo_root(dir: &Path) -> Result<()> {
+    let refused = || MindError::NotARepoRoot {
+        path: crate::sanitize::display_path(dir),
+    };
+    match run(
+        &dir.to_string_lossy(),
+        Some(dir),
+        &["rev-parse", "--show-prefix"],
+    ) {
+        Ok(prefix) if prefix.is_empty() => Ok(()),
+        Ok(_) => Err(refused()),
+        Err(MindError::Git { stderr, .. }) if stderr.contains("not a git repository") => {
+            Err(refused())
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Whether git tracks `file` in the repo at `repo`, i.e. whether the file would
 /// appear in a fresh clone. Used by `review` to catch tooling that resolves in
 /// the author's working tree but is gitignored/unadded and so ships broken

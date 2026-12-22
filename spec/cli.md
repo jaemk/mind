@@ -369,6 +369,12 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   linked source (it only re-reads its HEAD); a deleted working tree is a per-source
   sync error (CLI-54). A pinned local source (any `--pin` or a `[source]`
   directive) is instead cloned as a snapshot at the pin, so pinning still works.
+- `CLI-274` A pin on a local source, at `meld` or on a re-pin, needs the path to
+  be the root of a git repository, since git clones no other directory. A
+  directory outside any repository, or a subdirectory of one, fails with
+  `NotARepoRoot`, naming the path and that `meld` without a pin reads it as it
+  is. Nothing is registered or changed. Another git failure (such as a repository
+  owned by another user) is reported as git gave it.
 
 - `CLI-159` `meld --namespace <prefix>` sets the source's namespace, opting the
   source into prefixing (with no flag and no `[source].prefix`, items install bare,
@@ -633,6 +639,11 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   rather than `"installed"` (which requires at least one item was actually
   installed), so callers can distinguish a real install from a re-run that
   changed nothing.
+- `CLI-275` An item selected by `learn` whose `kind:name` is installed from
+  another source counts as installed (DEP-23) and is left alone. `learn` says so
+  in a note on stderr, naming both sources and the `mind forget` that makes room
+  for it, with `--dry-run` and `--json` too. The outcome and exit code do not
+  change.
 - `CLI-179` When `learn <name>` finds no item matching the query and at least one
   source is melded (`sources > 0`), the error directs the user to `mind probe
   <query>` to search the available catalog. `probe` searches for a plain
