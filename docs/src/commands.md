@@ -311,7 +311,7 @@ Installed items do not change. Alias `update`.
 
 | flag | effect |
 |------|--------|
-| `--upgrade` | then run `upgrade` over the same sources (prefer plain `upgrade`, which syncs first) |
+| `--upgrade` | then run `upgrade` over the same sources (plain `upgrade` also syncs first) |
 | `--skip-new`, `--ignore-new` | with `--upgrade`, as on [`upgrade`](#upgrade) |
 | `--accept-hooks[=EVENTS]` | with `--upgrade`, run hooks without asking: all, or only the listed events |
 

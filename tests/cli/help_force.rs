@@ -631,17 +631,12 @@ fn sync_upgrade_help_notes_the_pass_is_scoped_to_the_selector() {
         "sync --help's --upgrade doc must say the pass is scoped to the \
          selected source(s): {out}"
     );
-    assert!(
-        out.contains("prefer"),
-        "sync --help's --upgrade doc must keep the existing deprecation note \
-         (CLI-169): {out}"
-    );
 }
 
 #[test]
 fn upgrade_help_documents_source_filter() {
     // spec: CLI-244 -- `upgrade --help` documents `--source` as a sync and
-    // upgrade scope, and `sync --upgrade`'s deprecation points at it.
+    // upgrade scope, and `sync --upgrade`'s help points at it.
     let sb = Sandbox::new();
     let out = sb.help(&["upgrade", "--help"]);
     let block = out
@@ -655,7 +650,7 @@ fn upgrade_help_documents_source_filter() {
     let sync = sb.help(&["sync", "--help"]);
     assert!(
         sync.contains("upgrade --source"),
-        "sync --help's --upgrade deprecation must point at `upgrade --source`: {sync}"
+        "sync --help's --upgrade doc must point at `upgrade --source`: {sync}"
     );
 }
 

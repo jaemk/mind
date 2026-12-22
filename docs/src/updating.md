@@ -92,9 +92,10 @@ new, but installed items do not change. `recall` and `probe` mark installed
 items that are out of date. `sync` exits non-zero if any fetch failed, after
 saving what did succeed.
 
-`mind update` is an alias for `sync`, not for `upgrade`. `sync --upgrade` still
-works as shorthand for a sync followed by an upgrade, but plain `upgrade`
-already syncs first.
+`mind update` is an alias for `sync`, not for `upgrade`. `sync --upgrade` is a
+sync followed by an upgrade. Plain `upgrade` also fetches every source first, but
+does not register sources a super-source newly lists, and carries on when a
+fetch fails.
 
 ## Check for drift and broken links
 

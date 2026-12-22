@@ -3,7 +3,7 @@ use super::*;
 // HARN-5/HARN-25: a Devin install is detected as the global devin-cli lobe
 // (~/.config/devin), which Devin Desktop and the CLI read for every
 // workspace. Detection offers no project lobe and prints no link-project
-// advice; under --json, `guidance` stays and is empty.
+// advice.
 #[test]
 fn detect_devin_offers_the_global_lobe_and_no_project_advice() {
     // spec: HARN-5 HARN-24 HARN-25
@@ -25,7 +25,7 @@ fn detect_devin_offers_the_global_lobe_and_no_project_advice() {
     assert_eq!(detected[0]["preset"], "devin-cli");
     assert_eq!(detected[0]["scope"], "global");
     assert_eq!(detected[0]["path"], global.to_string_lossy().as_ref());
-    assert_eq!(jv["guidance"], serde_json::json!([]), "{}", r_json.stdout);
+    assert!(jv.get("guidance").is_none(), "{}", r_json.stdout);
 
     // Non-TTY without --yes: reported, not added, and no project advice.
     let r = sb.mind_env(

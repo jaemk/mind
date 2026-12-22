@@ -640,9 +640,9 @@ EXAMPLES:
         /// the install-hook re-run pass -- even when nothing is pending --
         /// since a filter's blast radius can exceed what the name alone
         /// suggests; unlike the `[Y/n]` confirmation itself, this disclosure
-        /// is NOT suppressed by `--yes`. Deprecated: prefer `mind upgrade`,
-        /// which now syncs first by default (`mind upgrade --source <filter>`
-        /// for a scoped sync and upgrade).
+        /// is NOT suppressed by `--yes`. `mind upgrade` alone also fetches its
+        /// sources first (`mind upgrade --source <filter>` for a scoped sync
+        /// and upgrade).
         // spec: CLI-169 CLI-232 CLI-233
         #[arg(long)]
         upgrade: bool,

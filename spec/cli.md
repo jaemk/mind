@@ -2008,10 +2008,9 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   first by default). The sync uses the same per-source resilience as CLI-54:
   individual source failures are reported and skipped; the upgrade pass runs on
   the sources that did succeed. Pass `--no-sync` to skip the fetch and compute
-  deltas from the current (potentially stale) clone. `sync --upgrade` continues to
-  work but its `--upgrade` flag is noted as deprecated in help text; prefer
-  `upgrade` (which now syncs) or `upgrade --no-sync` (to match the old
-  `sync --upgrade` behavior of explicit sync then upgrade).
+  deltas from the current (potentially stale) clone. `sync --upgrade` (CLI-53)
+  stays supported: unlike `upgrade`, it runs all of `sync`, including the DSC-57
+  re-walk, and skips the upgrade pass when a fetch fails (CLI-54).
 
 - `CLI-170` `MIND_DEFAULT_LOBE` is the primary environment variable for setting the
   default agent home (lobe). When set, it takes precedence over `CLAUDE_HOME`.

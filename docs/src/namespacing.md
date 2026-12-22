@@ -17,8 +17,7 @@ Two ways, in precedence order:
 1. **Consumer-side**: `meld --namespace <prefix>` (short `-N`). Stored as the
    source alias and takes priority over anything the repo declares.
    `meld --namespace ''` removes a prefix.
-2. **Repo-side**: `[source].namespace` in `mind.toml` (`prefix` is a deprecated
-   alias).
+2. **Repo-side**: `[source].namespace` in `mind.toml`.
 
 ```toml
 [source]
