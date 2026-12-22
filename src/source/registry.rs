@@ -4,9 +4,8 @@ use super::*;
 
 /// The persisted registry of melded sources.
 ///
-/// Schema version is checked during `load` via a private wrapper type (STO-50):
-/// the public struct is unchanged so `commands/` struct literals continue to
-/// compile. `save` always writes `"version": 1`.
+/// The schema version is not a field: `load` checks it on the raw bytes (STO-50,
+/// STO-94) and `save` always writes `"version": 1`.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Registry {
     #[serde(default)]
@@ -30,21 +29,8 @@ pub(super) fn raw_entries(bytes: Option<&[u8]>) -> Vec<(String, serde_json::Valu
         .collect()
 }
 
-/// Private serde wrapper for schema-version detection (STO-50).
-#[derive(Deserialize)]
-pub(super) struct RegistryWithVersion {
-    #[serde(default = "default_version")]
-    pub(super) version: u32,
-    #[serde(default)]
-    pub(super) sources: Vec<Source>,
-}
-
 /// The maximum schema version this binary can read.
 pub(super) const REGISTRY_VERSION: u32 = 1;
-
-pub(super) fn default_version() -> u32 {
-    1
-}
 
 impl Registry {
     /// Load the registry, returning an empty one if the file does not exist.
@@ -94,21 +80,18 @@ impl Registry {
         let file = file.to_path_buf();
         match std::fs::read(&file) {
             Ok(bytes) => {
-                // spec: STO-31 -- the path, so an extra home's file is told
-                // apart from the default home's.
-                let raw: RegistryWithVersion = serde_json::from_slice(&bytes)
-                    .map_err(|e| MindError::json(file.display().to_string(), e))?;
-                // spec: STO-50 STO-51
-                if raw.version > REGISTRY_VERSION {
+                // spec: STO-50 STO-51 STO-94
+                if let Some(found) = crate::state_version::newer_than(&bytes, REGISTRY_VERSION) {
                     return Err(MindError::StateTooNew {
                         what: "sources.json",
-                        found: raw.version,
+                        found,
                         supported: REGISTRY_VERSION,
                     });
                 }
-                let mut reg = Registry {
-                    sources: raw.sources,
-                };
+                // spec: STO-31 -- the path, so an extra home's file is told
+                // apart from the default home's.
+                let mut reg: Registry = serde_json::from_slice(&bytes)
+                    .map_err(|e| MindError::json(file.display().to_string(), e))?;
                 for src in &mut reg.sources {
                     src.migrate_legacy_hook();
                 }

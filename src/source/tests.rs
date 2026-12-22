@@ -1923,12 +1923,36 @@ fn registry_version_one_loads_ok() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A field a later mind adds within schema version 1 is ignored, at the top
+/// level and on an entry.
+// spec: STO-94
+#[test]
+fn registry_ignores_fields_it_does_not_know() {
+    let (base, paths) = tmp_paths_src();
+    std::fs::write(
+        base.join("sources.json"),
+        r#"{"version":1,"later":true,"sources":[{"name":"github.com/acme/agents","url":"https://github.com/acme/agents","host":"github.com","owner":"acme","repo":"agents","later":{"x":1}}]}"#,
+    )
+    .unwrap();
+    let r = Registry::load(&paths).unwrap();
+    assert_eq!(r.sources.len(), 1, "{r:?}");
+    r.save(&paths).unwrap();
+    let saved = std::fs::read_to_string(base.join("sources.json")).unwrap();
+    assert!(!saved.contains("later"), "{saved}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn registry_too_new_version_is_state_too_new_error() {
-    // spec: STO-50 STO-51 -- a version > 1 must be a StateTooNew error
-    // naming sources.json, the found version, and the supported version.
+    // spec: STO-50 STO-51 STO-94 -- a version > 1 must be a StateTooNew error
+    // naming sources.json, the found version, and the supported version,
+    // whatever shape the rest of the file has.
     let (base, paths) = tmp_paths_src();
-    std::fs::write(base.join("sources.json"), r#"{"version":42,"sources":[]}"#).unwrap();
+    std::fs::write(
+        base.join("sources.json"),
+        r#"{"version":42,"sources":{"a":1}}"#,
+    )
+    .unwrap();
     let err = Registry::load(&paths).unwrap_err();
     match err {
         MindError::StateTooNew {

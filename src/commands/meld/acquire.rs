@@ -107,9 +107,8 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         check_policy(paths, policy, &source)?;
     }
     fetch_tree(&source, &dir, top_level)?;
-    let mindfile = MindToml::load(&dir)?;
+    let (mindfile, unreadable_tip) = load_tip(&dir)?;
     apply_declared_home(paths, &source, mindfile.as_ref(), &meld_home, &mut dir)?;
-    check_lobe(paths, &source, mindfile.as_ref(), &dir)?;
     // spec: HOME-6 -- the sources this one curates default to its home.
     let home_scope = crate::paths::MeldHomeScope::set(crate::paths::MeldHome {
         home: paths.source_home(&source.name),
@@ -120,13 +119,6 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     let curated = curated.unwrap_or_default();
     // The curator pin is always extracted (DSC-65: authoritative, not gated).
     let curated_pin = curated.pin.clone();
-    let apply_curated = gate_curated(&source, mindfile.as_ref(), &curated);
-    let curated_hooks = if apply_curated {
-        curated.hooks.clone()
-    } else {
-        Vec::new()
-    };
-
     let toml_path = dir.join("mind.toml");
     let layers = PinLayers {
         curated: curated_pin,
@@ -134,6 +126,13 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         consumer: consumer_pin,
     };
     let (checkout_pin, freeze) = choose_pin(&source, &dir, mindfile.as_ref(), layers, policy)?;
+    // spec: VER-5 -- only a meld that installs from the tip needs to read it.
+    if let Some(e) = unreadable_tip
+        && checkout_pin == Pin::DefaultBranch
+    {
+        remove_clone(&source, &dir);
+        return Err(e);
+    }
     let mut tree = Tree {
         source,
         dir,
@@ -145,6 +144,15 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         dir,
         mindfile,
     } = tree;
+    // spec: LOBE-1 DSC-60 -- both read the mind.toml of the commit the clone is
+    // on, which a pin can make a different one from the tip's.
+    check_lobe(paths, &source, mindfile.as_ref(), &dir)?;
+    let apply_curated = gate_curated(&source, mindfile.as_ref(), &curated);
+    let curated_hooks = if apply_curated {
+        curated.hooks.clone()
+    } else {
+        Vec::new()
+    };
     // spec: DSC-121 -- deepen before anything (a hook, DSC-121's motivating
     // case) runs against the clone. A linked local source is the user's own
     // working tree: say so rather than silently doing nothing.
@@ -630,10 +638,28 @@ fn check_lobe(
             &crate::paths::lobe_origin(&source.name, consumer),
         )
     {
-        remove_clone(source, dir);
+        // A pinned local source is a clone too; only a linked one is the
+        // user's own tree.
+        if !source.is_linked() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
         return Err(e);
     }
     Ok(())
+}
+
+/// The `mind.toml` of the default-branch tip at `dir`. When it is written for a
+/// newer mind, its release keys alone, beside the error to report if the meld
+/// turns out to install from the tip (VER-5).
+// spec: VER-5
+fn load_tip(dir: &Path) -> Result<(Option<MindToml>, Option<MindError>)> {
+    match MindToml::load(dir) {
+        Err(e @ MindError::MindTomlTooNew { .. }) => match MindToml::load_tip(dir) {
+            Ok(tip) => Ok((tip, Some(e))),
+            Err(_) => Err(e),
+        },
+        loaded => Ok((loaded?, None)),
+    }
 }
 
 /// Record the description of the mind.toml just read.

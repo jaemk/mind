@@ -40,10 +40,16 @@ mind upgrade --allow-breaking --source repo  # take the next major for one sourc
 - `VER-4` A source that declares no `release-tags` can still be version-pinned:
   `--pin version=<range>` resolves against the default template (VER-1). If no
   tag matches, the meld fails with `NoMatchingRelease` and nothing is registered.
+- `VER-5` The default-branch tip is read only for the `[source]` keys that choose
+  a release or a home: `release-tags`, `yanked`, `auto-update`, the pin
+  directives, and `mind-home`. `sync` and a re-pin ignore every other key,
+  known or not. A first meld whose tip is `MindTomlTooNew` (DSC-117) falls back
+  to those keys, so a tip using keys this `mind` predates still leads to a
+  release it can read. When the meld would install from the tip itself, the
+  `MindTomlTooNew` error stands and no clone is left.
 
-Note that `[source]` rejects unknown keys, so a `mind` that predates this feature
-fails to load a `mind.toml` declaring `release-tags`, `yanked`, or `pin-version`.
-A source adopting them should also set `min-mind-version`, so the older binary's
+Note that `[source]` rejects unknown keys wherever the whole file is loaded. A
+source adopting a key should also set `min-mind-version`, so an older `mind`'s
 error names the version gap (DSC-117) instead of a bare schema error.
 
 ## Versions and tags

@@ -744,6 +744,17 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   a locally built or newer-than-release `mind` wrote the state, so `evolve`
   cannot supply a newer release to fix it, and the first clause alone would
   strand the user with every command failing and no next step.
+- `STO-94` The version is read before the rest of the file, so a newer schema is
+  `StateTooNew` whatever shape the rest has. The journals (STO-87, LIFE-61)
+  carry a version read the same way; a newer one is kept, and the error names
+  both versions and says to finish the change with the `mind` that wrote it.
+  Within one schema version, `sources.json` and `manifest.json` only gain
+  optional fields. An older `mind` ignores a field it does not know and drops
+  it on its next save of that entry, so a field whose loss would change what an
+  older `mind` does to the user's files raises the version instead.
+- `STO-95` `config.toml` has no version. An unknown key is refused (a typo would
+  otherwise be silently ignored), and that error also says to run `mind evolve`
+  if a newer `mind` wrote the key.
 
 ## Per-project lobes
 

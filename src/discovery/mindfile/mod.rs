@@ -124,13 +124,78 @@ fn sanitized_path(path: &Path) -> std::path::PathBuf {
     std::path::PathBuf::from(crate::sanitize::strip_ansi(&path.display().to_string()))
 }
 
-/// Only the `[source]` table of a `mind.toml`, for reading release metadata
-/// from a file that is not checked out (VER-3). The rest of the file is
-/// validated when that tree is loaded for real.
+/// The keys that choose a release, from a `mind.toml` that is not the one being
+/// installed (VER-3). Every other key is ignored, known or not, so a tip
+/// written for a newer mind still leads an older one to a release it can read
+/// (VER-5). The whole file is validated when that tree is loaded for real.
 #[derive(Deserialize)]
-struct SourceOnly {
+struct TipToml {
     #[serde(default)]
-    source: SourceMeta,
+    source: TipSource,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct TipSource {
+    follow_branch: Option<String>,
+    pin_tag: Option<String>,
+    pin_ref: Option<String>,
+    pin_version: Option<String>,
+    release_tags: Option<ReleaseTags>,
+    yanked: Option<Vec<String>>,
+    auto_update: Option<RawAutoUpdate>,
+    mind_home: Option<String>,
+}
+
+impl From<TipSource> for SourceMeta {
+    fn from(tip: TipSource) -> SourceMeta {
+        SourceMeta {
+            follow_branch: tip.follow_branch,
+            pin_tag: tip.pin_tag,
+            pin_ref: tip.pin_ref,
+            pin_version: tip.pin_version,
+            release_tags: tip.release_tags,
+            yanked: tip.yanked,
+            auto_update: tip.auto_update,
+            mind_home: tip.mind_home,
+            ..SourceMeta::default()
+        }
+    }
+}
+
+/// The `[source]` keys of `text` that choose a release.
+// spec: VER-5
+fn tip_source(text: &str, toml_path: &Path) -> Result<SourceMeta> {
+    let parsed: TipToml =
+        toml::from_str(text).map_err(|e| explain_version_gap(text, toml_error(toml_path, &e)))?;
+    Ok(parsed.source.into())
+}
+
+/// A `mind.toml` parse failure. The `toml` crate's message quotes the offending
+/// input line, which is source-controlled text, so it is sanitized (DSC-95).
+fn toml_error(toml_path: &Path, e: &toml::de::Error) -> MindError {
+    MindError::Toml {
+        path: sanitized_path(toml_path),
+        msg: crate::sanitize::strip_ansi(&e.to_string()),
+    }
+}
+
+/// `err`, the refusal of the `mind.toml` body `text`, as `MindTomlTooNew` when
+/// the file declares a `min-mind-version` this binary does not meet: it likely
+/// uses a key or value this binary predates.
+// spec: DSC-117
+fn explain_version_gap(text: &str, err: MindError) -> MindError {
+    match (err, unmet_min_version_in_text(text)) {
+        (MindError::Toml { path, msg } | MindError::MindToml { path, msg }, Some(required)) => {
+            MindError::MindTomlTooNew {
+                path,
+                required,
+                running: env!("CARGO_PKG_VERSION").to_string(),
+                msg,
+            }
+        }
+        (err, _) => err,
+    }
 }
 
 /// What a default-branch `mind.toml` says about releases (VER-3): the tag
@@ -161,11 +226,8 @@ impl ReleaseMeta {
 /// The release metadata declared by `text`, a `mind.toml` read from the
 /// default branch (VER-3, VER-46, VER-140).
 pub fn release_meta_from_text(text: &str, toml_path: &Path) -> Result<ReleaseMeta> {
-    let parsed: SourceOnly = toml::from_str(text).map_err(|e| MindError::Toml {
-        path: sanitized_path(toml_path),
-        msg: crate::sanitize::strip_ansi(&e.to_string()),
-    })?;
-    ReleaseMeta::from_source(&parsed.source, toml_path)
+    ReleaseMeta::from_source(&tip_source(text, toml_path)?, toml_path)
+        .map_err(|e| explain_version_gap(text, e))
 }
 
 impl MindToml {
@@ -175,50 +237,56 @@ impl MindToml {
     /// the field, when present, must be a dotted purely-numeric version string.
     pub fn load(root: &Path) -> Result<Option<MindToml>> {
         let file = root.join("mind.toml");
-        // spec: DSC-91 -- size-capped read: refuses an oversized mind.toml with
-        // MindError::MetadataTooLarge before allocating the whole file, instead
-        // of the earlier unconditional `std::fs::read_to_string`.
-        let text = match crate::limits::read_capped_manifest(root, &file) {
-            Ok(text) => text,
-            Err(MindError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(None);
-            }
-            Err(err) => return Err(err),
+        let Some(text) = Self::read(root, &file)? else {
+            return Ok(None);
         };
-        // spec: DSC-95 -- same sanitizing as the item-manifest read above: the
-        // `toml` crate's parse error quotes the offending input line, which is
-        // source-controlled text, and a raw ESC byte in a TOML file is always a
-        // parse error, so this snippet is always reachable from `meld`/`recall`.
-        let mut parsed: MindToml = toml::from_str(&text).map_err(|e| {
-            let msg = crate::sanitize::strip_ansi(&e.to_string());
-            // spec: DSC-117 -- a file written for a newer mind likely fails
-            // here on a key this binary predates; name the version gap and
-            // the update rather than leaving a bare schema error.
-            match probe_min_version(&text) {
-                Some(required) if !version_at_least(env!("CARGO_PKG_VERSION"), &required) => {
-                    MindError::MindTomlTooNew {
-                        path: sanitized_path(&file),
-                        required,
-                        running: env!("CARGO_PKG_VERSION").to_string(),
-                        msg,
-                    }
-                }
-                _ => MindError::Toml {
-                    path: sanitized_path(&file),
-                    msg,
-                },
+        // spec: DSC-117 -- a file written for a newer mind likely fails on a
+        // key or value this binary predates; name the version gap and the
+        // update rather than leaving a bare schema error.
+        Self::parse(&text, root, &file)
+            .map(Some)
+            .map_err(|e| explain_version_gap(&text, e))
+    }
+
+    /// The `mind.toml` at `root` reduced to the `[source]` keys that choose a
+    /// release (VER-5), for a tip [`Self::load`] refused as too new. `None` if
+    /// absent.
+    pub fn load_tip(root: &Path) -> Result<Option<MindToml>> {
+        let file = root.join("mind.toml");
+        let Some(text) = Self::read(root, &file)? else {
+            return Ok(None);
+        };
+        Ok(Some(MindToml {
+            source: tip_source(&text, &file)?,
+            ..MindToml::default()
+        }))
+    }
+
+    /// The text of `file`, the `mind.toml` under `root`; `None` if absent.
+    // spec: DSC-91 -- size-capped: refuses an oversized mind.toml with
+    // MindError::MetadataTooLarge before allocating the whole file.
+    fn read(root: &Path, file: &Path) -> Result<Option<String>> {
+        match crate::limits::read_capped_manifest(root, file) {
+            Ok(text) => Ok(Some(text)),
+            Err(MindError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+                Ok(None)
             }
-        })?;
+            Err(err) => Err(err),
+        }
+    }
+
+    fn parse(text: &str, root: &Path, file: &Path) -> Result<MindToml> {
+        let mut parsed: MindToml = toml::from_str(text).map_err(|e| toml_error(file, &e))?;
         // spec: DSC-40 — validate format of min-mind-version at parse time.
         if let Some(v) = &parsed.source.min_mind_version {
-            validate_version_string(v, "min-mind-version", &file)?;
+            validate_version_string(v, "min-mind-version", file)?;
         }
         // spec: VER-2 VER-46 -- a malformed release-tags template or yanked
         // entry fails the load, not the later resolution.
-        parsed.source.release_template(&sanitized_path(&file))?;
-        parsed.source.yanked_versions(&sanitized_path(&file))?;
+        parsed.source.release_template(&sanitized_path(file))?;
+        parsed.source.yanked_versions(&sanitized_path(file))?;
         // spec: AUP-5
-        parsed.source.auto_update_level(&sanitized_path(&file))?;
+        parsed.source.auto_update_level(&sanitized_path(file))?;
         // spec: NS-25 — a declared `[source].prefix` that is a reserved
         // item-kind word is rejected at load, before it can reach the
         // effective-prefix resolution.
@@ -237,13 +305,13 @@ impl MindToml {
         // reject absolute patterns and patterns with `..` components before
         // they can reach `glob_paths` and the filesystem.
         if let Some(discover) = &parsed.discover {
-            validate_discover_patterns(discover, &file)?;
+            validate_discover_patterns(discover, file)?;
         }
         // spec: PROF-2 PROF-3 PROF-4 -- the profile table's syntax, members,
         // and inclusion graph are checked here; an exact member's referent
         // needs the catalog and is checked at expansion (PROF-5).
         if let Some(profiles) = &parsed.profiles {
-            crate::profile::validate_table(profiles, &sanitized_path(&file))?;
+            crate::profile::validate_table(profiles, &sanitized_path(file))?;
         }
         // spec: DSC-92 -- a curated `[discover].sources` entry's relative local
         // `source` (`./rel/path`, `../rel/path`) is resolved against the
@@ -265,7 +333,7 @@ impl MindToml {
                 }
             }
         }
-        Ok(Some(parsed))
+        Ok(parsed)
     }
 
     /// Whether this file takes over item discovery (vs. leaving it to

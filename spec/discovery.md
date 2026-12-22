@@ -541,13 +541,13 @@ run = "make build"
   and lets a generated super-source pin each source to a reproducible revision
   (DSC-65, DUMP-1).
 - `DSC-60` The curator-supplied `roots`, `add-roots` (DSC-88), `flat-skills`, and
-  `hooks` (DSC-59) apply only while the nested source's own `mind.toml`, if any,
-  declares none of its own discovery or hooks: `[[items]]` or `[discover]` item
-  globs (authoritative, DSC-3), `[source].roots`, `[source].flat-skills = true`,
-  or `[[hooks]]`. A `mind.toml` declaring any of those is authoritative for the
-  source's roots, add-roots, flat-skills, and hooks, and suppresses all four
-  curator-supplied values (a warning is emitted, since the source has
-  onboarded). A `mind.toml` with only `[source]` metadata (a `prefix`, a
+  `hooks` (DSC-59) apply only while the nested source's own `mind.toml`, if any
+  (at the commit its pin selects), declares none of its own discovery or hooks:
+  `[[items]]` or `[discover]` item globs (authoritative, DSC-3),
+  `[source].roots`, `[source].flat-skills = true`, or `[[hooks]]`.
+  A `mind.toml` declaring any of those is authoritative for the source's roots,
+  add-roots, flat-skills, and hooks, and suppresses all four curator-supplied
+  values (a warning is emitted, since the source has onboarded). A `mind.toml` with only `[source]` metadata (a `prefix`, a
   `description`, a pin directive) or `[profiles]` leaves the curator-supplied
   values in effect. The curator-supplied
   pin is NOT gated: it is authoritative regardless of the nested `mind.toml`
@@ -1167,11 +1167,13 @@ field lets the curator opt in to named handling.
     used": the value is the source's own declaration, so no consumer-side flag
     overrides it and the only action available is to drop the source.
 
-- `DSC-113` `completions` and `man` read no source metadata, so they skip
-  metadata-cap resolution entirely (DSC-104). A malformed `--max-metadata-size`,
-  `MIND_MAX_METADATA_SIZE`, or `max-metadata-size` config value therefore never
-  stops a shell from loading its completion script or a user from reading the
-  manual. Every other verb resolves the cap and refuses an undecodable value.
+- `DSC-113` `completions`, `man`, and `evolve` read no source metadata, so they
+  skip metadata-cap resolution entirely (DSC-104). A malformed
+  `--max-metadata-size`, `MIND_MAX_METADATA_SIZE`, or `max-metadata-size` config
+  value therefore never stops a shell from loading its completion script, a
+  user from reading the manual, or `evolve` from replacing a `mind` too old for
+  its own config file (STO-95). Every other verb resolves the cap and refuses an
+  undecodable value.
 
 - `DSC-114` A `[discover].workflows` glob matches only a regular, non-symlink
   `.js` file, as the convention scan and a declared item (DSC-108, DSC-109)
@@ -1198,9 +1200,9 @@ field lets the curator opt in to named handling.
   the melds that `curate`, `sync`, and a policy auto-meld run on their own.
   The check reads the `mind.toml` at the resolved pin.
 
-- `DSC-117` When `mind.toml` fails to parse and a lenient read finds a
-  well-formed `[source].min-mind-version` the running binary does not meet,
+- `DSC-117` When `mind.toml` fails to parse or validate and a lenient read finds
+  a well-formed `[source].min-mind-version` the running binary does not meet,
   the error is `MindTomlTooNew`: it names the file, both versions, and the
-  parse error, and points at `mind evolve`, since the likely cause is a key
-  added after this release. A parse failure in a file whose declared version
-  is met, or that declares none, stays the plain `Toml` error.
+  underlying error, and points at `mind evolve`, since the likely cause is a
+  key or value added after this release. A failure in a file whose declared version
+  is met, or that declares none, stays the plain `Toml` or `MindToml` error.
