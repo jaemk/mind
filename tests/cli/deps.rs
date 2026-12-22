@@ -1371,12 +1371,12 @@ fn recall_tree_keeps_installed_items_when_one_catalog_is_invalid() {
     assert!(json.success, "{}", json.stderr);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&json.stdout).unwrap(),
-        serde_json::json!([
+        serde_json::json!({"schema": 1, "items": [
             {"key": "skill:review", "dependencies": [
                 {"key": "agent:reviewer", "dependencies": []}
             ]},
             {"key": "rule:style", "dependencies": []}
-        ])
+        ]})
     );
     assert!(json.stderr.contains("broken-catalog"), "{}", json.stderr);
 
@@ -1389,9 +1389,9 @@ fn recall_tree_keeps_installed_items_when_one_catalog_is_invalid() {
 }
 
 #[test]
-fn recall_tree_json_emits_json_array_with_dependency_nested() {
-    // spec: DEP-63
-    // `recall --tree --json` emits a JSON array of root nodes.
+fn recall_tree_json_emits_the_envelope_with_dependency_nested() {
+    // spec: DEP-63 CLI-167
+    // `recall --tree --json` emits the root nodes as the envelope's `items`.
     // Fixture: skill:review -> agent:reviewer.
     // skill:review has in-degree 0 (it is the root); agent:reviewer is its
     // dependency.  The root node must have "key": "skill:review" and its
@@ -1409,9 +1409,8 @@ fn recall_tree_json_emits_json_array_with_dependency_nested() {
     let v: serde_json::Value = serde_json::from_str(r.stdout.trim())
         .unwrap_or_else(|e| panic!("output must be valid JSON: {e}\n{}", r.stdout));
 
-    // Top-level is a JSON array (the forest roots).
-    assert!(v.is_array(), "output must be a JSON array: {v}");
-    let arr = v.as_array().unwrap();
+    assert_eq!(v["schema"], 1, "{v}");
+    let arr = v["items"].as_array().expect("items must be an array");
 
     // Exactly one root: skill:review.
     let root = arr
@@ -1450,9 +1449,9 @@ fn recall_tree_json_emits_json_array_with_dependency_nested() {
 
 #[test]
 fn recall_tree_json_item_emits_single_object_not_array() {
-    // spec: DEP-63
+    // spec: DEP-63 CLI-270
     // `recall <item> --tree --json` emits a single JSON object (not an array)
-    // for that item's subtree.
+    // for that item's subtree, its fields beside `schema`.
     let sb = dep61_fixture(); // skill:review -> agent:reviewer
 
     let r = sb.mind(&["recall", "skill:review", "--tree", "--json"]);
@@ -1470,6 +1469,7 @@ fn recall_tree_json_item_emits_single_object_not_array() {
         v.is_object(),
         "scoped recall --tree --json must emit an object: {v}"
     );
+    assert_eq!(v["schema"], 1, "{v}");
     assert_eq!(
         v["key"], "skill:review",
         "object key must be skill:review: {v}"
@@ -1543,8 +1543,7 @@ fn recall_tree_json_with_prefix_uses_effective_keys() {
 
     let v: serde_json::Value = serde_json::from_str(r.stdout.trim())
         .unwrap_or_else(|e| panic!("must be valid JSON: {e}\n{}", r.stdout));
-    assert!(v.is_array());
-    let arr = v.as_array().unwrap();
+    let arr = v["items"].as_array().expect("items must be an array");
 
     // Root key must use the effective prefixed name.
     let root = arr
@@ -1692,10 +1691,10 @@ fn recall_tree_json_installed_but_orphaned_item_falls_back_to_normal_node() {
 }
 
 #[test]
-fn recall_tree_json_empty_manifest_emits_empty_array() {
-    // spec: DEP-63
-    // `recall --tree --json` with nothing installed must emit a valid JSON empty
-    // array `[]`, not an error, not an empty string, not the human "no installed
+fn recall_tree_json_empty_manifest_emits_empty_items() {
+    // spec: DEP-63 CLI-167
+    // `recall --tree --json` with nothing installed must emit the envelope with
+    // no `items`, not an error, not an empty string, not the human "no installed
     // items" line.
     // A melded-but-not-learned source has an empty manifest.
     let sb = dep61_fixture_unlearned();
@@ -1708,10 +1707,7 @@ fn recall_tree_json_empty_manifest_emits_empty_array() {
     );
     let v: serde_json::Value = serde_json::from_str(r.stdout.trim())
         .unwrap_or_else(|e| panic!("output must be valid JSON: {e}\n{:?}", r.stdout));
-    assert!(
-        v.as_array().is_some_and(|a| a.is_empty()),
-        "empty manifest must yield an empty JSON array: {v}"
-    );
+    assert_eq!(v, serde_json::json!({"schema": 1, "items": []}));
 }
 
 /// Like `dep61_fixture` but the source is melded and NOT learned, so the
@@ -1747,7 +1743,7 @@ fn recall_tree_json_cyclic_pair_every_item_present_with_cycle_leaf() {
     );
     let v: serde_json::Value = serde_json::from_str(r.stdout.trim())
         .unwrap_or_else(|e| panic!("output must be valid JSON: {e}\n{:?}", r.stdout));
-    let arr = v.as_array().expect("forest must be a JSON array");
+    let arr = v["items"].as_array().expect("items must be an array");
 
     // Collect every key that appears anywhere in the structured forest.
     fn collect(node: &serde_json::Value, out: &mut std::collections::HashSet<String>) {

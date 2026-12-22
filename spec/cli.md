@@ -1107,7 +1107,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-73` `recall --json` emits the data as JSON on stdout instead of the table:
   the default view emits the sources each with their nested items (carrying the
   installed flag and, when installed, the commit); a lookup emits the single item
-  as a plain JSON object (not wrapped); `--sources` emits the source list. Array
+  as one object, its fields beside `schema` (CLI-270); `--sources` emits the
+  source list. Array
   outputs (default view, `--sources`) are wrapped in the envelope introduced by
   CLI-167. An empty registry emits `{"schema": 1, "items": []}`.
 - `CLI-74` In the default status view, each item line marks its install state
@@ -1922,17 +1923,26 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   "remove the source but leave its installed items in place" (CLI-22).
   `--unlink-only` is retained as a hidden deprecated alias.
 
-- `CLI-167` `probe --json` and `recall --json` (default view, `--sources`) wrap their
-  array output in a versioned envelope:
+- `CLI-167` `probe --json` and `recall --json` (default view, `--sources`, `--tree`)
+  wrap their array output in a versioned envelope:
 
   ```json
   {"schema": 1, "items": [...]}
   ```
 
   The top-level `"schema"` field is a monotonically increasing integer; readers
-  should treat an absent field as `1`. Single-item `recall <item> --json` is already
-  a plain JSON object and is not wrapped. This supersedes the bare-array form of
+  should treat an absent field as `1`. Single-item `recall <item> --json` is one
+  object and has no `items` (CLI-270). This supersedes the bare-array form of
   CLI-73 and CLI-84.
+
+- `CLI-270` Every `--json` document is an object with a top-level `"schema": 1`,
+  whatever verb wrote it: a result, a listing, a single item (`recall <item>`,
+  with or without `--tree`), `config show`, `config lobes list` and `detect`,
+  `evolve`, and the CLI-181 error envelope. No document is a bare array. The
+  number changes only when a field is removed or changes meaning; an added field
+  does not change it, so a reader ignores fields it does not know. The check is in
+  the one serializer every document goes through, so a verb added without the
+  field fails a debug build.
 
 - `CLI-168` The mutation result envelope (CLI-153) gains a top-level `"schema": 1`
   field. Existing stable fields (`action`, `target`, `outcome`, and verb-specific

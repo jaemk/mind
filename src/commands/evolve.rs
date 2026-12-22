@@ -480,6 +480,7 @@ pub fn run(
 /// already depend on those names.
 fn print_evolve_json(version: &str, outcome: &str, target_triple: &str) -> Result<()> {
     crate::render::print_json(&serde_json::json!({
+        "schema": 1,
         "action": "evolve",
         "target": version,
         "target_triple": target_triple,

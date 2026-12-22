@@ -329,7 +329,7 @@ EXAMPLES:
         #[arg(long)]
         flat_skills: bool,
 
-        /// Override the plugin name / `[source].prefix` written to `mind.toml`
+        /// Override the plugin name / `[source].namespace` written to `mind.toml`
         /// and the marketplace manifest `name` field.
         // spec: CLI-163 - short moved to -N (uppercase).
         #[arg(short = 'N', long)]

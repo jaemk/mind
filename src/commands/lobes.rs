@@ -269,9 +269,9 @@ pub fn lobe_list(paths: &Paths) -> Result<()> {
     if out.json {
         if cfg.lobes.is_empty() {
             let default = crate::config::LobeEntry::bare(paths.claude_home.display().to_string());
-            return print_json(&serde_json::json!({ "lobes": [default] }));
+            return print_json(&serde_json::json!({ "schema": 1, "lobes": [default] }));
         }
-        return print_json(&serde_json::json!({ "lobes": cfg.lobes }));
+        return print_json(&serde_json::json!({ "schema": 1, "lobes": cfg.lobes }));
     }
     if cfg.lobes.is_empty() {
         println!("{}  (default)", paths.claude_home.display());
@@ -481,6 +481,7 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
             backfill_new_lobes(paths, &new_lobes, false)?;
         }
         return print_json(&serde_json::json!({
+            "schema": 1,
             "action": "lobe-detect",
             "detected": detected_json,
             "added": do_add,

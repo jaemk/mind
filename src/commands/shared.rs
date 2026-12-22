@@ -215,7 +215,7 @@ pub(super) fn json_mode() -> bool {
 /// `render::print_json` unchanged.
 // spec: CLI-217
 pub(crate) fn print_json<T: Serialize>(value: &T) -> Result<()> {
-    let s = serde_json::to_string_pretty(value).map_err(|e| MindError::json("json output", e))?;
+    let s = crate::render::json_document(value)?;
     if crate::json_stdout::is_reserved() {
         crate::json_stdout::record(s);
         return Ok(());
