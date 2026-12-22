@@ -230,6 +230,16 @@ impl Journal {
                 "transaction journal exceeds size limit",
             ));
         }
+        // spec: STO-94 -- before the strict parse, whose "unknown field" error
+        // would not say that another mind has to finish this change.
+        if let Some(found) = crate::state_version::newer_than(&bytes, VERSION) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "it uses schema version {found} but this mind only supports up to version {VERSION}; run any command with the newer `mind` that wrote it, or run `mind evolve` first"
+                ),
+            ));
+        }
         let mut journal: Self = serde_json::from_slice(&bytes)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         if journal.version != VERSION {

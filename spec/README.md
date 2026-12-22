@@ -137,7 +137,7 @@ and verified.
 | `[discover]` glob confinement: reject absolute/`..` patterns, canonicalize matches into the clone | done | DSC-81 |
 | `evolve` integrity: SHA256SUMS verification before extraction, unique staging name, exclusive lock (self-managed, no outer lock) | done | STO-45, STO-46, STO-47, STO-48 |
 | Uninstall confinement: recorded paths must resolve under the store or a configured lobe | done | LIFE-44 |
-| State-file schema versions in sources.json/manifest.json (absent = 1; newer errors) | done | STO-50, STO-51 |
+| State-file schema versions in sources.json/manifest.json (absent = 1; newer errors whatever the file's shape), and an unknown config key pointing at `evolve` | done | STO-50, STO-51, STO-94, STO-95 |
 | Content-hash framing: length-prefixed fields, type-tagged symlinks | done | LIFE-35 |
 | Content hash covers the execute bit, so an upstream `chmod +x` is offered by `upgrade` | done | LIFE-66 |
 | TUI sanitization: source-derived strings stripped of ANSI/control/bidi at the model boundary | done | TUI-60 |

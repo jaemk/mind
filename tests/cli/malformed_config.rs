@@ -100,6 +100,31 @@ fn malformed_config_naming_the_cap_key_still_errors() {
     assert!(r.stderr.contains("config"), "{}", r.stderr);
 }
 
+/// A key a newer mind wrote names the way out, and that way out runs even when
+/// the same file names the cap key.
+// spec: STO-95 DSC-113
+#[test]
+fn an_unknown_config_key_points_at_evolve_and_does_not_block_it() {
+    let sb = Sandbox::new();
+    sb.config("max-metadata-size = \"32MiB\"\nfrom-the-future = 1\n");
+    let r = sb.run(&["recall"]);
+    assert!(!r.success, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("from-the-future") && r.stderr.contains("mind evolve"),
+        "{}",
+        r.stderr
+    );
+    let r = sb.run(&["evolve", "--check", "--to", "99.0.0"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("99.0.0 available"), "{}", r.stdout);
+
+    // Any other config error keeps its own message.
+    sb.config("ssh = 3\n");
+    let r = sb.run(&["recall"]);
+    assert!(!r.success, "{}{}", r.stdout, r.stderr);
+    assert!(!r.stderr.contains("mind evolve"), "{}", r.stderr);
+}
+
 // spec: DSC-104
 #[test]
 fn flag_outranks_a_malformed_config_naming_the_cap_key() {

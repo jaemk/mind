@@ -254,6 +254,124 @@ fn the_default_pin_skips_a_release_that_needs_a_newer_mind() {
     assert_eq!(commit, a);
 }
 
+/// A default-branch `mind.toml` written for a later mind: a key and a table
+/// this one does not know.
+const NEWER_TIP: &str = "[source]\nrelease-tags = \"v{version}\"\nmin-mind-version = \"99.0\"\nfrom-the-future = 1\n\n[later]\nx = 1\n";
+
+#[test]
+fn a_tip_written_for_a_newer_mind_still_leads_to_a_release() {
+    // spec: VER-5 VER-50
+    let (sb, [_a, b, c]) = released("ver-newer-tip", NEWER_TIP);
+    let r = sb.mind(&["meld", &sb.remote_spec(), "--yes"]);
+    assert!(r.success, "meld: {}", r.stderr);
+    let (pin, commit) = sb.remote_pin();
+    assert_eq!(pin["value"]["resolved"], "2.0.0", "{pin}");
+    assert_eq!(commit, c);
+    assert!(sb.installed_agent().contains("two-zero"));
+
+    // A local path pinned to a range reads the same keys from its tree, at the
+    // first meld and at a re-pin.
+    for range in ["version=^2", "version=^1"] {
+        let r = sb.mind(&["meld", &sb.spec(), "--pin", range]);
+        assert!(r.success, "{range}: {}", r.stderr);
+    }
+    assert_eq!(sb.pin().1, b);
+}
+
+#[test]
+fn a_meld_from_a_tip_written_for_a_newer_mind_is_refused() {
+    // spec: VER-5 DSC-117 -- with no release to go to, the tip is what would be
+    // installed, so its version gap is the error and no clone is left.
+    let sb = Sandbox::new("ver-newer-tip-only");
+    sb.commit("tip", NEWER_TIP);
+    let r = sb.mind(&["meld", &sb.remote_spec(), "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("requires mind >= 99.0") && r.stderr.contains("mind evolve"),
+        "{}",
+        r.stderr
+    );
+    assert!(sb.entry_named(&sb.remote_identity()).is_none());
+    let clone = sb.mind_home.join("sources").join(sb.remote_identity());
+    assert!(!clone.exists(), "left {}", clone.display());
+}
+
+#[test]
+fn sync_reads_only_the_release_keys_of_the_tip() {
+    // spec: VER-5 VER-43 -- a key this mind does not know, with or without a
+    // `min-mind-version`, does not stop a version-pinned source from syncing.
+    let (sb, _) = released("ver-newer-sync", RELEASE_TAGS);
+    let r = sb.mind(&["meld", &sb.remote_spec(), "--yes"]);
+    assert!(r.success, "meld: {}", r.stderr);
+    let d = sb.commit("two-one", RELEASE_TAGS);
+    sb.tag("v2.1.0", &d);
+    sb.commit(
+        "tip",
+        "[source]\nrelease-tags = \"v{version}\"\nfrom-the-future = 1\n",
+    );
+    let r = sb.mind(&["sync"]);
+    assert!(r.success, "sync: {}", r.stderr);
+    let (pin, commit) = sb.remote_pin();
+    assert_eq!(pin["value"]["resolved"], "2.1.0", "{pin}");
+    assert_eq!(commit, d);
+}
+
+#[test]
+fn a_pinned_meld_checks_the_lobe_of_the_release_not_of_the_tip() {
+    // spec: LOBE-1 LOBE-2 -- `store/...` is never allowed as a lobe.
+    let refused = "[source]\nlobe = \"store/x\"\n";
+    let sb = Sandbox::new("ver-lobe-tip");
+    let a = sb.commit("one-zero", "");
+    sb.tag("v1.0.0", &a);
+    sb.commit("tip", refused);
+    let r = sb.mind(&["meld", &sb.remote_spec(), "--pin", "v1.0.0", "--yes"]);
+    assert!(r.success, "the tip's lobe is not used: {}", r.stderr);
+
+    let sb = Sandbox::new("ver-lobe-release");
+    let a = sb.commit("one-zero", refused);
+    sb.tag("v1.0.0", &a);
+    sb.commit("tip", "");
+    for spec in [sb.remote_spec(), sb.spec()] {
+        let r = sb.mind(&["meld", &spec, "--pin", "v1.0.0", "--yes"]);
+        assert!(!r.success, "{spec}: {}", r.stdout);
+        assert!(r.stderr.contains("store/x"), "{spec}: {}", r.stderr);
+    }
+    assert!(sb.source.join("agents/dev.md").exists(), "the user's tree");
+    for identity in [sb.remote_identity(), sb.identity()] {
+        assert!(sb.entry_named(&identity).is_none(), "{identity}");
+        let clone = sb.mind_home.join("sources").join(&identity);
+        assert!(!clone.exists(), "left {}", clone.display());
+    }
+}
+
+#[test]
+fn a_curators_config_yields_to_the_mind_toml_of_the_pinned_commit() {
+    // spec: DSC-60 -- the pinned release declares its own roots; the tip does
+    // not.
+    let sb = Sandbox::new("ver-gate");
+    let a = sb.commit("one-zero", "[source]\nroots = [\".\"]\n");
+    sb.tag("v1.0.0", &a);
+    sb.commit("tip", "");
+    let curator = sb.base.join("curator");
+    std::fs::create_dir_all(&curator).unwrap();
+    write(
+        &curator.join("mind.toml"),
+        &format!(
+            "[[discover.sources]]\nsource = \"{}\"\npin-tag = \"v1.0.0\"\nroots = [\"elsewhere\"]\ninstall = true\n",
+            sb.remote_spec()
+        ),
+    );
+    git(&curator, &["-c", "init.defaultBranch=main", "init", "-q"]);
+    let r = sb.mind(&["meld", &curator.to_string_lossy(), "--yes"]);
+    assert!(r.success, "meld: {}", r.stderr);
+    assert!(
+        r.stderr.contains("declares its own discovery or hooks"),
+        "{}",
+        r.stderr
+    );
+    assert!(sb.installed_agent().contains("one-zero"), "{}", r.stderr);
+}
+
 #[test]
 fn no_stable_release_follows_the_default_branch_and_says_so() {
     // spec: VER-50

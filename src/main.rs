@@ -28,6 +28,7 @@ mod sanitize;
 mod scaffold;
 mod settings;
 mod source;
+mod state_version;
 #[cfg(test)]
 mod test_gen;
 mod transaction;
@@ -153,7 +154,11 @@ fn run(cli: Cli) -> Result<()> {
     // variable, or config value must not stop a shell from loading its
     // completion script or a user from reading the manual.
     if !matches!(cli.command, Command::Completions { .. } | Command::Man) {
-        install_metadata_limit(&cli, &paths)?;
+        // `evolve` reads no source metadata either, and it is the remedy for a
+        // config or state file a newer mind wrote, so those cannot block it.
+        if !matches!(cli.command, Command::Evolve { .. }) {
+            install_metadata_limit(&cli, &paths)?;
+        }
         configure_hook_log(&cli, &paths);
         // spec: POL-70 -- read quietly here; the verb's own load reports
         // permission warnings and parse errors.

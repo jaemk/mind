@@ -101,7 +101,8 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
             } else {
                 let root = std::path::Path::new(&url);
                 let toml_path = root.join("mind.toml");
-                match MindToml::load(root)? {
+                // spec: VER-5
+                match MindToml::load_tip(root)? {
                     Some(m) => {
                         crate::discovery::mindfile::ReleaseMeta::from_source(&m.source, &toml_path)?
                     }

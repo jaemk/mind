@@ -65,6 +65,24 @@ fn malformed_or_unknown_journal_fails_closed() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// The version is reported even though nothing else in the file has the shape
+/// this mind expects.
+// spec: STO-94
+#[test]
+fn a_journal_of_a_newer_schema_names_its_version() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    fs::write(&file, br#"{"version":2,"phase":"x","steps":{}}"#).unwrap();
+    let err = Journal::load(&file).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    let msg = err.to_string();
+    assert!(
+        msg.contains("schema version 2") && msg.contains("mind evolve"),
+        "{msg}"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn oversized_intent_is_not_published_or_committed() {
     let dir = dir();

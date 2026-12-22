@@ -264,9 +264,19 @@ impl<'a> Settings<'a> {
     pub fn config(self) -> Result<Config> {
         let file = self.paths.config_file();
         match std::fs::read_to_string(&file) {
-            Ok(text) => toml::from_str(&text).map_err(|e| MindError::ConfigToml {
-                path: file.clone(),
-                msg: e.to_string(),
+            Ok(text) => toml::from_str(&text).map_err(|e| {
+                let mut msg = e.to_string();
+                // spec: STO-95
+                if e.message().starts_with("unknown field") {
+                    msg = format!(
+                        "{}\nremove the key, or run `mind evolve` if a newer mind wrote it",
+                        msg.trim_end()
+                    );
+                }
+                MindError::ConfigToml {
+                    path: file.clone(),
+                    msg,
+                }
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(e) => Err(MindError::io(&file, e)),

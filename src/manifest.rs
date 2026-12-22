@@ -221,15 +221,15 @@ pub(crate) fn recover_manifest_journal(paths: &Paths) -> Result<()> {
 /// Check the manifest bytes a journal would publish (STO-87, LIFE-61): a
 /// manifest this binary can read.
 pub(crate) fn check_journal_payload(contents: &[u8]) -> std::result::Result<(), String> {
-    let manifest: Manifest = serde_json::from_slice(contents)
-        .map_err(|error| format!("the recorded manifest is invalid: {error}"))?;
-    if manifest.version > MANIFEST_VERSION {
+    // spec: STO-94
+    if let Some(found) = crate::state_version::newer_than(contents, MANIFEST_VERSION) {
         return Err(format!(
-            "the recorded manifest uses schema version {} but this mind only supports up to version {MANIFEST_VERSION}; run `mind evolve`",
-            manifest.version
+            "the recorded manifest uses schema version {found} but this mind only supports up to version {MANIFEST_VERSION}; run `mind evolve`"
         ));
     }
-    Ok(())
+    serde_json::from_slice::<Manifest>(contents)
+        .map(drop)
+        .map_err(|error| format!("the recorded manifest is invalid: {error}"))
 }
 
 /// A journal that fails validation (STO-87): fail closed, keep the file.
@@ -376,19 +376,18 @@ impl Manifest {
         let file = file.to_path_buf();
         match std::fs::read(&file) {
             Ok(bytes) => {
-                // spec: STO-31 -- the path, so an extra home's file is told
-                // apart from the default home's.
-                let m: Manifest = serde_json::from_slice(&bytes)
-                    .map_err(|e| MindError::json(file.display().to_string(), e))?;
-                // spec: STO-50 STO-51
-                if m.version > MANIFEST_VERSION {
+                // spec: STO-50 STO-51 STO-94
+                if let Some(found) = crate::state_version::newer_than(&bytes, MANIFEST_VERSION) {
                     return Err(MindError::StateTooNew {
                         what: "manifest.json",
-                        found: m.version,
+                        found,
                         supported: MANIFEST_VERSION,
                     });
                 }
-                Ok(m)
+                // spec: STO-31 -- the path, so an extra home's file is told
+                // apart from the default home's.
+                serde_json::from_slice(&bytes)
+                    .map_err(|e| MindError::json(file.display().to_string(), e))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Manifest::default()),
             Err(e) => Err(MindError::io(&file, e)),
@@ -578,11 +577,15 @@ mod tests {
 
     #[test]
     fn manifest_too_new_version_is_state_too_new_error() {
-        // spec: STO-50 STO-51 -- a version > 1 must be a StateTooNew error
-        // naming manifest.json, the found version, and the supported version.
+        // spec: STO-50 STO-51 STO-94 -- a version > 1 must be a StateTooNew
+        // error naming manifest.json, the found version, and the supported
+        // version, whatever shape the rest of the file has.
         let (base, paths) = tmp_paths();
         std::fs::create_dir_all(&base).unwrap();
-        std::fs::write(base.join("manifest.json"), r#"{"version":99,"items":{}}"#).unwrap();
+        let newer = r#"{"version":99,"items":[{"kind":"later"}]}"#;
+        std::fs::write(base.join("manifest.json"), newer).unwrap();
+        let reason = check_journal_payload(newer.as_bytes()).unwrap_err();
+        assert!(reason.contains("schema version 99"), "{reason}");
         let err = Manifest::load(&paths).unwrap_err();
         match err {
             MindError::StateTooNew {

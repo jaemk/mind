@@ -6,6 +6,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- An unknown key in `config.toml` also says to run `mind evolve` if a newer `mind` wrote it.
+
+### Fixed
+
+- A `sources.json`, `manifest.json`, or interrupted-change journal with a newer schema names its version instead of failing with a JSON parse error.
+- `sync` and `meld` of a version-pinned source no longer fail when the default branch's `mind.toml` uses keys this `mind` does not know.
+- A pinned `meld` checks the `lobe`, and whether a curator's `roots`, `add-roots`, `flat-skills`, and `hooks` apply, against the `mind.toml` at the pinned commit instead of the default branch's.
+- `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
+
 ## [0.56.0] - 2026-12-14
 
 ### Added
