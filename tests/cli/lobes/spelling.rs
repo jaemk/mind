@@ -53,14 +53,20 @@ fn introspect_resolves_a_tilde_lobe() {
 
 /// The setup of a user who sets no variable: `~/.mind`, and the default lobe
 /// written to `config.toml` as `~/.claude`.
-#[test]
-fn a_setup_with_only_home_set_stays_clean() {
-    // spec: STO-15 HARN-9 HARN-13 HARN-27
+fn only_home_set(home: &str) {
     let sb = Sandbox::new();
+    let home = sb.base.join(home);
+    if home.ends_with("linked") {
+        std::fs::create_dir_all(sb.base.join("real")).unwrap();
+        std::os::unix::fs::symlink(sb.base.join("real"), &home).unwrap();
+    } else {
+        std::fs::create_dir_all(&home).unwrap();
+    }
     let mind = |args: &[&str]| -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_mind"))
             .args(args)
-            .env("HOME", &sb.base)
+            .env("HOME", &home)
+            .current_dir(&home)
             .env_remove("MIND_HOME")
             .env_remove("CLAUDE_HOME")
             .env_remove("MIND_DEFAULT_LOBE")
@@ -71,26 +77,48 @@ fn a_setup_with_only_home_set_stays_clean() {
         assert!(out.status.success(), "{args:?}: {out:?}");
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
-    let config = || std::fs::read_to_string(sb.base.join(".mind/config.toml")).unwrap();
+    let config = || std::fs::read_to_string(home.join(".mind/config.toml")).unwrap();
+    let skill = home.join(".claude/skills/review/SKILL.md");
 
     mind(&["meld", &sb.source_spec(), "--yes"]);
     assert!(config().contains("\"~/.claude\""), "{}", config());
     assert!(mind(&["introspect"]).contains("all good"));
 
+    write(&sb.source.join("skills/review/SKILL.md"), "# edited\n");
+    git(&sb.source, &["commit", "-qam", "edit"]);
+    mind(&["upgrade", "--yes"]);
+    assert_eq!(std::fs::read_to_string(&skill).unwrap(), "# edited\n");
+    std::fs::remove_file(home.join(".claude/skills/review")).unwrap();
+    assert!(mind(&["introspect", "--fix"]).contains("relinked"));
+    assert!(skill.is_file());
+
     mind(&["config", "lobes", "add", "--preset", "codex"]);
     assert!(mind(&["introspect", "--fix"]).contains("all good"));
     assert!(config().contains("\"~/.claude\""), "{}", config());
     for lobe in [".claude", ".agents"] {
-        assert!(sb.base.join(lobe).join("skills/review/SKILL.md").is_file());
+        assert!(home.join(lobe).join("skills/review/SKILL.md").is_file());
     }
 
     // As a shell passes `~/.claude`.
-    let default = sb.base.join(".claude").display().to_string();
+    let default = home.join(".claude").display().to_string();
     mind(&["config", "lobes", "remove", &default]);
     assert!(!config().contains(".claude"), "{}", config());
     mind(&["unmeld", "agents", "--yes"]);
-    assert!(!sb.base.join(".agents/skills/review").exists());
-    assert!(!sb.base.join(".claude/skills/review").exists());
+    assert!(!home.join(".agents/skills/review").exists());
+    assert!(!home.join(".claude/skills/review").exists());
+}
+
+#[test]
+fn a_setup_with_only_home_set_stays_clean() {
+    // spec: STO-15 HARN-9 HARN-13 HARN-27
+    only_home_set("home");
+}
+
+#[test]
+fn a_home_with_spaces_or_behind_a_symlink_works() {
+    // spec: STO-15 HARN-27
+    only_home_set("my home's \u{e9}");
+    only_home_set("linked");
 }
 
 /// A vanished `~` lobe's recorded links go with it.
