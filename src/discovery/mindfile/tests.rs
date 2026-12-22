@@ -494,9 +494,23 @@ fn unparseable_mind_toml_names_an_unmet_min_version() {
     )
     .unwrap_err();
     assert!(matches!(err, MindError::Toml { .. }), "{err:?}");
-    // No declared floor: plain schema error too.
+    assert!(!err.to_string().contains("mind evolve"), "{err}");
+    // No declared floor: the plain schema error, naming both likely causes.
     let err = load("none", "[source]\nfuture-key = true\n").unwrap_err();
     assert!(matches!(err, MindError::Toml { .. }), "{err:?}");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("future-key") && msg.contains("misspelled") && msg.contains("mind evolve"),
+        "{msg}"
+    );
+    // The caret stays on its own line, under the key it points at.
+    assert!(
+        msg.contains("\n2 | future-key = true\n  | ^^^^^^^^^^\n"),
+        "{msg}"
+    );
+    // Any other failure is not about a key, whatever text it quotes.
+    let err = load("other", "[source]\ndescription = 1 # unknown field `x`\n").unwrap_err();
+    assert!(!err.to_string().contains("mind evolve"), "{err}");
 }
 
 #[test]

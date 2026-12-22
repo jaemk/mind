@@ -176,7 +176,9 @@ fn tip_source(text: &str, toml_path: &Path) -> Result<SourceMeta> {
 fn toml_error(toml_path: &Path, e: &toml::de::Error) -> MindError {
     MindError::Toml {
         path: sanitized_path(toml_path),
-        msg: crate::sanitize::strip_ansi(&e.to_string()),
+        // Line by line: the message points at the input with a caret on the
+        // line below it.
+        msg: crate::sanitize::strip_ansi_lines(&e.to_string()),
     }
 }
 
@@ -194,8 +196,28 @@ fn explain_version_gap(text: &str, err: MindError) -> MindError {
                 msg,
             }
         }
+        // With no declared floor, an unknown key is as likely to be newer than
+        // this binary as misspelled. A floor that is met rules the first out.
+        (MindError::Toml { path, msg }, None)
+            if names_unknown_field(&msg) && versions::probe_min_version(text).is_none() =>
+        {
+            let msg = format!(
+                "{}\nthe key is misspelled, or the source needs a newer mind (run `mind evolve`)",
+                msg.trim_end()
+            );
+            MindError::Toml { path, msg }
+        }
         (err, _) => err,
     }
+}
+
+/// Whether a `toml` parse message reports an unknown key. The reason is its
+/// last line; the lines before it quote the input.
+fn names_unknown_field(msg: &str) -> bool {
+    msg.trim_end()
+        .lines()
+        .next_back()
+        .is_some_and(|reason| reason.starts_with("unknown field"))
 }
 
 /// What a default-branch `mind.toml` says about releases (VER-3): the tag

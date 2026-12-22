@@ -10,7 +10,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `recall --tree --json` prints `{"schema": 1, "items": [...]}` instead of a bare array. A script that reads the array now reads `.items`.
 - `recall <item> --json` (with or without `--tree`), `config show --json`, `config lobes list --json`, `config lobes detect --json`, and `evolve --json` carry `"schema": 1`, as every other `--json` document does.
-- An unknown key in `config.toml` also says to run `mind evolve` if a newer `mind` wrote it.
+- An unknown key in `config.toml` also says to run `mind evolve` if a newer `mind` wrote it. One in a source's `mind.toml` that declares no `min-mind-version` says the same.
 - Installing, upgrading, and removing items sync the disk about a third as often, and the interrupted-change journal no longer grows more expensive with each item. An older `mind` cannot recover a journal this version leaves behind.
 - `evolve` stops a download larger than 256 MiB.
 - Update dependencies, including off the yanked `serde` 1.0.229, `sha2` 0.11.2, and `pin-project-lite` 0.2.18.
@@ -20,6 +20,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `sources.json`, `manifest.json`, or interrupted-change journal with a newer schema names its version instead of failing with a JSON parse error.
 - `sync` and `meld` of a version-pinned source no longer fail when the default branch's `mind.toml` uses keys this `mind` does not know.
 - A pinned `meld` checks the `lobe`, and whether a curator's `roots`, `add-roots`, `flat-skills`, and `hooks` apply, against the `mind.toml` at the pinned commit instead of the default branch's.
+- A `mind.toml` parse error keeps its line breaks, so the caret points at the offending text again instead of being joined onto one line.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14
