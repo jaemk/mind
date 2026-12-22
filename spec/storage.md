@@ -66,7 +66,7 @@ The on-disk layout and the two persisted JSON files.
 
 - `STO-10` Each source records: `name`, `url`, `host`, `owner`, `repo`, `commit`
   (last synced, or absent), `description` (from `mind.toml`, optional), `alias`
-  (the effective display prefix - `--as`, a curated `as`/`namespace`, a
+  (the effective display prefix - `--namespace`, a curated `as`/`namespace`, a
   marketplace entry name, an accepted `[source].prefix`, or a collision prompt;
   optional), and `as_alias` (the identity alias, STO-58: the subset of `alias`
   known before the clone; optional, absent for a bare meld or a display-only
@@ -98,7 +98,7 @@ The on-disk layout and the two persisted JSON files.
   Repos that share a basename, or even an `owner/repo` across different hosts,
   are distinct sources and coexist in one registry.
 - `STO-58` The *identity alias* is part of a source's identity. It is the
-  namespace declared BEFORE the clone: the consumer `--as <alias>` (STO-10), a
+  namespace declared BEFORE the clone: the consumer `--namespace <alias>` (STO-10), a
   curated `[discover].sources` entry's `as`/`namespace` (DSC-78), or a marketplace
   entry name (MKT-8). A source with an identity alias carries a trailing
   `@<alias>` segment on its `name` (`host/owner/repo@<alias>`), composing with an
@@ -212,7 +212,7 @@ The on-disk layout and the two persisted JSON files.
     `repo` value that itself contains `@` or `#` can therefore coincide with
     the identity AND the clone path of a genuinely different, unrelated
     instance: a repo directory literally named `foo@bar` (melded unaliased)
-    and repo `foo` melded with an identity alias `bar` (`meld --as bar`) would
+    and repo `foo` melded with an identity alias `bar` (`meld --namespace bar`) would
     both build the identity `host/owner/foo@bar` and clone at the same
     `foo@bar` leaf, so the second meld would be read back as a re-meld of the
     first (CLI-12) and the two would share one clone on disk.

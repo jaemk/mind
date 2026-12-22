@@ -31,9 +31,8 @@ pub struct MeldArgs {
     /// the source's identity: melding an already-melded repo under a
     /// different prefix registers a distinct `host/owner/repo@<prefix>`
     /// instance that coexists with the original, rather than re-prefixing it.
-    /// `--as` is a hidden deprecated alias for backwards compatibility.
     // spec: CLI-163 - short moved to -N (uppercase); -n is reserved for --dry-run.
-    #[arg(short = 'N', long = "namespace", alias = "as", value_name = "PREFIX")]
+    #[arg(short = 'N', long = "namespace", value_name = "PREFIX")]
     pub alias: Option<String>,
 
     /// Set the version this source tracks (overrides the repo's [source] pin
@@ -53,21 +52,6 @@ pub struct MeldArgs {
     // spec: CLI-200, CLI-201, CLI-209, VER-20
     #[arg(long, value_name = "HEAD|REF|branch=NAME|tag=NAME|version=RANGE")]
     pub pin: Option<String>,
-
-    /// Deprecated: use `--pin branch=<name>`.
-    // spec: CLI-202
-    #[arg(long, value_name = "BRANCH", hide = true)]
-    pub follow_branch: Option<String>,
-
-    /// Deprecated: use `--pin tag=<name>`.
-    // spec: CLI-202
-    #[arg(long, value_name = "TAG", hide = true)]
-    pub pin_tag: Option<String>,
-
-    /// Deprecated: use `--pin <commit>`.
-    // spec: CLI-202
-    #[arg(long, value_name = "COMMIT", hide = true)]
-    pub pin_ref: Option<String>,
 
     /// Set the source's convention-scan roots to one or more repo-root-relative
     /// directories (repeatable). Overrides `[source].roots` in mind.toml.
@@ -159,8 +143,8 @@ pub struct MeldArgs {
     /// Only register the source; do not prompt to install its items. By
     /// default, `meld` previews the source's items and offers to install them
     /// all (the interactive form of `learn '<source>#*'`).
-    // spec: CLI-165 - canonical name; --link-only is a hidden deprecated alias.
-    #[arg(long, alias = "link-only")]
+    // spec: CLI-165
+    #[arg(long)]
     pub register_only: bool,
 
     /// Declare what kind of item a `blob` item link's file is: `agent`,

@@ -31,7 +31,7 @@ use super::learn::{
 use super::link::{is_item_link_spec, parse_link_kind};
 use super::pin::{
     PinRequest, default_version_pin, filled_version_pin, fit_min_mind_version, honor_full_history,
-    no_matching_release, parse_pin_flags, repin_source, resolve_checkout_pin, resolve_version,
+    no_matching_release, parse_pin_flag, repin_source, resolve_checkout_pin, resolve_version,
 };
 use super::profiles::{
     MeldProfiles, ProfileInstall, curated_install_item_patterns, curated_profile_selection,
@@ -64,7 +64,7 @@ use scan::*;
 pub use status::*;
 pub use verb::*;
 
-/// `mind meld <repo> [--as <prefix>] [--root <dir>] [--follow-branch|--pin-tag|--pin-ref]`
+/// `mind meld <repo> [--namespace <prefix>] [--root <dir>] [--pin <spec>]`
 /// — register and clone a source.
 ///
 /// If the source's `mind.toml` lists nested `[discover].sources`, each is melded
@@ -447,9 +447,9 @@ fn meld_with_direct_sources(
 
 /// The registry identity for a repo spec under a consumer alias (STO-58):
 /// `host/owner/repo[#path]` plus a trailing `@<alias>`. This is the key
-/// `is_melded`/`remeld` look up, so `--as <prefix>` selects (or creates) the
+/// `is_melded`/`remeld` look up, so `--namespace <prefix>` selects (or creates) the
 /// `host/owner/repo@<prefix>` instance rather than the bare repo. `Some("")`
-/// (the `--as ''` no-prefix override) resolves to the bare identity, so it names
+/// (the `--namespace ''` no-prefix override) resolves to the bare identity, so it names
 /// the same instance as `None`.
 pub fn instance_name(repo: &str, alias: Option<&str>) -> Result<String> {
     // spec: CLI-216 -- naming an instance answers a question ("which instance

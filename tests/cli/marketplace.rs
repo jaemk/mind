@@ -15,7 +15,7 @@ fn marketplace_plugin_meld_discovers_skill_and_agent() {
     // frontmatter name (agents/helper.md).
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--link-only"]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     let probe = sb.mind(&["probe"]);
@@ -56,7 +56,7 @@ fn marketplace_plugin_learn_installs_and_links() {
     // `learn` installs a plugin skill through the normal store+symlink pipeline.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let r = sb.mind(&["learn", "acme-tools:greet"]);
     assert!(r.success, "learn failed: {} {}", r.stdout, r.stderr);
@@ -115,7 +115,7 @@ fn marketplace_plugin_command_installs_and_links() {
     // the plugin-name prefix at commands/<prefix>:<name>.md.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let r = sb.mind(&["learn", "command:acme-tools:hello"]);
     assert!(r.success, "learn command failed: {} {}", r.stdout, r.stderr);
@@ -144,7 +144,7 @@ fn marketplace_plugin_name_is_default_prefix_for_skills() {
     // (prefixed) key.  Verify both: skill prefix in probe, bare link on disk.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let probe = sb.mind(&["probe"]);
     // Skill carries the plugin name as prefix.
@@ -179,7 +179,7 @@ fn marketplace_plugin_namespace_override_sets_prefix() {
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--namespace", "z", "--link-only"])
+        sb.mind(&["meld", &spec, "--namespace", "z", "--register-only"])
             .success
     );
 
@@ -211,7 +211,7 @@ fn marketplace_plugin_namespace_empty_clears_prefix() {
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--namespace", "", "--link-only"])
+        sb.mind(&["meld", &spec, "--namespace", "", "--register-only"])
             .success
     );
 
@@ -235,7 +235,7 @@ fn marketplace_plugin_description_and_version_recorded() {
     // `recall --sources`.  The `version` is stored and visible in JSON output.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     // Description surfaces in the plain-text recall --sources output.
     let sources = sb.mind(&["recall", "--sources"]);
@@ -260,7 +260,7 @@ fn marketplace_plugin_description_survives_sync() {
     // spec: MKT-6
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let r = sb.mind(&["sync"]);
     assert!(r.success, "sync: {}\n{}", r.stdout, r.stderr);
     let sources = sb.mind(&["recall", "--sources"]);
@@ -316,7 +316,7 @@ fn marketplace_plugin_description_strips_bidi_directional_and_zero_width() {
          \"description\":\"Evil \u{202E}RTL\u{200E} zerowidth\u{200B} end\"}",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let sources = sb.mind(&["recall", "--sources"]);
     assert!(
@@ -728,7 +728,7 @@ fn marketplace_ansi_escape_stripped_in_recall_sources() {
     );
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let sources = sb.mind(&["recall", "--sources"]);
     // The ESC byte (0x1b) must not appear in the output.
@@ -752,7 +752,7 @@ fn marketplace_plugin_origin_label_in_recall_sources() {
     // `origin:claude-plugin` in `recall --sources`.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let sources = sb.mind(&["recall", "--sources"]);
     assert!(
@@ -1267,8 +1267,8 @@ fn marketplace_forget_removes_plugin_installed_item() {
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--link-only"]).success,
-        "meld --link-only must succeed"
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld --register-only must succeed"
     );
     let learn = sb.mind(&["learn", "acme-tools:greet"]);
     assert!(
@@ -1301,8 +1301,8 @@ fn marketplace_upgrade_plugin_sourced_item() {
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--link-only"]).success,
-        "meld --link-only must succeed"
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld --register-only must succeed"
     );
     let learn = sb.mind(&["learn", "acme-tools:greet"]);
     assert!(
@@ -1351,8 +1351,8 @@ fn marketplace_introspect_fix_relinks_plugin_item() {
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--link-only"]).success,
-        "meld --link-only must succeed"
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld --register-only must succeed"
     );
     let learn = sb.mind(&["learn", "acme-tools:greet"]);
     assert!(
@@ -1398,8 +1398,8 @@ fn marketplace_recall_shows_installed_plugin_item() {
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--link-only"]).success,
-        "meld --link-only must succeed"
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld --register-only must succeed"
     );
     let learn = sb.mind(&["learn", "acme-tools:greet"]);
     assert!(
@@ -1439,10 +1439,10 @@ fn marketplace_source_only_mind_toml_composes_with_plugin() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--link-only"]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
-        "meld --link-only must succeed: {} {}",
+        "meld --register-only must succeed: {} {}",
         r.stdout, r.stderr
     );
 
@@ -1484,7 +1484,7 @@ fn marketplace_mind_toml_roots_suppress_manifest_own_items_with_note() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--link-only"]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld must succeed: {} {}", r.stdout, r.stderr);
 
     // The MKT-15 suppression note is printed.
@@ -1527,7 +1527,7 @@ fn marketplace_consumer_root_flag_suppresses_manifest_with_note() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--root", "pkg", "--link-only"]);
+    let r = sb.mind(&["meld", &spec, "--root", "pkg", "--register-only"]);
     assert!(r.success, "meld must succeed: {} {}", r.stdout, r.stderr);
 
     let combined = format!("{}\n{}", r.stdout, r.stderr);
@@ -1577,7 +1577,7 @@ fn marketplace_and_curator_compose_via_discover_sources() {
     );
 
     let spec = curator.source_spec();
-    let r = curator.mind(&["meld", &spec, "--link-only"]);
+    let r = curator.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld must succeed: {} {}", r.stdout, r.stderr);
 
     // Compose: the marketplace's own in-repo plugin item IS discovered (the
@@ -1727,7 +1727,7 @@ fn marketplace_reserved_kind_word_plugin_name_installs_bare() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--link-only"]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "meld of a plugin named with a reserved kind word must succeed: {} {}",

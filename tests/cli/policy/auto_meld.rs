@@ -70,7 +70,7 @@ fn auto_meld_entry_already_melded_is_not_remelded() {
     let spec = sb.source_spec();
 
     // User melds it first (unmanaged), pinned to the tag.
-    let pre = sb.mind(&["meld", &spec, "--pin-tag", "v1.0"]);
+    let pre = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
     assert!(
         pre.success,
         "pre-meld failed: {} {}",
@@ -120,7 +120,7 @@ fn auto_meld_pin_bump_reconciles_on_sync() {
     git(&sb.source, &["tag", "v2.0"]);
 
     // First: pre-provision the source at v1.0.
-    let pre = sb.mind(&["meld", &spec, "--pin-tag", "v1.0"]);
+    let pre = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
     assert!(pre.success, "pre-meld at v1.0 failed: {}", pre.stderr);
     assert_eq!(source_count(&sb), 1, "one source registered");
     let pin_before = read_source_pin_json(&sb);
@@ -250,7 +250,7 @@ fn auto_meld_repin_lands_new_ref_and_second_sync_is_idempotent() {
     git(&sb.source, &["tag", "v2.0"]);
 
     // Pre-provision at v1.0: recorded commit is sha_v1.
-    let pre = sb.mind(&["meld", &spec, "--pin-tag", "v1.0"]);
+    let pre = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
     assert!(pre.success, "pre-meld at v1.0 failed: {}", pre.stderr);
     assert_eq!(read_source_commit(&sb), sha_v1, "v1.0 pin lands sha_v1");
 
@@ -309,7 +309,7 @@ fn auto_meld_repin_message_suppressed_under_json() {
     let spec = sb.source_spec();
     git(&sb.source, &["tag", "v2.0"]);
 
-    let pre = sb.mind(&["meld", &spec, "--pin-tag", "v1.0"]);
+    let pre = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
     assert!(pre.success, "pre-meld at v1.0 failed: {}", pre.stderr);
 
     let escaped = spec.replace('\\', "\\\\");
@@ -369,11 +369,11 @@ fn auto_meld_repin_touches_only_the_drifting_source() {
 
     // Pre-meld both, each pinned to v1.0.
     assert!(
-        sb.mind(&["meld", &spec_a, "--pin-tag", "v1.0"]).success,
+        sb.mind(&["meld", &spec_a, "--pin", "tag=v1.0"]).success,
         "meld A at v1.0 failed"
     );
     assert!(
-        sb.mind(&["meld", &spec_b, "--pin-tag", "v1.0"]).success,
+        sb.mind(&["meld", &spec_b, "--pin", "tag=v1.0"]).success,
         "meld B at v1.0 failed"
     );
     assert_eq!(source_count(&sb), 2, "two sources registered");

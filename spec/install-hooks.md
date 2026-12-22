@@ -417,7 +417,7 @@ still parsed and folded in (HOOK-50).
   use the working tree). On every unmeld path, the removal confirmation
   (CLI-260) runs first; uninstall hooks only run after the user confirms (or
   `--yes` skips the confirm). A user who declines the confirm does not trigger
-  any hook. On the `--unlink-only` path (CLI-22) the hooks run before the
+  any hook. On the `--keep-items` path (CLI-22) the hooks run before the
   source is removed, as on the default path. They use
   the same prompt model as install hooks: required = run / skip / abort-the-unmeld;
   optional = run / skip; a non-TTY `unmeld` skips them and notes it; `mind unmeld
@@ -908,7 +908,7 @@ outside the surrounding verb, under the same consent model.
   list in the multi-match message -- is single-quoted (the POSIX `'\''` idiom
   for an embedded quote) before it is placed there, unconditionally, whether
   or not it happens to contain a shell metacharacter. A source name, a `meld
-  --as`/`[source].prefix` alias, and an item-link's own `#<path>`-suffixed
+  --namespace`/`[source].prefix` alias, and an item-link's own `#<path>`-suffixed
   identity are none of them restricted against characters a shell treats
   specially (`;`, `$(...)`, a backtick, whitespace, a quote), so pasting an
   unquoted identity into the remedy would let it run more than `mind hooks

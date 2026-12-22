@@ -20,7 +20,6 @@
 //!   HOOK-131: a scoped `mind.toml` in a skill's own directory
 //!   HOOK-133: an item manifest is item content: copied into the store, hashed
 //!   CLI-250:  `--accept-hooks=<events>` gates install and update separately
-//!   CLI-251:  the hidden `--dangerously-skip-install-hook-check` still works
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -236,33 +235,6 @@ fn accept_hooks_events_gate_install_and_update_separately() {
         r.stdout
     );
     assert_eq!(sb.runs("install.log"), 1);
-}
-
-/// The hidden pre-rename flag still runs install and update hooks unattended.
-#[test]
-fn legacy_install_hook_flag_still_runs_hooks() {
-    // spec: CLI-251
-    let sb = Sandbox::new("legacy-src");
-    let install = sb.tally("install.log");
-    let update = sb.tally("update.log");
-    sb.write_and_commit(
-        "mind.toml",
-        &format!(
-            "[[hooks]]\nrun = \"{install}\"\n\n[[hooks]]\nrun = \"{update}\"\nevent = \"update\"\n"
-        ),
-    );
-    let r = sb.mind(&[
-        "meld",
-        &sb.source_spec(),
-        "--dangerously-skip-install-hook-check",
-    ]);
-    assert!(r.success, "meld: {}", r.stderr);
-    assert_eq!(sb.runs("install.log"), 1, "{}", r.stdout);
-
-    sb.write_and_commit("README.md", "# fixture v2\n");
-    let r = sb.mind(&["upgrade", "--yes", "--dangerously-skip-install-hook-check"]);
-    assert!(r.success, "upgrade: {}\n{}", r.stdout, r.stderr);
-    assert_eq!(sb.runs("update.log"), 1, "{}", r.stdout);
 }
 
 /// A source that declares no update hook keeps the unchanged behavior: its

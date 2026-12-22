@@ -535,9 +535,9 @@ fn scan_root(clone_root: &Path, source: &Source, out: &mut Vec<CatalogItem>) -> 
     }
 
     // Effective prefix: consumer alias wins over the repo's own declaration. An
-    // empty alias (`--as ''`, or the meld prompt's "no prefix" choice) is the
+    // empty alias (`--namespace ''`, or the meld prompt's "no prefix" choice) is the
     // explicit "no prefix" override and suppresses a declared `[source].prefix`.
-    // Both inputs are validated where they are SET (the `--as`/`--namespace`
+    // Both inputs are validated where they are SET (the `--namespace`
     // alias in commands/, the `[source].prefix` at mindfile load) -- but a
     // registry entry is never re-validated, and the reserved list grows: an
     // alias recorded before `workflow` (or any future kind word) joined it is

@@ -1,13 +1,11 @@
 use super::*;
 
 #[test]
-fn meld_register_only_is_canonical() {
-    // spec: CLI-165 - `--register-only` is the canonical flag; `--link-only` is a
-    // hidden deprecated alias that still works.
+fn meld_register_only_installs_nothing() {
+    // spec: CLI-165
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
-    // The new canonical flag registers without installing.
     assert!(
         sb.mind(&["meld", &spec, "--register-only"]).success,
         "--register-only must succeed"
@@ -21,9 +19,8 @@ fn meld_register_only_is_canonical() {
 }
 
 #[test]
-fn unmeld_keep_items_is_canonical() {
-    // spec: CLI-166 - `--keep-items` is the canonical flag; `--unlink-only` is a
-    // hidden deprecated alias that still works.
+fn unmeld_keep_items_leaves_the_items() {
+    // spec: CLI-166
     let sb = melded();
     assert!(sb.mind(&["learn", "review"]).success);
 
@@ -87,11 +84,11 @@ fn upgrade_syncs_before_computing_delta() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
-    // Meld as a clone (--follow-branch main makes it non-linked).
+    // Meld as a clone (--pin branch=main makes it non-linked).
     assert!(
-        sb.mind(&["meld", &spec, "--follow-branch", "main", "--register-only"])
+        sb.mind(&["meld", &spec, "--pin", "branch=main", "--register-only"])
             .success,
-        "meld --follow-branch failed"
+        "meld --pin branch= failed"
     );
     assert!(sb.mind(&["learn", "review"]).success, "learn review failed");
     let link = sb.claude_home.join("skills/review/SKILL.md");

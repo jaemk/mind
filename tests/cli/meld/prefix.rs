@@ -1,11 +1,11 @@
 use super::*;
 
 #[test]
-fn meld_as_prefixes_names_links_and_refs() {
+fn meld_namespace_prefixes_names_links_and_refs() {
     // spec: CLI-13, NS-1, NS-2
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--as", "jk"]).success);
+    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
 
     let probe = sb.mind(&["probe"]);
     assert!(probe.stdout.contains("skill:jk:review"), "{}", probe.stdout);
@@ -32,9 +32,8 @@ fn meld_as_prefixes_names_links_and_refs() {
 }
 
 #[test]
-fn meld_namespace_flag_sets_prefix_and_as_alias_still_works() {
-    // spec: CLI-159 - `--namespace` (short `-n`) is the renamed `--as`; both set
-    // the source's namespace. `--as` is retained as a hidden deprecated alias.
+fn meld_namespace_flag_and_its_short_form_set_the_prefix() {
+    // spec: CLI-159
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
@@ -64,27 +63,15 @@ fn meld_namespace_flag_sets_prefix_and_as_alias_still_works() {
         "-N short form must set prefix: {}",
         probe2.stdout
     );
-
-    // Verify the hidden --as alias still works identically.
-    let sb3 = Sandbox::new();
-    let spec3 = sb3.source_spec();
-    assert!(sb3.mind(&["meld", &spec3, "--as", "qq"]).success);
-    let probe3 = sb3.mind(&["probe"]);
-    assert!(
-        probe3.stdout.contains("skill:qq:review"),
-        "--as deprecated alias must still set prefix: {}",
-        probe3.stdout
-    );
 }
 
 #[test]
 fn review_namespace_flag_evaluates_under_prefix() {
     // spec: CLI-159, CLI-163 - `review --namespace <prefix>` (short `-N`) evaluates
-    // the source under that prospective prefix; `--as` is a hidden deprecated alias.
+    // the source under that prospective prefix.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
-    // --namespace accepted (same behavior as former --as).
     let r = sb.mind(&["review", &spec, "--namespace", "jk"]);
     assert!(
         r.success,

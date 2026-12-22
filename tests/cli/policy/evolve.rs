@@ -9,7 +9,7 @@ fn evolve_disabled_by_policy_rejects_both_check_and_run() {
 
     // --check mode: must fail even though it normally makes no network call.
     let r = sb.mind_env(
-        &["evolve", "--check", "--version", "9.9.9"],
+        &["evolve", "--check", "--to", "9.9.9"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(
@@ -24,7 +24,7 @@ fn evolve_disabled_by_policy_rejects_both_check_and_run() {
     );
     // spec: POL-66 -- self-update = false errors BEFORE the PinnedBelowCurrent
     // decision, so the skew warning path must never be reached: no warning text on
-    // stdout even though a --version below current is supplied.
+    // stdout even though a --to below current is supplied.
     assert!(
         !r.stdout.contains("warning:") && !r.stdout.contains("upper bound"),
         "disabled policy must not reach/print the skew warning: {}",
@@ -33,7 +33,7 @@ fn evolve_disabled_by_policy_rejects_both_check_and_run() {
 
     // run mode (--yes skips the interactive prompt): must also fail, no download.
     let r = sb.mind_env(
-        &["evolve", "--yes", "--version", "9.9.9"],
+        &["evolve", "--yes", "--to", "9.9.9"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(
@@ -83,18 +83,18 @@ fn evolve_pinned_by_policy_check_is_offline_and_names_pin() {
 
 #[test]
 fn evolve_pinned_mismatched_version_arg_fails() {
-    // spec: POL-53 -- when policy pins to X and --version Y (Y != X) is given,
+    // spec: POL-53 -- when policy pins to X and --to Y (Y != X) is given,
     // the command must fail naming the conflict.
     let sb = Sandbox::new();
     let policy = write_policy(&sb, "[binary]\nself-update = \"0.14.0\"\n");
 
     let r = sb.mind_env(
-        &["evolve", "--check", "--version", "0.15.0"],
+        &["evolve", "--check", "--to", "0.15.0"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(
         !r.success,
-        "mismatched --version must be refused by a pinned policy: {} {}",
+        "mismatched --to must be refused by a pinned policy: {} {}",
         r.stdout, r.stderr
     );
     assert!(
@@ -111,19 +111,19 @@ fn evolve_pinned_mismatched_version_arg_fails() {
 
 #[test]
 fn evolve_pinned_matching_version_arg_succeeds() {
-    // spec: POL-53 -- when --version matches the policy pin exactly, the command
-    // proceeds normally. Pin = 0.1.0 (below current) with --version 0.1.0 ->
+    // spec: POL-53 -- when --to matches the policy pin exactly, the command
+    // proceeds normally. Pin = 0.1.0 (below current) with --to 0.1.0 ->
     // PinnedBelowCurrent report, exit 0.
     let sb = Sandbox::new();
     let policy = write_policy(&sb, "[binary]\nself-update = \"0.1.0\"\n");
 
     let r = sb.mind_env(
-        &["evolve", "--check", "--version", "0.1.0"],
+        &["evolve", "--check", "--to", "0.1.0"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(
         r.success,
-        "matching --version must be accepted by a pinned policy: {} {}",
+        "matching --to must be accepted by a pinned policy: {} {}",
         r.stdout, r.stderr
     );
     assert!(
@@ -136,12 +136,12 @@ fn evolve_pinned_matching_version_arg_succeeds() {
 #[test]
 fn evolve_self_update_true_allows_evolve() {
     // spec: POL-54 -- self-update = true is identical to the absent key.
-    // evolve --check --version 9.9.9 (offline explicit check) must succeed.
+    // evolve --check --to 9.9.9 (offline explicit check) must succeed.
     let sb = Sandbox::new();
     let policy = write_policy(&sb, "[binary]\nself-update = true\n");
 
     let r = sb.mind_env(
-        &["evolve", "--check", "--version", "9.9.9"],
+        &["evolve", "--check", "--to", "9.9.9"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(
@@ -193,7 +193,7 @@ fn evolve_policy_pin_below_running_emits_skew_warning_human_mode() {
         r.stdout
     );
 
-    // Test the non-check (evolve --yes --version 0.1.0) path. We cannot do a real
+    // Test the non-check (evolve --yes --to 0.1.0) path. We cannot do a real
     // download, but we can test the PinnedBelowCurrent branch by letting the policy
     // pin steer the version. Without --yes the binary would prompt; with a policy
     // pin below current the PinnedBelowCurrent branch returns before the prompt.
@@ -347,18 +347,18 @@ fn evolve_policy_pin_equal_to_running_no_skew_warning() {
 #[test]
 fn evolve_explicit_version_below_running_no_policy_no_skew_warning() {
     // spec: POL-66 -- the skew warning is specific to the policy-pin case.
-    // When the user passes --version X (below current) with no policy in effect,
+    // When the user passes --to X (below current) with no policy in effect,
     // the existing "not downgrading" message is sufficient; no skew warning.
     let sb = Sandbox::new();
-    let r = sb.mind(&["evolve", "--check", "--version", "0.1.0"]);
+    let r = sb.mind(&["evolve", "--check", "--to", "0.1.0"]);
     assert!(
         r.success,
-        "evolve --check --version 0.1.0 (below current, no policy) must exit 0: {} {}",
+        "evolve --check --to 0.1.0 (below current, no policy) must exit 0: {} {}",
         r.stdout, r.stderr
     );
     assert!(
         !r.stdout.contains("warning:"),
-        "no skew warning when pin is from --version with no policy: {}",
+        "no skew warning when pin is from --to with no policy: {}",
         r.stdout
     );
     assert!(

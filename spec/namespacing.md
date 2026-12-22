@@ -60,7 +60,7 @@ The rest of this document states these rules normatively.
 - `NS-25` A prefix may not be a reserved kind word (`skill`, `agent`, `rule`,
   `command`, `workflow`, `tool`, `resource`). A prefix derived from a plugin or
   marketplace entry name that is a kind word falls back to no prefix.
-  `meld --as <prefix>` and a `mind.toml` `[source].prefix` declaring
+  `meld --namespace <prefix>` and a `mind.toml` `[source].prefix` declaring
   such a value are rejected, since the resulting `skill:foo` effective name would
   be indistinguishable from a kind-qualified ref (NS-26). The check runs at every
   `mind.toml` load, not only at `meld`: a reserved-word prefix found in an
@@ -218,7 +218,7 @@ install under their bare names (NS-2).
 
 - `NS-30` A registered source's namespace (its display prefix, set by
   `--namespace`, NS-1/CLI-159) is changeable in place (the TUI source-details
-  editor, TUI-53) only while none of its items are installed: a `--link-only`
+  editor, TUI-53) only while none of its items are installed: a `--register-only`
   meld (CLI-23), or a super-source whose nested sources are registered but not
   installed. Once any of the source's items are installed the namespace is locked:
   changing it requires forgetting the source's installed items first. A requested

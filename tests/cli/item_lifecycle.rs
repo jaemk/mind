@@ -169,7 +169,7 @@ fn item_hooks_array_runs_install_then_uninstall_in_declaration_order() {
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let learn = sb.mind(&[
         "learn",
         "skill:greet",
@@ -235,7 +235,7 @@ fn scalar_install_uninstall_still_work_as_one_required_hook_each() {
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -302,7 +302,7 @@ fn unmeld_runs_item_uninstall_hooks_before_source_uninstall_hooks() {
 
     // Register and install the item (link-only meld so the source hook does not
     // run at meld; the item install needs no hook here).
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -374,7 +374,7 @@ fn unmeld_non_tty_skips_hooks_but_still_removes_source_and_items() {
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -454,7 +454,7 @@ fn unmeld_yes_runs_item_uninstall_hooks_for_multiple_items_before_source() {
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -511,7 +511,7 @@ fn unmeld_yes_runs_item_uninstall_hooks_for_multiple_items_before_source() {
 
 // spec: HOOK-87
 // Install half of the nested order: source install hook runs BEFORE item
-// install hooks. At `meld` (without --link-only), the source's `[[hooks]]`
+// install hooks. At `meld` (without --register-only), the source's `[[hooks]]`
 // install entry runs first (in meld_recursive), and item install hooks run
 // later (in install_melded_source -> learn). Both happen in a single
 // `mind meld --yes --accept-hooks=install,update,uninstall` invocation.
@@ -552,7 +552,7 @@ fn meld_runs_source_install_hook_before_item_install_hooks() {
 
     // --yes: install items immediately after meld (no interactive prompt).
     // --accept-hooks=install,update,uninstall: run all hooks unattended (HOOK-23).
-    // Without --link-only so both the source and item install hooks fire.
+    // Without --register-only so both the source and item install hooks fire.
     let meld = sb.mind(&[
         "meld",
         &spec,
@@ -631,7 +631,7 @@ fn unmeld_item_uninstall_hook_failure_leaves_source_melded() {
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -729,7 +729,7 @@ fn item_install_hook_failure_rolls_back_the_item_install() {
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let learn = sb.mind(&[
         "learn",
         "skill:greet",
@@ -795,7 +795,7 @@ fn optional_item_hook_parses_and_runs_two_way_without_abort() {
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     // Non-TTY without the flag: the optional hook is SKIPPED, item still installs.
     let learn_skip = sb.mind(&["learn", "skill:greet"]);
@@ -1056,7 +1056,7 @@ fn learn_url_pin_after_alias_only_meld_registers_coexisting_bare_instance() {
     // (`.../review#skills/review@myalias`) and the bare instance of the SAME
     // `<path>` (`.../review#skills/review`) are distinct, coexisting registry
     // entries (LNK-4, STO-58's per-instance model applied to links). So
-    // `learn <url> --pin` after `meld <url> --as myalias` checks membership
+    // `learn <url> --pin` after `meld <url> --namespace myalias` checks membership
     // under the BARE identity it is melding as (no alias here), finds it
     // unregistered, and registers a new, coexisting bare instance rather than
     // reusing or being blocked by the differently-aliased one. This is the
@@ -1075,7 +1075,7 @@ fn learn_url_pin_after_alias_only_meld_registers_coexisting_bare_instance() {
     let url = format!("file://{}/tree/main/skills/review", sb.source_spec());
 
     // Meld under an identity alias only (no bare instance registered).
-    let aliased = sb.mind(&["meld", &url, "--as", "myalias", "--yes"]);
+    let aliased = sb.mind(&["meld", &url, "--namespace", "myalias", "--yes"]);
     assert!(
         aliased.success,
         "aliased meld failed: {} {}",
@@ -1193,7 +1193,7 @@ fn learn_url_pin_after_alias_only_meld_registers_coexisting_bare_instance() {
 #[test]
 fn meld_fork_of_already_melded_repo_prints_new_instance_note() {
     // spec: STO-60 — a bare meld registers `local/<base>/<repo>`; a second meld
-    // with `--as fork` registers the distinct instance `...@fork` (STO-58). The
+    // with `--namespace fork` registers the distinct instance `...@fork` (STO-58). The
     // second meld must print an explicit note that a new instance was registered
     // and the existing one remains, so the `@fork` suffix is not the only signal.
     let sb = Sandbox::new("fork-src");
@@ -1204,7 +1204,7 @@ fn meld_fork_of_already_melded_repo_prints_new_instance_note() {
     let spec = sb.source_spec();
 
     // Bare meld: the base instance.
-    let base = sb.mind(&["meld", &spec, "--link-only"]);
+    let base = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         base.success,
         "bare meld failed: {} {}",
@@ -1217,10 +1217,10 @@ fn meld_fork_of_already_melded_repo_prints_new_instance_note() {
     );
 
     // Fork: an identity-aliased instance of the same repo.
-    let fork = sb.mind(&["meld", &spec, "--as", "fork", "--link-only"]);
+    let fork = sb.mind(&["meld", &spec, "--namespace", "fork", "--register-only"]);
     assert!(
         fork.success,
-        "fork meld --as failed: {} {}",
+        "fork meld --namespace failed: {} {}",
         fork.stdout, fork.stderr
     );
     assert!(
@@ -1240,14 +1240,21 @@ fn meld_fork_note_suppressed_under_json() {
     );
     let spec = sb.source_spec();
 
-    let base = sb.mind(&["meld", &spec, "--link-only"]);
+    let base = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         base.success,
         "bare meld failed: {} {}",
         base.stdout, base.stderr
     );
 
-    let fork = sb.mind(&["--json", "meld", &spec, "--as", "fork", "--link-only"]);
+    let fork = sb.mind(&[
+        "--json",
+        "meld",
+        &spec,
+        "--namespace",
+        "fork",
+        "--register-only",
+    ]);
     assert!(
         fork.success,
         "fork meld --json failed: {} {}",
@@ -1274,14 +1281,14 @@ fn meld_fork_third_instance_also_prints_new_instance_note() {
     );
     let spec = sb.source_spec();
 
-    let base = sb.mind(&["meld", &spec, "--link-only"]);
+    let base = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         base.success,
         "bare meld failed: {} {}",
         base.stdout, base.stderr
     );
 
-    let fork1 = sb.mind(&["meld", &spec, "--as", "fork-one", "--link-only"]);
+    let fork1 = sb.mind(&["meld", &spec, "--namespace", "fork-one", "--register-only"]);
     assert!(
         fork1.success,
         "first fork meld failed: {} {}",
@@ -1293,7 +1300,7 @@ fn meld_fork_third_instance_also_prints_new_instance_note() {
         fork1.stdout
     );
 
-    let fork2 = sb.mind(&["meld", &spec, "--as", "fork-two", "--link-only"]);
+    let fork2 = sb.mind(&["meld", &spec, "--namespace", "fork-two", "--register-only"]);
     assert!(
         fork2.success,
         "second fork meld failed: {} {}",
@@ -1390,7 +1397,7 @@ fn forget_double_failure_reports_hook_error_not_the_save_error() {
         ),
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",

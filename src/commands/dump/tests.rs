@@ -907,7 +907,7 @@ fn link_entry_namespace_carries_the_identity_alias_not_the_display_prefix() {
     // `host/owner/repo#path@alias` on re-meld. Here `alias` and
     // `as_alias` are deliberately set to DIFFERENT values, mimicking a
     // post-clone display-prefix override (STO-58's carve-out) applying on
-    // top of a `--as` identity alias: the entry must still carry the
+    // top of a `--namespace` identity alias: the entry must still carry the
     // identity one, not the display one.
     let mut source = make_link_source(
         "github.com",

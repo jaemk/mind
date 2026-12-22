@@ -220,7 +220,7 @@ Two melded sources can both ship a `review`; they would collide at
 `~/.claude/skills/review`. A *prefix* namespaces a source so every item from it
 installs under `<prefix>:<name>` (identity, store path, symlink, and ref). The
 effective prefix is, in order: the consumer's `meld --namespace <prefix>`
-(`-N`; persisted as `Source.alias`; `--as` is a hidden deprecated alias), else
+(`-N`; persisted as `Source.alias`), else
 the repo's `[source].namespace`, else none.
 
 The catalog is source truth: `CatalogItem.name` is the *bare* name, and the

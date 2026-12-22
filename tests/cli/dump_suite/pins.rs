@@ -106,7 +106,7 @@ fn dump_two_of_three_installed_yields_subset_not_install_true() {
     // With 3 items offered and 2 installed, the result is a proper subset:
     // install-items listing exactly the 2, and never install = true.
     let sb = Sandbox::new("src"); // offers skill:review, agent:dev, rule:style
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
     let l1 = sb.mind(&["learn", "skill:review"]);
     assert!(
@@ -248,13 +248,13 @@ fn dump_multiple_sources_each_with_distinct_directive() {
     // Meld all three into `full`'s home.
     let m1 = full.mind(&["meld", &full.source_spec(), "--yes"]);
     assert!(m1.success, "meld full failed: {} {}", m1.stdout, m1.stderr);
-    let m2 = full.mind(&["meld", &subset.source_spec(), "--link-only"]);
+    let m2 = full.mind(&["meld", &subset.source_spec(), "--register-only"]);
     assert!(
         m2.success,
         "meld subset failed: {} {}",
         m2.stdout, m2.stderr
     );
-    let m3 = full.mind(&["meld", &none.source_spec(), "--link-only"]);
+    let m3 = full.mind(&["meld", &none.source_spec(), "--register-only"]);
     assert!(m3.success, "meld none failed: {} {}", m3.stdout, m3.stderr);
     // Install exactly one of subset-src's two items.
     let l = full.mind(&["learn", "skill:keep"]);
@@ -315,8 +315,8 @@ fn dump_omits_namespace_for_the_source_own_prefix() {
         "skills/widget/SKILL.md",
         "---\nname: widget\ndescription: Widget skill\n---\n# widget\n",
     );
-    // Meld with NO --as, so the source's own prefix is the only prefix in effect.
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    // Meld with NO --namespace, so the source's own prefix is the only prefix in effect.
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {} {}", meld.stdout, meld.stderr);
 
     let r = sb.mind(&["dump"]);
@@ -381,16 +381,16 @@ fn dump_roundtrip_keeps_a_display_prefix_out_of_the_identity() {
 
 #[test]
 fn dump_tag_pinned_source_dumps_exact_commit_pin_ref() {
-    // spec: DUMP-1 DUMP-4 DSC-65 — a source melded with --pin-tag is dumped as
+    // spec: DUMP-1 DUMP-4 DSC-65 — a source melded with --pin tag= is dumped as
     // pin-ref = <the commit the tag resolved to>, not as pin-tag. Re-melding the
     // dump output pins to that exact commit even after the tag is later moved.
     let sb = Sandbox::new("tagged-src");
     // Tag the current commit, then meld at that tag.
     git_tag(&sb.source, "v1");
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--pin-tag", "v1", "--yes"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--pin", "tag=v1", "--yes"]);
     assert!(
         meld.success,
-        "meld --pin-tag failed: {} {}",
+        "meld --pin tag= failed: {} {}",
         meld.stdout, meld.stderr
     );
 
@@ -456,20 +456,14 @@ fn dump_tag_pinned_source_dumps_exact_commit_pin_ref() {
 
 #[test]
 fn dump_branch_followed_source_dumps_exact_commit_pin_ref() {
-    // spec: DUMP-1 DUMP-4 DSC-65 — a source melded with --follow-branch is
+    // spec: DUMP-1 DUMP-4 DSC-65 — a source melded with --pin branch= is
     // dumped as pin-ref = <recorded commit>, not as follow-branch. Re-melding
     // lands on the exact commit even after the branch advances.
     let sb = Sandbox::new("branch-src");
-    let meld = sb.mind(&[
-        "meld",
-        &sb.source_spec(),
-        "--follow-branch",
-        "main",
-        "--yes",
-    ]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--pin", "branch=main", "--yes"]);
     assert!(
         meld.success,
-        "meld --follow-branch failed: {} {}",
+        "meld --pin branch= failed: {} {}",
         meld.stdout, meld.stderr
     );
 
@@ -537,7 +531,7 @@ fn dump_stdout_and_output_file_are_byte_identical() {
     // spec: DUMP-1 DUMP-7 — the document written to --output must be byte-for-byte
     // the same as what dump writes to stdout for the same state.
     let sb = Sandbox::new("src");
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
     let learn = sb.mind(&["learn", "skill:review"]);
     assert!(
@@ -615,7 +609,7 @@ fn dump_linked_local_source_without_commit_emits_no_pin_ref() {
     };
 
     let nongit_spec = nongit_src.to_string_lossy().into_owned();
-    let meld = run(&["meld", &nongit_spec, "--link-only"]);
+    let meld = run(&["meld", &nongit_spec, "--register-only"]);
     assert!(
         meld.success,
         "meld of a non-git local dir must succeed: {} {}",
@@ -671,7 +665,7 @@ fn dump_token_dependency_item_is_in_install_items() {
         "---\nname: caller\ndescription: Caller skill\n---\n# caller\n\nSee {{ns:helper}}.\n",
     );
 
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {} {}", meld.stdout, meld.stderr);
     let learn = sb.mind(&["learn", "skill:caller", "--yes"]);
     assert!(

@@ -366,7 +366,7 @@ pub(crate) fn install_source_items_matching(
 /// source's items (DSC-62). Only the items named by `bare_refs` (bare `kind:name`
 /// strings in source truth) are offered; the source's other items remain
 /// registered and available. The same preview-and-prompt path as
-/// `install_source_items` is used, so `--yes` and `--link-only` behave
+/// `install_source_items` is used, so `--yes` and `--register-only` behave
 /// identically (CLI-23). An empty `bare_refs` slice installs nothing. Under
 /// `--json` it is silent like [`install_source_items`].
 pub(crate) fn install_source_items_subset(

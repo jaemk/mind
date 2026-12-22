@@ -121,7 +121,6 @@ impl MindError {
             MindError::Git { .. } => "git",
             MindError::CuratorAllNestedFailed { .. } => "curator-all-nested-failed",
             MindError::GitNotFound => "git-not-found",
-            MindError::ConflictingPin { .. } => "conflicting-pin",
             MindError::BadPinSpec { .. } => "bad-pin-spec",
             MindError::BadAutoUpdate { .. } => "bad-auto-update",
             MindError::AutoUpdateForbidden => "auto-update-forbidden",

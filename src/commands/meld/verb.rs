@@ -115,15 +115,8 @@ pub fn meld_verb(
     // available. The guard lives for the whole verb so every install path
     // (fresh meld, re-meld, curated chain) is scoped.
     let _local_guard = apply_local_scope(paths, args.local)?;
-    // spec: CLI-17, CLI-200..202 -- fold the pin flag (and deprecated
-    // aliases) into one request; more than one is a structured
-    // ConflictingPin error rather than a clap usage string.
-    let pin = parse_pin_flags(
-        args.pin.take(),
-        args.follow_branch.take(),
-        args.pin_tag.take(),
-        args.pin_ref.take(),
-    )?;
+    // spec: CLI-17 CLI-200 CLI-201
+    let pin = parse_pin_flag(args.pin.take())?;
     // spec: CLI-236 -- reject an unusable `--learn` value before the
     // clone, so a typo does not leave a registered source behind.
     validate_learn_patterns(&args.learn_patterns)?;

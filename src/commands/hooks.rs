@@ -520,7 +520,7 @@ pub(super) fn run_deferred_meld_hooks(paths: &Paths) -> Result<HookOutcome> {
 }
 
 /// Run the uninstall hooks declared by the source at `idx` in `registry`.
-/// Extracted so both the `--unlink-only` and the default `unmeld` paths can call
+/// Extracted so both the `--keep-items` and the default `unmeld` paths can call
 /// it without duplicating the logic.
 ///
 /// Returns `Ok(true)` if all hooks were handled (run or skipped) and the caller

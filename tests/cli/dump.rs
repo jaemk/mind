@@ -50,7 +50,7 @@ fn dump_records_prefix_and_bare_install_items() {
     // `install = true`.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--as", "jk"]).success);
+    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
     assert!(sb.mind(&["learn", "jk:review"]).success);
 
     let dump = sb.mind(&["dump"]);
@@ -107,6 +107,6 @@ fn dump_names_the_items_whose_source_is_not_melded() {
 }
 
 // ---------------------------------------------------------------------------
-// NS-25: the reserved-kind-word prefix guard fires on the re-meld `--as` path
+// NS-25: the reserved-kind-word prefix guard fires on the re-meld `--namespace` path
 // (CLI-13) and for every reserved word, not just `skill`/`agent`.
 // ---------------------------------------------------------------------------

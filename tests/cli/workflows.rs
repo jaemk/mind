@@ -69,7 +69,7 @@ fn marketplace_plugin_workflow_installs_and_links() {
     // (WF-42), and `learn` prints no WF-24 divergence warning.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let probe = sb.mind(&["probe"]);
     assert!(
@@ -116,7 +116,7 @@ fn marketplace_plugin_manifest_workflows_key_is_ignored() {
     // because mind never looks at the declared path at all.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--link-only"]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "an unknown component-override key must not fail the meld: {} {}",

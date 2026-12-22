@@ -189,8 +189,3 @@ mind learn https://github.com/owner/repo/tree/main/skills/foo --pin
 A [managed policy](policy.md) can require every source to be pinned to a tag,
 a commit, or an exact release version, refusing floating branches. A version
 range counts as pinned only when the policy sets `allow-version-ranges`.
-
-## Older flag spellings
-
-`--follow-branch <b>`, `--pin-tag <t>`, and `--pin-ref <c>` still work as
-hidden aliases for `--pin branch=<b>`, `--pin tag=<t>`, and `--pin <c>`.

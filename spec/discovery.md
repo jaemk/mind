@@ -448,7 +448,7 @@ run = "make build"
   alias. A transitive entry for the same identity is skipped even when the
   traversal encounters it first.
 - `DSC-39` A `[discover].sources` entry may set `as = "<prefix>"` to impose a
-  namespace on that nested source (equivalent to `meld --as`).
+  namespace on that nested source (equivalent to `meld --namespace`).
 - `DSC-100` A `[discover].sources` entry whose `source` is an item link
   (item-link.md LNK-2) may set `kind = "<agent|rule|command>"` to declare what
   the linked file is (equivalent to `meld --kind`, CLI-239). It is the first
@@ -501,7 +501,7 @@ run = "make build"
 - `DSC-58` A `[discover].sources` entry may set `install = true` (default false)
   to recommend that nested source for install: melding the super-source offers its
   items via the same preview-and-prompt as the top-level source (CLI-23, honoring
-  `--yes` and skipped under `--link-only`), rather than leaving them only
+  `--yes` and skipped under `--register-only`), rather than leaving them only
   registered and available (DSC-54). The flag is per entry, so a curator chooses
   which nested sources install by default and which stay available. It applies on
   a fresh meld and a re-meld, and the whole chain is still traversed so a deeper
@@ -513,7 +513,7 @@ run = "make build"
   `install = false` (offer none). When the super-source is melded and the entry is
   reached by the install flow (DSC-54, DSC-55), only the listed items are offered
   via the same preview-and-prompt as the top-level source (CLI-23, honoring
-  `--yes`, skipped under `--link-only`); the source's other items are registered
+  `--yes`, skipped under `--register-only`); the source's other items are registered
   and left available. `install-items = []` is equivalent to `install = false`.
   When `install-items` is present it governs the entry's install behavior; when it
   is absent the `install` boolean governs as before (DSC-58).
@@ -602,7 +602,7 @@ run = "make build"
   a fresh meld and on a re-meld of an already-registered super-source: on a re-meld
   the chain is already registered, so its items are installed without
   re-registering. Without the flag only the top-level source's items and the
-  `install = true` entries are offered (DSC-54, DSC-58). `--link-only` (register,
+  `install = true` entries are offered (DSC-54, DSC-58). `--register-only` (register,
   install nothing) takes precedence: combined with `--recursive` it still installs
   nothing.
 - `DSC-56` After a successful `meld` of a source that declares `[discover].sources`,
@@ -653,8 +653,7 @@ run = "make build"
   `pin-tag = "<tag>"`, `pin-ref = "<commit>"`, or `pin-version = "<range>"`
   (VER-51). It is read from the source's
   default-branch `mind.toml` and supplies the default pin when the consumer gives
-  no `--pin` (or deprecated alias) flag at meld (CLI-17); a
-  consumer flag overrides it. Declaring more than one is a `MindToml` error. (See
+  no `--pin` flag at meld (CLI-17); a consumer flag overrides it. Declaring more than one is a `MindToml` error. (See
   CLI-18 for clone behavior and CLI-55 for how `sync` treats each pin kind.)
 
 ## Clone depth

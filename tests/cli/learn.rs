@@ -141,7 +141,7 @@ fn remeld_overwrite_does_not_rerun_hooks_that_already_ran() {
         let mut args = vec![
             "meld",
             spec.as_str(),
-            "--link-only",
+            "--register-only",
             "--accept-hooks=install,update,uninstall",
         ];
         if !extra.is_empty() {

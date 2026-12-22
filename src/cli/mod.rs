@@ -14,6 +14,7 @@
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod meld_args;
+pub mod removed;
 mod subcommands;
 
 pub use meld_args::*;
@@ -50,9 +51,8 @@ pub enum AcceptEventArg {
     Items,
 }
 
-/// `--accept-hooks`, shared by every verb that runs hooks, plus the hidden
-/// `--dangerously-skip-*` spellings it replaced.
-// spec: CLI-250 CLI-251
+/// `--accept-hooks`, shared by every verb that runs hooks.
+// spec: CLI-250
 #[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]
 pub struct AcceptHooksArgs {
     /// Run hooks without the safety prompt: every hook, or only those for the
@@ -68,26 +68,13 @@ pub struct AcceptHooksArgs {
         value_delimiter = ','
     )]
     pub accept_hooks: Option<Vec<AcceptEventArg>>,
-
-    /// Deprecated: `--accept-hooks=install,update,uninstall`.
-    #[arg(long, hide = true)]
-    pub dangerously_skip_install_hook_check: bool,
-
-    /// Deprecated: `--accept-hooks=install,update,uninstall`.
-    #[arg(long, hide = true)]
-    pub dangerously_skip_hook_check: bool,
-
-    /// Deprecated: `--accept-hooks=build`.
-    #[arg(long, hide = true)]
-    pub dangerously_skip_build_hook_check: bool,
 }
 
 impl AcceptHooksArgs {
-    /// The events these flags accept. A bare `--accept-hooks` accepts every
-    /// event; each legacy flag accepts what it gated before the rename.
+    /// The events the flag accepts; bare, every event.
     pub fn accept(&self) -> crate::hook::Accept {
         use crate::hook::Accept;
-        let mut accept = match &self.accept_hooks {
+        match &self.accept_hooks {
             None => Accept::default(),
             Some(events) if events.is_empty() => Accept::ALL,
             Some(events) => {
@@ -103,16 +90,7 @@ impl AcceptHooksArgs {
                 }
                 a
             }
-        };
-        if self.dangerously_skip_install_hook_check || self.dangerously_skip_hook_check {
-            accept.install = true;
-            accept.update = true;
-            accept.uninstall = true;
         }
-        if self.dangerously_skip_build_hook_check {
-            accept.build = true;
-        }
-        accept
     }
 }
 
@@ -366,8 +344,8 @@ EXAMPLES:
 
         /// Remove only the source, leaving its installed items in place (the
         /// opt-out from the default item removal, mirroring `meld --register-only`).
-        // spec: CLI-166 - canonical name; --unlink-only is a hidden deprecated alias.
-        #[arg(long, alias = "unlink-only")]
+        // spec: CLI-166
+        #[arg(long)]
         keep_items: bool,
 
         /// Preview the sources and items to remove, without running hooks.
@@ -641,10 +619,7 @@ EXAMPLES:
     // spec: CLI-172
     #[command(
         visible_alias = "update",
-        mut_arg("accept_hooks", |a| a.requires("upgrade")),
-        mut_arg("dangerously_skip_install_hook_check", |a| a.requires("upgrade")),
-        mut_arg("dangerously_skip_hook_check", |a| a.requires("upgrade")),
-        mut_arg("dangerously_skip_build_hook_check", |a| a.requires("upgrade"))
+        mut_arg("accept_hooks", |a| a.requires("upgrade"))
     )]
     Sync {
         /// Only sync the source(s) matching this filter: an exact name, a
@@ -685,8 +660,8 @@ EXAMPLES:
         #[arg(long, requires = "upgrade")]
         ignore_new: bool,
 
-        // spec: CLI-250 -- applies to the `--upgrade` pass, so every spelling
-        // requires `--upgrade` (the `mut_arg`s on the variant).
+        // spec: CLI-250 -- applies to the `--upgrade` pass, so it requires
+        // `--upgrade` (the `mut_arg` on the variant).
         #[command(flatten)]
         accept: AcceptHooksArgs,
     },
@@ -776,10 +751,10 @@ EXAMPLES:
     /// available and changes nothing. A prerelease running version (e.g. a
     /// `-dev` source build) is offered its own matching release even though
     /// the version numbers match. Without `--yes` it prompts before replacing.
-    // Disable clap's auto `--version` flag on this subcommand so the explicit
-    // `--to <VERSION>` argument below (pin a target release) owns the name
-    // rather than shadowing the global `-V`/`--version` flag other verbs carry.
-    // spec: CLI-172
+    // `--version <VERSION>` was this verb's pin flag, so clap's auto
+    // `--version` is off here: the old spelling is refused, not answered with
+    // the running version.
+    // spec: CLI-172 CLI-229
     #[command(disable_version_flag = true, visible_alias = "self-update")]
     Evolve {
         /// Report whether a newer release is available, then exit without
@@ -790,10 +765,8 @@ EXAMPLES:
         /// is the only way to reach a prerelease (e.g. `--to 1.2.3-rc1`),
         /// since the latest-release lookup never surfaces one. A single
         /// leading `v` is accepted and stripped (`--to v1.2.3` works).
-        /// `--version` is a deprecated alias kept for backwards compatibility.
-        // spec: CLI-229 - renamed from --version, which shadowed the global
-        // -V/--version flag other verbs carry; old spelling is a hidden alias.
-        #[arg(long = "to", alias = "version", value_name = "VERSION")]
+        // spec: CLI-229
+        #[arg(long = "to", value_name = "VERSION")]
         version: Option<String>,
     },
 
@@ -885,10 +858,9 @@ EXAMPLES:
 
         /// Evaluate the source under this prospective prefix (affects effective
         /// names, `{{ns:}}` expansion, and the unguarded-reference scan).
-        /// Ignored when `--policy` is given. `--as` is a hidden deprecated
-        /// alias for backwards compatibility.
+        /// Ignored when `--policy` is given.
         // spec: CLI-163 - short moved to -N (uppercase).
-        #[arg(short = 'N', long = "namespace", alias = "as", value_name = "PREFIX")]
+        #[arg(short = 'N', long = "namespace", value_name = "PREFIX")]
         alias: Option<String>,
 
         /// Validate a managed policy TOML file at this path instead of a source.

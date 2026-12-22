@@ -576,7 +576,7 @@ fn failed_upgrade_preserves_the_previous_version() {
         "---\nname: lead\ndescription: lead\n---\nDelegate to {{ns:dev}}.\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--as", "jk"]).success);
+    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
     // `lead` references {{ns:dev}}; confirm the closure with --yes.
     assert!(sb.mind(&["learn", "jk:lead", "--yes"]).success);
     let store = sb.mind_home.join("store/agent/jk:lead");
@@ -774,14 +774,14 @@ fn upgrade_json_on_tty_without_yes_is_confirmation_required() {
 }
 
 /// `evolve --json` on a TTY without `--yes` must refuse rather than swap the
-/// running binary unprompted. `--version` bypasses the network release lookup
+/// running binary unprompted. `--to` bypasses the network release lookup
 /// entirely, so this stays hermetic.
 #[test]
 fn evolve_json_on_tty_without_yes_is_confirmation_required() {
     // spec: LIFE-45
     let sb = Sandbox::bare("evolve-confirm");
     let r = sb.mind_env(
-        &["--json", "evolve", "--version", "99.0.0"],
+        &["--json", "evolve", "--to", "99.0.0"],
         &[("MIND_TTY", "1")],
     );
     assert!(!r.success, "{} {}", r.stdout, r.stderr);

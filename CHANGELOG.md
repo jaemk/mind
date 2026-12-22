@@ -6,6 +6,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+
+- The hidden old spellings of renamed flags. Each is now a usage error that names the current flag:
+  - `meld --link-only`: `--register-only`
+  - `unmeld --unlink-only`: `--keep-items`
+  - `meld --as` and `review --as`: `--namespace`
+  - `meld --follow-branch B`, `--pin-tag T`, and `--pin-ref C`: `--pin branch=B`, `--pin tag=T`, and `--pin C`
+  - `evolve --version V`: `--to V`
+  - `--dangerously-skip-install-hook-check` and `--dangerously-skip-hook-check`: `--accept-hooks=install,update,uninstall`
+  - `--dangerously-skip-build-hook-check`: `--accept-hooks=build`
+
 ### Changed
 
 - `recall --tree --json` prints `{"schema": 1, "items": [...]}` instead of a bare array. A script that reads the array now reads `.items`.

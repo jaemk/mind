@@ -31,7 +31,7 @@ fn help_lists_upgrade_evolve_and_self_update_alias() {
 
 // ---- evolve policy control tests (POL-51..54) --------------------------------
 //
-// Policy is injected via $MIND_POLICY_FILE. evolve --check --version <X> is
+// Policy is injected via $MIND_POLICY_FILE. evolve --check --to <X> is
 // fully offline (no network); that property is exploited here so tests run
 // without a live GitHub connection.
 

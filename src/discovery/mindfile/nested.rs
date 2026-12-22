@@ -71,7 +71,7 @@ pub struct OnAuthFailure {
 pub struct NestedSource {
     /// A repo spec, parsed exactly like a `meld` argument.
     pub source: String,
-    /// Canonical namespace key (DSC-78): namespace to impose on the nested source (like `meld --as`).
+    /// Canonical namespace key (DSC-78): namespace to impose on the nested source (like `meld --namespace`).
     #[serde(rename = "namespace", default)]
     pub namespace: Option<String>,
     /// Legacy alias key kept for backwards compatibility (DSC-78). Prefer `namespace`.

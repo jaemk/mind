@@ -35,7 +35,7 @@ fn install_items_yes_flag_installs_subset_non_interactively() {
 
 #[test]
 fn install_items_link_only_installs_nothing() {
-    // spec: DSC-62 — CLI-23: --link-only skips install, even when install-items
+    // spec: DSC-62 — CLI-23: --register-only skips install, even when install-items
     // is non-empty; only registration occurs.
     let nested = Sandbox::new("nested");
     let registry = Sandbox::bare("registry");
@@ -47,20 +47,20 @@ fn install_items_link_only_installs_nothing() {
         ),
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec(), "--link-only"]);
-    assert!(r.success, "meld --link-only failed: {}", r.stderr);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
+    assert!(r.success, "meld --register-only failed: {}", r.stderr);
 
     // Nothing installed under link-only.
     assert!(
         !registry.claude_home.join("skills/review").exists(),
-        "--link-only must not install any items, even when install-items is set"
+        "--register-only must not install any items, even when install-items is set"
     );
 
     // The nested source is still registered.
     let sources = registry.mind(&["recall", "--sources"]);
     assert!(
         sources.stdout.contains("nested"),
-        "nested source must be registered under --link-only: {}",
+        "nested source must be registered under --register-only: {}",
         sources.stdout
     );
 }
@@ -150,7 +150,7 @@ fn install_items_non_tty_without_yes_installs_nothing_but_notes() {
         ),
     );
 
-    // Plain meld: no --yes, no --link-only -> non-TTY note path.
+    // Plain meld: no --yes, no --register-only -> non-TTY note path.
     let r = registry.mind(&["meld", &registry.source_spec()]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
@@ -171,7 +171,7 @@ fn install_items_non_tty_without_yes_installs_nothing_but_notes() {
 fn install_items_remeld_honors_subset() {
     // spec: DSC-62 — re-melding an already-registered super-source honors
     // install-items on the re-meld too (DSC-58/DSC-62 apply on fresh meld AND
-    // re-meld). First meld --link-only (registers but installs nothing), then a
+    // re-meld). First meld --register-only (registers but installs nothing), then a
     // re-meld --yes must install exactly the subset.
     let nested = Sandbox::new("nested");
     let registry = Sandbox::bare("registry");
@@ -184,11 +184,11 @@ fn install_items_remeld_honors_subset() {
     );
 
     // First meld: link-only, so nothing installs but the chain is registered.
-    let first = registry.mind(&["meld", &registry.source_spec(), "--link-only"]);
+    let first = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(first.success, "initial meld failed: {}", first.stderr);
     assert!(
         !registry.claude_home.join("skills/review").exists(),
-        "nothing should be installed after --link-only meld"
+        "nothing should be installed after --register-only meld"
     );
 
     // Re-meld with --yes: the super-source is already melded, so this goes

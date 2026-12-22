@@ -24,7 +24,10 @@ fn sync_with_no_sources_is_ok() {
 fn sync_preserves_consumer_alias() {
     // spec: CLI-52
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec(), "--as", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--namespace", "jk"])
+            .success
+    );
     assert!(sb.mind(&["sync"]).success);
 
     assert!(
@@ -129,8 +132,8 @@ fn advanced_pinned_sources(count: usize) -> Vec<Sandbox> {
         let r = sbs[0].mind(&[
             "meld",
             &sb.source_spec(),
-            "--follow-branch",
-            "main",
+            "--pin",
+            "branch=main",
             "--register-only",
         ]);
         assert!(r.success, "meld: {}", r.stderr);
@@ -276,10 +279,7 @@ fn sync_follow_branch_advances_commit() {
     let spec = sb.source_spec();
 
     // Meld at stable (sha_v1).
-    assert!(
-        sb.mind(&["meld", &spec, "--follow-branch", "stable"])
-            .success
-    );
+    assert!(sb.mind(&["meld", &spec, "--pin", "branch=stable"]).success);
     let before = read_source_commit(&sb);
     assert_eq!(before, sha_v1);
 
@@ -314,7 +314,7 @@ fn sync_pin_ref_stays_fixed() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-sync-ref");
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--pin-ref", &sha_v1]).success);
+    assert!(sb.mind(&["meld", &spec, "--pin", &sha_v1]).success);
     let before = read_source_commit(&sb);
     assert_eq!(before, sha_v1);
 
@@ -338,10 +338,7 @@ fn sync_does_not_change_pin() {
     let (sb, _sha_v1, _sha_v2) = make_pinnable_repo("pintest-sync-nopin");
     let spec = sb.source_spec();
 
-    assert!(
-        sb.mind(&["meld", &spec, "--follow-branch", "stable"])
-            .success
-    );
+    assert!(sb.mind(&["meld", &spec, "--pin", "branch=stable"]).success);
 
     // Capture the pin before sync.
     let pin_before = read_source_pin_json(&sb);
@@ -369,7 +366,7 @@ fn sync_reclones_when_clone_dir_is_missing() {
     let (sb, sha_v1, _v2) = make_pinnable_repo("pintest-sync-missing");
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--pin-tag", "v1.0"]).success);
+    assert!(sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]).success);
     assert_eq!(read_source_commit(&sb), sha_v1);
 
     // Delete the clone dir, simulating a wiped/partial sources tree.
@@ -403,7 +400,7 @@ fn sync_pin_tag_picks_up_moved_upstream_tag() {
     let (sb, sha_v1, _v2) = make_pinnable_repo("pintest-moved-tag");
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--pin-tag", "v1.0"]).success);
+    assert!(sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]).success);
     assert_eq!(read_source_commit(&sb), sha_v1, "pinned at v1.0 == sha_v1");
 
     // Add a new commit upstream and re-point v1.0 at it.
@@ -519,9 +516,9 @@ fn upgrade_source_syncs_and_upgrades_only_the_named_source() {
         "---\nname: widget-b\ndescription: b\n---\n# widget b\n",
     );
 
-    // --follow-branch makes each a real clone, so a sync is an actual fetch.
+    // --pin branch= makes each a real clone, so a sync is an actual fetch.
     for spec in [alpha.source_spec(), beta.source_spec()] {
-        let m = alpha.mind(&["meld", &spec, "--follow-branch", "main", "--register-only"]);
+        let m = alpha.mind(&["meld", &spec, "--pin", "branch=main", "--register-only"]);
         assert!(m.success, "{} {}", m.stdout, m.stderr);
     }
     assert!(alpha.mind(&["learn", "skill:widget-a"]).success);

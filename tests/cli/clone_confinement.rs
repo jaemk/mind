@@ -345,7 +345,7 @@ fn the_drop_is_not_written_back_until_a_verb_saves_the_registry() {
 
     // `unmeld` of the surviving entry saves the registry, making the drop
     // permanent as a side effect.
-    let u = env.mind(&["unmeld", "github.com/acme/agents", "--unlink-only", "--yes"]);
+    let u = env.mind(&["unmeld", "github.com/acme/agents", "--keep-items", "--yes"]);
     assert!(u.success, "unmeld failed: {} {}", u.stdout, u.stderr);
     let after = std::fs::read_to_string(&file).unwrap();
     assert!(

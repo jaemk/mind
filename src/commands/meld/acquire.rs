@@ -58,14 +58,14 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     // one (curate.md CUR-7).
     source.curated_by = curated_by;
     // NS-25: reject a reserved-kind-word prefix at the chokepoint where any alias
-    // (top-level `--as`, or a nested source's `as =`) is applied. An empty alias
+    // (top-level `--namespace`, or a nested source's `as =`) is applied. An empty alias
     // ("no prefix") is accepted by validate_prefix.
     if let Some(a) = &alias {
         crate::namespace::validate_prefix(a)?;
     }
     // spec: STO-58 -- the alias is part of the source identity, so applying it
     // folds `@<alias>` into `name` (composing with an item-link `#<path>`). This
-    // is what makes `meld <repo> --as <prefix>` a distinct instance that coexists
+    // is what makes `meld <repo> --namespace <prefix>` a distinct instance that coexists
     // with the bare repo and with other aliases.
     source.apply_alias(alias);
     // CLI-19: rewrite an https remote to its SSH form when SSH is preferred, so
@@ -694,7 +694,7 @@ fn gate_curated(source: &Source, mindfile: Option<&MindToml>, curated: &CuratedC
         // themselves.
         let add_root_hint = if curated.add_roots.is_some() {
             // spec: CLI-225 -- `source.name` is source-influenced (derived
-            // from the repo spec / `--as` alias) and lands in a pasteable
+            // from the repo spec / `--namespace` alias) and lands in a pasteable
             // `mind meld <name> --add-root <dir>` remedy, so it is
             // shell-quoted before printing.
             format!(

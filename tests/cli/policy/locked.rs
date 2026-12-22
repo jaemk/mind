@@ -130,12 +130,12 @@ fn meld_pinned_policy_refuses_floating_branch_and_allows_tag() {
 
     // A tag pin satisfies the policy.
     let tagged = sb.mind_env(
-        &["meld", &spec, "--pin-tag", "v1.0"],
+        &["meld", &spec, "--pin", "tag=v1.0"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(
         tagged.success,
-        "pinned policy must accept a --pin-tag meld: {}",
+        "pinned policy must accept a --pin tag= meld: {}",
         tagged.stderr
     );
     assert_eq!(source_count(&sb), 1, "tagged source should be registered");

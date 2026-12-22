@@ -164,8 +164,8 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
 ## Require pinned
 
 - `POL-20` With `[sources].pinned = true`, every `meld` must resolve to a tag or
-  ref pin (`--pin-tag` / `--pin-ref`, or a `[source]` pin directive that resolves
-  to a tag or ref, see DSC-41); a floating branch (`--follow-branch` or the
+  ref pin (`--pin tag=<name>` / `--pin <commit>`, or a `[source]` pin directive that resolves
+  to a tag or ref, see DSC-41); a floating branch (`--pin branch=<name>` or the
   default branch) is refused (`UnpinnedSourceForbidden`). A version pin counts
   as pinned under VER-100.
 - `POL-21` With `pinned = true`, every `[sources].auto_meld` entry must declare a

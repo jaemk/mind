@@ -8,7 +8,7 @@ use super::*;
 #[test]
 fn remeld_ignored_flags_note_shell_quotes_a_metachar_alias() {
     // spec: CLI-225 -- the re-meld ignored-flags note's `mind unmeld <name>`
-    // remedy embeds the source-influenced `--as` alias. `validate_prefix`
+    // remedy embeds the source-influenced `--namespace` alias. `validate_prefix`
     // rejects only path traversal, not shell metacharacters, so a `'`/`;`/
     // `$(...)` alias must be shell-quoted rather than spliced raw. Proven as a
     // real round trip: the printed command, tokenized as a shell would, must
@@ -16,7 +16,7 @@ fn remeld_ignored_flags_note_shell_quotes_a_metachar_alias() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let alias = "it's; touch pwned; echo $(whoami)";
-    let first = sb.mind(&["meld", &spec, "--as", alias, "--register-only"]);
+    let first = sb.mind(&["meld", &spec, "--namespace", alias, "--register-only"]);
     assert!(
         first.success,
         "first meld failed: {} {}",
@@ -26,7 +26,7 @@ fn remeld_ignored_flags_note_shell_quotes_a_metachar_alias() {
     let again = sb.mind(&[
         "meld",
         &spec,
-        "--as",
+        "--namespace",
         alias,
         "--register-only",
         "--add-root",
@@ -101,7 +101,7 @@ fn learn_not_found_hint_shell_quotes_a_metachar_query() {
 
 #[test]
 fn unmeld_unlink_only_remaining_items_hint_shell_quotes_a_metachar_alias() {
-    // spec: CLI-225, CLI-22 -- `unmeld --unlink-only`'s "N item(s) remain
+    // spec: CLI-225, CLI-22 -- `unmeld --keep-items`'s "N item(s) remain
     // installed" note prints `mind forget '<source>#*'`; the source identity
     // must be shell-quoted, not framed in bare single quotes (a `'` in the
     // identity would otherwise break out of that frame). Proven as a real
@@ -109,11 +109,11 @@ fn unmeld_unlink_only_remaining_items_hint_shell_quotes_a_metachar_alias() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let alias = "it's a source";
-    assert!(sb.mind(&["meld", &spec, "--as", alias]).success);
-    // `--as` selects the instance by suffix match (CLI-5), but the note prints
+    assert!(sb.mind(&["meld", &spec, "--namespace", alias]).success);
+    // `--namespace` selects the instance by suffix match (CLI-5), but the note prints
     // the full registered identity `local/<base>/<repo>@<alias>` (STO-58).
     let source_name = format!("local/{}/agents@{alias}", sb.base_name());
-    // `--as` also sets the effective namespace prefix, so `review`'s effective
+    // `--namespace` also sets the effective namespace prefix, so `review`'s effective
     // name is `<alias>:review`, not the bare name; `*` installs every item
     // from the one melded source regardless of its prefix.
     let learn_all = sb.mind(&["learn", "*"]);
@@ -123,7 +123,7 @@ fn unmeld_unlink_only_remaining_items_hint_shell_quotes_a_metachar_alias() {
         learn_all.stdout, learn_all.stderr
     );
 
-    let r = sb.mind(&["unmeld", &source_name, "--unlink-only", "--yes"]);
+    let r = sb.mind(&["unmeld", &source_name, "--keep-items", "--yes"]);
     assert!(r.success, "unmeld failed: {} {}", r.stdout, r.stderr);
 
     let quoted = shell_quote(&format!("{source_name}#*"));
@@ -198,7 +198,7 @@ fn meld_default_non_tty_install_note_shell_quotes_a_metachar_alias() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let alias = "it's; touch pwned";
-    let r = sb.mind(&["meld", &spec, "--as", alias]);
+    let r = sb.mind(&["meld", &spec, "--namespace", alias]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
     assert!(
         r.stdout.contains("nothing installed"),

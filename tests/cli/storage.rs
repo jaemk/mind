@@ -190,7 +190,7 @@ fn as_instances_get_independent_clone_dirs() {
         sb.mind(&[
             "meld",
             &spec,
-            "--as",
+            "--namespace",
             "dev",
             "--pin",
             "HEAD",
@@ -203,7 +203,7 @@ fn as_instances_get_independent_clone_dirs() {
         sb.mind(&[
             "meld",
             &spec,
-            "--as",
+            "--namespace",
             "test",
             "--pin",
             "HEAD",
@@ -239,14 +239,14 @@ fn meld_namespace_on_bare_source_forks_a_new_instance() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
-    // Meld bare with --link-only so no items are installed.
+    // Meld bare with --register-only so no items are installed.
     assert!(
-        sb.mind(&["meld", &spec, "--link-only"]).success,
+        sb.mind(&["meld", &spec, "--register-only"]).success,
         "initial link-only meld"
     );
 
     // A second meld with a namespace forks a coexisting instance.
-    let r = sb.mind(&["meld", &spec, "--namespace", "jk", "--link-only"]);
+    let r = sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"]);
     assert!(
         r.success,
         "meld --namespace on a bare source must succeed: {} {}",
@@ -751,10 +751,7 @@ fn pin_persists_across_repeated_syncs_while_commit_advances() {
     let (sb, sha_v1, _v2) = make_pinnable_repo("pintest-multi-sync");
     let spec = sb.source_spec();
 
-    assert!(
-        sb.mind(&["meld", &spec, "--follow-branch", "stable"])
-            .success
-    );
+    assert!(sb.mind(&["meld", &spec, "--pin", "branch=stable"]).success);
     assert_eq!(read_source_commit(&sb), sha_v1);
     let pin_initial = read_source_pin_json(&sb);
 
@@ -839,12 +836,12 @@ fn evolve_check_reports_resolved_target_triple() {
     // Linux release artifacts changed from gnu to musl; `--check` must surface
     // the resolved target triple in the human-readable report, before any
     // download happens, so that swap is visible rather than silent. Fully
-    // offline (an explicit --version bypasses the GitHub API).
+    // offline (an explicit --to bypasses the GitHub API).
     let sb = Sandbox::new();
-    let r = sb.mind(&["evolve", "--check", "--version", "9.9.9"]);
+    let r = sb.mind(&["evolve", "--check", "--to", "9.9.9"]);
     assert!(
         r.success,
-        "evolve --check --version 9.9.9 should succeed: {} {}",
+        "evolve --check --to 9.9.9 should succeed: {} {}",
         r.stdout, r.stderr
     );
     assert!(
@@ -868,10 +865,10 @@ fn evolve_check_json_includes_target_triple_key() {
     // `target_triple` key; the existing `action`/`target`/`outcome` keys must
     // be unchanged (not renamed), since --json consumers depend on them.
     let sb = Sandbox::new();
-    let r = sb.mind(&["evolve", "--check", "--version", "9.9.9", "--json"]);
+    let r = sb.mind(&["evolve", "--check", "--to", "9.9.9", "--json"]);
     assert!(
         r.success,
-        "evolve --check --version 9.9.9 --json should succeed: {} {}",
+        "evolve --check --to 9.9.9 --json should succeed: {} {}",
         r.stdout, r.stderr
     );
     let v: serde_json::Value = serde_json::from_str(r.stdout.trim()).unwrap_or_else(|e| {
