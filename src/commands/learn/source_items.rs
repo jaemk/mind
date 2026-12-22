@@ -177,7 +177,7 @@ pub fn validate_learn_patterns(patterns: &[String]) -> Result<()> {
 ///
 /// Matching accepts the item's BARE name as well as its effective (prefixed)
 /// name. At meld time the consumer has not necessarily seen the source's
-/// declared `[source].prefix` yet -- CLI-24 may prompt for it inside this very
+/// declared `[source].namespace` yet -- CLI-24 may prompt for it inside this very
 /// command -- so requiring the effective name would make `--learn review` fail
 /// on exactly the first-run case the flag exists for. Within one source the two
 /// readings cannot disagree about which item is meant.

@@ -57,7 +57,7 @@ fails with a not-found error naming `build`. Spell it `command:tool:build`,
 or pick another group name.
 
 A `mind.toml` is optional enrichment, never a gate. It carries source metadata, a
-namespace `prefix`, and (when you need it) explicit `[[items]]` or `[discover]`
+`namespace`, and (when you need it) explicit `[[items]]` or `[discover]`
 globs for non-standard or monorepo layouts. See
 [examples/](https://github.com/jaemk/mind/tree/main/examples).
 

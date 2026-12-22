@@ -313,8 +313,8 @@ fn source_only_mind_toml_prefix_participates_with_plugin_json() {
         &clone.join("agents/bar.md"),
         "---\ndescription: bar\n---\n# bar\n",
     );
-    // [source]-only mind.toml: no [[items]] or [discover], just [source].prefix
-    write_file(&clone.join("mind.toml"), "[source]\nprefix = \"mp\"\n");
+    // [source]-only mind.toml: no [[items]] or [discover], just [source].namespace
+    write_file(&clone.join("mind.toml"), "[source]\nnamespace = \"mp\"\n");
     // Also place a conventional rule that would normally be found by convention scan
     // but must NOT appear (plugin defines the items)
     write_file(
@@ -327,7 +327,7 @@ fn source_only_mind_toml_prefix_participates_with_plugin_json() {
     let mut items = Vec::new();
     scan_source(&paths, &source, &mut items).unwrap();
 
-    // [source].prefix "mp" overrides plugin name "acme"
+    // [source].namespace "mp" overrides plugin name "acme"
     let skill = items
         .iter()
         .find(|i| i.kind == ItemKind::Skill && i.name == "foo")
@@ -335,7 +335,7 @@ fn source_only_mind_toml_prefix_participates_with_plugin_json() {
     assert_eq!(
         skill.effective_name(),
         "mp:foo",
-        "mind.toml [source].prefix must win over plugin name"
+        "mind.toml [source].namespace must win over plugin name"
     );
 
     // Convention scan was skipped (rule not present)

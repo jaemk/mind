@@ -5,9 +5,6 @@
 // The same scaffold text written by INIT-3; kept here so `patch_source_meta`
 // can start from it when no mind.toml exists yet. `{version}` is filled in by
 // [`scaffold`] with the running release (INIT-13).
-// The `[source]` table accepts both `namespace` and `prefix` (DSC-82 alias).
-// On write, `namespace` is the canonical key (DSC-82); any active `prefix =`
-// line is stripped so a patched file never carries both keys.
 const SCAFFOLD: &str = concat!(
     "[source]\n",
     "description = \"\"   # what this source offers\n",
@@ -124,35 +121,8 @@ pub fn patch_source_meta(
         result = set_key(&result, "flat-skills", "true");
     }
     if let Some(ns) = namespace {
-        let value = toml_string(ns);
-        // spec: INIT-11 / DSC-82 -- write `namespace =` as the active key.
-        // `set_key("namespace", ...)` replaces any existing `namespace =` line
-        // or inserts a new one after the `[source]` header.
-        result = set_key(&result, "namespace", &value);
-        // spec: DSC-82 -- strip any active `prefix =` line that may remain
-        // (the deprecated alias key). This prevents a file from ending up with
-        // both `namespace =` and `prefix =`.
-        // Only `[source]` is touched: a nested entry's keys are its own. A
-        // removed key's value may run on over more lines (a multi-line
-        // string); those go with it.
-        let mut in_source = false;
-        let mut dropping = false;
-        result = code_lines(&result)
-            .into_iter()
-            .filter(|&(l, code)| {
-                if !code {
-                    return !dropping;
-                }
-                if let Some(header) = table_header(l) {
-                    in_source = is_source_header(header);
-                }
-                dropping = in_source && is_active_key(l, "prefix");
-                !dropping
-            })
-            .map(|(l, _)| l)
-            .collect::<Vec<_>>()
-            .join("\n")
-            + "\n";
+        // spec: INIT-11
+        result = set_key(&result, "namespace", &toml_string(ns));
     }
 
     result
@@ -168,7 +138,7 @@ pub fn with_release_tags(content: &str) -> String {
 
 /// Split `content` into lines, each paired with whether it starts outside a
 /// multi-line string (`"""` or `'''`). Only such a line can open a table or
-/// assign a key: a `[source]` or `prefix = ...` line inside a string value is
+/// assign a key: a `[source]` or `namespace = ...` line inside a string value is
 /// part of that value.
 fn code_lines(content: &str) -> Vec<(&str, bool)> {
     #[derive(Clone, Copy, PartialEq)]

@@ -55,7 +55,7 @@ pub(super) fn register_and_walk(
     let top_level_sources: Option<HashSet<String>> = nested.filter(|_| top_level).map(|entries| {
         entries
             .iter()
-            .filter_map(|entry| curated_identity(&entry.source, entry.effective_alias()))
+            .filter_map(|entry| curated_identity(&entry.source, entry.namespace.clone()))
             .collect()
     });
     let direct_sources = top_level_sources.as_ref().unwrap_or(direct_sources);
@@ -68,7 +68,7 @@ pub(super) fn register_and_walk(
         }
         if !top_level
             && !direct_sources.is_empty()
-            && curated_identity(&entry.source, entry.effective_alias())
+            && curated_identity(&entry.source, entry.namespace.clone())
                 .is_some_and(|name| direct_sources.contains(&name))
         {
             continue;
@@ -184,7 +184,7 @@ fn meld_listed(
     let melded = meld_with_direct_sources(
         st,
         MeldRequest {
-            alias: entry.effective_alias(), // spec: DSC-78 -- prefer `namespace`, fall back to `as`
+            alias: entry.namespace.clone(), // spec: DSC-39
             curated: Some(curated),
             // spec: DSC-100 -- the entry's own `kind =`, for an item-link entry.
             item_kind: entry_kind,
@@ -202,7 +202,7 @@ fn meld_listed(
         }
         Err(e) => e,
     };
-    let entry_name = || registered_name(&entry.source, entry.effective_alias(), &entry.source);
+    let entry_name = || registered_name(&entry.source, entry.namespace.clone(), &entry.source);
     // DSC-68/DSC-69: an auth failure is governed by on-auth-failure when
     // present; without it, it stays a generic git error.
     if git::is_auth_failure(&e) {
@@ -285,7 +285,7 @@ fn check_install_items(st: &MeldState<'_>, entry: &NestedSource, super_source: &
     };
     // spec: STO-58 -- the nested source is registered under its effective
     // alias; resolve against that identity to find it.
-    spec.apply_alias(entry.effective_alias());
+    spec.apply_alias(entry.namespace.clone());
     let Some(nested_src) = st.registry.find(&spec.name) else {
         return Ok(());
     };

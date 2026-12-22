@@ -537,7 +537,7 @@ fn upgrade_reruns_install_hook_for_admitted_alias_instance_under_locked_allowlis
     let sb = Sandbox::new();
     sb.write_and_commit(
         "mind.toml",
-        "[source]\ninstall = \"echo RAN >> counter.log\"\n",
+        "[[hooks]]\nrun = \"echo RAN >> counter.log\"\n",
     );
     let policy = sb.write_policy("[sources]\nlock = true\nallow = [\"local/*/agents\"]\n");
     let spec = sb.source_spec();

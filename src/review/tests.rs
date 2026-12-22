@@ -858,7 +858,7 @@ fn forged_namespace_is_advisory_only_without_a_prefix() {
     );
 }
 
-/// A source whose mind.toml declares [source].install produces an advisory
+/// A source whose mind.toml declares an install hook produces an advisory
 /// finding with kind "install-hook" containing the declared command.
 /// spec: HOOK-40
 #[test]
@@ -869,7 +869,7 @@ fn declared_install_hook_is_advisory() {
     std::fs::create_dir_all(&source_dir).unwrap();
     std::fs::write(
         source_dir.join("mind.toml"),
-        "[source]\ninstall = \"make build && make install\"\n",
+        "[[hooks]]\nrun = \"make build && make install\"\n",
     )
     .unwrap();
     // Add a valid item so the source is otherwise clean.
@@ -905,7 +905,7 @@ fn declared_install_hook_is_advisory() {
     );
 }
 
-/// A source that BOTH declares [source].install AND triggers a hard scan
+/// A source that BOTH declares an install hook AND triggers a hard scan
 /// error (unknown item kind in [[items]]) must still emit the install-hook
 /// advisory. Before the fix, the early return from Check 3 discarded the
 /// advisory. After the fix, the advisory is pushed before Check 3 runs.
@@ -924,7 +924,7 @@ fn install_hook_advisory_survives_scan_hard_error() {
     // kind. The unknown-kind arm triggers an early return from the scan check.
     std::fs::write(
         source_dir.join("mind.toml"),
-        "[source]\ninstall = \"make tooling\"\n\
+        "[[hooks]]\nrun = \"make tooling\"\n\
              [[items]]\nkind = \"spell\"\nname = \"x\"\npath = \"x.md\"\n",
     )
     .unwrap();
@@ -958,7 +958,7 @@ fn install_hook_advisory_survives_scan_hard_error() {
     );
 }
 
-/// A source with no [source].install declared produces no install-hook
+/// A source with no install hook declared produces no install-hook
 /// advisory. Confirms the check is absent, not spurious.
 /// spec: HOOK-40
 #[test]
@@ -1082,109 +1082,7 @@ fn multi_hook_declarations_each_produce_advisory() {
     );
 }
 
-/// The legacy [source].install field still surfaces as a required install
-/// hook advisory (HOOK-40 back-compat), now described via resolved_hooks.
-/// The advisory message must include the command.
-/// spec: HOOK-40, HOOK-58
-#[test]
-fn legacy_install_field_still_surfaces_as_required_install_advisory() {
-    let tmp = TmpDir::new();
-    let base = tmp.path();
-    let source_dir = base.join("src");
-    std::fs::create_dir_all(&source_dir).unwrap();
-    std::fs::write(
-        source_dir.join("mind.toml"),
-        "[source]\ninstall = \"make setup\"\n",
-    )
-    .unwrap();
-    write_file(
-        &source_dir.join("agents/tool.md"),
-        "---\ndescription: tool agent\n---\n# tool\n",
-    );
-    let paths = paths_for(base);
-
-    let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
-    assert!(
-        result.hard.is_empty(),
-        "legacy install hook must not be hard: {:?}",
-        result.hard
-    );
-    let hook_findings: Vec<&Finding> = result
-        .advisory
-        .iter()
-        .filter(|f| f.kind == "install-hook")
-        .collect();
-    assert_eq!(
-        hook_findings.len(),
-        1,
-        "expected exactly one advisory for legacy install: {:?}",
-        result.advisory
-    );
-    let msg = &hook_findings[0].message;
-    assert!(
-        msg.contains("required"),
-        "legacy install must be reported as required: {msg}"
-    );
-    assert!(
-        msg.contains("install"),
-        "legacy install must be reported as install event: {msg}"
-    );
-    assert!(
-        msg.contains("make setup"),
-        "legacy install advisory must include the command: {msg}"
-    );
-}
-
-/// When mind.toml declares both a legacy [source].install AND [[hooks]]
-/// entries, resolved_hooks folds them together and review emits one finding
-/// per resolved hook.
-/// spec: HOOK-58
-#[test]
-fn legacy_and_hooks_table_both_surface() {
-    let tmp = TmpDir::new();
-    let base = tmp.path();
-    let source_dir = base.join("src");
-    std::fs::create_dir_all(&source_dir).unwrap();
-    std::fs::write(
-        source_dir.join("mind.toml"),
-        "[source]\ninstall = \"make legacy\"\n\
-             [[hooks]]\nrun = \"cleanup.sh\"\nevent = \"uninstall\"\noptional = true\n",
-    )
-    .unwrap();
-    write_file(
-        &source_dir.join("agents/tool.md"),
-        "---\ndescription: tool agent\n---\n# tool\n",
-    );
-    let paths = paths_for(base);
-
-    let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
-    assert!(
-        result.hard.is_empty(),
-        "no hard findings expected: {:?}",
-        result.hard
-    );
-    let hook_findings: Vec<&Finding> = result
-        .advisory
-        .iter()
-        .filter(|f| f.kind == "install-hook")
-        .collect();
-    assert_eq!(
-        hook_findings.len(),
-        2,
-        "legacy + hooks table must each produce an advisory: {:?}",
-        result.advisory
-    );
-    // First: legacy required install.
-    assert!(hook_findings[0].message.contains("make legacy"));
-    assert!(hook_findings[0].message.contains("required"));
-    // Second: optional uninstall.
-    assert!(hook_findings[1].message.contains("cleanup.sh"));
-    assert!(hook_findings[1].message.contains("optional"));
-    assert!(hook_findings[1].message.contains("uninstall"));
-}
-
-/// A source with no hooks (no [source].install, no [[hooks]]) produces no
-/// hook advisory finding.
+/// A source with no hooks produces no hook advisory finding.
 /// spec: HOOK-58
 #[test]
 fn no_hooks_at_all_produces_no_hook_advisory() {
@@ -1212,89 +1110,6 @@ fn no_hooks_at_all_produces_no_hook_advisory() {
     assert!(
         result.advisory.iter().all(|f| f.kind != "install-hook"),
         "no hooks declared => no install-hook advisory: {:?}",
-        result.advisory
-    );
-}
-
-/// A mind.toml with a [discover.sources] entry that uses the legacy `as` key
-/// instead of the canonical `namespace` key produces a `deprecated-field`
-/// advisory. Using `namespace` directly produces no such advisory.
-/// spec: DSC-78
-#[test]
-fn legacy_as_key_in_discover_sources_is_advisory() {
-    let tmp = TmpDir::new();
-    let base = tmp.path();
-    let source_dir = base.join("src");
-    std::fs::create_dir_all(&source_dir).unwrap();
-    std::fs::write(
-        source_dir.join("mind.toml"),
-        "[[discover.sources]]\nsource = \"github:owner/repo\"\nas = \"pfx\"\n",
-    )
-    .unwrap();
-    write_file(
-        &source_dir.join("agents/tool.md"),
-        "---\ndescription: tool agent\n---\n# tool\n",
-    );
-    let paths = paths_for(base);
-
-    let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
-    assert!(
-        result.hard.is_empty(),
-        "legacy as= key must not be a hard finding: {:?}",
-        result.hard
-    );
-    let df: Vec<&Finding> = result
-        .advisory
-        .iter()
-        .filter(|f| f.kind == "deprecated-field")
-        .collect();
-    assert_eq!(
-        df.len(),
-        1,
-        "expected exactly one deprecated-field advisory: {:?}",
-        result.advisory
-    );
-    assert!(
-        df[0].message.contains("github:owner/repo"),
-        "advisory must name the source entry: {}",
-        df[0].message
-    );
-    assert!(
-        df[0].message.contains("namespace"),
-        "advisory must mention the canonical key: {}",
-        df[0].message
-    );
-}
-
-/// A mind.toml that uses `namespace` (not `as`) in [discover.sources]
-/// produces no `deprecated-field` advisory for that entry.
-/// spec: DSC-78
-#[test]
-fn canonical_namespace_key_produces_no_deprecated_advisory() {
-    let tmp = TmpDir::new();
-    let base = tmp.path();
-    let source_dir = base.join("src");
-    std::fs::create_dir_all(&source_dir).unwrap();
-    std::fs::write(
-        source_dir.join("mind.toml"),
-        "[[discover.sources]]\nsource = \"github:owner/repo\"\nnamespace = \"pfx\"\n",
-    )
-    .unwrap();
-    write_file(
-        &source_dir.join("agents/tool.md"),
-        "---\ndescription: tool agent\n---\n# tool\n",
-    );
-    let paths = paths_for(base);
-
-    let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
-    assert!(
-        result.hard.is_empty(),
-        "the source reviews clean: {:?}",
-        result.hard
-    );
-    assert!(
-        result.advisory.iter().all(|f| f.kind != "deprecated-field"),
-        "canonical namespace= key must not produce a deprecated-field advisory: {:?}",
         result.advisory
     );
 }
@@ -1329,7 +1144,7 @@ fn unguarded_ref_without_prefix_not_reported() {
     );
 }
 
-/// A source with a [source].prefix that is not overridden by --namespace also
+/// A source with a [source].namespace that is not overridden by --namespace also
 /// triggers unguarded-reference detection.
 /// spec: CLI-131, CLI-133
 #[test]
@@ -1338,7 +1153,11 @@ fn source_prefix_also_triggers_unguarded_check() {
     let base = tmp.path();
     let source_dir = base.join("src");
     std::fs::create_dir_all(&source_dir).unwrap();
-    std::fs::write(source_dir.join("mind.toml"), "[source]\nprefix = \"ag\"\n").unwrap();
+    std::fs::write(
+        source_dir.join("mind.toml"),
+        "[source]\nnamespace = \"ag\"\n",
+    )
+    .unwrap();
     write_file(
         &source_dir.join("agents/lead.md"),
         "---\ndescription: lead\n---\nDelegate to dev.\n",
@@ -1462,7 +1281,7 @@ fn unknown_kind_blocks_before_reference_checks() {
     );
 }
 
-/// `--namespace <prefix>` overrides the source's own `[source].prefix` for token
+/// `--namespace <prefix>` overrides the source's own `[source].namespace` for token
 /// expansion: a token that resolves to a *prefixed* sibling stays clean.
 /// Confirms the consumer alias flows into effective-name resolution.
 /// spec: CLI-133
@@ -2612,128 +2431,6 @@ fn fix_unwraps_misplaced_ns_tokens() {
     assert!(
         fixed.contains("~/dev") && fixed.contains("`dev`"),
         "path/span un-wrapped: {fixed}"
-    );
-}
-
-// --- HOOK-90: deprecated-field advisory for [source].install ---
-
-/// A source whose mind.toml declares [source].install yields a
-/// `deprecated-field` advisory naming the [[hooks]] equivalent.
-/// spec: HOOK-90
-#[test]
-fn deprecated_field_advisory_when_source_install_declared() {
-    let tmp = TmpDir::new();
-    let base = tmp.path();
-    let source_dir = base.join("src");
-    std::fs::create_dir_all(&source_dir).unwrap();
-    std::fs::write(
-        source_dir.join("mind.toml"),
-        "[source]\ninstall = \"make build && make install\"\n",
-    )
-    .unwrap();
-    write_file(
-        &source_dir.join("agents/tool.md"),
-        "---\ndescription: tool agent\n---\n# tool\n",
-    );
-    let paths = paths_for(base);
-
-    let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
-    assert!(
-        result.hard.is_empty(),
-        "deprecated-field must not be a hard finding: {:?}",
-        result.hard
-    );
-    let dep_findings: Vec<&Finding> = result
-        .advisory
-        .iter()
-        .filter(|f| f.kind == "deprecated-field")
-        .collect();
-    assert_eq!(
-        dep_findings.len(),
-        1,
-        "expected exactly one deprecated-field advisory: {:?}",
-        result.advisory
-    );
-    let msg = &dep_findings[0].message;
-    // Must name the [[hooks]] equivalent form.
-    assert!(
-        msg.contains("[[hooks]]"),
-        "deprecated-field advisory must name the [[hooks]] form: {msg}"
-    );
-    assert!(
-        msg.contains("event = \"install\""),
-        "deprecated-field advisory must name the event: {msg}"
-    );
-    assert!(
-        msg.contains("make build && make install"),
-        "deprecated-field advisory must echo the declared command: {msg}"
-    );
-}
-
-/// A source with no [source].install declared yields no deprecated-field advisory.
-/// spec: HOOK-90
-#[test]
-fn no_deprecated_field_advisory_when_source_install_absent() {
-    let tmp = TmpDir::new();
-    let base = tmp.path();
-    let source_dir = base.join("src");
-    std::fs::create_dir_all(&source_dir).unwrap();
-    // Uses [[hooks]] directly - no legacy [source].install field.
-    std::fs::write(
-        source_dir.join("mind.toml"),
-        "[[hooks]]\nrun = \"npm install\"\nevent = \"install\"\n",
-    )
-    .unwrap();
-    write_file(
-        &source_dir.join("agents/tool.md"),
-        "---\ndescription: tool agent\n---\n# tool\n",
-    );
-    let paths = paths_for(base);
-
-    let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
-    assert!(
-        result.hard.is_empty(),
-        "the source reviews clean: {:?}",
-        result.hard
-    );
-    assert!(
-        result.advisory.iter().all(|f| f.kind != "deprecated-field"),
-        "no [source].install => no deprecated-field advisory: {:?}",
-        result.advisory
-    );
-}
-
-/// The deprecated-field advisory is emitted ALONGSIDE the install-hook
-/// advisory (not instead of it): HOOK-90 says "in addition to disclosing
-/// the hook itself (HOOK-40)".
-/// spec: HOOK-90
-#[test]
-fn deprecated_field_and_install_hook_both_present() {
-    let tmp = TmpDir::new();
-    let base = tmp.path();
-    let source_dir = base.join("src");
-    std::fs::create_dir_all(&source_dir).unwrap();
-    std::fs::write(
-        source_dir.join("mind.toml"),
-        "[source]\ninstall = \"make setup\"\n",
-    )
-    .unwrap();
-    write_file(
-        &source_dir.join("agents/tool.md"),
-        "---\ndescription: tool agent\n---\n# tool\n",
-    );
-    let paths = paths_for(base);
-
-    let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
-    assert!(
-        result.advisory.iter().any(|f| f.kind == "install-hook"),
-        "install-hook advisory must still be emitted: {:?}",
-        result.advisory
-    );
-    assert!(
-        result.advisory.iter().any(|f| f.kind == "deprecated-field"),
-        "deprecated-field advisory must also be emitted: {:?}",
-        result.advisory
     );
 }
 

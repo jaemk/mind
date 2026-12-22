@@ -4,10 +4,7 @@ use super::*;
 fn sync_rewalk_respects_namespace_key_in_mindfile() {
     // spec: DSC-78
     // A super-source whose [discover].sources entry uses `namespace = "pfx"`
-    // (the canonical DSC-78 key, distinct from the legacy `as = "pfx"`) must
-    // register the nested source under that namespace alias during sync re-walk.
-    // Guards H2: the re-walk previously passed `ns.alias` (the legacy `as`
-    // field), silently dropping any value set via the canonical `namespace` key.
+    // must register the nested source under that namespace alias during sync re-walk.
     let nested = Sandbox::named("dsc78-n");
     let super_src = Sandbox::bare("dsc78-sup");
 

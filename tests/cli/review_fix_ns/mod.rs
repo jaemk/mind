@@ -82,7 +82,10 @@ impl Drop for Sandbox {
 /// A prefixed source with the two referenced siblings the fixtures point at.
 fn fixture() -> Sandbox {
     let sb = Sandbox::new("cos");
-    write(&sb.source.join("mind.toml"), "[source]\nprefix = \"cos\"\n");
+    write(
+        &sb.source.join("mind.toml"),
+        "[source]\nnamespace = \"cos\"\n",
+    );
     write(
         &sb.source.join("skills/cos-spec/SKILL.md"),
         "---\nname: cos-spec\ndescription: EARS patterns\n---\n# spec\n",

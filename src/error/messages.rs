@@ -94,7 +94,7 @@ pub(super) fn hooks_not_run_message(
 /// The [`MindError::LinkedSourceGone`] message (CLI-212/CLI-213). The
 /// `mind unmeld <source>` remedy is a copy-paste command, and `source_name` is
 /// an attacker-influenced source identity (a source name, a `meld --namespace`/
-/// `[source].prefix` alias, or an item-link `#<path>` segment; see
+/// `[source].namespace` alias, or an item-link `#<path>` segment; see
 /// `validate_prefix`/`is_safe_manifest_path`, which permit shell
 /// metacharacters), so the identity inside the runnable command is passed
 /// through [`shell_quote`] before it lands there -- the same rule the `hooks
@@ -196,8 +196,31 @@ pub(super) fn skill_collision_message(
     )
 }
 
+/// The [`MindError::RemovedKey`] message (DSC-127): the key, what replaced it,
+/// and, for a source already melded, the commands its consumer can run.
+pub(super) fn removed_key_message(
+    path: &std::path::Path,
+    key: &str,
+    instead: &str,
+    melded: Option<&str>,
+) -> String {
+    let mut out = format!(
+        "mind.toml at {} sets `{key}`, a key mind no longer reads: {instead}",
+        shown_path(path)
+    );
+    if let Some(source) = melded {
+        let source = crate::sanitize::strip_ansi(source);
+        let arg = shell_quote(&source);
+        out.push_str(&format!(
+            "\nonly the author of '{source}' can change it: run `mind sync {arg}` once they \
+             have, or `mind unmeld {arg}` to drop the source"
+        ));
+    }
+    out
+}
+
 /// The [`MindError::UnsafePrefix`] message (NS-28/NS-72). `prefix` is
-/// source-controlled (a melded repo's `[source].prefix`), so it is routed
+/// source-controlled (a melded repo's `[source].namespace`), so it is routed
 /// through [`crate::sanitize::strip_ansi`] before display, the same pattern
 /// [`unsafe_name_message`] uses: otherwise the rejection meant to stop a
 /// bidi-spoofing or terminal-injecting prefix would itself write that raw

@@ -105,7 +105,7 @@ pub struct RegistrySuggestion {
     pub name: String,
     /// URL.
     pub url: String,
-    /// Optional alias from the super-source's `[discover].sources as:` field.
+    /// The namespace the super-source's `[discover].sources` entry imposes.
     pub alias: Option<String>,
 }
 
@@ -144,7 +144,7 @@ pub fn suggested_registry(paths: &Paths) -> Result<Vec<RegistrySuggestion>> {
                 spec: strip_ansi(&entry.source),
                 name: strip_ansi(&parsed.name),
                 url: strip_ansi(&parsed.url),
-                alias: entry.alias.as_deref().map(strip_ansi),
+                alias: entry.namespace.as_deref().map(strip_ansi),
             });
         }
     }

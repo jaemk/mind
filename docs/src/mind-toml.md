@@ -64,23 +64,16 @@ ignore = ["scratch/", "**/*.tmp"]        # exclude from install + hash
 # prune = true                            # upgrade removes the items a new commit dropped
 ```
 
-- **`namespace`** (previously `prefix`): every item installs as `<namespace>:<name>`
+- **`namespace`**: every item installs as `<namespace>:<name>`
   (identity, store path, symlink, and ref), except an agent's harness link, which
   stays bare. A consumer's `meld --namespace <ns>` overrides it; `meld --namespace ''`
-  removes it. See [namespacing](namespacing.md). The old key `prefix` still parses
-  as a deprecated alias with identical behavior; new sources should use
-  `namespace`.
+  removes it. See [namespacing](namespacing.md).
 - **`min-mind-version`**: the oldest `mind` the source supports, as a dotted
   numeric version. An older `mind` warns that the source may not work as
   expected and asks before melding it (`meld --yes` carries on; with no
   terminal and no `--yes` the meld is refused). Once melded, other verbs warn
   and carry on. `mind init-source` writes the running version here when it
   creates the file. Run `mind evolve` to update.
-- **`install`** (deprecated): a shell command run once on `meld`, after checkout,
-  to build or install the tooling the source's items rely on. It is disclosed and
-  prompted before it runs (`--accept-hooks` runs it
-  unattended). Deprecated in favor of a `[[hooks]]` install entry below; still
-  parsed, but new sources should use `[[hooks]]`.
 - **`follow-branch` / `pin-tag` / `pin-ref` / `pin-version`**: how `sync`
   tracks upstream. `pin-version` takes a release range such as `"^1"`, or
   `"*"` to track every tagged release; an exact
@@ -189,9 +182,6 @@ event = "items"
 
 An `items` hook is valid only here, never on an item's own hooks. See
 [Items hooks](install-hooks.md#items-hooks).
-
-`[[hooks]]` is the canonical form. The legacy `[source].install` is a deprecated
-shorthand for one required install hook (still parsed); use `[[hooks]]` instead.
 
 An install hook re-runs whenever the source advances, so write it to be
 idempotent; declare an `event = "update"` hook for a step that cannot be. See
@@ -352,8 +342,7 @@ install = true
   spec, or a local path). A relative path (`../sibling`) is taken from the
   directory of this `mind.toml`, and `~/repo` from the home directory of whoever
   melds it.
-- **`namespace`** (previously `as`): impose a namespace on that nested source.
-  The old key `as` still parses as a deprecated alias.
+- **`namespace`**: impose a namespace on that nested source.
 - **`install`** (default `false`): when `true`, melding the super-source offers
   that nested source's items for install (the same preview-and-prompt as the
   top-level source), instead of leaving them registered but not installed.
@@ -404,8 +393,8 @@ own items plus the `install = true` (or `install-items`) entries.
 
 ### Adopting un-onboarded sources
 
-A `[[discover.sources]]` entry may supply configuration for a nested source that
-has no `mind.toml` of its own:
+A `[[discover.sources]]` entry may supply configuration a nested source does not
+declare itself:
 
 - **`follow-branch`** / **`pin-tag`** / **`pin-ref`** / **`pin-version`**: curator-supplied pin
   directive for the nested source. Declare at most one; two is an error. `sync`
@@ -425,11 +414,12 @@ has no `mind.toml` of its own:
   prompt as the source's own hooks (including the non-TTY skip and
   `--accept-hooks`).
 
-`roots`, `add-roots`, `flat-skills`, and the hooks apply ONLY when the nested
-source ships no `mind.toml`. If the nested source has one, that file is
-authoritative for its own discovery and hooks and the curator-supplied values
-are ignored (a warning is emitted). The gate is whole-file: a nested
-`mind.toml`, even one declaring none of them, suppresses all four. `add-roots`
+`roots`, `add-roots`, `flat-skills`, and the hooks apply ONLY while the nested
+source's own `mind.toml`, if it has one, declares no discovery or hooks:
+`[[items]]`, `[discover]` globs, `roots`, `flat-skills = true`, or `[[hooks]]`.
+Declaring any one of those suppresses all four curator-supplied values (a
+warning is emitted). A `mind.toml` with only `[source]` metadata or
+`[profiles]` leaves them in effect. `add-roots`
 is gated even though the consumer-side `meld --add-root` is not, so a curator
 cannot reach past a nested source's authoritative export control on the
 consumer's behalf.
@@ -439,9 +429,9 @@ source ships a `mind.toml`, overriding that source's own `[source]` pin.
 `namespace` and `install` are likewise unaffected; they always apply.
 
 ```toml
-# Adopt a source that has no mind.toml: supply config it lacks.
-# follow-branch, roots, and [[discover.sources.hooks]] apply only because
-# this source ships no mind.toml of its own.
+# Adopt a source that has no mind.toml: supply config it lacks. roots and
+# [[discover.sources.hooks]] apply only while the source declares no
+# discovery or hooks of its own.
 [[discover.sources]]
 source = "owner/unonboarded"
 follow-branch = "main"           # track this branch
@@ -452,6 +442,23 @@ run = "make build"
 name = "build tooling"
 event = "install"
 ```
+
+## Removed keys
+
+`mind` no longer reads these keys. A `mind.toml` that sets one is refused with an
+error naming the replacement.
+
+| old key | write instead |
+|---------|---------------|
+| `[source] prefix` | `[source] namespace` |
+| `[source] install` | a `[[hooks]]` entry with `run` |
+| `[[discover.sources]] as` | `namespace` in the same entry |
+
+Every `mind` since 0.13.0 reads the replacements.
+
+When a melded source still sets one, `recall`, `upgrade`, and the other commands
+that scan the melded sources fail and name it. Run `mind sync <source>` once its author has changed the file, or
+`mind unmeld <source>` to drop it.
 
 ## Scenarios
 

@@ -470,8 +470,7 @@ fn home_followers(paths: &Paths, registry: &Registry, curator: &str) -> Vec<Stri
         .filter(|s| {
             !entries.iter().any(|e| {
                 e.mind_home.is_some()
-                    && instance_name(&e.source, e.effective_alias().as_deref())
-                        .is_ok_and(|n| n == s.name)
+                    && instance_name(&e.source, e.namespace.as_deref()).is_ok_and(|n| n == s.name)
             })
         })
         .filter(|s| {

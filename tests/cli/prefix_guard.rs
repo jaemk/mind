@@ -1,6 +1,6 @@
 //! End-to-end coverage of the NS-72/NS-73 prefix-safety guard on its two live
 //! ingress points: `meld --namespace`/`-N` (a user-supplied prefix) and a
-//! melded repo's `mind.toml` `[source].prefix` (a source-declared prefix).
+//! melded repo's `mind.toml` `[source].namespace` (a source-declared prefix).
 //! Both funnel through `namespace::validate_prefix`, which rejects a prefix
 //! carrying a security-blocked Unicode code point with a structured
 //! `UnsafePrefix` error (spec/namespacing.md NS-72, NS-73).
@@ -82,14 +82,14 @@ impl Sandbox {
     }
 
     /// Write `mind.toml` at the source repo root and commit it, declaring
-    /// `[source].prefix = <prefix>`. `prefix` is written as literal UTF-8, so
+    /// `[source].namespace = <prefix>`. `prefix` is written as literal UTF-8, so
     /// a caller-supplied blocked Unicode code point lands in the TOML value
     /// as-is (a real character, not an escape sequence) -- exactly the
     /// payload the declared-prefix ingress must refuse.
     fn declare_prefix(&self, prefix: &str) {
         write(
             &self.source.join("mind.toml"),
-            &format!("[source]\nprefix = \"{prefix}\"\n"),
+            &format!("[source]\nnamespace = \"{prefix}\"\n"),
         );
         git(&self.source, &["add", "-A"]);
         git(&self.source, &["commit", "-qm", "declare prefix"]);
@@ -208,7 +208,7 @@ fn meld_namespace_with_variation_selector_is_refused_as_unsafe_prefix() {
 // spec: NS-72
 #[test]
 fn meld_declared_prefix_with_bidi_override_is_refused_on_load() {
-    // A repo's own `mind.toml [source].prefix` carrying a blocked character is
+    // A repo's own `mind.toml [source].namespace` carrying a blocked character is
     // rejected at mind.toml load time (mindfile.rs), independent of whether
     // the run is interactive -- so a non-TTY test harness still observes the
     // refusal, not a silent "no prefix" fallback.
@@ -219,7 +219,7 @@ fn meld_declared_prefix_with_bidi_override_is_refused_on_load() {
     let r = sb.mind(&["meld", &spec, "--yes"]);
     assert!(
         !r.success,
-        "meld of a source declaring an unsafe [source].prefix must be refused"
+        "meld of a source declaring an unsafe [source].namespace must be refused"
     );
     assert!(
         r.stderr.contains(BLOCKED_UNICODE_CAUSE),
@@ -243,7 +243,7 @@ fn meld_declared_prefix_with_tag_block_character_is_refused_on_load() {
     let r = sb.mind(&["meld", &spec, "--yes"]);
     assert!(
         !r.success,
-        "meld of a source declaring a tag-block [source].prefix must be refused"
+        "meld of a source declaring a tag-block [source].namespace must be refused"
     );
     assert!(
         r.stderr.contains(BLOCKED_UNICODE_CAUSE),
@@ -430,7 +430,7 @@ fn following_the_reserved_alias_remedy_clears_the_warning() {
 // spec: DSC-112
 #[test]
 fn a_melded_source_declaring_a_reserved_prefix_names_unmeld_as_the_remedy() {
-    // The other half: a `[source].prefix` is re-validated at every mind.toml
+    // The other half: a `[source].namespace` is re-validated at every mind.toml
     // load, so once the word is reserved the refusal is hard and lands on
     // every verb that scans the source. The consumer cannot override a value
     // the source declares, so the error has to name the source and the one

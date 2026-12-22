@@ -53,7 +53,7 @@ pub struct Snapshot {
     /// Effective namespace prefix for each melded source (NS-1). The key is the
     /// source name; the value is the effective prefix (`Some(p)`) or `None` when
     /// the source has no prefix. Derived in priority order: consumer alias, then
-    /// `[source].prefix` from mind.toml, then none.
+    /// `[source].namespace` from mind.toml, then none.
     // spec: TUI-53
     pub source_namespaces: std::collections::HashMap<String, Option<String>>,
     /// The mind home of each source in an extra home (HOME-13); a source in

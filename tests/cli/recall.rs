@@ -533,7 +533,7 @@ fn recall_still_marks_item_outdated_after_commit_with_content_change() {
 /// marked outdated by `recall` (status view) and `probe --no-tui`, and `upgrade`
 /// must report it pending as a rename. The drift is created without re-melding
 /// `--namespace` (which would apply the rename immediately): the source declares a
-/// `[source].prefix` in `mind.toml` after install, so the catalog's effective
+/// `[source].namespace` in `mind.toml` after install, so the catalog's effective
 /// name (`jk:review`) diverges from the still-recorded manifest name (`review`)
 /// with the item's SKILL.md content byte-identical (the hash is of the item
 /// content, not mind.toml -- LIFE-15). The four surfaces must agree with upgrade.
@@ -569,7 +569,7 @@ fn recall_and_probe_mark_item_outdated_on_rename_without_content_change() {
     // Introduce a namespace prefix via mind.toml WITHOUT re-melding. After sync,
     // the catalog computes effective name `jk:review` while the manifest still
     // records `review`; the SKILL.md content is unchanged so the hash matches.
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success, "sync failed");
 
     // probe --no-tui listing: must mark the renamed item outdated.
@@ -624,7 +624,7 @@ fn recall_status_view_marks_renamed_item_outdated() {
     let r = sb.mind(&["meld", &spec, "--yes"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success, "sync failed");
 
     let recall = sb.mind(&["recall"]);
@@ -733,7 +733,7 @@ fn json_outputs_carry_no_outdated_marker_under_rename_drift() {
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     // Rename drift via mind.toml prefix (item content unchanged), then sync.
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success, "sync failed");
 
     let recall = sb.mind(&["recall", "--json"]);
@@ -790,7 +790,7 @@ fn recall_status_renamed_item_appears_exactly_once_no_orphan_dup() {
     // Rename drift: declare a prefix after install, then sync so the catalog's
     // effective name (`jk:review`) diverges from the recorded manifest name
     // (`review`) with the SKILL.md content byte-identical.
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success, "sync failed");
 
     let recall = sb.mind(&["recall"]);
@@ -841,7 +841,7 @@ fn recall_json_renamed_item_installed_once_not_orphaned() {
     let before = parse_json(&sb.mind(&["recall", "--json"]).stdout);
     let source_commit = before["items"][0]["commit"].as_str().unwrap().to_string();
 
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success, "sync failed");
 
     let j = parse_json(&sb.mind(&["recall", "--json"]).stdout);

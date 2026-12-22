@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn meld_of_a_source_declaring_no_hooks_runs_and_discloses_none() {
-    // spec: HOOK-3 - a source with no `[source].install` and no `--install-hook`
+    // spec: HOOK-3 - a source with no declared hook and no `--install-hook`
     // must run no hook and show no hook disclosure or consent prompt. The
     // fixture ships no `mind.toml` at all, which is the common case: melding an
     // arbitrary repo must never be an arbitrary-code-execution decision unless

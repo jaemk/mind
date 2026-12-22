@@ -272,7 +272,7 @@ fn build_entries(
 /// identity (`host/owner/repo#path@alias`, LNK-4), so re-melding must apply
 /// the SAME alias value to `apply_alias` for the identity to round-trip. When
 /// no identity alias was recorded, `namespace` is omitted and the source's
-/// own `[source].prefix` (if any) is picked back up naturally when the link
+/// own `[source].namespace` (if any) is picked back up naturally when the link
 /// entry is re-melded, exactly as it was at the original meld.
 ///
 /// `roots`/`add-roots`/`flat-skills` are never emitted for a link entry: an
@@ -487,7 +487,7 @@ fn profile_directive(
 /// an identity alias on re-meld (STO-58, DSC-78), so:
 ///
 /// - an identity alias (`as_alias`) is emitted as is;
-/// - a display prefix equal to the source's own `[source].prefix` is not
+/// - a display prefix equal to the source's own `[source].namespace` is not
 ///   emitted: the re-meld reads it from the source again, and emitting it
 ///   would give the reproduced source a different identity (`...@<prefix>`);
 /// - a display prefix that differs from the source's own (a custom answer to

@@ -695,11 +695,11 @@ fn source_count(sb: &Sandbox) -> usize {
 }
 
 /// A sandbox whose source declares an install hook command in mind.toml.
-/// `[source]` with only `install =` is NOT authoritative, so the three
+/// A `[[hooks]]` table is NOT authoritative, so the three
 /// convention items are still discovered.
 fn sandbox_with_declared_hook(name: &str, cmd: &str) -> Sandbox {
     let sb = Sandbox::named(name);
-    sb.write_and_commit("mind.toml", &format!("[source]\ninstall = \"{cmd}\"\n"));
+    sb.write_and_commit("mind.toml", &format!("[[hooks]]\nrun = \"{cmd}\"\n"));
     sb
 }
 

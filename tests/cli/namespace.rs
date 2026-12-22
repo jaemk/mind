@@ -7,7 +7,7 @@ fn mind_toml_prefix_auto_applies_and_alias_overrides() {
     // spec: NS-1, DSC-35
     // Author-declared prefix.
     let sb = Sandbox::new();
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"ag\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"ag\"\n");
     let spec = sb.source_spec();
     assert!(sb.mind(&["meld", &spec]).success);
     let probe = sb.mind(&["probe"]);
@@ -15,7 +15,7 @@ fn mind_toml_prefix_auto_applies_and_alias_overrides() {
 
     // Consumer --namespace overrides the author's prefix.
     let sb2 = Sandbox::new();
-    sb2.write_and_commit("mind.toml", "[source]\nprefix = \"ag\"\n");
+    sb2.write_and_commit("mind.toml", "[source]\nnamespace = \"ag\"\n");
     let spec2 = sb2.source_spec();
     assert!(sb2.mind(&["meld", &spec2, "--namespace", "zz"]).success);
     let probe2 = sb2.mind(&["probe"]);
@@ -1194,7 +1194,7 @@ fn prefixed_lobe_symlink_resolves_through_colon_path() {
 }
 
 // ---------------------------------------------------------------------------
-// DUMP-5 / NS-2: dump of a prefixed install records the prefix as `as = "<p>"`
+// DUMP-5 / NS-2: dump of a prefixed install records the prefix as `namespace = "<p>"`
 // and lists items by their BARE `kind:name`, not the prefixed effective name.
 // ---------------------------------------------------------------------------
 

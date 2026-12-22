@@ -109,7 +109,10 @@ fn dump_then_meld_reproduces_sources_and_installed_items() {
         let own_prefix = g.one_in(2);
         let sb = Sandbox::new(&format!("prop-src-{case}"));
         if own_prefix {
-            write_file(&sb.source.join("mind.toml"), "[source]\nprefix = \"sp\"\n");
+            write_file(
+                &sb.source.join("mind.toml"),
+                "[source]\nnamespace = \"sp\"\n",
+            );
         }
         write_file(
             &sb.source.join("pkg/skills/packed/SKILL.md"),

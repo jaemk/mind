@@ -110,20 +110,11 @@ fn patch_source_meta_inserts_flat_skills_into_scaffold() {
 
 #[test]
 fn patch_source_meta_inserts_namespace_into_scaffold() {
-    // spec: DSC-82 / INIT-11 -- patch_source_meta must write `namespace =` as
-    // the active key (`prefix` is the deprecated read alias).
+    // spec: INIT-11
     let out = patch_source_meta(None, false, Some("mypkg"));
     assert!(
         out.contains("namespace = \"mypkg\""),
         "must insert namespace key: {out}"
-    );
-    // Must not emit `prefix =` as an active line (only `namespace =` is written).
-    let active_prefix = out
-        .lines()
-        .any(|l| !l.trim_start().starts_with('#') && l.trim_start().starts_with("prefix ="));
-    assert!(
-        !active_prefix,
-        "active key must be `namespace`, not `prefix`: {out}"
     );
 }
 
@@ -142,26 +133,15 @@ fn patch_source_meta_replaces_existing_flat_skills_false() {
 }
 
 #[test]
-fn patch_source_meta_replaces_existing_prefix_key() {
-    // spec: DSC-82 -- when the existing mind.toml uses the deprecated
-    // `prefix = "old"`, patch_source_meta must normalize it to
-    // `namespace = "new"` (single key, no duplication).
-    let existing = "[source]\nprefix = \"old\"\ndescription = \"\"\n";
+fn patch_source_meta_replaces_existing_namespace_key() {
+    // spec: INIT-12 -- the key is replaced, not written a second time.
+    let existing = "[source]\nnamespace = \"old\"\ndescription = \"\"\n";
     let out = patch_source_meta(Some(existing), false, Some("new"));
     assert!(
         out.contains("namespace = \"new\""),
         "must write namespace = new: {out}"
     );
-    // The old prefix key must be gone (replaced, not left alongside).
-    assert!(
-        !out.contains("prefix = \"old\""),
-        "old prefix = old must be gone: {out}"
-    );
-    // No stray active `prefix =` line.
-    let active_prefix = out
-        .lines()
-        .any(|l| !l.trim_start().starts_with('#') && l.trim_start().starts_with("prefix ="));
-    assert!(!active_prefix, "no active prefix key must remain: {out}");
+    assert_eq!(out.matches("namespace =").count(), 1, "{out}");
 }
 
 #[test]
@@ -179,17 +159,16 @@ fn patch_source_meta_inserts_after_source_header() {
 
 #[test]
 fn patch_source_meta_comment_lines_not_treated_as_active() {
-    // A commented prefix line is not treated as an active key; the new
-    // namespace is inserted as an active line (INIT-11 write key is
-    // `namespace`).
-    let existing = "[source]\n# prefix = \"old\"\ndescription = \"\"\n";
+    // A commented key is not treated as an active one; the new namespace
+    // is inserted as an active line.
+    let existing = "[source]\n# namespace = \"old\"\ndescription = \"\"\n";
     let out = patch_source_meta(Some(existing), false, Some("real"));
     assert!(
         out.contains("namespace = \"real\""),
         "must insert active namespace key: {out}"
     );
     assert!(
-        out.contains("# prefix = \"old\""),
+        out.contains("# namespace = \"old\""),
         "must keep comment line: {out}"
     );
 }
@@ -271,7 +250,7 @@ fn toml_string_escapes_quotes_and_backslashes() {
 fn set_key_creates_source_section_when_absent() {
     // A mind.toml that only has [[items]] and no [source] block.
     let content = "[[items]]\nkind = \"skill\"\nname = \"foo\"\n";
-    let out = set_key(content, "prefix", "\"mypkg\"");
+    let out = set_key(content, "namespace", "\"mypkg\"");
 
     // The [source] header must now be present.
     assert!(
@@ -280,12 +259,12 @@ fn set_key_creates_source_section_when_absent() {
     );
     // The key must be present.
     assert!(
-        out.contains("prefix = \"mypkg\""),
+        out.contains("namespace = \"mypkg\""),
         "must insert key under [source]: {out}"
     );
     // [source] must precede the key.
     let source_pos = out.find("[source]").unwrap();
-    let key_pos = out.find("prefix = \"mypkg\"").unwrap();
+    let key_pos = out.find("namespace = \"mypkg\"").unwrap();
     assert!(source_pos < key_pos, "[source] must precede the key: {out}");
     // Original [[items]] content must be preserved.
     assert!(
@@ -301,12 +280,15 @@ fn set_key_creates_source_section_when_absent() {
 #[test]
 fn set_key_inserts_after_existing_source_section() {
     let content = "[source]\ndescription = \"\"\n";
-    let out = set_key(content, "prefix", "\"mypkg\"");
+    let out = set_key(content, "namespace", "\"mypkg\"");
 
-    assert!(out.contains("prefix = \"mypkg\""), "must insert key: {out}");
+    assert!(
+        out.contains("namespace = \"mypkg\""),
+        "must insert key: {out}"
+    );
     // The key must appear after [source].
     let source_pos = out.find("[source]").unwrap();
-    let key_pos = out.find("prefix = \"mypkg\"").unwrap();
+    let key_pos = out.find("namespace = \"mypkg\"").unwrap();
     assert!(
         source_pos < key_pos,
         "key must appear after [source]: {out}"
@@ -320,16 +302,15 @@ fn set_key_inserts_after_existing_source_section() {
 
 #[test]
 fn patch_source_meta_touches_only_the_source_table() {
-    // spec: INIT-12 -- a `[[discover.sources]]` entry's own `namespace`,
-    // `flat-skills` and `prefix`-like keys are not the `[source]` keys.
-    let content = "[source]\ndescription = \"d\"\nprefix = \"old\"\n\n\
+    // spec: INIT-12 -- a `[[discover.sources]]` entry's own `namespace`
+    // and `flat-skills` are not the `[source]` keys.
+    let content = "[source]\ndescription = \"d\"\nnamespace = \"old\"\n\n\
                        [[discover.sources]]\nsource = \"a/b\"\nnamespace = \"keep\"\n\
                        flat-skills = false\n";
     let out = patch_source_meta(Some(content), true, Some("new"));
     let doc: toml::Value = toml::from_str(&out).expect(&out);
     assert_eq!(doc["source"]["namespace"].as_str(), Some("new"), "{out}");
     assert_eq!(doc["source"]["flat-skills"].as_bool(), Some(true), "{out}");
-    assert!(doc["source"].get("prefix").is_none(), "{out}");
     let entry = &doc["discover"]["sources"][0];
     assert_eq!(entry["namespace"].as_str(), Some("keep"), "{out}");
     assert_eq!(entry["flat-skills"].as_bool(), Some(false), "{out}");
@@ -367,7 +348,6 @@ fn gen_multiline(g: &mut Gen, key: &str) -> Vec<String> {
             "[source]",
             "[ source ]",
             "[[discover.sources]]",
-            "prefix = \"decoy\"",
             "namespace = 'decoy'",
             "flat-skills = true",
             "  # not a comment",
@@ -404,7 +384,7 @@ fn gen_source_header(g: &mut Gen) -> String {
 /// The lines of a `[source]` table: any of its keys, active or commented.
 fn gen_source_table(g: &mut Gen) -> Vec<String> {
     let mut lines = vec![gen_source_header(g)];
-    for key in ["description", "prefix", "namespace", "flat-skills", "lobe"] {
+    for key in ["description", "namespace", "flat-skills", "lobe"] {
         match g.below(3) {
             0 => {}
             1 => lines.push(format!("# {key} = \"commented\"")),
@@ -439,7 +419,6 @@ fn gen_other_table(g: &mut Gen, used: &mut Vec<usize>) -> Vec<String> {
             "[[discover.sources]]".into(),
             format!("source = {}", gen_toml_string(g)),
             format!("namespace = {}", gen_toml_string(g)),
-            format!("prefix = {}", gen_toml_string(g)),
             "flat-skills = false".into(),
         ],
         1 => {
@@ -492,7 +471,7 @@ fn gen_mind_toml(g: &mut Gen) -> String {
     text
 }
 
-// spec: INIT-12 DSC-82
+// spec: INIT-12
 #[test]
 fn patch_source_meta_sets_only_the_source_keys() {
     cases(0x5caf_0001, 5_000, |g| {
@@ -515,7 +494,6 @@ fn patch_source_meta_sets_only_the_source_keys() {
         }
         if let Some(ns) = &ns {
             source.insert("namespace".into(), toml::Value::String(ns.clone()));
-            source.remove("prefix");
         }
         if !flat && ns.is_none() {
             want = before;

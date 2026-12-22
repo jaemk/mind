@@ -67,7 +67,7 @@ fn meld_learn_matches_a_prefixed_source_by_bare_name() {
     // declared prefix (CLI-24 may prompt for it inside this very command), so
     // requiring `team:review` would break the first-run case the flag is for.
     let sb = Sandbox::new("lib");
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"team\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"team\"\n");
 
     let r = sb.mind(&["meld", &sb.source_spec(), "--learn", "review", "--yes"]);
     assert!(r.success, "meld --learn failed: {} {}", r.stdout, r.stderr);
@@ -89,7 +89,7 @@ fn meld_learn_matches_a_prefixed_source_by_effective_name() {
     // spec: CLI-236 -- the effective (prefixed) name resolves too, so a user who
     // knows the prefix is not forced to drop it.
     let sb = Sandbox::new("lib");
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"team\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"team\"\n");
 
     let r = sb.mind(&["meld", &sb.source_spec(), "--learn", "team:review", "--yes"]);
     assert!(r.success, "meld --learn failed: {} {}", r.stdout, r.stderr);

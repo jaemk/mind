@@ -144,7 +144,7 @@ pub(super) fn entry_claims<'a>(
 ) -> impl Iterator<Item = Claim> + 'a {
     let from_entries = curator.entries.iter().filter_map(move |entry| {
         let mut spec = parse_spec_quiet(&entry.source).ok()?;
-        spec.apply_alias(entry.effective_alias());
+        spec.apply_alias(entry.namespace.clone());
         (spec.name == target && spec.name != curator.source.name).then(|| Claim {
             curator: curator.source.name.clone(),
             via: "a [discover].sources entry",

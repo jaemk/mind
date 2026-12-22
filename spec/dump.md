@@ -25,8 +25,8 @@ and the manifest are defined in [storage.md](storage.md).
   the scan `roots` (STO-17), and the pin resolved to the current commit
   (DUMP-1). A `namespace` re-melds as an identity alias (STO-58, DSC-78), so it
   is emitted for an identity alias, and for a display prefix only when it
-  differs from the source's own `[source].prefix`. A source whose only prefix is
-  its own `[source].prefix` emits no `namespace`: the re-meld reads the prefix
+  differs from the source's own `[source].namespace`. A source whose only prefix is
+  its own `[source].namespace` emits no `namespace`: the re-meld reads the prefix
   from the source again and keeps the original identity. `dump` references each source
   and does not inline its `[[items]]`, discovery globs, or hooks: those are read
   from each source's own `mind.toml` when the output is melded.

@@ -261,7 +261,7 @@ fn apply_overrides(
     }
 }
 
-/// CLI-24: a source that declares `[source].prefix` and was not melded with an
+/// CLI-24: a source that declares `[source].namespace` and was not melded with an
 /// explicit `--namespace` prefix prompts (interactively) whether to namespace its items
 /// under that prefix. `items` were scanned with no alias, so their effective
 /// names already reflect the declared prefix; show them so the choice is

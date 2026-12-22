@@ -162,8 +162,11 @@ fn abs8_effective_name_follows_destination_prefix() {
     let sb = Sandbox::new();
     sb.place_unmanaged_skill("review");
 
-    // Write a mind.toml with prefix = "mypfx" to the destination.
-    write_file(&sb.dest.join("mind.toml"), "[source]\nprefix = \"mypfx\"\n");
+    // Write a mind.toml with namespace = "mypfx" to the destination.
+    write_file(
+        &sb.dest.join("mind.toml"),
+        "[source]\nnamespace = \"mypfx\"\n",
+    );
     git(&sb.dest, &["add", "-A"]);
     git(&sb.dest, &["commit", "-qm", "add mind.toml"]);
 
@@ -205,7 +208,10 @@ fn abs8_effective_name_follows_destination_prefix_for_a_workflow() {
     let sb = Sandbox::new();
     sb.place_unmanaged_workflow("deploy");
 
-    write_file(&sb.dest.join("mind.toml"), "[source]\nprefix = \"mypfx\"\n");
+    write_file(
+        &sb.dest.join("mind.toml"),
+        "[source]\nnamespace = \"mypfx\"\n",
+    );
     git(&sb.dest, &["add", "-A"]);
     git(&sb.dest, &["commit", "-qm", "add mind.toml"]);
 

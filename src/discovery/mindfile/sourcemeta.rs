@@ -7,16 +7,9 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub struct SourceMeta {
     pub description: Option<String>,
-    /// An install hook (HOOK-1): a shell command the maintainer declares to build
-    /// or install the tooling this source's items rely on. Run on `meld` after
-    /// checkout, gated by a safety prompt (see spec/install-hooks.md). `None` when
-    /// the source declares no hook.
-    pub install: Option<String>,
     /// Namespace prefix applied to every item from this source (see
     /// [`crate::namespace`]). A consumer `meld --namespace` overrides it.
-    /// `namespace` is the canonical key; the legacy `prefix` spelling still
-    /// parses as a deprecated alias (DSC-82).
-    #[serde(rename = "namespace", alias = "prefix")]
+    #[serde(rename = "namespace")]
     pub prefix: Option<String>,
     /// The minimum `mind` version this repo expects. Enforced at scan/meld time:
     /// a source requiring a newer `mind` than the one running is rejected (see

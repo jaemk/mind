@@ -1428,7 +1428,7 @@ fn marketplace_source_only_mind_toml_composes_with_plugin() {
     // composes with a .claude-plugin/plugin.json: the mind.toml prefix wins over the
     // plugin name (MKT-5 precedence), and the plugin still supplies items.
     let sb = Sandbox::bare("compose-toml");
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"custom\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"custom\"\n");
     sb.write_and_commit(
         ".claude-plugin/plugin.json",
         r#"{"name":"plugin-name","version":"1.0"}"#,

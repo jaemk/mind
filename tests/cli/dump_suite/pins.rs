@@ -301,16 +301,16 @@ fn dump_multiple_sources_each_with_distinct_directive() {
 }
 
 // ---------------------------------------------------------------------------
-// DUMP-4 prefix: `as` from a source's OWN [source].prefix when no consumer alias.
+// DUMP-4 prefix: `as` from a source's OWN [source].namespace when no consumer alias.
 // ---------------------------------------------------------------------------
 
 #[test]
 fn dump_omits_namespace_for_the_source_own_prefix() {
-    // spec: DUMP-4 — the source's own [source].prefix is not emitted as
+    // spec: DUMP-4 — the source's own [source].namespace is not emitted as
     // `namespace`: a re-meld reads it from the source again, and a `namespace`
     // would re-meld as an identity alias (STO-58).
     let sb = Sandbox::bare("prefixed-src");
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"sp\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"sp\"\n");
     sb.write_and_commit(
         "skills/widget/SKILL.md",
         "---\nname: widget\ndescription: Widget skill\n---\n# widget\n",
@@ -331,11 +331,11 @@ fn dump_omits_namespace_for_the_source_own_prefix() {
 #[test]
 fn dump_roundtrip_keeps_a_display_prefix_out_of_the_identity() {
     // spec: DUMP-4 STO-58 -- a prefix decided after the clone (the source's own
-    // `[source].prefix`) is a display prefix, not an identity alias, so the
+    // `[source].namespace`) is a display prefix, not an identity alias, so the
     // reproduced source keeps the original's identity (no `@sp`) and still
     // installs under the prefix.
     let sb = Sandbox::bare("display-prefix-src");
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"sp\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"sp\"\n");
     sb.write_and_commit(
         "skills/widget/SKILL.md",
         "---\nname: widget\ndescription: Widget skill\n---\n# widget\n",

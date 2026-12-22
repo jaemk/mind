@@ -51,7 +51,7 @@ The rest of this document states these rules normatively.
 ## Effective prefix
 
 - `NS-1` A source's effective prefix is, in order: its consumer `alias` (from
-  `meld --namespace`, CLI-159), else its `mind.toml` `[source].prefix`, else none.
+  `meld --namespace`, CLI-159), else its `mind.toml` `[source].namespace`, else none.
 - `NS-2` With prefix `p`, an item's effective name is `p:<bare>`; with no prefix
   it is the bare name. Prefixing applies to every item of every kind in the
   source.
@@ -60,7 +60,7 @@ The rest of this document states these rules normatively.
 - `NS-25` A prefix may not be a reserved kind word (`skill`, `agent`, `rule`,
   `command`, `workflow`, `tool`, `resource`). A prefix derived from a plugin or
   marketplace entry name that is a kind word falls back to no prefix.
-  `meld --namespace <prefix>` and a `mind.toml` `[source].prefix` declaring
+  `meld --namespace <prefix>` and a `mind.toml` `[source].namespace` declaring
   such a value are rejected, since the resulting `skill:foo` effective name would
   be indistinguishable from a kind-qualified ref (NS-26). The check runs at every
   `mind.toml` load, not only at `meld`: a reserved-word prefix found in an
@@ -79,7 +79,7 @@ The rest of this document states these rules normatively.
   be empty; must not equal `.` or `..`; must not start with `~`; must not
   contain a path separator (`/` or `\`), a colon (`:`), a NUL byte, or a
   control character (U+0000--U+001F or U+007F). Every ingress that accepts a
-  prefix -- `meld --namespace`, `[source].prefix` / `[source].namespace`,
+  prefix -- `meld --namespace`, `[source].namespace` / `[source].namespace`,
   `config` -- calls `validate_prefix` before persisting the value. A violation
   is a structured `UnsafePrefix` error, distinct from the `ReservedPrefix`
   error for the kind-word/extended reserved list (NS-25/NS-29).
@@ -91,7 +91,7 @@ The rest of this document states these rules normatively.
   separator (U+2028, U+2029) -- the DSC-94 set, via
   `sanitize::has_blocked_chars`. The live path this guard changes the outcome
   on is `validate_prefix`: a user-supplied `meld --namespace`/`-N` value, or a
-  `[source].prefix` declared in a melded repo's `mind.toml`, that carries one
+  `[source].namespace` declared in a melded repo's `mind.toml`, that carries one
   of these characters is refused with a structured `UnsafePrefix` error rather
   than being accepted as a prefix that would carry a spoofing mark into every
   namespaced ref (tests/cli/prefix_guard.rs). The catalog's entry-name path is
@@ -213,7 +213,7 @@ that rewrite, so a prefix cannot transparently namespace an agent.
 ## Namespace mutability
 
 The ID below extends the namespacing rules above. Namespacing stays opt-in: with
-no `--namespace` (NS-1, CLI-159) and no `[source].prefix`, a source's items
+no `--namespace` (NS-1, CLI-159) and no `[source].namespace`, a source's items
 install under their bare names (NS-2).
 
 - `NS-30` A registered source's namespace (its display prefix, set by

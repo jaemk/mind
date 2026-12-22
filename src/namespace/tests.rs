@@ -494,7 +494,7 @@ fn is_safe_prefix_component_rejects_multibyte_control_and_bidi() {
     // multi-byte bidi override / directional mark / zero-width / C1
     // control / tag-block / variation-selector code point must be
     // rejected too, so a user-supplied `meld --namespace`/`-N` prefix or a
-    // repo's declared `[source].prefix` (the live paths this guard
+    // repo's declared `[source].namespace` (the live paths this guard
     // affects via `validate_prefix`; end-to-end coverage in
     // tests/cli/prefix_guard.rs) cannot carry a spoofing or invisibly
     // smuggled payload.

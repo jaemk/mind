@@ -57,7 +57,7 @@ pub(crate) fn meld_curated_entry(
             accept_newer_mind: false, // spec: DSC-116 -- no one to ask; refuse
         },
         MeldRequest {
-            alias: entry.effective_alias(), // spec: DSC-78
+            alias: entry.namespace.clone(), // spec: DSC-39
             // Non-interactive: `curate` has already taken the user's decision.
             yes: true,
             curated: Some(curated),

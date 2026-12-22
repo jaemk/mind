@@ -127,7 +127,7 @@ fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
     components.iter().collect()
 }
 
-/// Resolve the destination prefix from the source's `mind.toml [source].prefix`
+/// Resolve the destination prefix from the source's `mind.toml [source].namespace`
 /// (alias/--namespace is not relevant for absorb since we are looking at the destination
 /// source's declared prefix, which determines the effective name after learn).
 fn dest_source_prefix(dest_path: &std::path::Path, registry: &Registry) -> Option<String> {

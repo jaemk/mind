@@ -513,6 +513,90 @@ fn unparseable_mind_toml_names_an_unmet_min_version() {
     assert!(!err.to_string().contains("mind evolve"), "{err}");
 }
 
+/// `MindToml::load` of a `mind.toml` with `body`.
+fn load_body(name: &str, body: &str) -> Result<Option<MindToml>> {
+    let dir = std::env::temp_dir().join(format!("mind-dsc127-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("mind.toml"), body).unwrap();
+    let r = MindToml::load(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    r
+}
+
+#[test]
+fn a_removed_key_is_refused_naming_its_replacement() {
+    // spec: DSC-127 DSC-78 DSC-82 HOOK-1 HOOK-90
+    for (name, body, want_key, want_instead) in [
+        (
+            "prefix",
+            "[source]\nprefix = \"jk\"\n",
+            "[source] prefix",
+            "`namespace`",
+        ),
+        (
+            "install",
+            "[source]\ninstall = \"make\"\n",
+            "[source] install",
+            "`[[hooks]]`",
+        ),
+        (
+            "as",
+            "[[discover.sources]]\nsource = \"a/b\"\n\n\
+             [[discover.sources]]\nsource = \"c/d\"\nas = \"x\"\n",
+            "[[discover.sources]] as",
+            "`namespace`",
+        ),
+        // A floor this binary meets does not make the key a typo.
+        (
+            "floor",
+            "[source]\nmin-mind-version = \"0.0.1\"\nprefix = \"jk\"\n",
+            "[source] prefix",
+            "`namespace`",
+        ),
+    ] {
+        let err = load_body(name, body).unwrap_err();
+        assert!(
+            matches!(&err, MindError::RemovedKey { key, melded: None, .. } if *key == want_key),
+            "{name}: {err:?}"
+        );
+        let msg = err.to_string();
+        assert!(
+            msg.contains(want_key) && msg.contains(want_instead),
+            "{name}: {msg}"
+        );
+        assert!(!msg.contains("misspelled"), "{name}: {msg}");
+    }
+}
+
+#[test]
+fn a_removed_key_name_elsewhere_is_an_ordinary_unknown_key() {
+    // spec: DSC-127
+    for (name, body) in [
+        ("as-source", "[source]\nas = \"x\"\n"),
+        (
+            "prefix-nested",
+            "[[discover.sources]]\nsource = \"a/b\"\nprefix = \"x\"\n",
+        ),
+        ("prefix-top", "prefix = \"x\"\n"),
+    ] {
+        let err = load_body(name, body).unwrap_err();
+        assert!(matches!(err, MindError::Toml { .. }), "{name}: {err:?}");
+        assert!(err.to_string().contains("misspelled"), "{name}: {err}");
+    }
+}
+
+#[test]
+fn a_removed_key_under_an_unmet_floor_names_the_version_gap() {
+    // spec: DSC-127 DSC-117
+    let err = load_body(
+        "gap",
+        "[source]\nmin-mind-version = \"99.0\"\nprefix = \"jk\"\n",
+    )
+    .unwrap_err();
+    assert!(matches!(err, MindError::MindTomlTooNew { .. }), "{err:?}");
+}
+
 #[test]
 fn unmet_min_version_compares_against_the_running_binary() {
     // spec: DSC-40
@@ -567,7 +651,7 @@ fn min_mind_version_malformed_is_mind_toml_error() {
 
 #[test]
 fn declared_reserved_kind_prefix_is_rejected_on_load() {
-    // spec: NS-25 CMD-9 — a `[source].prefix` equal to a reserved item-kind
+    // spec: NS-25 CMD-9 — a `[source].namespace` equal to a reserved item-kind
     // word (skill/agent/rule/command/tool) is rejected at load with
     // ReservedPrefix, before it can become an effective prefix that would
     // alias `prefix:name` onto a kind-qualified ref. `command` is a kind
@@ -581,7 +665,7 @@ fn declared_reserved_kind_prefix_is_rejected_on_load() {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("mind.toml"),
-            format!("[source]\nprefix = \"{word}\"\n"),
+            format!("[source]\nnamespace = \"{word}\"\n"),
         )
         .unwrap();
         let err = MindToml::load(&dir).unwrap_err();
@@ -602,7 +686,7 @@ fn declared_normal_prefix_loads_ok() {
     let dir = std::env::temp_dir().join(format!("mind-ns25-ok-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("mind.toml"), "[source]\nprefix = \"jk\"\n").unwrap();
+    std::fs::write(dir.join("mind.toml"), "[source]\nnamespace = \"jk\"\n").unwrap();
     let mt = MindToml::load(&dir)
         .expect("normal prefix must load")
         .expect("file exists");
@@ -666,25 +750,6 @@ fn oversized_mind_toml_is_refused_naming_the_file() {
         "error message must name the file: {err}"
     );
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn source_install_hook_parses() {
-    // spec: HOOK-1
-    let toml = r#"
-            [source]
-            description = "tools"
-            install = "make build && make install"
-        "#;
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    assert_eq!(
-        parsed.source.install.as_deref(),
-        Some("make build && make install")
-    );
-
-    // Absent install => None.
-    let none: MindToml = toml::from_str("[source]\ndescription = \"x\"\n").unwrap();
-    assert_eq!(none.source.install, None);
 }
 
 #[test]
@@ -878,49 +943,6 @@ fn hooks_preserve_declaration_order() {
     assert_eq!(resolved[0].run, "first");
     assert_eq!(resolved[1].run, "second");
     assert_eq!(resolved[2].run, "third");
-}
-
-#[test]
-fn legacy_install_folds_in_as_first_required_install_hook() {
-    // spec: HOOK-50
-    let toml = r#"
-            [source]
-            install = "make legacy"
-
-            [[hooks]]
-            run = "npm install"
-            event = "install"
-        "#;
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    let dummy = Path::new("mind.toml");
-    let resolved = parsed.resolved_hooks(dummy).expect("resolve");
-    assert_eq!(resolved.len(), 2);
-
-    // Legacy hook is first.
-    assert_eq!(resolved[0].run, "make legacy");
-    assert_eq!(resolved[0].event, HookEvent::Install);
-    assert!(!resolved[0].optional);
-    assert_eq!(resolved[0].name, None);
-
-    // Declared hook follows.
-    assert_eq!(resolved[1].run, "npm install");
-    assert_eq!(resolved[1].event, HookEvent::Install);
-}
-
-#[test]
-fn legacy_install_only_no_hooks_table() {
-    // spec: HOOK-50 — install field alone, no [[hooks]] section
-    let toml = r#"
-            [source]
-            install = "make build && make install"
-        "#;
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    let dummy = Path::new("mind.toml");
-    let resolved = parsed.resolved_hooks(dummy).expect("resolve");
-    assert_eq!(resolved.len(), 1);
-    assert_eq!(resolved[0].run, "make build && make install");
-    assert_eq!(resolved[0].event, HookEvent::Install);
-    assert!(!resolved[0].optional);
 }
 
 #[test]
@@ -1209,24 +1231,6 @@ fn empty_run_in_hooks_is_dropped() {
     let resolved = parsed.resolved_hooks(dummy).expect("resolve");
     assert_eq!(resolved.len(), 1);
     assert_eq!(resolved[0].run, "real-command");
-}
-
-#[test]
-fn whitespace_legacy_install_contributes_nothing() {
-    // spec: HOOK-50 — whitespace-only install is ignored
-    let toml = r#"
-            [source]
-            install = "   "
-
-            [[hooks]]
-            run = "npm ci"
-        "#;
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    let dummy = Path::new("mind.toml");
-    let resolved = parsed.resolved_hooks(dummy).expect("resolve");
-    // Whitespace install contributes nothing; only the declared hook remains.
-    assert_eq!(resolved.len(), 1);
-    assert_eq!(resolved[0].run, "npm ci");
 }
 
 #[test]
@@ -1545,7 +1549,7 @@ fn nested_source_parses_all_curator_fields() {
 
     assert_eq!(ns.source, "github:owner/repo");
     assert_eq!(ns.namespace.as_deref(), Some("or"));
-    assert_eq!(ns.effective_alias(), Some("or".to_string()));
+    assert_eq!(ns.namespace.clone(), Some("or".to_string()));
     assert!(ns.install);
     assert_eq!(ns.follow_branch.as_deref(), Some("main"));
     assert_eq!(
@@ -1595,71 +1599,6 @@ fn nested_source_unknown_top_level_key_rejected() {
     assert!(err.contains("unknown field `typo-key`"), "{err}");
 }
 
-// ----- DSC-78: namespace key and effective_alias() -----
-
-#[test]
-fn namespace_key_parses_as_canonical_form() {
-    // spec: DSC-78
-    // The canonical `namespace` key is parsed into NestedSource::namespace;
-    // the legacy `alias` field stays None, and effective_alias() returns the value.
-    let toml = r#"
-            [[discover.sources]]
-            source = "github:owner/repo"
-            namespace = "pfx"
-        "#;
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    let ns = &parsed.discover.as_ref().unwrap().sources[0];
-    assert_eq!(ns.namespace.as_deref(), Some("pfx"));
-    assert!(ns.alias.is_none());
-    assert_eq!(ns.effective_alias(), Some("pfx".to_string()));
-}
-
-#[test]
-fn as_key_still_accepted_as_legacy_alias() {
-    // spec: DSC-78
-    // The legacy `as` key still deserializes into NestedSource::alias for
-    // backwards compatibility; namespace stays None.
-    let toml = r#"
-            [[discover.sources]]
-            source = "github:owner/repo"
-            as = "pfx"
-        "#;
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    let ns = &parsed.discover.as_ref().unwrap().sources[0];
-    assert_eq!(ns.alias.as_deref(), Some("pfx"));
-    assert!(ns.namespace.is_none());
-    assert_eq!(ns.effective_alias(), Some("pfx".to_string()));
-}
-
-#[test]
-fn namespace_takes_precedence_over_as_when_both_present() {
-    // spec: DSC-78
-    // When both `namespace` and `as` are present, effective_alias() returns
-    // the `namespace` value. Both keys map to distinct struct fields, so
-    // TOML accepts the snippet and deny_unknown_fields is satisfied.
-    let toml = r#"
-            [[discover.sources]]
-            source = "github:owner/repo"
-            namespace = "ns-wins"
-            as = "as-loses"
-        "#;
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    let ns = &parsed.discover.as_ref().unwrap().sources[0];
-    assert_eq!(ns.effective_alias(), Some("ns-wins".to_string()));
-}
-
-#[test]
-fn effective_alias_returns_none_when_neither_set() {
-    // spec: DSC-78
-    // When neither namespace nor alias is set, effective_alias() is None.
-    let toml = "[[discover.sources]]\nsource = \"github:owner/repo\"\n";
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    let ns = &parsed.discover.as_ref().unwrap().sources[0];
-    assert!(ns.namespace.is_none());
-    assert!(ns.alias.is_none());
-    assert_eq!(ns.effective_alias(), None);
-}
-
 #[test]
 fn nested_source_pin_directive_returns_follow_branch_pin() {
     // spec: DSC-59 — pin_directive returns Pin::FollowBranch for follow-branch entries.
@@ -1667,7 +1606,6 @@ fn nested_source_pin_directive_returns_follow_branch_pin() {
         source: "x".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -1696,7 +1634,6 @@ fn nested_source_pin_directive_none_when_unset() {
         source: "x".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -1842,40 +1779,6 @@ fn nested_source_resolved_hooks_run_trimmed() {
 }
 
 #[test]
-fn nested_source_no_legacy_install_fold_in() {
-    // NestedSource::resolved_hooks has NO [source].install fold-in; only
-    // the [[discover.sources.hooks]] array is considered.
-    let ns = NestedSource {
-        source: "x".into(),
-        namespace: None,
-        kind: None,
-        alias: None,
-        install: false,
-        install_items: None,
-        profiles: None,
-        default_profile: None,
-        follow_branch: None,
-        pin_tag: None,
-        pin_ref: None,
-        pin_version: None,
-        roots: None,
-        add_roots: None,
-        hooks: vec![Hook {
-            run: "array-only".into(),
-            name: None,
-            optional: false,
-            event: None,
-        }],
-        flat_skills: false,
-        on_auth_failure: None,
-        mind_home: None,
-    };
-    let resolved = ns.resolved_hooks(Path::new("mind.toml")).expect("resolve");
-    assert_eq!(resolved.len(), 1);
-    assert_eq!(resolved[0].run, "array-only");
-}
-
-#[test]
 fn nested_source_follow_branch_pin_directive_is_always_follow_branch_variant() {
     // spec: DSC-59
     // When follow_branch is set and pin_tag/pin_ref are not, pin_directive
@@ -1885,7 +1788,6 @@ fn nested_source_follow_branch_pin_directive_is_always_follow_branch_variant() {
             source: "x".into(),
             namespace: None,
             kind: None,
-            alias: None,
             install: false,
             install_items: None,
             profiles: None,
@@ -2074,7 +1976,6 @@ fn install_true_with_nonempty_install_items_is_mind_toml_error() {
         source: "github:owner/repo".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: true,
         install_items: Some(vec!["skill:review".into()]),
         profiles: None,
@@ -2117,7 +2018,6 @@ fn install_true_with_empty_install_items_is_ok() {
         source: "github:owner/repo".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: true,
         install_items: Some(vec![]), // empty is fine
         profiles: None,
@@ -2147,7 +2047,6 @@ fn install_false_with_nonempty_install_items_is_ok() {
         source: "github:owner/repo".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: Some(vec!["skill:review".into(), "agent:dev".into()]),
         profiles: None,
@@ -2389,7 +2288,6 @@ fn nested_source_pin_rejects_leading_dash_in_follow_branch() {
         source: "x".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -2419,7 +2317,6 @@ fn nested_source_pin_rejects_leading_dash_in_pin_tag() {
         source: "x".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -2449,7 +2346,6 @@ fn nested_source_pin_rejects_leading_dash_in_pin_ref() {
         source: "x".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -2479,7 +2375,6 @@ fn nested_source_pin_rejects_whitespace_in_ref() {
         source: "x".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -2509,7 +2404,6 @@ fn nested_source_pin_rejects_dotdot_in_ref() {
         source: "x".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -2539,7 +2433,6 @@ fn nested_source_pin_accepts_valid_values() {
         source: "x".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -2768,7 +2661,6 @@ fn on_auth_failure_validate_with_skip_returns_ok() {
         source: "github:owner/repo".into(),
         namespace: None,
         kind: None,
-        alias: None,
         install: false,
         install_items: None,
         profiles: None,
@@ -2923,33 +2815,6 @@ fn discover_glob_exclude_absolute_pattern_is_rejected_at_load() {
         "error must mention 'absolute': {msg}"
     );
     let _ = std::fs::remove_dir_all(&root);
-}
-
-// ---- DSC-82: `namespace` as alias for `prefix` in [source] ---------------
-
-#[test]
-fn source_prefix_parses_via_namespace_alias() {
-    // spec: DSC-82 -- [source].namespace is an accepted alias for [source].prefix
-    // at the serde level, so repos that use the new canonical key still parse.
-    let toml = "[source]\nnamespace = \"jk\"\n";
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    assert_eq!(
-        parsed.source.prefix.as_deref(),
-        Some("jk"),
-        "namespace alias must populate the prefix field: {parsed:?}"
-    );
-}
-
-#[test]
-fn source_prefix_parses_via_legacy_prefix_key() {
-    // spec: DSC-82 -- the existing `prefix` key still works for backwards compat.
-    let toml = "[source]\nprefix = \"jk\"\n";
-    let parsed: MindToml = toml::from_str(toml).expect("parse");
-    assert_eq!(
-        parsed.source.prefix.as_deref(),
-        Some("jk"),
-        "legacy prefix key must still work: {parsed:?}"
-    );
 }
 
 // ---- PROF: install profiles ---------------------------------------------

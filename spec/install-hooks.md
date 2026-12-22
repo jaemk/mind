@@ -32,19 +32,17 @@ CLI-17).
 
 ## Declaring a hook
 
-- `HOOK-1` `[source].install` in a repo's `mind.toml` is a shell command string
-  that declares the source's install hook (run to build or install the tooling
-  the source's items rely on). Deprecated in favor of a `[[hooks]]` install entry
-  (HOOK-90); still parsed and folded into the hook set (HOOK-50) for back-compat.
+- `HOOK-1` (removed) `[source].install`, a single install command. `mind` refuses
+  the key and names the `[[hooks]]` form (DSC-127, HOOK-50).
 - `HOOK-2` `mind meld <repo> --install-hook <cmd>` supplies an install hook, both
   for a repo with no `mind.toml` and to override one a source declares. When it
-  overrides a declared `[source].install`, the override is loud and obvious: the
+  overrides a declared install hook (HOOK-50), the override is loud and obvious: the
   safety prompt (HOOK-20) shows the source's declared command and the overriding
   command, and states that the user-supplied command is what will run, so the user
   cannot miss that they replaced the maintainer's hook.
-- `HOOK-3` With no `[source].install` and no `--install-hook`, `meld` runs no hook
+- `HOOK-3` With no declared install hook and no `--install-hook`, `meld` runs no hook
   (behavior is unchanged from a source without one). An empty or whitespace-only value
-  for either field is treated the same as absent: no hook runs and nothing is recorded.
+  for either is treated the same as absent: no hook runs and nothing is recorded.
 
 ## When a hook runs
 
@@ -75,7 +73,7 @@ CLI-17).
   unclear answer never runs the hook. Where a verb asks a unified plan
   (HOOK-180, HOOK-186), this prompt appears only for a hook the plan did not
   list (HOOK-185) or when the user chose to review each hook (`r`, HOOK-181). When
-  a `--install-hook` overrides the source's declared `[source].install` (HOOK-2),
+  a `--install-hook` overrides the source's declared install hooks (HOOK-2),
   the prompt also shows the declared command and states plainly that the
   user-supplied command is replacing it.
 - `HOOK-21` Skipping the hook (`n`) still installs the source and its items: only
@@ -361,7 +359,7 @@ can point at a saved copy of the hook's output.
 
 ## Validation (`mind review`)
 
-- `HOOK-40` `mind review <target>` reports a source's declared `[source].install`
+- `HOOK-40` `mind review <target>` reports a source's declared install
   hook as an advisory finding (showing the command), so a consumer can see, before
   melding, that the source will ask to run code, and a maintainer can confirm the
   hook is what they intend to publish (CLI-130).
@@ -370,16 +368,12 @@ can point at a saved copy of the hook's output.
 
 A source may declare more than one hook, for two lifecycle events (install at
 `meld`, uninstall at `unmeld`), and mark a hook optional so the user can skip
-that step. `[[hooks]]` is the canonical form; the single `[source].install`
-string (HOOK-1) is a deprecated shorthand for one required install hook (HOOK-90),
-still parsed and folded in (HOOK-50).
+that step.
 
 - `HOOK-50` A source declares hooks via a `[[hooks]]` array-of-tables in
   `mind.toml`. Each hook runs, in declaration order, in the source's clone
-  directory at its lifecycle event. The legacy `[source].install` (HOOK-1) is
-  exactly equivalent to one `[[hooks]]` with that command, `optional = false`,
-  `event = "install"`, folded in ahead of any declared `[[hooks]]`. An empty or
-  whitespace-only `run` is treated as absent (HOOK-3) and contributes no hook.
+  directory at its lifecycle event. An empty or whitespace-only `run` is treated
+  as absent (HOOK-3) and contributes no hook.
 - `HOOK-51` A `[[hooks]]` entry's fields are: `run` (the shell command,
   required), `name` (an optional label shown in the disclosure; defaults to the
   command), `optional` (bool, default `false` = required), and `event`
@@ -435,7 +429,7 @@ still parsed and folded in (HOOK-50).
   source whose directory is gone gets no warning.
 - `HOOK-55` Install hooks are recorded as a set on the source's registry entry
   (`install_hooks`: each an effective command plus the commit it last ran at, or
-  null when skipped), superseding the single `[source].install`/commit pair
+  null when skipped), superseding the single command/commit pair
   (HOOK-31), which is migrated into the set when an older `sources.json` is
   loaded. `upgrade` re-offers each install hook that is pending: a hook is pending
   when its recorded run-commit is null (never ran or was skipped), or when it
@@ -479,17 +473,12 @@ still parsed and folded in (HOOK-50).
   uninstall-event counterpart to `meld --install-hook`, HOOK-56). Declared install
   hooks are unaffected.
 
-## Deprecating `[source].install`
+## `[source].install`
 
-- `HOOK-90` `[source].install` (HOOK-1) is deprecated in favor of a `[[hooks]]`
-  install entry (HOOK-50/51), which is strictly more expressive (it can be named,
-  optional, an uninstall hook, or one of several). The field stays parsed and
-  folded into the hook set (HOOK-50), so existing sources keep working unchanged;
-  only new authoring is steered away. `mind review <target>` reports a source that
-  declares `[source].install` as an advisory `deprecated-field` finding, naming the
-  equivalent `[[hooks]]` entry (`run = <cmd>`, `event = "install"`), in addition to
-  disclosing the hook itself (HOOK-40). `init-source` never writes `[source].install`:
-  its scaffold offers only commented `[[hooks]]` examples (HOOK-57).
+- `HOOK-90` (removed) The deprecation period of `[source].install`, in which it was
+  folded into the hook set and `review` reported it as `deprecated-field`. The key
+  is now refused (DSC-127). `init-source` scaffolds only commented `[[hooks]]`
+  examples (HOOK-57).
 
 ## Item build hooks
 
@@ -602,8 +591,7 @@ the item is in place and is for host side effects.
   analog of the source `[[hooks]]` array (HOOK-50), giving items full parity:
   multiple, named, and optional hooks per event. The scalar `[[items]].install` /
   `[[items]].uninstall` (HOOK-80) remain as a shorthand for one required hook of
-  each event, folded in ahead of any `[[items.hooks]]` entries (the item-level
-  mirror of HOOK-50's fold-in of `[source].install`). In a tool's `TOOL.md`
+  each event, folded in ahead of any `[[items.hooks]]` entries. In a tool's `TOOL.md`
   frontmatter the scalar `install:` / `uninstall:` keys stay the only form, since
   the frontmatter reader is scalar-only (DSC-21); the array form requires
   `mind.toml`. Each `[[items.hooks]]` entry is disclosed, prompted, recorded, and
@@ -908,7 +896,7 @@ outside the surrounding verb, under the same consent model.
   list in the multi-match message -- is single-quoted (the POSIX `'\''` idiom
   for an embedded quote) before it is placed there, unconditionally, whether
   or not it happens to contain a shell metacharacter. A source name, a `meld
-  --namespace`/`[source].prefix` alias, and an item-link's own `#<path>`-suffixed
+  --namespace`/`[source].namespace` alias, and an item-link's own `#<path>`-suffixed
   identity are none of them restricted against characters a shell treats
   specially (`;`, `$(...)`, a backtick, whitespace, a quote), so pasting an
   unquoted identity into the remedy would let it run more than `mind hooks

@@ -71,12 +71,10 @@ pub struct OnAuthFailure {
 pub struct NestedSource {
     /// A repo spec, parsed exactly like a `meld` argument.
     pub source: String,
-    /// Canonical namespace key (DSC-78): namespace to impose on the nested source (like `meld --namespace`).
-    #[serde(rename = "namespace", default)]
+    /// The namespace to impose on the nested source, like `meld --namespace`
+    /// (DSC-39).
+    #[serde(default)]
     pub namespace: Option<String>,
-    /// Legacy alias key kept for backwards compatibility (DSC-78). Prefer `namespace`.
-    #[serde(rename = "as", default)]
-    pub alias: Option<String>,
     /// The kind of the item an item-link `source` names (DSC-100, LNK-21):
     /// `agent`, `rule`, or `command`. Read as a string here and parsed by
     /// [`NestedSource::item_kind`] so an unknown value is a `MindToml` error
@@ -154,14 +152,6 @@ pub struct NestedSource {
 }
 
 impl NestedSource {
-    /// Return the effective namespace alias for this nested source (DSC-78).
-    ///
-    /// `namespace` is the canonical key; `as` is the legacy alias. When both
-    /// are set, `namespace` wins. Returns `None` when neither is set.
-    pub fn effective_alias(&self) -> Option<String> {
-        self.namespace.clone().or_else(|| self.alias.clone())
-    }
-
     /// The entry's `source` string for an error message. It is
     /// source-controlled and the message reaches the terminal unfiltered, so
     /// it is stripped (DSC-95).
@@ -304,8 +294,7 @@ impl NestedSource {
     /// `MindToml::resolved_hooks`): the default event is Install, explicit
     /// "uninstall" maps to Uninstall, any other event string is a `MindToml`
     /// error naming the bad value and the legal set. Empty/whitespace `run`
-    /// entries are silently dropped (HOOK-3). There is no legacy
-    /// `[source].install` fold-in here; that is a MindToml-only concern.
+    /// entries are silently dropped (HOOK-3).
     pub fn resolved_hooks(&self, toml_path: &std::path::Path) -> Result<Vec<ResolvedHook>> {
         resolve_hook_array(
             &self.hooks,

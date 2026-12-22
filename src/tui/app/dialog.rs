@@ -128,7 +128,7 @@ impl App {
     pub(super) fn source_dialog(&self, name: &str) -> Dialog {
         let (installed, available) = self.source_counts(name);
 
-        // NS-1: effective prefix = consumer alias, else [source].prefix, else none.
+        // NS-1: effective prefix = consumer alias, else [source].namespace, else none.
         // spec: TUI-53 NS-1
         let effective_prefix = self
             .last_snapshot

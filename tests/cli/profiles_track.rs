@@ -674,7 +674,7 @@ fn rename_upgrade_keeps_profile_reasons() {
     // the new key.
     let sb = Sandbox::new("src");
     sb.ok(&["meld", &sb.spec(), "--yes"]);
-    sb.commit_toml(&format!("[source]\nprefix = \"jk\"\n\n{PROFILES}"));
+    sb.commit_toml(&format!("[source]\nnamespace = \"jk\"\n\n{PROFILES}"));
     let r = sb.ok(&["upgrade", "--yes"]);
     assert!(r.stdout.contains("skill:jk:review"), "{}", r.stdout);
     assert!(sb.manifest_item("skill:review").is_none());
@@ -1287,7 +1287,7 @@ fn addition_and_a_pending_rename_in_one_pass() {
     let sb = Sandbox::new("src");
     sb.ok(&["meld", &sb.spec(), "--yes"]);
     sb.commit_toml(&format!(
-        "[source]\nprefix = \"jk\"\n\n{PROFILES_PLUS_TEST}"
+        "[source]\nnamespace = \"jk\"\n\n{PROFILES_PLUS_TEST}"
     ));
     let r = sb.ok(&["upgrade", "--yes"]);
     assert!(r.stdout.contains("skill:jk:review"), "{}", r.stdout);

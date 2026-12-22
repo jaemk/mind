@@ -191,7 +191,7 @@ bypassing the inventory entirely (spec/item-link.md).
 ```toml
 [source]
 description = "James's agent library"
-namespace = "jk"            # every item installs as jk:<name> (see below; `prefix` is a deprecated alias)
+namespace = "jk"            # every item installs as jk:<name> (see below)
 min-mind-version = "0.2"    # version gate: meld refuses a source the binary is too old for (DSC-40)
 
 # Explicit inventory (authoritative). Omit [[items]] and [discover] to keep

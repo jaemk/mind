@@ -34,7 +34,7 @@ const ALLOWLIST: &[&str] = &[
     // expansion tests.
     "NS-3",
     // Tombstone: INIT-8 proposed an `init-source` scaffold of a
-    // `[source].install` stub, dropped when that field was deprecated
+    // `[source].install` stub, a key that is itself removed
     // (HOOK-90). Kept, marked removed, so the number is not reused.
     "INIT-8",
     // Tombstone: the `private = true` flag was dropped before implementation in

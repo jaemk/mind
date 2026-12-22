@@ -322,8 +322,8 @@ pub struct Source {
     pub description: Option<String>,
     /// The effective consumer namespace prefix (the display prefix applied to
     /// item names). Set from `meld --namespace`, a curated entry's `as`/`namespace`, a
-    /// marketplace entry name, an accepted `[source].prefix`, or a collision
-    /// prompt. Overrides the repo's own `[source].prefix`. Persisted (never
+    /// marketplace entry name, an accepted `[source].namespace`, or a collision
+    /// prompt. Overrides the repo's own `[source].namespace`. Persisted (never
     /// changed by `sync`). This is NOT the source's identity; see `as_alias`.
     #[serde(default)]
     pub alias: Option<String>,
@@ -333,7 +333,7 @@ pub struct Source {
     /// source instance of a repo from another, so it (not the display `alias`)
     /// feeds the `@<alias>` identity suffix (STO-58) and the per-instance clone
     /// path (STO-59). `None` for a bare meld, and for a source whose only prefix
-    /// is an accepted `[source].prefix` or a collision-resolved prefix (those are
+    /// is an accepted `[source].namespace` or a collision-resolved prefix (those are
     /// decided after the clone and are display-only). Absent in older
     /// sources.json deserializes as `None`, so a legacy source keeps its bare
     /// identity and existing clone.
@@ -521,7 +521,7 @@ impl Source {
     /// Set the identity alias (STO-58) - the pre-clone `--namespace`/curated-`as`/
     /// marketplace-entry namespace - and update the identity `name`. The same
     /// value seeds the effective display prefix (`alias`); a later post-clone
-    /// override (an accepted `[source].prefix` or a collision prompt) may change
+    /// override (an accepted `[source].namespace` or a collision prompt) may change
     /// `alias` without touching identity. `Some("")` is the explicit no-prefix
     /// override: it adds no `@` suffix, so the identity is the bare
     /// `host/owner/repo` (equal to an unaliased meld).

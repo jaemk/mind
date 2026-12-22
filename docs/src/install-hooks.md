@@ -4,11 +4,10 @@ A source can declare install hooks in `mind.toml`: shell commands that build or
 install the tooling its items rely on. A user can supply or override them with
 `meld --install-hook <cmd>`.
 
-The full form is a `[[hooks]]` array-of-tables. Each entry has a required `run`
+Hooks are a `[[hooks]]` array-of-tables. Each entry has a required `run`
 field (the shell command), an optional `name` label shown in the disclosure, an
 `optional` bool (default `false`), and an `event` field (`"install"` for `meld`,
-`"update"` for `upgrade`, `"uninstall"` for `unmeld`; default `"install"`). The
-legacy `[source].install` string is shorthand for one required install hook:
+`"update"` for `upgrade`, `"uninstall"` for `unmeld`; default `"install"`):
 
 ```toml
 # mind.toml in a source repo
@@ -433,7 +432,6 @@ not control how a given harness treats keys it does not define, so use the
 scoped item `mind.toml` if you would rather keep the item's frontmatter to
 what the harness itself defines.
 
-`[source].install` is deprecated in favor of the `[[hooks]]` form. See
-[The mind.toml file](mind-toml.md) for the schema and
+See [The mind.toml file](mind-toml.md) for the schema and
 [spec/install-hooks.md](https://github.com/jaemk/mind/blob/main/spec/install-hooks.md)
 for the full behavior.

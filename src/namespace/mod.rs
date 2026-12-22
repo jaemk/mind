@@ -2,7 +2,7 @@
 //! intra-source references that prefixing would otherwise break.
 //!
 //! A source's *effective prefix* is the consumer's `--namespace` alias if set, else the
-//! `[source].prefix` declared in its `mind.toml`, else none. When a prefix `p`
+//! `[source].namespace` declared in its `mind.toml`, else none. When a prefix `p`
 //! is in effect, item `name` installs as `p:name` (identity, symlink, ref).
 //!
 //! References between items in the same source must be written as `{{ns:name}}`
@@ -275,7 +275,7 @@ fn is_wrappable_mention(
 }
 
 /// Interpret the user's answer to the meld prefix prompt for a source that
-/// declares `[source].prefix` (CLI-24). Returns the alias to set on the source:
+/// declares `[source].namespace` (CLI-24). Returns the alias to set on the source:
 /// `None` keeps the declared prefix; `Some("")` is the explicit "no prefix"
 /// override; `Some(other)` is a custom prefix. Empty / `y` / `yes` accept the
 /// declared prefix, `n` / `no` / `none` drop it, and anything else is taken
@@ -344,7 +344,7 @@ pub(crate) fn is_safe_prefix_component(prefix: &str) -> bool {
     // NS-72/NS-73: reject multi-byte control/bidi/zero-width/invisible code
     // points the byte scan above cannot see. The live path this changes
     // behavior on is `validate_prefix`: a user-supplied `meld --namespace`/`-N`
-    // value or a repo's `[source].prefix` carrying one of these is refused with
+    // value or a repo's `[source].namespace` carrying one of these is refused with
     // `UnsafePrefix` rather than silently seeding a spoofing prefix onto every
     // namespaced ref. (An untrusted marketplace/catalog entry name is NOT a
     // live input to this function: `catalog/` already runs `strip_ansi` on
@@ -370,7 +370,7 @@ pub(crate) fn is_safe_prefix_component(prefix: &str) -> bool {
 /// handled by [`apply`].
 ///
 /// This is the single chokepoint: every code path that accepts a user-supplied
-/// prefix (`meld --namespace`, `[source].prefix`, config) must call this before
+/// prefix (`meld --namespace`, `[source].namespace`, config) must call this before
 /// persisting the value.
 pub fn validate_prefix(prefix: &str) -> crate::error::Result<()> {
     if prefix.is_empty() {

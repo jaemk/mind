@@ -240,9 +240,9 @@ fn meld_default_non_tty_registers_only_and_notes_install() {
 #[test]
 fn meld_uses_declared_prefix_when_installing() {
     // spec: CLI-24 - a non-interactive meld accepts a source's declared
-    // `[source].prefix`; installed items are namespaced `<prefix>:<name>`.
+    // `[source].namespace`; installed items are namespaced `<prefix>:<name>`.
     let sb = Sandbox::new();
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     let spec = sb.source_spec();
     assert!(
         sb.mind(&["meld", &spec, "--yes"]).success,
@@ -258,9 +258,9 @@ fn meld_uses_declared_prefix_when_installing() {
 #[test]
 fn meld_namespace_empty_overrides_a_declared_prefix() {
     // spec: CLI-159 CLI-24 - `--namespace ''` is the explicit "no prefix"
-    // override and suppresses a declared `[source].prefix`.
+    // override and suppresses a declared `[source].namespace`.
     let sb = Sandbox::new();
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     let spec = sb.source_spec();
     assert!(
         sb.mind(&["meld", &spec, "--namespace", "", "--yes"])

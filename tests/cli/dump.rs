@@ -43,7 +43,7 @@ fn dump_emits_flat_skills_for_flat_source() {
 fn dump_records_prefix_and_bare_install_items() {
     // spec: DUMP-5
     // A prefixed source's dump must carry the prefix (`namespace = "jk"`, the
-    // canonical DSC-78 key) so re-melding reproduces the namespace, while
+    // DSC-78 key) so re-melding reproduces the namespace, while
     // install-items stay in source/catalog truth (bare `skill:review`), never the
     // install-time `skill:jk:review` form. A proper subset (only `review` of
     // {review, dev, style}) forces the install-items listing rather than

@@ -969,7 +969,7 @@ fn unsafe_prefix_error_mentions_prefix() {
     assert!(e.contains("../evil"), "must include the prefix: {e}");
 }
 
-// M13: a melded repo's `[source].prefix` reaches `UnsafePrefix`, so a
+// M13: a melded repo's `[source].namespace` reaches `UnsafePrefix`, so a
 // rejected prefix carrying a bidi-spoofing/ANSI payload must not be
 // interpolated raw into the rejection message itself -- otherwise the
 // rejection meant to stop the spoofing attempt becomes the delivery

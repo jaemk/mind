@@ -214,11 +214,11 @@ apply here, so the curator does not need to re-declare the plugin's own name.
 
 - `MKT-12` When a `[discover].sources` entry (DSC-38) points to a nested source
   that carries a `.claude-plugin/plugin.json` (recognized per MKT-1) and the entry
-  does not set `namespace` (or its alias `as`, DSC-78), the plugin's `name` field
+  does not set `namespace` (DSC-78), the plugin's `name` field
   is used as the default effective prefix for that nested source, exactly as if it
   had been melded directly under MKT-5. An explicit `namespace` on the
   `[discover].sources` entry (DSC-39) takes precedence over this default;
-  `namespace = ""` explicitly clears it. The rule that `namespace`/`as`
+  `namespace = ""` explicitly clears it. The rule that `namespace`
   and `install` are registry/consumer concerns that bypass the DSC-60 fallback gate
   (DSC-60 prose, DSC-65) applies equally here: the plugin-name default is applied
   regardless of whether the nested source ships its own `mind.toml`.
