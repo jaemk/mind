@@ -182,7 +182,7 @@ impl ItemToml {
             msg: format!(
                 "not readable as an item manifest, whose only table is `[[hooks]]` (any other \
                  key is rejected): {}",
-                crate::sanitize::strip_ansi(&e.to_string())
+                crate::sanitize::strip_ansi_lines(&e.to_string())
             ),
         })?;
         // spec: PROF-8 -- profiles select among a source's items, so only the

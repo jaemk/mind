@@ -1205,4 +1205,6 @@ field lets the curator opt in to named handling.
   the error is `MindTomlTooNew`: it names the file, both versions, and the
   underlying error, and points at `mind evolve`, since the likely cause is a
   key or value added after this release. A failure in a file whose declared version
-  is met, or that declares none, stays the plain `Toml` or `MindToml` error.
+  is met, or that declares none, stays the plain `Toml` or `MindToml` error. An
+  unknown key in a file that declares none also says that the key is misspelled
+  or the source needs a newer mind, and points at `mind evolve`.
