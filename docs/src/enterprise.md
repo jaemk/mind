@@ -10,7 +10,8 @@ against the machine's certificate store. `install.sh` still uses `curl` or
 below says so.
 
 `mind` passes git the environment it was started with, apart from what the
-following needs: it turns off `core.fsmonitor`, limits the transports when a
+following needs: it turns off `core.fsmonitor`, asks for git's messages in
+English (`LANGUAGE=en`), limits the transports when a
 policy sets [`allow-insecure-transport = false`](policy.md#cleartext-transports-allow-insecure-transport),
 and turns off git's own prompts where one could not be answered. In the TUI, in a parallel `sync`/`upgrade` fetch, in an
 auto-update run, and while the progress spinner may draw, a clone, fetch, or

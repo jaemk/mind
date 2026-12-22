@@ -1447,6 +1447,11 @@ only appear at meld or install time. It is read-only and installs nothing.
   child with no working tree (a clone), it reads only the system and global
   config, so a repository in the shared temp dir it runs that read from cannot
   supply the ssh command a non-interactive clone is given.
+- `CLI-272` Every `git` child `mind` runs gets `LANGUAGE=en`, so git's messages
+  are untranslated whatever the user's locale. `mind` recognizes an
+  authentication failure (DSC-68, CLI-177), a proxy failure (CLI-178), and a
+  suppressed prompt (PRG-6) by that text. The other locale variables are left
+  alone.
 - `CLI-192` `review` reports, as an advisory `ns-tool-reference` finding, a
   `{{ns:name}}` reference (namespacing.md) whose only matching sibling is a `tool`.
   A tool is store-only (tooling.md TOOL-3), reached by `{{tools:name}}` for its
