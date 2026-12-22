@@ -466,10 +466,8 @@ fn recovery_refuses_to_overwrite_a_manifest_another_mind_changed() {
             "no crash after the commit decision"
         );
         let journal = sb.default_home.join(".tx-journal.json");
-        let committed = fs::read(&journal).ok().is_some_and(|bytes| {
-            let v: Value = serde_json::from_slice(&bytes).unwrap();
-            v["decision"] == "Commit"
-        });
+        let committed = fs::read_to_string(&journal)
+            .is_ok_and(|log| log.lines().next_back() == Some("\"Commit\""));
         if committed {
             break (sb, journal);
         }

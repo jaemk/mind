@@ -323,10 +323,16 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-59` Each mutating command (and each TUI action) runs one transaction,
   opened under the exclusive state lock. Before each store swap, link creation,
   link removal, or forced foreign-target stash, the transaction appends an
-  intent to a durable journal (`.tx-journal.json`, written, synced, renamed,
-  and its directory synced). The journal lives in the mind home of the
-  transaction's first change, so work confined to an extra home writes nothing
-  in the default home (HOME-1). A replaced path is moved into a
+  intent to a durable journal (`.tx-journal.json`) and syncs it. The journal is
+  a log: a `{"version": 2}` line, then one JSON line per recorded intent,
+  undone intent, or commit decision, so recording a step costs one sync however
+  many came before. A last line with no line end is an append the interruption
+  cut short, before the step it announces began, and is ignored. The
+  directories the steps changed are synced once each, before the commit
+  decision; until then the journal undoes a step whether or not it reached the
+  disk. The journal lives in the mind home of the transaction's first change,
+  so work confined to an extra home writes nothing in the default home
+  (HOME-1). A replaced path is moved into a
   transaction-unique trash (`<home>/.tmp/tx/<id>/<n>`) rather than deleted, so
   every intent can be undone, and undone again after an interrupted undo.
   Each item install or uninstall is a savepoint: its failure undoes only its
@@ -358,8 +364,9 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   show` lists the key. Recovery does not read lobes from an extra home's
   `manifest.json` or `sources.json`, or from its clones' `[source] lobe`.
   Whoever can write the home can write those files, the same as the journal.
-  A journal that is invalid, unreadable, oversized, or names
-  a path outside those roots fails closed with `transaction-journal`, is
+  A journal of schema version 1, one JSON document rewritten for each step, is
+  recovered the same way. A journal that is invalid, unreadable, oversized, or
+  names a path outside those roots fails closed with `transaction-journal`, is
   retained for diagnosis, and the error says how to discard it.
 - `LIFE-62` Hooks run inside the transaction are recorded when they start and
   finish. Their external side effects are not undone or replayed: when

@@ -21,7 +21,7 @@
 //! emptied after the commit, so rollback can always move them back.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -45,7 +45,7 @@ pub(crate) use journal::*;
 pub(crate) use ops::*;
 pub(crate) use recover::*;
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 // Journal contents originate in writable mind homes. Bound both reads and
 // writes so an oversized or malicious journal cannot exhaust memory and we
 // never commit a journal that this version cannot subsequently recover.
@@ -138,6 +138,7 @@ pub(crate) enum Decision {
 // (`Env::crash_at`), the process exits abruptly (no destructors, no cleanup) at
 // the n-th journal transition, as if it were killed there. Debug builds only.
 /// The exit status of an injected crash.
+#[cfg(debug_assertions)]
 pub(crate) const CRASH_STATUS: i32 = 86;
 
 #[cfg(debug_assertions)]

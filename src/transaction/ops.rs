@@ -22,17 +22,6 @@ pub(crate) fn move_path(from: &Path, to: &Path) -> Result<()> {
             tx.unrecord();
             return Err(MindError::io(&to, e));
         }
-        // A failed sync after the rename did change something: the intent
-        // stays, so a rollback moves it back.
-        let synced = sync_parent(&from).and_then(|()| {
-            if from.parent() != to.parent() {
-                sync_parent(&to)?;
-            }
-            Ok(())
-        });
-        if let Err(e) = synced {
-            return Err(MindError::io(&to, e));
-        }
         crash_point();
         Ok(())
     })

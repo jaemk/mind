@@ -46,6 +46,7 @@ pub const MIND_IN_HOOK: &str = "MIND_IN_HOOK";
 /// `MIND_PROGRESS`: the progress-spinner setting.
 pub const MIND_PROGRESS: &str = "MIND_PROGRESS";
 /// `MIND_TEST_CRASH_AT`: debug-build fault injection (LIFE-63).
+#[cfg(debug_assertions)]
 pub const MIND_TEST_CRASH_AT: &str = "MIND_TEST_CRASH_AT";
 /// The token variables the updater reads, in its precedence order (STO-57:
 /// `gh`'s order, first set and non-empty wins). Mirrors the updater crate's
