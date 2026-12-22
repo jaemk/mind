@@ -135,7 +135,7 @@ and verified.
 | Namespace prefix is a safe path component; future kind words reserved (command, hook, mcp, plugin, prompt, mode, output-style) | done | NS-28, NS-29 |
 | `is_safe_prefix_component` guard rejects multi-byte control/bidi/zero-width the byte scan misses, for both an auto-generated prefix and a user-supplied `--namespace`/`[source].prefix` (`validate_prefix` shares the same guard) | done | NS-72 |
 | `[discover]` glob confinement: reject absolute/`..` patterns, canonicalize matches into the clone | done | DSC-81 |
-| `evolve` integrity: SHA256SUMS verification before extraction, unique staging name, exclusive lock (self-managed, no outer lock) | done | STO-45, STO-46, STO-47, STO-48 |
+| `evolve` integrity: SHA256SUMS verification before extraction, unique staging name, exclusive lock (self-managed, no outer lock), download size cap | done | STO-45, STO-46, STO-47, STO-48, STO-96 |
 | Uninstall confinement: recorded paths must resolve under the store or a configured lobe | done | LIFE-44 |
 | State-file schema versions in sources.json/manifest.json (absent = 1; newer errors whatever the file's shape), and an unknown config key pointing at `evolve` | done | STO-50, STO-51, STO-94, STO-95 |
 | Content-hash framing: length-prefixed fields, type-tagged symlinks | done | LIFE-35 |

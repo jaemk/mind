@@ -70,9 +70,8 @@ cached = { version = "4", default-features = false }
 # `signatures` is the zipsign check against the verifying key in `release.pub`
 # (STO-88).
 #
-# 1.2 is the floor: `native-certs` (STO-78) landed there, `checksum_from_asset`
-# (STO-47) in 1.1.
-self_update = { version = "1.3.4", default-features = false, features = [
+# 1.4 is the floor: `max_download_size` (STO-96) landed there.
+self_update = { version = "1.4", default-features = false, features = [
     "ureq",
     "rustls",
     "native-certs",

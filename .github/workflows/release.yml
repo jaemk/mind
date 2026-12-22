@@ -112,15 +112,13 @@ jobs:
     needs: decide
     if: needs.decide.outputs.release == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      checks: write
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: rustsec/audit-check@858dc40f52ca2b8570b7a997c1c4e35c6fc9a432
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+      - name: install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit
 
   build:
     name: build ${{ matrix.target }}
@@ -186,7 +184,7 @@ jobs:
       # `cargo audit bin mind` can scan a downloaded release against the RustSec
       # advisory database. Pinned for a reproducible release build.
       - name: install cargo-auditable
-        run: cargo install cargo-auditable --version 0.7.5 --locked
+        run: cargo install cargo-auditable --version 0.7.8 --locked
       - name: build
         run: cargo auditable build --release --locked --bin mind --target ${{ matrix.target }}
       - name: package

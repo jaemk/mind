@@ -595,6 +595,9 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
 - `STO-66` Removed, superseded by STO-88. Stated `evolve`'s soft check of the
   archive's build-provenance attestation through `gh attestation verify` when
   `gh` was on PATH. The number is retained so it is not reused.
+- `STO-96` Each file `evolve` downloads (the archive and `SHA256SUMS`) is capped
+  at 256 MiB. A larger one stops at the cap with a `DownloadFailed` naming the
+  limit, and nothing is extracted or replaced.
 - `STO-48` `evolve` takes NO outer command lock (its `lock_mode` is `None`). It
   acquires the global exclusive lock itself inside the download-and-swap step
   (STO-46), only after the network-free decision/prompt phase, and `evolve

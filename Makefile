@@ -30,7 +30,7 @@ build:
 # <path>` can scan an already-built artifact without its source or lockfile.
 # Keep this in step with the workflow's build step.
 build-release:
-	@command -v cargo-auditable >/dev/null || { echo "error: cargo-auditable not found; install the version release.yml pins: cargo install cargo-auditable --version 0.7.5 --locked"; exit 1; }
+	@command -v cargo-auditable >/dev/null || { echo "error: cargo-auditable not found; install the version release.yml pins: cargo install cargo-auditable --version 0.7.8 --locked"; exit 1; }
 	cargo auditable build --release --locked --bin mind
 
 fmt:
@@ -49,7 +49,7 @@ test:
 #
 # Skipped with a NOTE, not failed, when cargo-audit is absent: this runs inside
 # `ci`, and the CI runner images do not ship the tool. The scan itself is gated
-# in CI by a dedicated rustsec/audit-check job, in ci.yml for pushes and pull
+# in CI by a dedicated `audit` job that installs it, in ci.yml for pushes and pull
 # requests and in release.yml for a release. This target exists so the same scan is
 # exercised LOCALLY, before a push, rather than being first seen in CI, and a
 # hard failure here would break CI to re-check what CI already does.

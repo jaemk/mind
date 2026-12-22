@@ -1445,6 +1445,44 @@ fn an_unsigned_archive_is_a_signature_verification_failure() {
     assert_eq!(mapped.kind(), "signature-verification-failed");
 }
 
+// The crate's variant is `#[non_exhaustive]`, so the error comes from a real
+// capped download of a loopback response.
+// spec: STO-96
+#[test]
+fn a_download_over_the_cap_is_refused_naming_the_limit() {
+    use std::io::{Read as _, Write as _};
+    let upd = updater("x86_64-unknown-linux-musl", None, download_timeout())
+        .expect("building the updater must not require the network");
+    // The crate keeps the accessor private, so read the setting off `Debug`.
+    let set = format!("max_download_size: Some({MAX_DOWNLOAD_BYTES})");
+    assert!(format!("{upd:?}").contains(&set), "{upd:?}");
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let url = format!("http://{}/mind.tar.gz", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().expect("accept");
+        let _ = conn.read(&mut [0u8; 4096]);
+        let _ =
+            conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 64\r\nConnection: close\r\n\r\n");
+        let _ = conn.write_all(&[0u8; 64]);
+    });
+    let mut out = Vec::new();
+    let err = self_update::Download::from_url(&url)
+        .max_download_size(16)
+        .download_to(&mut out)
+        .expect_err("a body over the cap must fail");
+    server.join().expect("server thread");
+    assert!(out.is_empty(), "nothing past the cap is written");
+
+    let mapped = map_update_error(err);
+    assert_eq!(mapped.kind(), "download-failed", "{mapped:?}");
+    let msg = mapped.to_string();
+    assert!(
+        msg.contains(&url) && msg.contains("larger than the 16 byte limit"),
+        "{msg}"
+    );
+}
+
 // spec: PRG-4
 #[test]
 fn evolve_steps_are_labeled_and_the_crate_draws_no_bar_of_its_own() {
