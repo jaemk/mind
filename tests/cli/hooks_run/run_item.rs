@@ -266,6 +266,67 @@ fn a_rebuild_does_not_apply_pending_upstream_changes() {
     assert!(r.success, "{}\n{}", r.stdout, r.stderr);
 }
 
+/// A source a locked allowlist no longer permits runs no hook on demand either,
+/// except an uninstall hook, which `forget` and `unmeld` still run.
+#[test]
+fn hooks_run_is_refused_for_a_source_the_policy_locks_out() {
+    // spec: POL-72 POL-12 POL-37
+    let sb = Sandbox::new("locked-out");
+    sb.write_and_commit("tools/fmt/run.sh", "echo one\n");
+    sb.write_and_commit(
+        "mind.toml",
+        &format!(
+            concat!(
+                "[[hooks]]\nname = \"setup\"\nrun = \"{ran}\"\nevent = \"install\"\n\n",
+                "[[hooks]]\nname = \"reg\"\nrun = \"{ran}\"\nevent = \"items\"\n\n",
+                "[[hooks]]\nname = \"clean\"\nrun = \"{cleaned}\"\nevent = \"uninstall\"\n\n",
+                "[[items]]\nkind = \"tool\"\nname = \"fmt\"\npath = \"tools/fmt\"\n",
+                "build = \"{ran}\"\ninstall = \"{ran}\"\n",
+            ),
+            ran = sb.touch("ran.sentinel"),
+            cleaned = sb.touch("cleaned.sentinel"),
+        ),
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+
+    let policy = sb.base.join("policy.toml");
+    write(
+        &policy,
+        "[sources]\nlock = true\nallow = [\"github.com/other/*\"]\n",
+    );
+    let policy = policy.to_string_lossy().into_owned();
+    let env = [("MIND_POLICY_FILE", policy.as_str())];
+    for (target, event) in [
+        ("locked-out", "install"),
+        ("locked-out", "items"),
+        ("locked-out#fmt", "install"),
+        ("locked-out#fmt", "build"),
+    ] {
+        let args = ["hooks", "run", target, "--event", event, "--accept-hooks"];
+        let r = sb.mind_env_stdin(&args, &env, "");
+        assert!(
+            !r.success && r.stderr.contains("not permitted by the managed policy"),
+            "{args:?}: {}\n{}",
+            r.stdout,
+            r.stderr
+        );
+        assert!(r.stderr.contains("hint: managed policy at"), "{}", r.stderr);
+        assert!(!sb.sentinel("ran.sentinel").exists(), "{args:?} ran a hook");
+    }
+    let args = [
+        "hooks",
+        "run",
+        "locked-out",
+        "--event",
+        "uninstall",
+        "--accept-hooks",
+    ];
+    let r = sb.mind_env_stdin(&args, &env, "");
+    assert!(r.success, "{}\n{}", r.stdout, r.stderr);
+    assert!(sb.sentinel("cleaned.sentinel").exists());
+}
+
 /// HOOK-110 / CLI-195: `--force` on `--event build` is a documented no-op --
 /// the build path (`run_item_build`) reinstalls transactionally and never
 /// consults the recorded-run filter that `--force` overrides, so passing
