@@ -15,6 +15,8 @@ fn non_tty_output_is_plain_ascii_with_no_escapes() {
         vec!["probe"],
         vec!["introspect"],
         vec!["upgrade"],
+        vec!["config", "show"],
+        vec!["config", "lobes", "list"],
     ] {
         let r = sb.mind_env(&args, &[("LC_ALL", "C.UTF-8")]);
         assert!(r.success, "{args:?} failed: {}", r.stderr);

@@ -390,11 +390,12 @@ fn scan_for_upgrade(
             }
             unscannable.push(s.name.clone());
             if !out.json {
-                let safe_e = strip_ansi(&e.to_string());
+                // spec: CLI-279
                 eprintln!(
-                    "{} could not check {}: {safe_e}; run `mind sync` or `mind introspect` to diagnose",
+                    "{} could not check {}: {}\n  run `mind sync` or `mind introspect` to diagnose",
                     out.warn(),
-                    s.name
+                    s.name,
+                    crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
                 );
             }
         }

@@ -65,6 +65,7 @@ and verified.
 | `recall` lists the installed items of a source that is not melded | done | CLI-276 |
 | `introspect` tells a dropped item, an item of a source that is not melded, and an unscannable source apart | done | CLI-277 |
 | `recall` shows a source's tag, branch, or commit pin next to its commit | done | CLI-278 |
+| A warning that ends with an error keeps the error's line breaks | done | CLI-279 |
 | `dump` names the installed items it leaves out because their source is not melded | done | DUMP-13 |
 | `sync --upgrade` (refresh then upgrade) | done | CLI-53 |
 | `recall` (no arg): source+item status view, install state per item | done | CLI-70, CLI-74, CLI-83 |
@@ -230,6 +231,7 @@ and verified.
 | A hook skipped for want of a terminal states the cause and the exact `hooks run` remedy (naming the `--event` it selected), for both a source target and an item target | done | HOOK-106, HOOK-107, HOOK-108 |
 | A `meld`, `learn`, or `upgrade` that skips hooks for want of a terminal ends with the `hooks run` commands that run them | done | HOOK-200 |
 | `hooks run --event build` keeps the item's record and refuses an item with changes to upgrade | done | HOOK-201 |
+| `unmeld` warns when it cannot read a source's uninstall hooks | done | HOOK-202 |
 | Every printed remedy that splices a source-or-user-influenced identity into a runnable copy-paste command shell-quotes it (`mind unmeld`/`forget`/`meld`/`hooks run`), generalizing the `hooks run` rule so a crafted name cannot turn a pasted remedy into an injection | done | CLI-225 |
 | `hook::is_tty` honors a `$MIND_TTY` override ahead of inspecting stdin, so the interactive-consent branches are reachable from a headless test | done | HOOK-109 |
 | Registering a lobe creates its directory, so a preset for an uninstalled harness is reachable immediately | done | HARN-15 |

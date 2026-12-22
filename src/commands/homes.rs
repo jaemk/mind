@@ -159,7 +159,8 @@ pub(super) fn follow_declared_homes(
                     "{} {shown} stays in {}: {}",
                     out.warn(),
                     paths.home_of(&name).display(),
-                    strip_ansi(&e.to_string())
+                    // spec: CLI-279
+                    crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
                 );
                 continue;
             }

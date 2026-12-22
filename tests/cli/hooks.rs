@@ -908,6 +908,81 @@ fn unmeld_non_tty_skips_uninstall_hook_but_still_removes_source() {
 }
 
 #[test]
+fn unmeld_warns_when_it_cannot_read_the_uninstall_hooks() {
+    // spec: HOOK-202
+    // A linked source whose mind.toml no longer parses still unmelds, but its
+    // uninstall hook cannot run, so the preview and the unmeld say so.
+    let sb = Sandbox::bare("uninstall-unread");
+    let marker = sb.base.join("uninstall-unread-ran");
+    let toml = format!(
+        "[[hooks]]\nrun = \"touch {}\"\nevent = \"uninstall\"\n",
+        marker.display()
+    );
+    sb.write_and_commit("mind.toml", &toml);
+    sb.write_and_commit(
+        "skills/review/SKILL.md",
+        "---\nname: review\ndescription: r\n---\n",
+    );
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(meld.success, "{} {}", meld.stdout, meld.stderr);
+
+    sb.write_and_commit("mind.toml", &format!("{toml}broken\n"));
+    let warning = "could not read the uninstall hooks of ";
+    for args in [
+        &["unmeld", "uninstall-unread", "--dry-run"][..],
+        &["unmeld", "uninstall-unread", "--dry-run", "--json"][..],
+        &["unmeld", "*", "--yes", "--accept-hooks"][..],
+    ] {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+        let all = format!("{}{}", r.stdout, r.stderr);
+        assert_eq!(all.matches(warning).count(), 1, "{args:?}: {all}");
+        // The parse error keeps its lines, so the caret points at the text.
+        assert!(all.contains("\n4 | broken\n"), "{args:?}: {all}");
+        if args.contains(&"--json") {
+            assert!(!r.stdout.contains(warning), "{}", r.stdout);
+        }
+    }
+    assert!(!marker.exists());
+    assert!(
+        sb.mind(&["recall", "--sources"])
+            .stdout
+            .contains("no sources melded")
+    );
+
+    // A readable mind.toml whose items cannot be scanned: the source's own
+    // hook runs, and the warning is about the items'.
+    sb.write_and_commit("mind.toml", &toml);
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    let items = "[[items]]\nkind = \"skill\"\nname = \"review\"\npath = \"../out\"\n";
+    sb.write_and_commit("mind.toml", &format!("{toml}{items}"));
+    let r = sb.mind(&["unmeld", "uninstall-unread", "--yes", "--accept-hooks"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let all = format!("{}{}", r.stdout, r.stderr);
+    assert!(
+        all.contains("uninstall-unread's items, so any it declares do not run: "),
+        "{all}"
+    );
+    assert!(marker.exists(), "the source's hook runs: {all}");
+}
+
+#[test]
+fn upgrade_keeps_the_lines_of_a_manifest_error_it_reports() {
+    // spec: CLI-279
+    let sb = melded();
+    assert!(sb.mind(&["learn", "skill:review", "--yes"]).success);
+    sb.write_and_commit("mind.toml", "[source]\nbroken\n");
+    let r = sb.mind(&["upgrade", "--yes"]);
+    let all = format!("{}{}", r.stdout, r.stderr);
+    assert!(all.contains("could not check "), "{all}");
+    assert!(all.contains("\n2 | broken\n"), "{all}");
+    assert!(
+        all.contains("\n  run `mind sync` or `mind introspect` to diagnose\n"),
+        "{all}"
+    );
+}
+
+#[test]
 fn init_source_scaffold_offers_hook_examples() {
     // spec: HOOK-57
     // `mind init-source <dir>` on a fresh repo dir writes a mind.toml scaffold

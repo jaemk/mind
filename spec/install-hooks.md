@@ -428,6 +428,11 @@ still parsed and folded in (HOOK-50).
   are one plan (HOOK-186): the hooks are listed with the confirmation and
   answered there, and only a hook the user chose to review is prompted on its
   own.
+- `HOOK-202` An `unmeld` that cannot read a source's `mind.toml` still removes
+  the source, without its uninstall hooks. It warns first, before any
+  confirmation, naming the source and the error; when only the items cannot be
+  scanned the warning is about their hooks. `--dry-run` warns the same way. A
+  source whose directory is gone gets no warning.
 - `HOOK-55` Install hooks are recorded as a set on the source's registry entry
   (`install_hooks`: each an effective command plus the commit it last ran at, or
   null when skipped), superseding the single `[source].install`/commit pair

@@ -528,7 +528,7 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
     } else if !global_candidates.is_empty() {
         println!("{} detected agent home(s) (lobes):", out.bullet());
         for (name, entry) in &global_candidates {
-            println!("  {} {name}: {}", out.dim("·"), format_lobe(entry));
+            println!("  {} {name}: {}", out.detail(), format_lobe(entry));
         }
         println!("re-run with --yes to add them");
     }

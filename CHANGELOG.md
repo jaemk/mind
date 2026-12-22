@@ -47,6 +47,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `learn <source> --profile` lists the profiles enabled earlier as enabled, in its header and in the `--json` `profiles`.
 - `~/repo` in a repo spec that no shell expanded (quoted, in a `mind.toml`, or typed into the TUI) is the local directory. It was read as a GitHub repo owned by `~`. `mind meld ..` works, as `mind meld .` does.
 - `meld --pin branch=<name>` refuses a name that is only a tag. It melded, and every later `sync` failed.
+- `unmeld` warns when a source's `mind.toml` no longer parses, so its uninstall hooks do not run. It removed the source without saying so.
+- `upgrade` keeps the line breaks of a `mind.toml` error in its "could not check" warning.
+- `config show` and `config lobes detect` print plain ASCII when output is not a color terminal or `--ascii` is given.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14
