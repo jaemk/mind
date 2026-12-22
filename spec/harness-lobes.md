@@ -171,6 +171,15 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   manifest item's `links` list. Vanished lobes are checked before the missing-link
   and missing-lobe-link loops so that a removed project directory does not produce
   spurious repair errors for the links that lived inside it.
+- `HARN-27` A lobe path is compared by the directory it names, not by its text: a
+  leading `~` is expanded, a relative path is resolved against the current
+  directory, and `.` components and a trailing slash are ignored (`..` and
+  symlinks are not resolved). This holds for the entry `config lobes remove`
+  drops, with or without `--snapshot`, the duplicate check of `config lobes add`,
+  `link-project`, and `config lobes detect`, and the HARN-13 check. An added lobe
+  is recorded without `.` components. A relative entry, which only a hand-written
+  `config.toml` holds, names a different directory from each working directory, so
+  `introspect` never reports or prunes it as vanished.
 
 - `HARN-22` When a directory cannot be created because a component of its path
   is a symlink whose target does not exist, the failure is reported as a

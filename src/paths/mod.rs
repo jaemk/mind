@@ -509,7 +509,10 @@ fn expand_home(path: &str) -> PathBuf {
 }
 
 /// Expand `~` and then resolve a relative agent-home path to an absolute one.
-fn absolute_home(path: &str) -> Result<PathBuf> {
+/// Compare the results as `Path`s, which ignores `.` components and a trailing
+/// slash.
+// spec: HARN-27
+pub(crate) fn absolute_home(path: &str) -> Result<PathBuf> {
     make_absolute(expand_home(path))
 }
 
@@ -606,6 +609,11 @@ pub(crate) fn resolve_lobe(
         make_absolute(expanded)
     };
 
+    // The path is recorded in `config.toml` and shown, so `.` components and a
+    // trailing slash are dropped. `..` is kept: it can cross a symlink.
+    let plain =
+        |path: PathBuf| -> Result<PathBuf> { Ok(make_absolute(path)?.components().collect()) };
+
     if let Some(name) = preset {
         // --- Case 1: preset given ---
         let p = lookup_preset(name)?;
@@ -618,7 +626,7 @@ pub(crate) fn resolve_lobe(
                 }
             },
         };
-        let lobe_path = make_absolute(base_path.join(p.rel_path))?;
+        let lobe_path = plain(base_path.join(p.rel_path))?;
         Ok((
             Lobe {
                 path: lobe_path,
@@ -632,7 +640,7 @@ pub(crate) fn resolve_lobe(
             Some(b) => check_base(b)?,
             None => make_absolute(std::env::current_dir().map_err(|e| MindError::io(".", e))?)?,
         };
-        let lobe_path = make_absolute(base_path.join(rel))?;
+        let lobe_path = plain(base_path.join(rel))?;
         Ok((
             Lobe {
                 path: lobe_path,
@@ -646,9 +654,7 @@ pub(crate) fn resolve_lobe(
             Some(b) => {
                 // Not statted: the path IS the lobe, not a container, and a
                 // lobe directory is created on its first link.
-                let expanded = expand_home(b);
-                let lobe_path = make_absolute(expanded)?;
-                Ok((Lobe::all_kinds(lobe_path), None))
+                Ok((Lobe::all_kinds(plain(expand_home(b))?), None))
             }
             None => Err(MindError::LobeTargetRequired),
         }

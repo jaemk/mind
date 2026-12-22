@@ -147,18 +147,19 @@ fn check_vanished_lobes(
     let Ok(mut cfg) = paths.settings().config() else {
         return Ok(());
     };
-    let reachable = |entry: &crate::config::LobeEntry| {
-        crate::paths::Lobe {
-            path: std::path::PathBuf::from(entry.path()),
-            kinds: entry.kinds().map(|ks| ks.to_vec()),
-        }
-        .reachable()
+    // The directory an entry names, when it is gone.
+    // spec: HARN-27 -- a relative entry names a different directory from each
+    // working directory, so none is known to be gone.
+    let vanished = |entry: &crate::config::LobeEntry| {
+        let path = paths.settings().env().expand_tilde(entry.path());
+        let gone = path.is_absolute() && !crate::paths::Lobe::all_kinds(path.clone()).reachable();
+        gone.then_some(path)
     };
     let mut pruned: HashSet<String> = HashSet::new();
     for entry in &cfg.lobes {
-        if reachable(entry) {
+        let Some(lobe) = vanished(entry) else {
             continue;
-        }
+        };
         found.issue(
             "vanished-lobe",
             entry.path(),
@@ -169,7 +170,6 @@ fn check_vanished_lobes(
         );
         if fix {
             // Strip manifest links confined under this lobe.
-            let lobe = std::path::PathBuf::from(entry.path());
             for item in manifest.items.values_mut() {
                 let before = item.links.len();
                 item.links
@@ -184,7 +184,7 @@ fn check_vanished_lobes(
     if pruned.is_empty() {
         return Ok(());
     }
-    cfg.lobes.retain(reachable);
+    cfg.lobes.retain(|e| vanished(e).is_none());
     paths.settings().save_config(&cfg)?;
     found
         .repaired

@@ -61,6 +61,15 @@ fn candidates_to_lobes(
         .collect()
 }
 
+/// The directory each configured lobe names, resolved.
+// spec: HARN-27
+fn configured_lobes(cfg: &crate::config::Config) -> Result<HashSet<std::path::PathBuf>> {
+    cfg.lobes
+        .iter()
+        .map(|e| crate::paths::absolute_home(e.path()))
+        .collect()
+}
+
 /// Unified add path for `config lobes add` and `link-project`.
 ///
 /// Calls `resolve_lobe(base, preset, subdir)` to get `(lobe, preset_opt)`.
@@ -207,7 +216,7 @@ pub fn lobe_add_resolved(
         kinds: lobe.kinds.clone(),
     };
     let mut cfg = paths.settings().config()?;
-    if cfg.lobes.iter().any(|e| e.path() == path_str) {
+    if configured_lobes(&cfg)?.contains(&lobe.path) {
         if out.json {
             return print_json(&MutationResult::new("lobe-add", &path_str, "no-op"));
         }
@@ -315,18 +324,20 @@ pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
     }
     paths.ensure_config()?;
     let mut cfg = paths.settings().config()?;
-    let before = cfg.lobes.len();
-    cfg.lobes.retain(|e| e.path() != path);
-    if cfg.lobes.len() == before {
+    // spec: HARN-27
+    let lobe_path = crate::paths::absolute_home(path)?;
+    if !configured_lobes(&cfg)?.contains(&lobe_path) {
         return Err(MindError::UnknownLobe {
             path: path.to_string(),
         });
     }
+    // `configured_lobes` resolved every entry above.
+    cfg.lobes
+        .retain(|e| crate::paths::absolute_home(e.path()).is_ok_and(|p| p != lobe_path));
 
     let mut frozen_count: Option<usize> = None;
     if snapshot {
         // HARN-12: freeze symlinks confined under the lobe before dropping the entry.
-        let lobe_path = std::path::Path::new(path);
         let mut manifest = Manifest::load(paths)?;
         let mut frozen = 0usize;
         for item in manifest.items.values_mut() {
@@ -335,7 +346,7 @@ pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
                 let link = std::path::Path::new(link_str);
                 // Only process links confined under this lobe, spelled with
                 // plain components (a `..` would leave it).
-                let confined = link.strip_prefix(lobe_path).is_ok_and(|rel| {
+                let confined = link.strip_prefix(&lobe_path).is_ok_and(|rel| {
                     install::is_plain_rel(rel) && rel.components().next().is_some()
                 });
                 if !confined {
@@ -404,7 +415,7 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
     }
     paths.ensure_config()?;
     let mut cfg = paths.settings().config()?;
-    let configured: HashSet<String> = cfg.lobes.iter().map(|e| e.path().to_string()).collect();
+    let configured = configured_lobes(&cfg)?;
 
     // Dedup detected lobes against the configured set and against each other
     // (codex and universal can both point at ~/.agents).
@@ -415,7 +426,7 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
     let mut global_candidates: Vec<(&'static str, crate::config::LobeEntry)> = Vec::new();
     for (name, lobe) in detected {
         let path = lobe.path.to_string_lossy().into_owned();
-        if configured.contains(&path) || !seen.insert(lobe.path.clone()) {
+        if configured.contains(&lobe.path) || !seen.insert(lobe.path.clone()) {
             continue;
         }
         global_candidates.push((
