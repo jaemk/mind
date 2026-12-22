@@ -33,6 +33,11 @@ const SHA256SUMS_ASSET: &str = "SHA256SUMS";
 /// rotation this lists the old key and the new one.
 const KEYS: [self_update::VerifyingKey; 1] = [*include_bytes!("../../release.pub")];
 
+/// The most bytes one `evolve` download may stream (STO-96). A release archive
+/// is about 6 MB. The cap has to outlast this binary: an old `mind` must still
+/// be able to download any later release.
+const MAX_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+
 /// Whether the running binary needs replacing.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -522,6 +527,8 @@ fn updater(
         .auth_token_from_env()
         // spec: STO-52
         .timeout(timeout)
+        // spec: STO-96
+        .max_download_size(MAX_DOWNLOAD_BYTES)
         .no_confirm(true)
         .show_output(false)
         // spec: PRG-4 -- the download is a progress step like every other
@@ -689,6 +696,11 @@ fn map_update_error(e: self_update::Error) -> MindError {
         // spec: STO-45
         self_update::Error::InstallPathNotWritable { path, .. } => MindError::TargetNotWritable {
             path: path.display().to_string(),
+        },
+        // spec: STO-96
+        self_update::Error::DownloadTooLarge { url, max_bytes, .. } => MindError::DownloadFailed {
+            url: crate::sanitize::strip_ansi(&url),
+            reason: format!("the file is larger than the {max_bytes} byte limit"),
         },
         // No asset for this platform's triple in the release.
         self_update::Error::NoReleaseFound { .. } => MindError::ReleaseAssetEmpty,

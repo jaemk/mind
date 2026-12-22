@@ -9,6 +9,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - An unknown key in `config.toml` also says to run `mind evolve` if a newer `mind` wrote it.
+- `evolve` stops a download larger than 256 MiB.
+- Update dependencies, including off the yanked `serde` 1.0.229, `sha2` 0.11.2, and `pin-project-lite` 0.2.18.
 
 ### Fixed
 

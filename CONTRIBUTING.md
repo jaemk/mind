@@ -23,7 +23,7 @@ and does not read that variable.
 
 `make build-release` builds the binary the release workflow ships, with a
 dependency SBOM embedded by `cargo auditable` (install the pinned version:
-`cargo install cargo-auditable --version 0.7.5 --locked`). `cargo audit bin
+`cargo install cargo-auditable --version 0.7.8 --locked`). `cargo audit bin
 target/release/mind` then scans the built artifact without its source.
 
 ## Release signing

@@ -34,7 +34,7 @@ jobs:
       # all) rather than a plain build that differs from it. Keep the pinned
       # version in step with .github/workflows/release.yml.
       - name: install cargo-auditable
-        run: cargo install cargo-auditable --version 0.7.5 --locked
+        run: cargo install cargo-auditable --version 0.7.8 --locked
       - name: build
         run: cargo auditable build --release --locked --bin mind
       - name: meld jaemk/mind and probe
