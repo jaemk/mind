@@ -52,6 +52,7 @@
 - [Commands](commands.md)
 - [The mind.toml file](mind-toml.md)
 - [Configuration and paths](configuration.md)
+- [Stability](stability.md)
 - [Example sources](examples.md)
 - [Troubleshooting](troubleshooting.md)
 - [FAQ](faq.md)
