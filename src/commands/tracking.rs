@@ -65,6 +65,8 @@ pub(super) struct ProfileTracking {
     pub(super) ignored: Vec<NewItem>,
     /// Fresh additions left out of this run (`--skip-new`).
     pub(super) skipped: usize,
+    /// The sources whose enabled profiles did not expand (PROF-43).
+    pub(super) unexpanded: Vec<String>,
 }
 
 impl ProfileTracking {
@@ -171,6 +173,7 @@ fn track_additions(
     let ProfilePlan {
         declared,
         enabled,
+        all_enabled,
         members,
         reasons,
         pending,
@@ -186,6 +189,7 @@ fn track_additions(
         let now = ProfilePlan {
             declared: declared.clone(),
             enabled: enabled.clone(),
+            all_enabled: all_enabled.clone(),
             members: present,
             reasons: std::collections::BTreeMap::new(),
             pending: Vec::new(),
@@ -243,6 +247,7 @@ fn track_additions(
         ProfilePlan {
             declared,
             enabled,
+            all_enabled,
             members: fresh,
             reasons,
             pending,
@@ -259,8 +264,9 @@ fn track_additions(
 ///
 /// For each source: an enabled profile the source no longer declares is
 /// dropped from the recorded set with a warning (PROF-24); the remaining set
-/// is expanded against `catalog` (an exact-member miss is `BadReference`,
-/// PROF-5) and diffed against the snapshot. A departed key is reported once
+/// is expanded against `catalog` (a source whose set does not expand is warned
+/// about and left as it is, PROF-43) and diffed against the snapshot. A
+/// departed key is reported once
 /// and removed from the snapshot, never uninstalled (PROF-22); both of those
 /// are persisted now, whatever the gate later decides. An addition that is
 /// already installed is snapshotted and tagged now; the rest are returned for
@@ -297,6 +303,20 @@ pub(super) fn track_profiles_for_upgrade(
             .cloned()
             .partition(|p| table.contains_key(p));
         let safe_source = strip_ansi(name);
+        // spec: PROF-43 -- the maintainer's mistake: nothing is recorded, so
+        // the pass after the fix tracks every change since.
+        let expansion = match crate::profile::expand(&table, &kept, catalog, name) {
+            Ok(expansion) => expansion,
+            Err(e) => {
+                crate::render::warn(format!(
+                    "could not expand the enabled profiles of {safe_source}: {}; its installed \
+                     items still upgrade, but profile changes are not applied",
+                    strip_ansi(&e.to_string())
+                ));
+                tracking.unexpanded.push(name.clone());
+                continue;
+            }
+        };
         for p in &dropped {
             // spec: PROF-24
             let action = if preview {
@@ -309,7 +329,6 @@ pub(super) fn track_profiles_for_upgrade(
                 strip_ansi(p)
             ));
         }
-        let expansion = crate::profile::expand(&table, &kept, catalog, name)?;
         let snapshot: Vec<String> = source.profile_snapshot.clone().unwrap_or_default();
         let diff = crate::profile::diff(&snapshot, &expansion);
 

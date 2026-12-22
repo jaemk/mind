@@ -14,6 +14,7 @@ use crate::source::Registry;
 use crate::{git, install};
 
 use super::missing_deps::missing_dependencies;
+use super::profiles::expand_enabled;
 use super::shared::print_json;
 
 /// One diagnostic finding from `introspect`. `kind` is a stable machine tag;
@@ -96,6 +97,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
     // Reported after the structural checks so it never displaces a broken link
     // or a missing store.
     check_dropped_requires(&manifest, &mut found);
+    check_profiles(paths, &registry, &offered, &mut found);
 
     if fix && found.manifest_dirty {
         manifest.save(paths)?;
@@ -511,6 +513,28 @@ fn check_upstream(
         return false;
     }
     true
+}
+
+/// Report each source whose enabled profiles name an item it does not offer.
+// spec: PROF-43
+fn check_profiles(paths: &Paths, registry: &Registry, offered: &Offered, found: &mut Findings) {
+    let tracked = registry
+        .sources
+        .iter()
+        .filter(|s| s.is_profile_tracked() && !offered.unscanned.contains(&s.name));
+    for s in tracked {
+        if let Err(e) = expand_enabled(paths, s, &offered.catalog) {
+            found.issue(
+                "profiles-not-expanded",
+                &s.name,
+                format!(
+                    "the enabled profiles of '{}' do not expand, so `mind upgrade` does not apply \
+                     their changes: {e}",
+                    s.name
+                ),
+            );
+        }
+    }
 }
 
 /// Report each item installed with a dropped requirement.

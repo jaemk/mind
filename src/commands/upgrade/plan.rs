@@ -426,7 +426,12 @@ fn pruned_leftover_keys(
     if !candidates.is_empty() {
         let graph = manifest_graph(catalog, manifest);
         for s in candidates {
-            keys.extend(profile_leftovers(paths, catalog, manifest, &graph, s)?);
+            match profile_leftovers(paths, catalog, manifest, &graph, s) {
+                Ok(found) => keys.extend(found),
+                // spec: PROF-43 -- the tracking warns about it.
+                Err(MindError::BadReference { .. }) => {}
+                Err(e) => return Err(e),
+            }
         }
     }
     Ok(keys)

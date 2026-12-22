@@ -380,17 +380,10 @@ pub(in crate::commands) fn profile_leftovers(
     }
     // A source that stopped declaring profiles altogether says nothing about
     // which items its consumers want, so it has no leftovers.
-    let Some(table) = source_profile_table(paths, source)?.filter(|t| !t.is_empty()) else {
+    if source_profile_table(paths, source)?.is_none_or(|t| t.is_empty()) {
         return Ok(Vec::new());
-    };
-    let enabled: Vec<String> = source
-        .profiles
-        .iter()
-        .flatten()
-        .filter(|p| table.contains_key(*p))
-        .cloned()
-        .collect();
-    let expansion = crate::profile::expand(&table, &enabled, catalog, &source.name)?;
+    }
+    let expansion = expand_enabled(paths, source, catalog)?;
     let offered: BTreeSet<String> = catalog
         .iter()
         .filter(|c| c.source == source.name)

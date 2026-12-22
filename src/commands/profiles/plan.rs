@@ -101,11 +101,18 @@ pub(in crate::commands) fn plan_profile_install(
             trees.push(plan.tree);
         }
     }
+    let declared: Vec<String> = table
+        .as_ref()
+        .map(|t| t.keys().cloned().collect())
+        .unwrap_or_default();
+    let recorded = source.profiles.iter().flatten();
+    let all_enabled: BTreeSet<&String> = recorded
+        .filter(|p| !req.replace && declared.contains(p))
+        .chain(&enabled)
+        .collect();
     Ok(ProfilePlan {
-        declared: table
-            .as_ref()
-            .map(|t| t.keys().cloned().collect())
-            .unwrap_or_default(),
+        all_enabled: all_enabled.into_iter().cloned().collect(),
+        declared,
         enabled,
         members,
         reasons,
@@ -279,22 +286,22 @@ pub(super) fn replaced_closure_reasons(
     Ok(out)
 }
 
-/// The PROF-12 preview header: the enabled profiles, the other declared ones,
-/// and how to enable more.
+/// The PROF-12 preview header: the enabled profiles (with this install's), the
+/// other declared ones, and how to enable more.
 pub(super) fn print_profile_header(source_name: &str, plan: &ProfilePlan) {
     if plan.declared.is_empty() {
         return;
     }
-    let enabled = if plan.enabled.is_empty() {
+    let enabled = if plan.all_enabled.is_empty() {
         "none".to_string()
     } else {
-        plan.enabled.join(", ")
+        plan.all_enabled.join(", ")
     };
     println!("profiles of {}: enabled {enabled}", strip_ansi(source_name));
     let others: Vec<&str> = plan
         .declared
         .iter()
-        .filter(|d| !plan.enabled.contains(d))
+        .filter(|d| !plan.all_enabled.contains(d))
         .map(String::as_str)
         .collect();
     if !others.is_empty() {

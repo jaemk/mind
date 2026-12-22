@@ -98,7 +98,11 @@ pub(super) struct ProfileMember {
 pub(super) struct ProfilePlan {
     /// The declared profile names, sorted (for the PROF-12 header).
     pub(super) declared: Vec<String>,
+    /// The profiles this install enables.
     pub(super) enabled: Vec<String>,
+    /// Every profile enabled once this is applied, sorted: `enabled`, plus the
+    /// ones recorded earlier unless this replaces them (PROF-17, PROF-40).
+    pub(super) all_enabled: Vec<String>,
     pub(super) members: Vec<ProfileMember>,
     /// Effective key -> the profiles of every fresh member whose closure
     /// reaches it (PROF-6: a closure item carries its member's reasons).
@@ -129,6 +133,24 @@ pub(crate) fn source_profile_table(
         return Ok(None);
     }
     Ok(MindToml::load(&source.clone_dir(paths))?.and_then(|m| m.profiles))
+}
+
+/// What the recorded profiles of `source` that it still declares expand to in
+/// `catalog`. `BadReference` when an exact member names no item (PROF-5).
+pub(in crate::commands) fn expand_enabled(
+    paths: &Paths,
+    source: &crate::source::Source,
+    catalog: &[CatalogItem],
+) -> Result<crate::profile::Expansion> {
+    let table = source_profile_table(paths, source)?.unwrap_or_default();
+    let enabled: Vec<String> = source
+        .profiles
+        .iter()
+        .flatten()
+        .filter(|p| table.contains_key(*p))
+        .cloned()
+        .collect();
+    crate::profile::expand(&table, &enabled, catalog, &source.name)
 }
 
 /// Whether a meld of `source_name` routes through the profile install
