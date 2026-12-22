@@ -1618,6 +1618,9 @@ only appear at meld or install time. It is read-only and installs nothing.
   taken, hooks `unmeld` could not read) keeps the error's line breaks, each line
   sanitized (CLI-186), so a TOML error's caret stays under the text it points at.
   A remedy after it is on its own line.
+- `CLI-280` A clone's remote is named `origin` whatever the user's
+  `clone.defaultRemoteName` says, since every later fetch names it. The setting
+  is overridden the way CLI-268 overrides `core.fsmonitor`.
 
 ## evolve
 
