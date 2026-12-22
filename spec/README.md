@@ -232,6 +232,7 @@ and verified.
 | Registering a lobe creates its directory, so a preset for an uninstalled harness is reachable immediately | done | HARN-15 |
 | An install fan-out that skips an unreachable lobe says so once per run, naming both remedies | done | HARN-16 |
 | Registering a fan-out-mode lobe links every admitted installed item into it immediately; an occupied foreign target is reported with the `--force` remedy, not clobbered | done | HARN-17 |
+| Lobe paths compared by the directory they name (`~`, relative, `.` components) in `config lobes add`/`remove`/`detect` and `introspect` | done | HARN-27 |
 | `introspect --fix` re-filters findings after repair; a lobe pruned in the same run is not also reported outstanding | done | HARN-18 |
 | The TUI's lobes action shares `config lobes add`'s implementation (lobe-dir creation, kinds-filtered backfill, `--force`-gated foreign-file guard), so it carries the same guarantees with no separate implementation | done | TUI-62 |
 | Selective lobe mode: `--local` on `learn`/`meld` scopes an install to the single registered project lobe the cwd sits inside, instead of the default fan-out | done | HARN-19, HARN-20, HARN-21 |

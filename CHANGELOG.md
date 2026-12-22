@@ -38,6 +38,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `recall` lists the items that `unmeld --keep-items` left installed, under their source's name. They were missing from its text and `--json` output. The `--json` entry of such a source has `"melded": false` and a null `url`.
 - `introspect` reports an item whose source is not melded as `source-not-melded` instead of `removed-upstream`, and names `mind prune` for both. It no longer reports every item of a source it could not scan as removed upstream.
 - `dump` warns about the installed items it leaves out because their source is not melded.
+- `introspect` no longer reports a lobe written with `~` in `config.toml`, including the default `~/.claude`, as vanished, and `introspect --fix` no longer removes it from the config. A relative entry is left alone too.
+- `config lobes remove` matches a lobe however its path is spelled (`~/.agents`, `./.devin`, or the full path), and `--snapshot` freezes its links. `config lobes add` and `detect` recognize a lobe configured under another spelling.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14

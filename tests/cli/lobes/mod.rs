@@ -152,5 +152,6 @@ mod local;
 mod presets;
 mod repair;
 mod snapshot_vanished;
+mod spelling;
 mod unreachable_foreign;
 mod workflows;

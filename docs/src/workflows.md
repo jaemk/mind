@@ -212,5 +212,8 @@ every `--subdir` form is skill-only. To get a workflow-only project lobe, add
 the entry by hand in `~/.mind/config.toml` with a `kinds` restriction instead:
 
 ```toml
-lobes = ["~/.claude", { path = "./myproject/.claude", kinds = ["workflow"] }]
+lobes = ["~/.claude", { path = "~/dev/myproject/.claude", kinds = ["workflow"] }]
 ```
+
+Write the path in full or from `~`. A relative path in `config.toml` names a
+different directory from each one you run `mind` in.
