@@ -119,6 +119,11 @@ pub fn learn_source_profiles(
         if out.json {
             return print_json(&result("dry-run", plan.pending.clone()));
         }
+        // spec: CLI-157
+        if plan.pending.is_empty() {
+            println!("already installed; nothing to do");
+            return Ok(());
+        }
         return print_profile_preview(paths, &plan);
     }
     if plan.pending.is_empty() {

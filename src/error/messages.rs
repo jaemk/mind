@@ -241,8 +241,18 @@ pub(super) fn item_not_found_message(query: &str, sources: usize) -> String {
             "no item matches '{query}'; no sources are melded yet -- run `mind meld <repo>` to add one"
         )
     } else {
+        // `probe` searches for a plain substring, so only a plain name is worth
+        // passing on: not a glob, or a `kind:` / `source#` ref.
+        // spec: CLI-225
+        let search = if query.contains(['*', '?', '[', ':', '#'])
+            || crate::sanitize::has_blocked_chars(query)
+        {
+            "mind probe".to_string()
+        } else {
+            format!("mind probe {}", crate::sanitize::shell_quote(query))
+        };
         format!(
-            "no item matches '{query}' across {sources} melded source(s); run `mind probe` to search available items"
+            "no item matches '{query}' across {sources} melded source(s); run `{search}` to search available items"
         )
     };
     if crate::sanitize::has_blocked_chars(query) {

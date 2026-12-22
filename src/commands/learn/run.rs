@@ -148,31 +148,23 @@ pub(in crate::commands) fn learn_selected(
     }
 }
 
-/// Add the `mind probe` / `mind learn --all` hints to an `ItemNotFound` before
-/// it is returned (CLI-179, CLI-208).
+/// Add the `mind learn --all` hint to an `ItemNotFound` before it is returned
+/// (CLI-208).
 fn explain_item_not_found(paths: &Paths, e: MindError) -> MindError {
-    // spec: CLI-179 -- when sources are melded and the name is not found,
-    // direct the user to `mind probe <query>` (search) rather than
-    // `mind sync` (which cannot help if the item simply does not exist).
-    if let MindError::ItemNotFound { ref query, sources } = e {
+    if let MindError::ItemNotFound { ref query, .. } = e {
         // spec: CLI-225 -- `query` is the user's own `learn` argument but
-        // lands verbatim in pasteable `mind probe <query>` / `mind learn
-        // --all <query>` remedies below, so it is shell-quoted once here
-        // before printing, matching the rule applied to source/item
-        // identities elsewhere.
+        // lands verbatim in the pasteable `mind learn --all <query>` remedy
+        // below, so it is shell-quoted before printing, matching the rule
+        // applied to source/item identities elsewhere.
         let quoted_query = crate::sanitize::shell_quote(query);
-        if sources > 0 {
-            eprintln!("hint: run `mind probe {quoted_query}` to search available items");
-        }
         // spec: CLI-208 -- a query that names (exactly, or as an
         // unambiguous trailing suffix, CLI-5) an already-melded source is a
         // common miss: `learn <source-name>` reads like `meld`'s `<repo>`
         // argument (`install` -- the alias for `learn` -- reinforces the
         // habit), but `learn` resolves ITEM names, not source names. Point
         // at `--all`, which is what the user almost certainly wanted,
-        // rather than dead-ending on "no item matches". Not printed under
-        // `--json` (matches the CLI-179 hint above, which is also
-        // stderr-only and not part of the JSON contract).
+        // rather than dead-ending on "no item matches". It goes to stderr
+        // only and is not part of the `--json` contract.
         if let Ok(reg) = Registry::load(paths) {
             let matching: Vec<&str> = reg
                 .sources
@@ -205,6 +197,11 @@ fn report_dry_run(
         // spec: DSC-95
         result.installed = closure.iter().map(|t| t.display_key()).collect();
         return print_json(&result);
+    }
+    // spec: CLI-157
+    if closure.is_empty() {
+        println!("already installed; nothing to do");
+        return Ok(());
     }
     if resolution.adds_dependencies() {
         print!("{}", resolution.render_tree(items));

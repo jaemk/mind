@@ -104,20 +104,28 @@ pub fn upgrade_target(
         return Ok((item, source));
     }
     let registry = Registry::load(paths)?;
-    if !registry
+    let names_source = registry
         .sources
         .iter()
-        .any(|s| crate::resolve::source_matches_glob(&s.name, target))
-    {
-        return Ok((item, source));
-    }
+        .any(|s| crate::resolve::source_matches_glob(&s.name, target));
     let names_item = match parse_item_ref(target) {
         Ok(parsed) => Manifest::load(paths)?
             .items
             .values()
             .any(|it| crate::resolve::installed_matches_glob(it, &parsed)),
+        // The upgrade pass reports the malformed ref.
+        Err(_) if !names_source => return Ok((item, source)),
         Err(_) => false,
     };
+    if !names_source {
+        if !names_item {
+            eprintln!(
+                "note: no installed item or melded source matches '{}'",
+                strip_ansi(target)
+            );
+        }
+        return Ok((item, source));
+    }
     if names_item {
         // A glob (`mind upgrade '*'`) was written as an item filter; only a
         // plain name can be meant as the source it also names.

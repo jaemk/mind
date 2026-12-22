@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `recall <item> --json` (with or without `--tree`), `config show --json`, `config lobes list --json`, `config lobes detect --json`, and `evolve --json` carry `"schema": 1`, as every other `--json` document does.
 - An unknown key in `config.toml` also says to run `mind evolve` if a newer `mind` wrote it. One in a source's `mind.toml` that declares no `min-mind-version` says the same.
 - Installing, upgrading, and removing items sync the disk about a third as often, and the interrupted-change journal no longer grows more expensive with each item. An older `mind` cannot recover a journal this version leaves behind.
+- `upgrade <name>` notes on stderr when the name matches no installed item or melded source. It still exits 0.
+- `learn <name>` with no match names `mind probe <name>` once, in the error, instead of in the error and a hint. `learn --dry-run` of an installed item says it is already installed.
 - `evolve` stops a download larger than 256 MiB.
 - Update dependencies, including off the yanked `serde` 1.0.229, `sha2` 0.11.2, and `pin-project-lite` 0.2.18.
 

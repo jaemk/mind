@@ -625,16 +625,20 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   and all. `--all` is rejected with `InvalidItemRef` when the ref already carries
   a `#` selector, since the selector would be doubled.
 - `CLI-157` When every item in a `learn` selection is already installed (the
-  dependency closure after DEP-23 filtering is empty, with no dry-run in effect),
+  dependency closure after DEP-23 filtering is empty),
   `learn` exits 0 but treats this as a distinct no-op, not a silent success. In
-  human output it prints "already installed; nothing to do" to stdout. Under
-  `--json` it emits a single result object whose outcome token is `"up-to-date"`
+  human output it prints "already installed; nothing to do" to stdout, with
+  `--dry-run` too. Under `--json` (a dry run keeps its `"dry-run"` outcome) it
+  emits a single result object whose outcome token is `"up-to-date"`
   rather than `"installed"` (which requires at least one item was actually
   installed), so callers can distinguish a real install from a re-run that
   changed nothing.
 - `CLI-179` When `learn <name>` finds no item matching the query and at least one
-  source is melded (`sources > 0`), a hint is printed to stderr directing the user
-  to `mind probe <query>` to search the available catalog. The zero-sources case
+  source is melded (`sources > 0`), the error directs the user to `mind probe
+  <query>` to search the available catalog. `probe` searches for a plain
+  substring, so a `kind:` or `source#` ref passes on its bare name, and a glob
+  or a query with a non-printing character is left out: plain `mind probe`. The
+  zero-sources case
   (`sources == 0`) is unchanged: it directs the user to `mind meld` instead.
   `mind sync` is not mentioned because syncing cannot surface an item that does not
   exist in any melded source; only browsing with `probe` can confirm what is
@@ -913,7 +917,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   item keeps its CLI-63 meaning; when it also matches a melded source and is
   not a glob, a note on stderr names the `mind upgrade --source <filter>`
   spelling. One that
-  matches neither is unchanged (CLI-64: up to date, exit 0). With `--source`
+  matches neither is unchanged (CLI-64: up to date, exit 0), with a note on
+  stderr that nothing matched it. With `--source`
   given, the positional is always an item filter.
 - `CLI-65` When the `item` filter's name is a glob (`*`, `?`, `[`), `upgrade`
   limits the pass to every installed item whose effective name matches the
