@@ -229,7 +229,7 @@ fn dest_source_prefix_reads_mindfile_prefix() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// When the destination is already melded with a recorded alias (`meld --as`),
+/// When the destination is already melded with a recorded alias (`meld --namespace`),
 /// the alias wins over the repo's own `[source].prefix` (namespacing.md).
 // spec: ABS-8
 #[test]
@@ -239,7 +239,7 @@ fn dest_source_prefix_alias_beats_mindfile_prefix() {
     std::fs::create_dir_all(&dir).unwrap();
     // The repo declares prefix = "tomlpfx" ...
     std::fs::write(dir.join("mind.toml"), "[source]\nprefix = \"tomlpfx\"\n").unwrap();
-    // ... but the melded source records alias = "aliaspfx" (the consumer's --as).
+    // ... but the melded source records alias = "aliaspfx" (the consumer's --namespace).
     let mut src = crate::source::parse_spec(&dir.to_string_lossy()).unwrap();
     src.alias = Some("aliaspfx".to_string());
     let registry = crate::source::Registry { sources: vec![src] };

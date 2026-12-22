@@ -5,14 +5,14 @@ use super::*;
 #[test]
 fn evolve_check_with_explicit_version_reports_update_and_changes_nothing() {
     // spec: CLI-141
-    // `evolve --check --version <X>` makes zero network calls (an explicit
-    // --version bypasses the GitHub API). When X > the running version, the
+    // `evolve --check --to <X>` makes zero network calls (an explicit
+    // --to bypasses the GitHub API). When X > the running version, the
     // command must succeed and report the update as available.
     let sb = Sandbox::new(); // empty sandbox; no sources or manifest needed
-    let r = sb.mind(&["evolve", "--check", "--version", "9.9.9"]);
+    let r = sb.mind(&["evolve", "--check", "--to", "9.9.9"]);
     assert!(
         r.success,
-        "evolve --check --version 9.9.9 should succeed: {} {}",
+        "evolve --check --to 9.9.9 should succeed: {} {}",
         r.stdout, r.stderr
     );
     // The output must contain the target version and signal it is available.
@@ -40,14 +40,14 @@ fn evolve_check_with_explicit_version_reports_update_and_changes_nothing() {
 #[test]
 fn evolve_check_at_current_version_reports_up_to_date() {
     // spec: CLI-141
-    // When the explicit --version equals the running binary version, evolve
+    // When the explicit --to equals the running binary version, evolve
     // --check reports up to date and exits zero, with zero network calls.
     let sb = Sandbox::new();
     let current = env!("CARGO_PKG_VERSION");
-    let r = sb.mind(&["evolve", "--check", "--version", current]);
+    let r = sb.mind(&["evolve", "--check", "--to", current]);
     assert!(
         r.success,
-        "evolve --check --version {current} should succeed: {} {}",
+        "evolve --check --to {current} should succeed: {} {}",
         r.stdout, r.stderr
     );
     assert!(

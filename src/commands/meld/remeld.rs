@@ -19,7 +19,7 @@ pub struct RemeldOpts<'a> {
 /// Re-melding an already-melded source (CLI-12). It does not re-clone or
 /// re-register: it ensures the source's items are installed, installing any that
 /// are missing just as a fresh meld does (CLI-23), and otherwise (or with
-/// `--link-only`) prints a status of the source's items and the commit each is
+/// `--register-only`) prints a status of the source's items and the commit each is
 /// installed at.
 ///
 /// `pin` is the caller's `--pin` request (`PinRequest::None` if the flag was
@@ -47,7 +47,7 @@ pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>
     // spec: STO-58/CLI-12 -- a re-meld targets the specific instance named by the
     // repo spec plus the consumer alias. `is_melded` used the same identity to
     // route here, so the alias matches this instance and is not a re-prefixing
-    // (CLI-13): `--as` denoting a different alias would have been a fresh meld.
+    // (CLI-13): `--namespace` denoting a different alias would have been a fresh meld.
     let source_name = instance_name(repo, alias.as_deref())?;
     if !out.json {
         print_already_melded(&source_name, ignored_flags);

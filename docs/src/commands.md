@@ -535,14 +535,16 @@ mind man
 
 Print a shell completion script or the roff man page.
 
-## Older spellings
+## Removed spellings
 
-These still work as hidden aliases:
+These are no longer accepted. The error names the current flag.
 
-| old | current |
+| removed | current |
 |-----|---------|
 | `meld --link-only` | `meld --register-only` |
 | `unmeld --unlink-only` | `unmeld --keep-items` |
 | `--follow-branch B`, `--pin-tag T`, `--pin-ref C` | `--pin branch=B`, `--pin tag=T`, `--pin C` |
 | `--as PREFIX` | `--namespace PREFIX` |
 | `evolve --version V` | `evolve --to V` |
+| `--dangerously-skip-hook-check`, `--dangerously-skip-install-hook-check` | `--accept-hooks=install,update,uninstall` |
+| `--dangerously-skip-build-hook-check` | `--accept-hooks=build` |

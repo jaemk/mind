@@ -2946,6 +2946,20 @@ fn parse_meld_line_rejects_what_meld_rejects() {
 }
 
 #[test]
+fn parse_meld_line_names_a_removed_flags_replacement() {
+    // spec: CLI-281 TUI-77
+    let err = parse_meld_line("owner/repo --as jk").unwrap_err();
+    assert!(
+        err.contains("--as") && err.contains("use '--namespace <prefix>' instead"),
+        "{err}"
+    );
+    assert!(!err.contains('\n'), "one line: {err}");
+    // `evolve` is what replaced `--version` with `--to`, not `meld`.
+    let err = parse_meld_line("owner/repo --version 1").unwrap_err();
+    assert!(!err.contains("--to"), "{err}");
+}
+
+#[test]
 fn editing_the_meld_input_clears_a_parse_error() {
     // spec: TUI-77 - the inline error describes the submitted line only.
     let mut app = App::new(String::new(), None, None);

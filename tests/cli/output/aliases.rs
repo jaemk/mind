@@ -122,36 +122,6 @@ fn short_n_is_usage_error_on_meld_review_and_init_source() {
 }
 
 #[test]
-fn deprecated_flag_aliases_are_hidden_from_help() {
-    // spec: CLI-165 - --link-only is a hidden deprecated alias for
-    // --register-only; it must NOT appear in `meld --help` output.
-    // spec: CLI-166 - --unlink-only is a hidden deprecated alias for
-    // --keep-items; it must NOT appear in `unmeld --help` output.
-    // The canonical names must still be visible in their respective help text.
-    let sb = Sandbox::new();
-
-    let meld_help = sb.mind(&["meld", "--help"]).stdout;
-    assert!(
-        !meld_help.contains("link-only"),
-        "--link-only must not appear in meld --help (hidden alias): {meld_help}"
-    );
-    assert!(
-        meld_help.contains("register-only"),
-        "--register-only must appear in meld --help (canonical name): {meld_help}"
-    );
-
-    let unmeld_help = sb.mind(&["unmeld", "--help"]).stdout;
-    assert!(
-        !unmeld_help.contains("unlink-only"),
-        "--unlink-only must not appear in unmeld --help (hidden alias): {unmeld_help}"
-    );
-    assert!(
-        unmeld_help.contains("keep-items"),
-        "--keep-items must appear in unmeld --help (canonical name): {unmeld_help}"
-    );
-}
-
-#[test]
 fn verb_aliases_dispatch_to_correct_commands() {
     // spec: CLI-172 - aliases must not merely appear in --help; they must
     // dispatch the correct command and produce real output. Tests the verbs
@@ -260,15 +230,15 @@ fn upgrade_sync_first_outcome_with_drift_example() {
     //   default (sync-first): fetches the commit -> detects and applies upgrade.
     //
     // Uses from_example("drift") to drive a real-world-ish source layout
-    // (skills/audit/SKILL.md) and --follow-branch to create an actual git clone
+    // (skills/audit/SKILL.md) and --pin branch= to create an actual git clone
     // so the sync path runs a real fetch.
     let sb = Sandbox::from_example("drift");
     let spec = sb.source_spec();
 
     assert!(
-        sb.mind(&["meld", &spec, "--follow-branch", "main", "--register-only"])
+        sb.mind(&["meld", &spec, "--pin", "branch=main", "--register-only"])
             .success,
-        "meld --follow-branch failed"
+        "meld --pin branch= failed"
     );
     assert!(sb.mind(&["learn", "audit"]).success, "learn audit failed");
 

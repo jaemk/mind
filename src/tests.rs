@@ -94,7 +94,7 @@ fn read_only_commands_take_the_shared_lock() {
     // review is read-only: it installs nothing and changes no disk state.
     assert_eq!(mode_of(&["mind", "review", "/some/path"]), LockMode::Shared);
     assert_eq!(
-        mode_of(&["mind", "review", "/some/path", "--as", "jk"]),
+        mode_of(&["mind", "review", "/some/path", "--namespace", "jk"]),
         LockMode::Shared
     );
     // review --policy is also read-only (POL-50).
@@ -544,14 +544,8 @@ fn sync_accept_hooks_parses() {
         crate::hook::Accept::ALL
     );
 
-    // Every spelling requires --upgrade so it cannot be a silent no-op.
-    for flag in [
-        "--accept-hooks",
-        "--accept-hooks=install",
-        "--dangerously-skip-install-hook-check",
-        "--dangerously-skip-hook-check",
-        "--dangerously-skip-build-hook-check",
-    ] {
+    // The flag requires --upgrade so it cannot be a silent no-op.
+    for flag in ["--accept-hooks", "--accept-hooks=install"] {
         assert!(
             Cli::try_parse_from(["mind", "sync", flag]).is_err(),
             "sync {flag} without --upgrade must be a parse error"
@@ -642,65 +636,10 @@ fn accept_hooks_parses_events() {
     }
 }
 
-/// The pre-rename `--dangerously-skip-*` spellings still parse, hidden from
-/// `--help`, and accept exactly what they gated before.
-// spec: CLI-251 CLI-227
-#[test]
-fn legacy_hook_flags_map_onto_accept_hooks() {
-    use crate::hook::Accept;
-    let lifecycle = Accept {
-        install: true,
-        update: true,
-        uninstall: true,
-        build: false,
-        items: false,
-    };
-    let upgrade_accept = |flag: &str| match Cli::try_parse_from(["mind", "upgrade", flag])
-        .expect("legacy flag should parse")
-        .command
-    {
-        Command::Upgrade { accept, .. } => accept.accept(),
-        other => panic!("expected Upgrade, got {other:?}"),
-    };
-    assert_eq!(
-        upgrade_accept("--dangerously-skip-install-hook-check"),
-        lifecycle
-    );
-    assert_eq!(upgrade_accept("--dangerously-skip-hook-check"), lifecycle);
-    assert_eq!(
-        upgrade_accept("--dangerously-skip-build-hook-check"),
-        Accept {
-            build: true,
-            ..Accept::default()
-        }
-    );
-    // CLI-227: `forget`/`unmeld` keep both of their old spellings.
-    for flag in [
-        "--dangerously-skip-hook-check",
-        "--dangerously-skip-install-hook-check",
-    ] {
-        match Cli::try_parse_from(["mind", "forget", "review", flag])
-            .expect("legacy forget flag should parse")
-            .command
-        {
-            Command::Forget { accept, .. } => assert!(accept.accept().uninstall),
-            other => panic!("expected Forget, got {other:?}"),
-        }
-    }
-
-    let mut cmd = Cli::command();
-    let upgrade = cmd
-        .find_subcommand_mut("upgrade")
-        .expect("upgrade subcommand");
-    let help = upgrade.render_long_help().to_string();
-    assert!(help.contains("--accept-hooks"), "{help}");
-    assert!(!help.contains("dangerously"), "{help}");
-}
-
 /// `evolve` (the binary self-update verb) parses with and without its flags
 /// and classifies `None` (no outer command lock): it acquires the exclusive
 /// lock itself inside `download_and_swap` (STO-46), so an outer exclusive lock
-/// would deadlock the inner acquisition (C4). `--version` resolves offline.
+/// would deadlock the inner acquisition (C4). `--to` resolves offline.
 // spec: STO-48
 #[test]
 fn evolve_self_update_parses_and_takes_no_outer_lock() {
@@ -722,9 +661,8 @@ fn evolve_self_update_parses_and_takes_no_outer_lock() {
         other => panic!("expected Evolve, got {other:?}"),
     }
 
-    // evolve --version <v> carries the explicit version.
-    let cli = Cli::try_parse_from(["mind", "evolve", "--version", "1.2.3"])
-        .expect("evolve --version parses");
+    // evolve --to <v> carries the explicit version.
+    let cli = Cli::try_parse_from(["mind", "evolve", "--to", "1.2.3"]).expect("evolve --to parses");
     match cli.command {
         Command::Evolve { version, .. } => {
             assert_eq!(version.as_deref(), Some("1.2.3"));
@@ -738,7 +676,7 @@ fn evolve_self_update_parses_and_takes_no_outer_lock() {
     assert_eq!(mode_of(&["mind", "evolve"]), LockMode::None);
     assert_eq!(mode_of(&["mind", "evolve", "--check"]), LockMode::None);
     assert_eq!(
-        mode_of(&["mind", "evolve", "--version", "1.2.3"]),
+        mode_of(&["mind", "evolve", "--to", "1.2.3"]),
         LockMode::None
     );
 }

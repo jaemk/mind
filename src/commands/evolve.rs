@@ -45,7 +45,7 @@ pub enum Decision {
     UpToDate,
     /// The target is newer than the running version; replace the binary.
     Update,
-    /// An explicit `--version` was pinned strictly BELOW the running version.
+    /// An explicit `--to` was pinned strictly BELOW the running version.
     /// We refuse to downgrade but report why rather than silently saying "up to date".
     // spec: CLI-147
     PinnedBelowCurrent,
@@ -74,7 +74,7 @@ pub fn target_triple(os: &str, arch: &str) -> Result<&'static str> {
 
 /// Decide whether the running binary needs replacing.
 ///
-/// - `explicit` is true when the caller supplied an explicit `--version` flag
+/// - `explicit` is true when the caller supplied an explicit `--to` flag
 ///   (rather than resolving the latest release from the network).
 ///
 /// When `explicit` is true and the pinned `target` is STRICTLY below `current`,
@@ -276,9 +276,8 @@ fn check_report(current: &str, target: &str, decision: &Decision, triple: &str) 
 /// - `Err(SelfUpdatePolicy)` when `evolve` is disabled (POL-52) or when
 ///   `user_version` conflicts with the pin (POL-53).
 ///
-/// Pure: no network call. `user_version` is the raw `--to` argument (`--version`
-/// is a hidden deprecated alias for the same value; may have a leading `v`,
-/// which is stripped before comparison).
+/// Pure: no network call. `user_version` is the raw `--to` argument (it may
+/// have a leading `v`, which is stripped before comparison).
 pub(crate) fn check_policy_for_evolve(
     policy: Option<&crate::policy::Policy>,
     user_version: Option<&str>,
@@ -328,11 +327,10 @@ fn homebrew_exe() -> Option<std::path::PathBuf> {
 
 /// `mind evolve [--check] [--yes] [--to <v>]` -- update the running binary.
 ///
-/// `--to` (or its hidden deprecated alias `--version`) resolves the target
-/// WITHOUT any network call, so `evolve --check --to <v>` is fully offline. With no `--version`, the
-/// latest release is fetched from the GitHub API. `--check` reports the decision
-/// and returns without downloading. Otherwise, unless `--yes`, it prompts before
-/// replacing the binary.
+/// `--to` resolves the target WITHOUT any network call, so `evolve --check --to <v>`
+/// is fully offline. With no `--to`, the latest release is fetched from the GitHub
+/// API. `--check` reports the decision and returns without downloading. Otherwise,
+/// unless `--yes`, it prompts before replacing the binary.
 pub fn run(
     paths: &crate::paths::Paths,
     check: bool,
@@ -351,7 +349,7 @@ pub fn run(
     let policy = paths.settings().policy()?;
     let policy_pin_active =
         if let Some(pin) = check_policy_for_evolve(policy.as_ref(), version.as_deref())? {
-            // Policy pins to a specific version; behave as if --version <pin> was passed.
+            // Policy pins to a specific version; behave as if --to <pin> was passed.
             version = Some(pin);
             true
         } else {

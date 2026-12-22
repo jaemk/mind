@@ -6,8 +6,8 @@ fn meld_follow_branch_clones_named_branch_and_persists_pin() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-follow");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--follow-branch", "stable"]);
-    assert!(r.success, "meld --follow-branch: {}", r.stderr);
+    let r = sb.mind(&["meld", &spec, "--pin", "branch=stable"]);
+    assert!(r.success, "meld --pin branch=: {}", r.stderr);
 
     // The recorded commit is at stable (sha_v1), not main tip (sha_v2).
     let commit = read_source_commit(&sb);
@@ -31,8 +31,8 @@ fn meld_pin_tag_clones_at_tag_and_persists_pin() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-tag");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin-tag", "v1.0"]);
-    assert!(r.success, "meld --pin-tag: {}", r.stderr);
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
+    assert!(r.success, "meld --pin tag=: {}", r.stderr);
 
     // Should be at the tagged commit.
     let commit = read_source_commit(&sb);
@@ -55,8 +55,8 @@ fn meld_pin_ref_clones_at_specific_commit_and_persists_pin() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-ref");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin-ref", &sha_v1]);
-    assert!(r.success, "meld --pin-ref: {}", r.stderr);
+    let r = sb.mind(&["meld", &spec, "--pin", &sha_v1]);
+    assert!(r.success, "meld --pin <sha>: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
     assert_eq!(commit, sha_v1, "pin-ref should record sha_v1");
@@ -93,24 +93,20 @@ fn meld_default_branch_pin_is_at_main_tip() {
 }
 
 #[test]
-fn meld_two_pin_flags_is_conflicting_pin_error() {
-    // spec: CLI-17 (at most one pin flag)
+fn meld_two_pin_flags_is_a_usage_error() {
+    // spec: CLI-17
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
-    // Two flags at once is an error.
-    let r = sb.mind(&["meld", &spec, "--follow-branch", "main", "--pin-tag", "v1"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "branch=main", "--pin", "tag=v1"]);
     assert!(
         !r.success,
         "two pin flags must be rejected: stdout={} stderr={}",
         r.stdout, r.stderr
     );
-    // CLI-17 names the structured `ConflictingPin` error, so the flags are kept
-    // independent at the clap layer and this is what surfaces (not a clap usage
-    // string). The exit is non-zero and nothing is registered.
     assert!(
-        r.stderr.contains("conflicting pin flags"),
-        "expected the structured ConflictingPin error, got stderr={}",
+        r.stderr.contains("cannot be used multiple times"),
+        "stderr={}",
         r.stderr
     );
     let sources = sb.mind(&["recall", "--sources"]);
@@ -121,7 +117,7 @@ fn meld_two_pin_flags_is_conflicting_pin_error() {
     );
 }
 
-// ---- reworked pin CLI: single `--pin` verb (CLI-200, CLI-201, CLI-202) -------
+// ---- reworked pin CLI: single `--pin` verb (CLI-200, CLI-201) ----------------
 
 #[test]
 fn meld_pin_head_freezes_default_tip() {

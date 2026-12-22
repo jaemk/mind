@@ -93,7 +93,7 @@ pub(super) fn hooks_not_run_message(
 
 /// The [`MindError::LinkedSourceGone`] message (CLI-212/CLI-213). The
 /// `mind unmeld <source>` remedy is a copy-paste command, and `source_name` is
-/// an attacker-influenced source identity (a source name, a `meld --as`/
+/// an attacker-influenced source identity (a source name, a `meld --namespace`/
 /// `[source].prefix` alias, or an item-link `#<path>` segment; see
 /// `validate_prefix`/`is_safe_manifest_path`, which permit shell
 /// metacharacters), so the identity inside the runnable command is passed

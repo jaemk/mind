@@ -196,7 +196,7 @@ fn sync_and_upgrade_admit_alias_instance_under_locked_allowlist() {
     let spec = sb.source_spec();
 
     let meld = sb.mind_env(
-        &["meld", &spec, "--as", "myalias", "--register-only"],
+        &["meld", &spec, "--namespace", "myalias", "--register-only"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(

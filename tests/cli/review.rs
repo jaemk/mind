@@ -512,7 +512,7 @@ fn review_missing_description_is_advisory_exit_zero() {
 
 #[test]
 fn review_unguarded_ref_under_as_is_advisory_exit_zero() {
-    // An unguarded prose reference under --as <prefix> is advisory -> exit 0.
+    // An unguarded prose reference under --namespace <prefix> is advisory -> exit 0.
     // spec: CLI-132, CLI-133
     let sb = Sandbox::new();
     sb.write_and_commit(
@@ -521,7 +521,7 @@ fn review_unguarded_ref_under_as_is_advisory_exit_zero() {
     );
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["review", &spec, "--as", "jk"]);
+    let r = sb.mind(&["review", &spec, "--namespace", "jk"]);
     assert!(
         r.success,
         "unguarded ref advisory must exit 0: stdout={} stderr={}",
@@ -573,7 +573,7 @@ fn review_melded_selector_resolves_via_registry() {
 
 #[test]
 fn review_with_prefix_flag_evaluates_under_that_namespace() {
-    // `review --as <prefix>` evaluates under the prospective prefix.
+    // `review --namespace <prefix>` evaluates under the prospective prefix.
     // The source has a good token {{ns:dev}} that expands fine under prefix 'jk'.
     // spec: CLI-133
     let sb = Sandbox::new();
@@ -583,8 +583,8 @@ fn review_with_prefix_flag_evaluates_under_that_namespace() {
     );
     let spec = sb.source_spec();
 
-    // With --as jk: the token {{ns:dev}} should resolve to jk:dev (a sibling).
-    let r = sb.mind(&["review", &spec, "--as", "jk"]);
+    // With --namespace jk: the token {{ns:dev}} should resolve to jk:dev (a sibling).
+    let r = sb.mind(&["review", &spec, "--namespace", "jk"]);
     // dev is a sibling, so no bad-reference error.
     assert!(
         r.success,

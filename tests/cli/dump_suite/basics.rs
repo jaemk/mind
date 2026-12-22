@@ -44,7 +44,7 @@ fn dump_empty_registry_produces_valid_super_source() {
 fn dump_writes_to_stdout_by_default() {
     // spec: DUMP-1 — without --output, dump writes to stdout.
     let sb = Sandbox::new("src");
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
 
     let r = sb.mind(&["dump"]);
@@ -61,7 +61,7 @@ fn dump_writes_to_stdout_by_default() {
 fn dump_output_flag_writes_to_file() {
     // spec: DUMP-1 — --output <path> writes to the given file.
     let sb = Sandbox::new("src");
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
 
     let out_path = sb.base.join("dump.toml");
@@ -120,7 +120,7 @@ fn dump_none_installed_yields_install_false() {
     // spec: DUMP-2 — none installed -> install = false; never emit [].
     let sb = Sandbox::new("src");
     // Meld but do not install anything.
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
 
     let r = sb.mind(&["dump"]);
@@ -149,7 +149,7 @@ fn dump_proper_subset_yields_install_items() {
     // exactly those items by bare kind:name.
     let sb = Sandbox::new("src");
     // Install only skill:review (a proper subset of the three offered items).
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
     let learn = sb.mind(&["learn", "skill:review"]);
     assert!(
@@ -199,7 +199,7 @@ fn dump_whole_sources_always_emits_install_true() {
     // source regardless of how many items are installed.
     let sb = Sandbox::new("src");
     // Install only a subset.
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
     let learn = sb.mind(&["learn", "skill:review"]);
     assert!(
@@ -235,8 +235,14 @@ fn dump_emits_alias_when_melded_with_as() {
     // spec: DUMP-4 DSC-78 — the entry carries the consumer alias as `namespace`
     // (the canonical key) so re-melding restores the prefix.
     let sb = Sandbox::new("src");
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--as", "mypfx", "--link-only"]);
-    assert!(meld.success, "meld --as failed: {}", meld.stderr);
+    let meld = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--namespace",
+        "mypfx",
+        "--register-only",
+    ]);
+    assert!(meld.success, "meld --namespace failed: {}", meld.stderr);
 
     let r = sb.mind(&["dump"]);
     assert!(r.success, "dump failed: {} {}", r.stdout, r.stderr);
@@ -252,7 +258,7 @@ fn dump_emits_roots_when_set() {
     // spec: DUMP-4 — the entry carries the scan roots when set at meld time.
     let sb = Sandbox::new("src");
     // Meld with an explicit root (the source dir itself, so the scan still works).
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--root", ".", "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--root", ".", "--register-only"]);
     assert!(
         meld.success,
         "meld --root failed: {} {}",
@@ -277,7 +283,13 @@ fn dump_install_items_are_bare_kind_name() {
     // spec: DUMP-5 — items in install_items use bare kind:name; the entry's `as`
     // prefix applies at re-install, not embedded in the ref.
     let sb = Sandbox::new("src");
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--as", "pfx", "--link-only"]);
+    let meld = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--namespace",
+        "pfx",
+        "--register-only",
+    ]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
     // Install only skill:review (under the prefixed name pfx:review).
     let learn = sb.mind(&["learn", "skill:pfx:review"]);
@@ -325,7 +337,7 @@ fn dump_dependency_item_is_in_install_items() {
         "---\nname: main\ndescription: Main skill\nrequires: agent:dep\n---\n# main\n",
     );
 
-    let meld = sb.mind(&["meld", &sb.source_spec(), "--link-only"]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
     // Install main (which pulls in dep as a dependency).
     let learn = sb.mind(&["learn", "skill:main", "--yes"]);

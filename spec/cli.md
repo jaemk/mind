@@ -142,10 +142,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-12` Re-melding a repo whose source identity is already registered is not
   an error and does not re-clone or re-register. The identity includes the
   consumer alias (STO-58), so a re-meld is `meld` of a `(repo, alias)` that
-  already exists; a differing `--as` is a fresh meld of a new instance, not a
+  already exists; a differing `--namespace` is a fresh meld of a new instance, not a
   re-meld. It ensures the source's items are installed: if any are missing it
   installs them (the default-install flow, CLI-23, honoring `--yes` and the
-  non-TTY note). When nothing remains to install (or with `--link-only`) it
+  non-TTY note). When nothing remains to install (or with `--register-only`) it
   prints a status of the source's items: each item's effective name, whether it
   is installed, and the commit it was installed from, flagging items whose commit
   lags the source. Items are matched by stable identity (source, kind, bare name).
@@ -179,14 +179,14 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   re-pinned around the gate. Installed items whose content moved with the
   commit are then reported out of date by `recall`/`upgrade` exactly as any
   other upstream change is (CLI-75/LIFE-11).
-- `CLI-13` `--as <prefix>` sets the source's namespace, overriding any
-  `[source].prefix`. It is persisted and is not changed by `sync`. A `--as`
-  prefix is an identity alias (STO-58): `meld <repo> --as <prefix>` denotes the
+- `CLI-13` `--namespace <prefix>` sets the source's namespace, overriding any
+  `[source].prefix`. It is persisted and is not changed by `sync`. A `--namespace`
+  prefix is an identity alias (STO-58): `meld <repo> --namespace <prefix>` denotes the
   instance `host/owner/repo@<prefix>`, which coexists with a bare meld of the same
   repo and with other aliases of it. It is never an in-place re-prefixing of a
   differently-aliased instance. To change an instance's prefix, edit it in the
   probe TUI (TUI-53, allowed only while no items are installed, CLI-161), or
-  `unmeld` it and `meld` again with the new `--as`. `--as ''` removes the prefix
+  `unmeld` it and `meld` again with the new `--namespace`. `--namespace ''` removes the prefix
   (the bare `host/owner/repo` identity).
 - `CLI-14` After melding, if a prefix is in effect and `--verbose` is in effect
   (CLI-162), unguarded prose references to siblings are reported as warnings (see
@@ -212,9 +212,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   kind only; agent, rule, and tool discovery are unaffected. It is persisted on the
   source (STO-44). For an authoritative `mind.toml` it is ignored with a note
   (DSC-76).
-- `CLI-17` `meld` takes at most one pin flag: `--pin` (with a required value) or a
-  deprecated alias (CLI-202). Supplying more than one (two aliases, or `--pin` plus
-  an alias) is `ConflictingPin`. The chosen pin is persisted on the source
+- `CLI-17` `meld` takes one pin flag, `--pin`, with a required value. Giving it
+  twice is a usage error. The chosen pin is persisted on the source
   (STO-18). With no pin flag, the source's `[source]` pin directive (DSC-41)
   applies, else a remote source declaring `release-tags` pins the caret of its
   highest stable release (VER-50), else the default is following the remote
@@ -247,12 +246,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   `--pin version=<range>` records a version pin (VER-20). A value carrying an
   unrecognized `key=` form (anything but `branch=`, `tag=`, or `version=`) is a
   `BadPinSpec` usage error, so a mistyped key is not silently taken as a ref name.
-- `CLI-202` The former `--follow-branch <branch>`, `--pin-tag <tag>`, and
-  `--pin-ref <commit>` flags remain as hidden deprecated aliases mapping onto the
-  new model: `--pin branch=<branch>`, `--pin tag=<tag>`, and `--pin <commit>`
-  respectively. They are accepted for one release and count toward the
-  at-most-one-pin rule (CLI-17), so mixing a deprecated alias with `--pin` is
-  `ConflictingPin`.
+- `CLI-202` (removed) The `--follow-branch`, `--pin-tag`, and `--pin-ref` flags
+  are no longer accepted (CLI-281).
 - `CLI-203` `learn <url> --pin` freezes the link instance's ref only at
   meld/registration (CLI-200, LNK-3). When the link is already melded, the
   meld+pin step is skipped, so `--pin` has no effect; `learn` prints a one-line
@@ -271,8 +266,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   and prompts to install them all (the interactive form of `learn '<source>#*'`),
   installing the whole source on a yes. The prompt defaults to yes (`[Y/n]`, a
   bare Enter installs), since reaching it means the user chose to meld the source;
-  it is reversible with `forget`. `--register-only` (deprecated alias:
-  `--link-only`, see CLI-165) stops at registering the source; its items remain
+  it is reversible with `forget`. `--register-only`
+  (CLI-165) stops at registering the source; its items remain
   available to `learn` later. `--yes` installs without prompting, including in a
   non-TTY context; without `--yes` a non-TTY `meld` registers only and prints how
   to install later (mirroring the install-hook non-TTY behavior, HOOK-22). Only
@@ -349,13 +344,13 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   no install occurs; instead the JSON result carries a `pending_items` integer with
   the count of items available to install. In both cases exactly ONE top-level JSON
   object is written to stdout (CLI-153).
-- `CLI-24` When a source declares `[source].prefix` and no `--as` was given, an
+- `CLI-24` When a source declares `[source].prefix` and no `--namespace` was given, an
   interactive `meld` prompts whether to namespace its items under that prefix:
   accept it, type a different prefix, or choose none. The prompt previews the
   resulting installed names under the declared prefix (e.g. `skill:jk:foo`) so the
   effect is visible before choosing. The choice becomes the source alias and
   applies to the scan and the install (`<prefix>:<name>`). A non-interactive meld
-  accepts the declared prefix as-is. An empty alias (`--as ''` or the "no prefix"
+  accepts the declared prefix as-is. An empty alias (`--namespace ''` or the "no prefix"
   answer) explicitly overrides a declared prefix to none. A source that declares
   no prefix is not prompted.
 - `CLI-25` `meld` with no `<repo>` argument defaults to the current directory
@@ -381,11 +376,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 
 - `CLI-159` `meld --namespace <prefix>` sets the source's namespace, opting the
   source into prefixing (with no flag and no `[source].prefix`, items install bare,
-  NS-2). It is the renamed `--as` (CLI-13); `--as` is retained as a hidden,
-  deprecated alias so existing invocations keep working. `review` takes the same
-  rename (`--namespace` aliasing `--as`, CLI-133). `--namespace ''` removes the
-  prefix (the explicit no-prefix override of a declared `[source].prefix`, as
-  `--as ''` did, CLI-13). As of CLI-163, the short form is `-N` (uppercase).
+  NS-2). `review` takes the same flag (CLI-133). `--namespace ''` removes the
+  prefix (the explicit no-prefix override of a declared `[source].prefix`,
+  CLI-13). The short form is `-N` (uppercase, CLI-163).
 - `CLI-161` Changing a registered source's namespace in place (the TUI
   source-details editor, TUI-53, via `set_source_namespace`) is allowed only
   while no items from the source are installed; a change requested while items
@@ -394,7 +387,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   effective display prefix (`alias`), not its identity: the identity alias
   (`as_alias`, STO-58) is fixed at meld, so an in-place namespace change never
   renames the source or relocates its clone. To make a repo a distinct instance
-  under a new prefix, `meld` it with a different `--as` (CLI-13), which registers
+  under a new prefix, `meld` it with a different `--namespace` (CLI-13), which registers
   a separate `@<alias>` instance.
 - Cross-source collision detection (namespacing.md NS-43/44/45): after catalog
   discovery and before install, `meld` checks incoming skills, rules, and tools
@@ -474,7 +467,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   text between them) once the two are joined, so sanitizing post-composition
   does not reliably clean every field individually.
 - `CLI-225` Every error message or printed note that interpolates a
-  source-or-user-influenced identity (a source name, a `meld --as`/
+  source-or-user-influenced identity (a source name, a `meld --namespace`/
   `[source].prefix` alias, an item-link `#<path>` segment, an agent's harness
   `name:`, a suggested namespace prefix derived from a repo name, or any similar
   value) into a RUNNABLE command a reader is invited to copy and paste (`mind
@@ -501,7 +494,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   argument) and its melded-source hint (`mind learn --all <query>`), the
   unreachable-lobe note (`mind config lobes remove <path>`, a path taken from
   user config), the DSC-60 add-roots-yourself hint (`mind meld <source>
-  --add-root <dir>`), `unmeld --unlink-only`'s and the non-TTY post-meld
+  --add-root <dir>`), `unmeld --keep-items`'s and the non-TTY post-meld
   install note's remaining-items hints (`mind forget`/`mind learn
   <source>#*`), the agent-collision skip warning (`mind forget
   <kind>:<name>`), a re-meld's per-item "not installed" listing (`mind learn
@@ -540,7 +533,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   `[y/s/r/N]` when it lists hooks (HOOK-186), so Enter and EOF (CLI-258)
   remove nothing. `--yes` (`-y`) skips it. A non-TTY or `--json` run without
   `--yes` refuses with `ConfirmationRequired` (CLI-259, LIFE-45).
-- `CLI-22` `unmeld --keep-items` (deprecated alias: `--unlink-only`, see CLI-166)
+- `CLI-22` `unmeld --keep-items` (CLI-166)
   removes only the source (clone and registry entry) and leaves its installed items
   in place. It lists those orphaned items and suggests the `forget` command to
   remove them later. This is the opt-out from the default item removal (CLI-21),
@@ -550,10 +543,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   `--accept-hooks` to run them unattended (CLI-250), and
   `--uninstall-hook <cmd>` to supply or override the uninstall hook (see
   install-hooks.md, HOOK-54, HOOK-59).
-- `CLI-227` `unmeld` and `forget` still accept both of their pre-CLI-250
-  spellings, `--dangerously-skip-hook-check` and
-  `--dangerously-skip-install-hook-check`, hidden, each gating the uninstall
-  hooks those verbs run (CLI-251).
+- `CLI-227` (removed) `unmeld` and `forget` no longer accept their pre-CLI-250
+  spellings (CLI-281).
 - `CLI-250` Every verb that runs hooks (`meld`, `learn`, `forget`, `unmeld`,
   `prune`, `upgrade`, `sync --upgrade`, `curate`, `hooks run`) takes one
   consent flag,
@@ -566,12 +557,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   (`--accept-hooks=`), is a usage error. Naming an event the verb never runs
   (`forget --accept-hooks=build`) is accepted and changes nothing. On `sync`
   it requires `--upgrade`, as the hooks only run in that pass.
-- `CLI-251` The `--dangerously-skip-*` flags `--accept-hooks` replaced keep
-  working on every verb in CLI-250, hidden from `--help`:
-  `--dangerously-skip-install-hook-check` and `--dangerously-skip-hook-check`
-  each mean `--accept-hooks=install,update,uninstall` (what the old flag gated
-  wherever it appeared), and `--dangerously-skip-build-hook-check` means
-  `--accept-hooks=build`. They combine with `--accept-hooks` as a union.
+- `CLI-251` (removed) The `--dangerously-skip-*` flags `--accept-hooks`
+  replaced are no longer accepted on any verb (CLI-281).
 - `CLI-230` `unmeld` accepts `remove` and `rm` as additional visible aliases,
   for symmetry with `learn`'s `install` alias and `forget`'s `unlearn`/
   `uninstall` aliases.
@@ -581,7 +568,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   (CLI-31, CLI-41). The pattern is matched against the identity as a plain string,
   so `*` spans any run including `/`: `mind unmeld '*agents'` removes
   `github.com/jaemk/agents`. Every matching source is unmelded, each per its normal
-  path (CLI-21 by default, or CLI-22 under `--unlink-only`). A glob is what permits
+  path (CLI-21 by default, or CLI-22 under `--keep-items`). A glob is what permits
   a multi-source match: a plain name or suffix (the CLI-20 ref) that resolves to
   several sources is still `AmbiguousSource` (CLI-20), but a glob removes all it
   matches. A glob matching no source is `SourceNotFound`. When a glob matches more
@@ -1283,7 +1270,7 @@ only appear at meld or install time. It is read-only and installs nothing.
   (NS-57, CLI-226). The identical unresolved token in any other item file (a
   script, data) is dead text that cannot break an install and is downgraded to
   advisory, mirroring the path-token treatment (CLI-135).
-- `CLI-133` `review --as <prefix>` evaluates the source under a prospective
+- `CLI-133` `review --namespace <prefix>` evaluates the source under a prospective
   namespace, so token expansion and the unguarded-reference scan are checked as
   they would install under that prefix. With no flag the effective prefix is the
   source's own `[source].prefix` if any, else none.
@@ -1682,13 +1669,10 @@ release artifacts as the install script and the Homebrew formula.
   `--check` surfaces the same message. Under `--json`, the outcome is
   `"not-downgrading"` rather than `"up-to-date"`, so callers can distinguish the
   two cases.
-- `CLI-229` `evolve`'s pin-a-version flag is `--to <VERSION>`.
-  `--version <VERSION>` (the original spelling) is kept as a hidden alias: on
-  every other verb `--version`/`-V` is the global flag that prints the running
-  `mind` version and exits, so an arg of the same name taking a value on
-  `evolve` read as a collision even though `evolve` disables the global flag
-  for itself (`disable_version_flag`) and never actually conflicted at the
-  parser level.
+- `CLI-229` `evolve`'s pin-a-version flag is `--to <VERSION>`. On every other
+  verb `--version`/`-V` prints the running `mind` version and exits; `evolve`
+  takes neither, so its original `--version <VERSION>` spelling is refused
+  (CLI-281) instead of printing a version and changing nothing.
 - `CLI-243` `evolve` refuses to replace a Homebrew-managed binary: one whose
   canonicalized path (so the `<prefix>/bin/mind` symlink resolves) has a
   `Cellar` component. Replacing it would leave brew's record of the installed
@@ -1828,7 +1812,7 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   the user aborted at an install-hook prompt and nothing was registered; `learn` -> `"installed"`,
   `"up-to-date"` (already installed), or `"dry-run"` (`--dry-run`); `forget` and
   `unmeld` -> `"removed"`, with `forget --dropped` and `prune` -> `"no-op"` when
-  nothing was dropped (CLI-245, CLI-261), `unmeld --unlink-only` -> `"unlinked"`, and
+  nothing was dropped (CLI-245, CLI-261), `unmeld --keep-items` -> `"unlinked"`, and
   `unmeld` -> `"aborted"` when the user aborted at an uninstall-hook prompt and
   the source stays melded (`count` is the items already removed); `sync` ->
   `"synced"`, or `"no-op"` when there are no sources; `upgrade` -> `"upgraded"`,
@@ -1980,14 +1964,20 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
 - `CLI-164` `probe --no-tui` is long-only; its former short `-n` (TUI-3) is removed
   to free `-n` globally (CLI-163). See also TUI-54.
 
-- `CLI-165` `meld --register-only` replaces `--link-only` as the canonical name for
-  "register the source without installing its items" (CLI-23). `--link-only` is
-  retained as a hidden deprecated alias and continues to work; it does not appear in
-  `--help` output.
+- `CLI-165` `meld --register-only` registers the source without installing its
+  items (CLI-23).
 
-- `CLI-166` `unmeld --keep-items` replaces `--unlink-only` as the canonical name for
-  "remove the source but leave its installed items in place" (CLI-22).
-  `--unlink-only` is retained as a hidden deprecated alias.
+- `CLI-166` `unmeld --keep-items` removes the source but leaves its installed
+  items in place (CLI-22).
+
+- `CLI-281` A removed flag is a usage error (exit 2) that names the current one
+  as a tip. The removed spellings are `meld --link-only` (`--register-only`),
+  `unmeld --unlink-only` (`--keep-items`), `meld`/`review --as` (`--namespace`),
+  `meld --follow-branch`, `--pin-tag`, and `--pin-ref` (`--pin branch=<name>`,
+  `--pin tag=<name>`, `--pin <commit>`), `evolve --version` (`--to`), and
+  `--dangerously-skip-install-hook-check`, `--dangerously-skip-hook-check`, and
+  `--dangerously-skip-build-hook-check` on every verb (`--accept-hooks`). The
+  `probe` TUI's meld input refuses them with the same tip (TUI-77).
 
 - `CLI-167` `probe --json` and `recall --json` (default view, `--sources`, `--tree`)
   wrap their array output in a versioned envelope:

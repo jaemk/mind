@@ -11,10 +11,10 @@ fn meld_pin_ref_unresolvable_is_refused_and_registers_nothing() {
 
     // A 40-char hex sha that does not exist in the remote.
     let bogus = "0123456789abcdef0123456789abcdef01234567";
-    let r = sb.mind(&["meld", &spec, "--pin-ref", bogus]);
+    let r = sb.mind(&["meld", &spec, "--pin", bogus]);
     assert!(
         !r.success,
-        "unresolvable --pin-ref must fail: stdout={} stderr={}",
+        "unresolvable --pin must fail: stdout={} stderr={}",
         r.stdout, r.stderr
     );
     // The error names the sha, without git's own output.
@@ -58,10 +58,10 @@ fn meld_pin_tag_unresolvable_is_refused_and_registers_nothing() {
     let (sb, _v1, _v2) = make_pinnable_repo("pintest-bad-tag");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin-tag", "v9.9-does-not-exist"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=v9.9-does-not-exist"]);
     assert!(
         !r.success,
-        "unresolvable --pin-tag must fail: stdout={} stderr={}",
+        "unresolvable --pin tag= must fail: stdout={} stderr={}",
         r.stdout, r.stderr
     );
     assert_eq!(
@@ -186,14 +186,14 @@ fn recall_shows_what_a_source_is_pinned_to() {
 #[test]
 fn pinned_local_meld_hook_failure_leaves_no_orphan_clone() {
     // spec: CLI-18, CLI-27, HOOK-30
-    // A pinned local source (`--pin-ref`) is snapshotted into the sources tree
+    // A pinned local source (`--pin`) is snapshotted into the sources tree
     // rather than read from the working tree. When a hook fails during that meld,
     // the snapshot clone must be removed (no orphan) and the source must not be
     // registered. The working tree itself must be untouched (CLI-27).
     let sb = sandbox_with_declared_hook("agents", "exit 1");
     let spec = sb.source_spec();
 
-    // Read HEAD sha to supply as --pin-ref (so this becomes a pinned-local meld).
+    // Read HEAD sha to supply as --pin (so this becomes a pinned-local meld).
     let sha = {
         let out = std::process::Command::new("git")
             .args(["rev-parse", "HEAD"])
@@ -206,7 +206,7 @@ fn pinned_local_meld_hook_failure_leaves_no_orphan_clone() {
     let r = sb.mind(&[
         "meld",
         &spec,
-        "--pin-ref",
+        "--pin",
         &sha,
         "--accept-hooks=install,update,uninstall",
     ]);

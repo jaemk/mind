@@ -78,7 +78,7 @@ pub struct ReviewResult {
     pub fixed: Vec<String>,
 }
 
-/// `mind review <target> [--as <prefix>]`
+/// `mind review <target> [--namespace <prefix>]`
 ///
 /// Returns Ok(ReviewResult) where the hard and advisory findings are collected.
 /// The caller decides whether to exit non-zero (any hard findings => non-zero).

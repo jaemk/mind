@@ -185,12 +185,17 @@ struct MeldLine {
 /// repo spec is refused, since the TUI has no current directory to default to.
 // spec: TUI-77
 pub fn parse_meld_line(line: &str) -> std::result::Result<crate::cli::MeldArgs, String> {
-    use clap::Parser as _;
+    use clap::{CommandFactory as _, Parser as _};
     let words: Vec<&str> = line.split_whitespace().collect();
     let parsed = MeldLine::try_parse_from(words).map_err(|e| {
         let text = e.to_string();
         let first = text.lines().next().unwrap_or_default();
-        first.strip_prefix("error: ").unwrap_or(first).to_string()
+        let first = first.strip_prefix("error: ").unwrap_or(first);
+        // spec: CLI-281
+        match crate::cli::removed::replacement(&e, &MeldLine::command()) {
+            Some(usage) => format!("{first}; use '{usage}' instead"),
+            None => first.to_string(),
+        }
     })?;
     if parsed.args.repo.is_none() {
         return Err("enter a repo spec before the flags".to_string());

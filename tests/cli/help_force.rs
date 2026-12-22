@@ -18,6 +18,7 @@ struct Sandbox {
 /// The result of running the real `mind` binary once.
 struct Run {
     success: bool,
+    code: Option<i32>,
     stdout: String,
     stderr: String,
 }
@@ -60,6 +61,7 @@ impl Sandbox {
             .expect("run mind");
         Run {
             success: out.status.success(),
+            code: out.status.code(),
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         }
@@ -114,11 +116,11 @@ fn config_lobes_add_help_names_both_force_effects() {
     );
 }
 
-// ---- CLI-250/CLI-251: `--accept-hooks`, legacy spellings hidden ----------
+// ---- CLI-250: `--accept-hooks` --------------------------------------------
 
 #[test]
-fn hook_verbs_help_shows_accept_hooks_not_legacy_flags() {
-    // spec: CLI-250 CLI-251
+fn hook_verbs_help_shows_accept_hooks() {
+    // spec: CLI-250
     let sb = Sandbox::new();
     for verb in [
         &["meld", "--help"][..],
@@ -135,25 +137,15 @@ fn hook_verbs_help_shows_accept_hooks_not_legacy_flags() {
             out.contains("--accept-hooks"),
             "{verb:?} must show --accept-hooks: {out}"
         );
-        assert!(
-            !out.contains("dangerously"),
-            "{verb:?} must hide the legacy --dangerously-skip-* flags: {out}"
-        );
     }
 }
 
 #[test]
-fn unmeld_accepts_new_flag_and_legacy_spellings() {
-    // spec: CLI-227 CLI-250 CLI-251 - the new spelling and every old (hidden)
-    // one must parse: a run against a nonexistent source must fail with the
-    // ordinary SourceNotFound error, never a clap parse error, for each.
+fn unmeld_accepts_accept_hooks() {
+    // spec: CLI-250 - a run against a nonexistent source must fail with the
+    // ordinary SourceNotFound error, never a clap parse error.
     let sb = Sandbox::new();
-    for flag in [
-        "--accept-hooks",
-        "--accept-hooks=uninstall",
-        "--dangerously-skip-hook-check",
-        "--dangerously-skip-install-hook-check",
-    ] {
+    for flag in ["--accept-hooks", "--accept-hooks=uninstall"] {
         let r = sb.mind(&["unmeld", "no-such-source", flag]);
         assert!(!r.success, "{}", r.stderr);
         assert!(
@@ -170,15 +162,10 @@ fn unmeld_accepts_new_flag_and_legacy_spellings() {
 }
 
 #[test]
-fn forget_accepts_new_flag_and_legacy_spellings() {
-    // spec: CLI-227 CLI-250 CLI-251
+fn forget_accepts_accept_hooks() {
+    // spec: CLI-250
     let sb = Sandbox::new();
-    for flag in [
-        "--accept-hooks",
-        "--accept-hooks=uninstall",
-        "--dangerously-skip-hook-check",
-        "--dangerously-skip-install-hook-check",
-    ] {
+    for flag in ["--accept-hooks", "--accept-hooks=uninstall"] {
         let r = sb.mind(&["forget", "skill:no-such-item", flag]);
         assert!(!r.success, "{}", r.stderr);
         assert!(
@@ -193,6 +180,65 @@ fn forget_accepts_new_flag_and_legacy_spellings() {
             r.stderr
         );
     }
+}
+
+// ---- CLI-281: removed flags name their replacement -------------------------
+
+#[test]
+fn removed_flags_are_usage_errors_naming_the_replacement() {
+    // spec: CLI-281 CLI-202 CLI-227 CLI-229 CLI-251
+    let sb = Sandbox::new();
+    let lifecycle = "--accept-hooks=install,update,uninstall";
+    for (args, tip) in [
+        (&["meld", "./x", "--as", "jk"][..], "--namespace <prefix>"),
+        (&["review", "./x", "--as=jk"], "--namespace <prefix>"),
+        (&["meld", "./x", "--link-only"], "--register-only"),
+        (&["add", "./x", "--link-only"], "--register-only"),
+        (&["unmeld", "x", "--unlink-only"], "--keep-items"),
+        (
+            &["meld", "./x", "--follow-branch", "b"],
+            "--pin branch=<name>",
+        ),
+        (&["meld", "./x", "--pin-tag=v1"], "--pin tag=<name>"),
+        (&["meld", "./x", "--pin-ref", "abc"], "--pin <commit>"),
+        (
+            &["evolve", "--check", "--version", "9.9.9"],
+            "--to <version>",
+        ),
+        (&["unmeld", "x", "--dangerously-skip-hook-check"], lifecycle),
+        (
+            &["forget", "x", "--dangerously-skip-install-hook-check"],
+            lifecycle,
+        ),
+        (
+            &["hooks", "run", "x", "--dangerously-skip-build-hook-check"],
+            "--accept-hooks=build",
+        ),
+    ] {
+        let r = sb.mind(args);
+        assert_eq!(r.code, Some(2), "{args:?}: {} {}", r.stdout, r.stderr);
+        assert!(
+            r.stderr.contains("unexpected argument")
+                && r.stderr.contains(&format!("tip: use '{tip}' instead")),
+            "{args:?} must name `{tip}`: {}",
+            r.stderr
+        );
+        // clap's own guess (`--ascii` for `--as`) would contradict the tip.
+        assert!(
+            !r.stderr.contains("a similar argument"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+}
+
+#[test]
+fn a_removed_flag_on_a_verb_without_the_replacement_gets_no_tip() {
+    // spec: CLI-281 - `learn` never took `--as` and takes no `--namespace`.
+    let sb = Sandbox::new();
+    let r = sb.mind(&["learn", "x", "--as", "jk"]);
+    assert_eq!(r.code, Some(2), "{}", r.stderr);
+    assert!(!r.stderr.contains("--namespace"), "{}", r.stderr);
 }
 
 // ---- CLI-230: `unmeld` gains `remove`/`rm` visible aliases ----------------
@@ -271,10 +317,9 @@ fn evolve_help_shows_to_flag() {
 }
 
 #[test]
-fn evolve_check_accepts_to_and_legacy_version_alias_both() {
-    // spec: CLI-229 - both spellings resolve an explicit target version and
-    // make no network call (an explicit target bypasses the GitHub API), so
-    // this stays hermetic.
+fn evolve_check_accepts_to() {
+    // spec: CLI-229 - an explicit target bypasses the GitHub API, so this
+    // makes no network call.
     let sb = Sandbox::new();
     let to_flag = sb.mind(&["evolve", "--check", "--to", "9.9.9"]);
     assert!(
@@ -286,18 +331,6 @@ fn evolve_check_accepts_to_and_legacy_version_alias_both() {
         to_flag.stdout.contains("9.9.9") && to_flag.stdout.contains("available"),
         "expected the pinned version to be reported as available: {}",
         to_flag.stdout
-    );
-
-    let version_flag = sb.mind(&["evolve", "--check", "--version", "9.9.9"]);
-    assert!(
-        version_flag.success,
-        "the legacy --version alias must still work: {} {}",
-        version_flag.stdout, version_flag.stderr
-    );
-    assert!(
-        version_flag.stdout.contains("9.9.9") && version_flag.stdout.contains("available"),
-        "legacy alias must report the same outcome: {}",
-        version_flag.stdout
     );
 }
 

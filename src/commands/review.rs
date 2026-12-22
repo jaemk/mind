@@ -7,7 +7,7 @@ use crate::paths::Paths;
 
 use super::shared::{json_mode, print_json};
 
-/// `mind review <target> [--as <prefix>]` — validate a source for publishing.
+/// `mind review <target> [--namespace <prefix>]` — validate a source for publishing.
 ///
 /// Read-only. Collects hard errors and advisory findings; hard errors cause a
 /// non-zero exit (CLI-132). Installs nothing and changes nothing on disk.

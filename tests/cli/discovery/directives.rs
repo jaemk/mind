@@ -28,7 +28,7 @@ fn source_directive_follow_branch_applies_when_no_consumer_flag() {
 fn consumer_flag_overrides_source_directive() {
     // spec: DSC-41, CLI-17 (consumer flag overrides directive)
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-override");
-    // Directive says follow stable (sha_v1); consumer says --follow-branch main.
+    // Directive says follow stable (sha_v1); consumer says --pin branch=main.
     // Adding the mind.toml advances main by one more commit, so we capture the
     // resulting tip AFTER that commit.
     sb.write_and_commit("mind.toml", "[source]\nfollow-branch = \"stable\"\n");
@@ -43,14 +43,14 @@ fn consumer_flag_overrides_source_directive() {
     };
     let spec = sb.source_spec();
 
-    // Consumer says --follow-branch main which overrides the directive.
-    let r = sb.mind(&["meld", &spec, "--follow-branch", "main"]);
+    // Consumer says --pin branch=main which overrides the directive.
+    let r = sb.mind(&["meld", &spec, "--pin", "branch=main"]);
     assert!(r.success, "meld override: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
     assert_eq!(
         commit, sha_main_tip,
-        "consumer --follow-branch main should override directive and land on main tip"
+        "consumer --pin branch=main should override directive and land on main tip"
     );
     // Verify directive sha_v1 was NOT used (different commit).
     assert_ne!(
@@ -161,13 +161,13 @@ fn consumer_pin_ref_overrides_follow_branch_directive() {
         String::from_utf8(out.stdout).unwrap().trim().to_string()
     };
 
-    let r = sb.mind(&["meld", &spec, "--pin-ref", &sha_main_tip]);
+    let r = sb.mind(&["meld", &spec, "--pin", &sha_main_tip]);
     assert!(r.success, "meld cross-kind override: {}", r.stderr);
 
     assert_eq!(
         read_source_commit(&sb),
         sha_main_tip,
-        "consumer --pin-ref must override the follow-branch directive"
+        "consumer --pin must override the follow-branch directive"
     );
     assert_ne!(
         read_source_commit(&sb),
@@ -450,8 +450,8 @@ fn meld_pin_tag_uses_pinned_mindfile_for_authoritativeness_not_default_branch() 
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--pin-tag", "v1.0", "--root", "sub"]);
-    assert!(r.success, "meld --pin-tag v1.0 --root sub: {}", r.stderr);
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0", "--root", "sub"]);
+    assert!(r.success, "meld --pin tag=v1.0 --root sub: {}", r.stderr);
 
     // The pinned (non-authoritative) file means --root is HONORED, so the
     // DSC-52 "ignored" note must NOT print (it would if the default branch's
@@ -531,7 +531,7 @@ fn meld_pin_tag_uses_pinned_mindfile_for_nested_discovery_not_default_branch() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--pin-tag", "v1.0"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
     assert!(
         r.success,
         "meld must use the pinned (no-nested) mind.toml and succeed: {} {}",

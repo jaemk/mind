@@ -209,7 +209,7 @@ fn review_report_lists_every_advisory_finding() {
     sb.write_and_commit("agents/nodesc.md", "# no frontmatter\nbody\n");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["review", &spec, "--as", "jk"]);
+    let r = sb.mind(&["review", &spec, "--namespace", "jk"]);
     assert!(
         r.success,
         "advisory-only review exits 0: {} {}",

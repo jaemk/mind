@@ -532,7 +532,7 @@ fn recall_still_marks_item_outdated_after_commit_with_content_change() {
 /// changed (a namespace/prefix rename) but whose content hash did NOT must be
 /// marked outdated by `recall` (status view) and `probe --no-tui`, and `upgrade`
 /// must report it pending as a rename. The drift is created without re-melding
-/// `--as` (which would apply the rename immediately): the source declares a
+/// `--namespace` (which would apply the rename immediately): the source declares a
 /// `[source].prefix` in `mind.toml` after install, so the catalog's effective
 /// name (`jk:review`) diverges from the still-recorded manifest name (`review`)
 /// with the item's SKILL.md content byte-identical (the hash is of the item
@@ -1049,7 +1049,8 @@ fn same_bare_name_across_sources_does_not_cross_match_on_removal() {
     let b = Sandbox::new();
     assert!(a.mind(&["meld", &a.source_spec()]).success, "meld a");
     assert!(
-        a.mind(&["meld", &b.source_spec(), "--as", "zz"]).success,
+        a.mind(&["meld", &b.source_spec(), "--namespace", "zz"])
+            .success,
         "meld b as zz"
     );
 

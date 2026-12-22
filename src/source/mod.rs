@@ -321,14 +321,14 @@ pub struct Source {
     #[serde(default)]
     pub description: Option<String>,
     /// The effective consumer namespace prefix (the display prefix applied to
-    /// item names). Set from `meld --as`, a curated entry's `as`/`namespace`, a
+    /// item names). Set from `meld --namespace`, a curated entry's `as`/`namespace`, a
     /// marketplace entry name, an accepted `[source].prefix`, or a collision
     /// prompt. Overrides the repo's own `[source].prefix`. Persisted (never
     /// changed by `sync`). This is NOT the source's identity; see `as_alias`.
     #[serde(default)]
     pub alias: Option<String>,
     /// The identity alias (STO-58): the namespace declared BEFORE the clone -
-    /// the consumer `--as`, a curated `[discover].sources` `as`/`namespace`, or a
+    /// the consumer `--namespace`, a curated `[discover].sources` `as`/`namespace`, or a
     /// marketplace entry name. It is the part of the alias that discriminates one
     /// source instance of a repo from another, so it (not the display `alias`)
     /// feeds the `@<alias>` identity suffix (STO-58) and the per-instance clone
@@ -518,7 +518,7 @@ impl Source {
         self.name = self.compute_name();
     }
 
-    /// Set the identity alias (STO-58) - the pre-clone `--as`/curated-`as`/
+    /// Set the identity alias (STO-58) - the pre-clone `--namespace`/curated-`as`/
     /// marketplace-entry namespace - and update the identity `name`. The same
     /// value seeds the effective display prefix (`alias`); a later post-clone
     /// override (an accepted `[source].prefix` or a collision prompt) may change

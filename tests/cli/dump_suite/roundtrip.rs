@@ -15,7 +15,7 @@ fn dump_roundtrip_remeld_reproduces_install_set() {
 
     let src = Sandbox::new("original-src");
     // Install only skill:review (a proper subset of the three offered items).
-    let meld = src.mind(&["meld", &src.source_spec(), "--link-only"]);
+    let meld = src.mind(&["meld", &src.source_spec(), "--register-only"]);
     assert!(meld.success, "initial meld failed: {}", meld.stderr);
     let learn = src.mind(&["learn", "skill:review"]);
     assert!(

@@ -1433,7 +1433,10 @@ fn probe_json_resolves_dependency_to_prefixed_effective_key() {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviewer\n---\n# reviewer\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec(), "--as", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--namespace", "jk"])
+            .success
+    );
 
     let r = sb.mind(&["probe", "--json", "review"]);
     assert!(
@@ -1632,7 +1635,8 @@ fn recall_tree_json_with_prefix_uses_effective_keys() {
     );
     // Meld with a prefix so items install as "pfx:review" / "pfx:reviewer".
     assert!(
-        sb.mind(&["meld", "--as", "pfx", &sb.source_spec()]).success,
+        sb.mind(&["meld", "--namespace", "pfx", &sb.source_spec()])
+            .success,
         "meld with prefix must succeed"
     );
     // Under a prefix, the effective name is "pfx:review" -- use that to learn.

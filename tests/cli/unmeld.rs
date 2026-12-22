@@ -4,11 +4,11 @@ use super::*;
 
 #[test]
 fn unmeld_unlink_only_keeps_installed_items() {
-    // spec: CLI-20, CLI-22 - `--unlink-only` removes the source but keeps its
+    // spec: CLI-20, CLI-22 - `--keep-items` removes the source but keeps its
     // installed items, listing them with the forget hint.
     let sb = melded();
     assert!(sb.mind(&["learn", "review"]).success);
-    let r = sb.mind(&["unmeld", "agents", "--unlink-only", "--yes"]);
+    let r = sb.mind(&["unmeld", "agents", "--keep-items", "--yes"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
 
     // Source is gone.
@@ -205,7 +205,7 @@ fn unmeld_plain_ambiguous_suffix_still_errors() {
 fn unmeld_glob_unlink_only_over_several_keeps_items() {
     // spec: CLI-28, CLI-22 - a glob matching more than one source goes through the
     // source-granularity multi-source confirmation (skipped here with `--yes`), and
-    // `--unlink-only` applies to each matched source: every matched source is
+    // `--keep-items` applies to each matched source: every matched source is
     // unmelded but its installed items are KEPT, with the orphaned-items note shown
     // for each. Two distinct sources, each with one installed item.
     let a = Sandbox::named("agents");
@@ -230,8 +230,8 @@ fn unmeld_glob_unlink_only_over_several_keeps_items() {
     );
 
     // `*agents` matches both sources. `--yes` clears the multi-source confirmation;
-    // `--unlink-only` keeps every matched source's items.
-    let r = a.mind(&["unmeld", "*agents", "--unlink-only", "--yes"]);
+    // `--keep-items` keeps every matched source's items.
+    let r = a.mind(&["unmeld", "*agents", "--keep-items", "--yes"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
 
     // Both sources are unmelded.
@@ -245,11 +245,11 @@ fn unmeld_glob_unlink_only_over_several_keeps_items() {
     // shown for each unmelded source.
     assert!(
         std::fs::symlink_metadata(a.claude_home.join("skills/review")).is_ok(),
-        "the first source's item link must be kept under --unlink-only"
+        "the first source's item link must be kept under --keep-items"
     );
     assert!(
         std::fs::symlink_metadata(a.claude_home.join("agents/dev.md")).is_ok(),
-        "the second source's item link must be kept under --unlink-only"
+        "the second source's item link must be kept under --keep-items"
     );
     assert!(
         r.stdout.matches("item(s) remain installed").count() >= 2,
@@ -342,11 +342,11 @@ fn unmeld_glob_aborts_remaining_sources_when_one_item_hook_fails() {
     // Meld the failing source first, the good source second (iteration order is
     // meld order).
     assert!(
-        fail.mind(&["meld", &fail.source_spec(), "--link-only"])
+        fail.mind(&["meld", &fail.source_spec(), "--register-only"])
             .success
     );
     assert!(
-        fail.mind(&["meld", &good.source_spec(), "--link-only"])
+        fail.mind(&["meld", &good.source_spec(), "--register-only"])
             .success
     );
     assert!(
@@ -478,7 +478,7 @@ fn unmeld_confirm_decline_leaves_source_melded_and_hook_not_run() {
     let spec = sb.source_spec();
 
     // Meld and install both items.
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success, "meld");
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success, "meld");
     assert!(sb.mind(&["learn", "agent:dev"]).success, "learn dev");
     assert!(sb.mind(&["learn", "agent:ops"]).success, "learn ops");
 

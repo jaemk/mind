@@ -473,9 +473,6 @@ pub enum MindError {
     #[error("git executable not found on PATH; install git to meld and sync sources")]
     GitNotFound,
 
-    #[error("conflicting pin flags: {first} and {second} cannot both be given; supply at most one")]
-    ConflictingPin { first: String, second: String },
-
     #[error(
         "invalid --pin value '{value}': expected HEAD, a ref (tag/sha/branch), 'branch=<name>', 'tag=<name>', or 'version=<range>' (^1.2, 1.2, =1.2.3)"
     )]

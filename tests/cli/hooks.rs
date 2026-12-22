@@ -475,7 +475,7 @@ fn remeld_reoffers_pending_install_hooks_and_force_reruns() {
     let spec = sb.source_spec();
 
     // A fresh non-TTY meld registers but skips the hook (HOOK-22).
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(!marker.exists(), "hook skipped on the non-TTY meld");
 
     // Re-melding re-offers the pending (skipped) hook; the dangerous flag runs it.
@@ -483,7 +483,7 @@ fn remeld_reoffers_pending_install_hooks_and_force_reruns() {
         sb.mind(&[
             "meld",
             &spec,
-            "--link-only",
+            "--register-only",
             "--accept-hooks=install,update,uninstall"
         ])
         .success
@@ -496,7 +496,7 @@ fn remeld_reoffers_pending_install_hooks_and_force_reruns() {
         sb.mind(&[
             "meld",
             &spec,
-            "--link-only",
+            "--register-only",
             "--accept-hooks=install,update,uninstall"
         ])
         .success
@@ -511,7 +511,7 @@ fn remeld_reoffers_pending_install_hooks_and_force_reruns() {
         sb.mind(&[
             "meld",
             &spec,
-            "--link-only",
+            "--register-only",
             "--force",
             "--accept-hooks=install,update,uninstall"
         ])
@@ -533,7 +533,7 @@ fn install_hook_stdout_streams_to_mind_stdout() {
     let r = sb.mind(&[
         "meld",
         &spec,
-        "--link-only",
+        "--register-only",
         "--accept-hooks=install,update,uninstall",
     ]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
@@ -577,7 +577,7 @@ fn install_hook_stderr_goes_to_mind_stderr_not_stdout() {
     let r = sb.mind(&[
         "meld",
         &spec,
-        "--link-only",
+        "--register-only",
         "--accept-hooks=install,update,uninstall",
     ]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
@@ -625,7 +625,7 @@ fn meld_runs_multiple_install_hooks_with_dangerous_flag() {
         "meld",
         &spec,
         "--accept-hooks=install,update,uninstall",
-        "--link-only",
+        "--register-only",
     ]);
     assert!(
         r.success,
@@ -719,7 +719,7 @@ fn optional_install_hook_failure_aborts_meld() {
         "meld",
         &spec,
         "--accept-hooks=install,update,uninstall",
-        "--link-only",
+        "--register-only",
     ]);
     assert!(
         !r.success,
@@ -782,7 +782,7 @@ fn unmeld_runs_uninstall_hook_with_dangerous_flag() {
     let spec = sb.source_spec();
 
     // Meld first (no uninstall hooks run at meld time).
-    let meld = sb.mind(&["meld", &spec, "--link-only"]);
+    let meld = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         meld.success,
         "meld should succeed: {} {}",
@@ -833,7 +833,7 @@ fn unmeld_uninstall_hook_override_replaces_declared() {
     let toml = format!("[[hooks]]\nrun = \"touch {dm}\"\nevent = \"uninstall\"\n");
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success, "meld");
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success, "meld");
 
     let unmeld = sb.mind(&[
         "unmeld",
@@ -877,7 +877,7 @@ fn unmeld_non_tty_skips_uninstall_hook_but_still_removes_source() {
     sb.write_and_commit("mind.toml", &toml);
     let spec = sb.source_spec();
 
-    let meld = sb.mind(&["meld", &spec, "--link-only"]);
+    let meld = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         meld.success,
         "meld should succeed: {} {}",
@@ -1063,7 +1063,7 @@ fn recall_sources_marks_multi_hook_source() {
             "meld",
             &spec,
             "--accept-hooks=install,update,uninstall",
-            "--link-only"
+            "--register-only"
         ])
         .success,
         "meld should succeed"
@@ -1104,7 +1104,7 @@ fn upgrade_pending_filter_treats_none_ran_at_as_always_pending() {
     let spec = sb.source_spec();
 
     // Meld without the dangerous flag: non-TTY skips the hook, ran_at=null.
-    let meld = sb.mind(&["meld", &spec, "--link-only"]);
+    let meld = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         meld.success,
         "meld should succeed: {} {}",
@@ -1153,7 +1153,7 @@ fn unmeld_failing_uninstall_hook_leaves_source_melded() {
 
     // Meld and install the item.
     assert!(
-        sb.mind(&["meld", &spec, "--link-only"]).success,
+        sb.mind(&["meld", &spec, "--register-only"]).success,
         "meld should succeed"
     );
     assert!(sb.mind(&["learn", "agent:dev"]).success, "learn dev");
@@ -1260,7 +1260,7 @@ fn learn_runs_item_install_hook_in_store_dir() {
     let sb = sandbox_with_item_hooks("agents");
     let spec = sb.source_spec();
     // Register without auto-installing (so the install runs under our flag).
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let r = sb.mind(&[
         "learn",
@@ -1293,7 +1293,7 @@ fn learn_without_flag_skips_item_install_hook_in_non_tty() {
     // installs, but the side effect does not run, and a note says so.
     let sb = sandbox_with_item_hooks("agents");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let r = sb.mind(&["learn", "skill:greet"]);
     assert!(
@@ -1323,7 +1323,7 @@ fn learn_item_install_hook_failure_rolls_back_the_install() {
     // and link are removed and it is left not installed.
     let sb = sandbox_with_item_hook_cmds("agents", "exit 1", "true");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let r = sb.mind(&[
         "learn",
@@ -1356,7 +1356,7 @@ fn forget_runs_item_uninstall_hook() {
     // forget runs the item's uninstall hook (in its store dir) before removing it.
     let sb = sandbox_with_item_hooks("agents");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -1393,7 +1393,7 @@ fn forget_without_flag_skips_item_uninstall_hook_in_non_tty() {
     // item (cleanup is the graceful decline).
     let sb = sandbox_with_item_hooks("agents");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -1427,7 +1427,7 @@ fn forget_item_uninstall_hook_failure_leaves_item_installed() {
     // item is left installed.
     let sb = sandbox_with_item_hook_cmds("agents", "true", "touch uninstall-attempted; exit 17");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -1479,7 +1479,7 @@ fn unmeld_runs_item_uninstall_hook() {
     // unmeld removes the source's items, running each item's uninstall hook first.
     let sb = sandbox_with_item_hooks("agents");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -1517,7 +1517,7 @@ fn item_install_hook_reruns_on_reinstall() {
     // every reinstall. learn -> forget -> learn fires install, uninstall, install.
     let sb = sandbox_with_item_hooks("agents");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",
@@ -1563,7 +1563,7 @@ fn in_place_upgrade_reruns_install_hook_but_not_uninstall_hook() {
     // is not removed (HOOK-82).
     let sb = sandbox_with_item_hooks("agents");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&[
             "learn",

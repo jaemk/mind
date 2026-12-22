@@ -1061,7 +1061,7 @@ fn hash_is_rejected_in_owner() {
 // STO-64: the regression this tightening closes. Before the fix, `repo`
 // permitted `@`/`#`, so a repo directory literally named `foo@bar` (an
 // unaliased meld) and a repo `foo` melded with an identity alias `bar`
-// (`meld --as bar`) produced the exact SAME `compute_name()` identity
+// (`meld --namespace bar`) produced the exact SAME `compute_name()` identity
 // (`local/<owner>/foo@bar`) AND the exact same `clone_dir()` leaf
 // (`foo@bar`) -- two genuinely different sources would collide in the
 // registry (the second treated as a re-meld of the first) and share one
@@ -1076,9 +1076,9 @@ fn distinct_sources_no_longer_collide_on_repo_at_alias_suffix() {
     // A remote repo whose name literally contains `@bar` (host != "local",
     // so clone_dir takes the cloned-tree branch rather than the linked
     // working-tree shortcut, engaging the same identity/clone-leaf code
-    // as the `--as bar` case below).
+    // as the `--namespace bar` case below).
     let literal = parse_spec("https://forge.example.com/owner/foo@bar");
-    // An ordinary repo `foo`, meant to be melded with `--as bar` (which
+    // An ordinary repo `foo`, meant to be melded with `--namespace bar` (which
     // appends `@bar` to build the SAME identity/clone leaf the literal
     // repo name would have produced, had it been allowed through).
     let mut aliased =

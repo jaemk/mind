@@ -14,10 +14,10 @@ fn learn_with_hostile_ns_token_fails_without_leaking_escape_bytes() {
          {{ns:\x1b]52;c;UEFZTE9BRA==\x07evil}}\n",
     );
 
-    let meld = source.mind(&["meld", &source.source_spec(), "--link-only"]);
+    let meld = source.mind(&["meld", &source.source_spec(), "--register-only"]);
     assert!(
         meld.success,
-        "meld --link-only must register the source (the hostile token is only \
+        "meld --register-only must register the source (the hostile token is only \
          validated at install time): {} {}",
         meld.stdout, meld.stderr
     );

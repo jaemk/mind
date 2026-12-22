@@ -194,18 +194,18 @@ fn meld_yes_installs_all_source_items() {
 
 #[test]
 fn meld_link_only_registers_without_installing() {
-    // spec: CLI-23 - `--link-only` stops at registering the source; nothing is
+    // spec: CLI-23 - `--register-only` stops at registering the source; nothing is
     // installed and there is no install prompt.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(
         sb.mind(&["recall", "--sources"]).stdout.contains("agents"),
         "the source must be registered"
     );
     assert!(
         !sb.mind(&["recall"]).stdout.contains("installed @"),
-        "--link-only must not install any items"
+        "--register-only must not install any items"
     );
 }
 
@@ -256,29 +256,9 @@ fn meld_uses_declared_prefix_when_installing() {
 }
 
 #[test]
-fn meld_as_empty_overrides_a_declared_prefix() {
-    // spec: CLI-24 - `--as ''` is the explicit "no prefix" override and
-    // suppresses a declared `[source].prefix`.
-    let sb = Sandbox::new();
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
-    let spec = sb.source_spec();
-    assert!(
-        sb.mind(&["meld", &spec, "--as", "", "--yes"]).success,
-        "meld --as '' should succeed"
-    );
-    let recall = sb.mind(&["recall"]).stdout;
-    assert!(recall.contains("review"), "items must install: {recall}");
-    assert!(
-        !recall.contains("jk:"),
-        "the declared prefix must be overridden to none: {recall}"
-    );
-}
-
-#[test]
 fn meld_namespace_empty_overrides_a_declared_prefix() {
-    // spec: CLI-159 CLI-24 - `--namespace ''` (the renamed `--as`) is the explicit
-    // "no prefix" override and suppresses a declared `[source].prefix`, identically
-    // to the deprecated `--as ''`.
+    // spec: CLI-159 CLI-24 - `--namespace ''` is the explicit "no prefix"
+    // override and suppresses a declared `[source].prefix`.
     let sb = Sandbox::new();
     sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
     let spec = sb.source_spec();
@@ -298,9 +278,9 @@ fn meld_namespace_empty_overrides_a_declared_prefix() {
 #[test]
 fn meld_with_no_arg_melds_the_current_directory() {
     // spec: CLI-25 - `mind meld` with no repo argument melds the directory it is
-    // run in. `--link-only` keeps the test to just the registration.
+    // run in. `--register-only` keeps the test to just the registration.
     let sb = Sandbox::new();
-    let r = sb.mind_cwd(&["meld", "--link-only"], &sb.source);
+    let r = sb.mind_cwd(&["meld", "--register-only"], &sb.source);
     assert!(
         r.success,
         "no-arg meld of the cwd failed: {} {}",
@@ -326,7 +306,7 @@ fn local_source_is_read_from_its_working_tree() {
     );
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     // No clone is made under the sources tree; the working tree is the source.
     assert!(
         !clone_dir_of(&sb, "worktree-src").exists(),
@@ -341,7 +321,7 @@ fn local_source_is_read_from_its_working_tree() {
 
     // unmeld leaves the working tree intact.
     assert!(
-        sb.mind(&["unmeld", "worktree-src", "--unlink-only", "--yes"])
+        sb.mind(&["unmeld", "worktree-src", "--keep-items", "--yes"])
             .success
     );
     assert!(

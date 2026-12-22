@@ -39,9 +39,9 @@ and verified.
 | Namespacing: prefix, `{{ns:}}` tokens, unguarded-ref warning | done | [namespacing.md](namespacing.md) |
 | `--verbose`/`-v` global flag; gates unguarded-ref warning | done | CLI-162 |
 | Namespace separator is `:` (reserved kind words rejected; ref parser disambiguates; old `-` installs rename on upgrade) | done | NS-25, NS-26, NS-27 |
-| `meld`/`review` `--namespace`/`-n` flag (renames `--as`, still a hidden alias) | done | CLI-159 |
+| `meld`/`review` `--namespace`/`-N` flag | done | CLI-159 |
 | Namespace mutable only until items install; changing it after requires forget-first (in-place change renames identity + relocates clone) | done | NS-30, CLI-161 |
-| Identity alias (pre-clone `--as`/curated-`as`/marketplace-entry) is part of source identity: melds a distinct `host/owner/repo@<alias>` instance (composes with item-link `#<path>`), coexisting with the bare repo and other aliases at independent pins/clones; a post-clone display prefix (accepted `[source].prefix`/collision) is not identity; forking a new instance prints an explicit note | done | STO-58, STO-59, STO-60 |
+| Identity alias (pre-clone `--namespace`/curated-`as`/marketplace-entry) is part of source identity: melds a distinct `host/owner/repo@<alias>` instance (composes with item-link `#<path>`), coexisting with the bare repo and other aliases at independent pins/clones; a post-clone display prefix (accepted `[source].prefix`/collision) is not identity; forking a new instance prints an explicit note | done | STO-58, STO-59, STO-60 |
 | Agents not namespaced: an agent links under its bare frontmatter `name` (the harness keys agents by frontmatter, not filename); same-named agents across sources are a detected collision | done | NS-40, NS-41, NS-42 |
 | TUI: show + edit a source's install namespace in the details dialog (editable until items installed) | done | TUI-53 |
 | Transactional install, upgrade, rename, uninstall, drift | done | [lifecycle.md](lifecycle.md) |
@@ -81,7 +81,7 @@ and verified.
 | Flat skill layout: `[source].flat-skills` + `meld --flat-skills` + per-entry `[[discover.sources]]` flag (skill dirs at a root, no `skills/` container); `dump` propagates it | done | DSC-74, DSC-75, DSC-76, DSC-77, STO-44, CLI-158, DUMP-10 |
 | Shallow clones: depth-1 clones for every pin kind (a `ref` pin fetches just its commit), fetches that keep a complete clone complete, `[source] history = "full"` and `meld --full-history` opt-ins | done | DSC-118, DSC-119, DSC-120, DSC-121 |
 | Pin resolution limited to branches, tags, and commits: a pin name is fetched as `refs/heads/`/`refs/tags/` only, a short sha resolves to its commit, refspec syntax is refused | done | DSC-122 |
-| Version pinning: single `--pin` (`HEAD`/ref freeze, `branch=`/`tag=` follow) + deprecated `--follow-branch`/`--pin-tag`/`--pin-ref` aliases + `[source]` directive + `learn <url> --pin` note when already melded | done | DSC-41, STO-18, CLI-17, CLI-18, CLI-200, CLI-201, CLI-202, CLI-203, CLI-55 |
+| Version pinning: single `--pin` (`HEAD`/ref freeze, `branch=`/`tag=` follow) + `[source]` directive + `learn <url> --pin` note when already melded | done | DSC-41, STO-18, CLI-17, CLI-18, CLI-200, CLI-201, CLI-202, CLI-203, CLI-55 |
 | `review` verb: author-side source validation | done | CLI-130, CLI-131, CLI-132, CLI-133 |
 | `review` flags path tokens + hardcoded paths + bare tool refs + misplaced `{{ns:}}`; `--fix` rewrites via a CommonMark parse (code spans, fences, containers, link syntax, brace spans) | done | CLI-135, CLI-136, CLI-137, CLI-138, CLI-139, CLI-145, NS-24, NS-46, NS-47, NS-48, NS-49, NS-50, NS-51, NS-52 |
 | A token expands in a file when the file has a markdown extension, or the item is of the `workflow` kind, or the file is on the item's NS-57 `expand:` list; `review --fix`'s rewrites and the unguarded-reference scan still gate on the markdown-extension test alone, reading a CommonMark structure map so code spans/blocks and link syntax are never touched; `templatize` also wraps a bare sibling mention in the frontmatter `description:` value, the one frontmatter field that is free prose | done | NS-53, NS-54, NS-55, NS-56, TOOL-19, WF-25, WF-28 |
@@ -169,7 +169,8 @@ and verified.
 | Actionable git-failure hints: auth (SSH/config/helper), proxy (407); clone errors lead with stderr, detail behind `--verbose`; `learn` typo points at `probe` | done | CLI-177, CLI-178, CLI-179, CLI-180 |
 | `--json` error envelope on stdout (`{"schema":1,"error":{"kind","message"}}`); stable per-variant `kind`; clap usage errors stay text | done | CLI-181, CLI-182, CLI-183 |
 | `-n` reserved for `--dry-run`; `-N` short for `--namespace`; `probe --no-tui` long-only | done | CLI-163, CLI-164, TUI-54 |
-| `meld --register-only` / `unmeld --keep-items` (old spellings hidden deprecated aliases) | done | CLI-165, CLI-166 |
+| `meld --register-only` / `unmeld --keep-items` | done | CLI-165, CLI-166 |
+| Removed flag spellings are usage errors that name the current flag | done | CLI-281, CLI-202, CLI-227, CLI-251 |
 | JSON envelopes: `{"schema": 1, "items": [...]}` for read verbs; `"schema": 1` on mutating results | done | CLI-167, CLI-168 |
 | Every `--json` document is an object with `"schema": 1`, checked in the shared serializer | done | CLI-270 |
 | `upgrade` syncs involved sources first; `--no-sync` opt-out; `sync --upgrade` deprecated sugar | done | CLI-169 |
@@ -266,7 +267,6 @@ and verified.
 | TUI: Esc on a settled search filter arms a clear on the first press and only clears on a second consecutive Esc | done | TUI-69 |
 | TUI status/error line's row budget scales with terminal height instead of a flat 3-row ceiling | done | TUI-70 |
 | `probe` also falls back to the non-interactive listing under `--ascii` or a non-UTF-8 locale | done | TUI-71 |
-| `unmeld`/`forget` still accept both pre-`--accept-hooks` spellings (`--dangerously-skip-hook-check`, `--dangerously-skip-install-hook-check`), hidden | done | CLI-227 |
 | `--accept-hooks[=<events>]` on every hook-running verb: bare accepts every hook, a list (`install,update,uninstall,build`) only those events | done | CLI-250, HOOK-150 |
 | Hook results: one record per hook considered (outcome, exit code or signal, run time) in the `--json` document and error envelope, and on the closing frame line | done | HOOK-160, HOOK-161, HOOK-162 |
 | Hook history: the newest `hook-history` results (default 100) in `~/.mind/hooks/history.jsonl`, shown by `mind hooks history` and as each hook's last result in `hooks list` | done | HOOK-163, HOOK-164, HOOK-167, HOOK-168, CLI-253 |
@@ -278,9 +278,8 @@ and verified.
 | An override's hook record names the declared commands it replaced, so `hooks list` shows its last result | done | HOOK-160, HOOK-168 |
 | `hooks run` applies the recorded `--install-hook` override to install and update hooks, as `upgrade` does | done | HOOK-111 |
 | The TUI details dialog shows the last hook result; a hook failure points at `hooks history` | done | TUI-83, TUI-84 |
-| The `--dangerously-skip-*` hook flags are hidden spellings of `--accept-hooks` | done | CLI-251 |
 | `mind hooks run --rerun` is a visible alias for `--force` | done | CLI-228 |
-| `evolve`'s pin-a-version flag renamed `--to <VERSION>`; `--version` kept as a hidden alias | done | CLI-229 |
+| `evolve`'s pin-a-version flag is `--to <VERSION>` | done | CLI-229 |
 | `evolve` refuses a Homebrew-managed binary (canonical path under a `Cellar`) and points at `brew upgrade mind`; `--check` still reports | done | CLI-243 |
 | `unmeld` accepts `remove`/`rm` as additional visible aliases | done | CLI-230 |
 | `sync [source]` accepts an optional source filter, syncing every matching source | done | CLI-231 |

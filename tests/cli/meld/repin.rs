@@ -175,30 +175,3 @@ fn remeld_pin_marks_installed_items_out_of_date_when_commit_moves() {
         after.stdout
     );
 }
-
-#[test]
-fn meld_deprecated_aliases_map_and_conflict() {
-    // spec: CLI-202 - the deprecated `--pin-ref` alias still freezes a commit,
-    // and mixing a deprecated alias with `--pin` is still ConflictingPin.
-    let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-deprecated-alias");
-    let spec = sb.source_spec();
-
-    let r = sb.mind(&["meld", &spec, "--pin-ref", &sha_v1]);
-    assert!(r.success, "deprecated --pin-ref: {}", r.stderr);
-    let pin_json = read_source_pin_json(&sb);
-    assert!(
-        pin_json.contains("\"ref\"") && pin_json.contains(&sha_v1),
-        "--pin-ref should still persist a ref: {pin_json}"
-    );
-
-    // A deprecated alias plus `--pin` counts toward the at-most-one rule.
-    let (sb2, _s1, _s2) = make_pinnable_repo("pintest-deprecated-conflict");
-    let spec2 = sb2.source_spec();
-    let r2 = sb2.mind(&["meld", &spec2, "--pin", "HEAD", "--follow-branch", "main"]);
-    assert!(!r2.success, "--pin with a deprecated alias must conflict");
-    assert!(
-        r2.stderr.contains("conflicting pin flags"),
-        "expected ConflictingPin, got: {}",
-        r2.stderr
-    );
-}

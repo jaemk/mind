@@ -199,7 +199,7 @@ fn tool_prefix_applies_to_store_and_tokens() {
     // spec: TOOL-6
     let sb = tool_source();
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--as", "jk", "--yes"]);
+    let r = sb.mind(&["meld", &spec, "--namespace", "jk", "--yes"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let store = sb.mind_home.join("store");
     // The tool installs under the prefixed effective name.

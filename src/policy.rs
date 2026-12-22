@@ -119,7 +119,7 @@ pub enum SelfUpdateControl {
     Allowed,
     /// `evolve` is disabled entirely; `--check` is also gated (POL-52).
     Disabled,
-    /// `evolve` may only target this pinned version (behaves as `--version <pin>`).
+    /// `evolve` may only target this pinned version (behaves as `--to <pin>`).
     Pinned(String),
 }
 

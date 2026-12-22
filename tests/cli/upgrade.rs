@@ -502,7 +502,7 @@ fn upgrade_namespaced_glob_upgrades_namespace() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     // Meld with an alias, learn all items.
-    assert!(sb.mind(&["meld", &spec, "--as", "jk"]).success);
+    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
     assert!(sb.mind(&["learn", "jk:review"]).success);
     assert!(sb.mind(&["learn", "jk:dev"]).success);
 

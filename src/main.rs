@@ -61,7 +61,12 @@ fn main() -> std::process::ExitCode {
             print!("{}", Cli::command().render_help());
             return std::process::ExitCode::SUCCESS;
         }
-        Err(e) => e.exit(),
+        // spec: CLI-281
+        Err(e) => {
+            let cmd = Cli::command();
+            let verb = cli::removed::subcommand_of(&cmd, std::env::args_os().skip(1));
+            cli::removed::with_replacement_tip(e, verb).exit()
+        }
     };
     // Capture the json flag before `cli` is moved into `run`. Clap's parse
     // succeeded at this point, so cli.json is trustworthy.

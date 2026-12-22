@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// A consumer's pin intent from the `meld` CLI flags (CLI-17, CLI-200..202),
+/// A consumer's pin intent from the `meld` CLI flags (CLI-17, CLI-200, CLI-201),
 /// before it is resolved against the source. Kept distinct from [`Pin`] because a
 /// freeze (`--pin`) resolves to a concrete commit only after the checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -19,46 +19,11 @@ pub enum PinRequest {
     Follow(Pin),
 }
 
-/// Parse the pin CLI flags into a single [`PinRequest`] (CLI-17, CLI-200..202).
-/// Accepts the current `--pin` flag plus the deprecated
-/// `--follow-branch`/`--pin-tag`/`--pin-ref` aliases; more than one set flag is a
-/// `ConflictingPin` error. The flags are kept independent at the clap layer so
-/// this structured error is what the user sees, rather than a clap usage string.
-///
-/// Each supplied ref value is validated with [`crate::git::validate_ref_value`] so
-/// a leading-dash value is rejected with `InvalidRef` before it can reach any git
-/// subprocess (DSC-66).
-pub fn parse_pin_flags(
-    pin: Option<String>,
-    follow_branch: Option<String>,
-    pin_tag: Option<String>,
-    pin_ref: Option<String>,
-) -> Result<PinRequest> {
-    // Collect the set flags as (flag-name, request) so at-most-one is enforced
-    // uniformly across `--pin` and the deprecated aliases (CLI-202).
-    let mut set: Vec<(&str, PinRequest)> = Vec::new();
-    if let Some(v) = pin {
-        set.push(("--pin", parse_pin_value(v)?));
-    }
-    if let Some(b) = follow_branch {
-        crate::git::validate_ref_value(&b)?;
-        set.push(("--follow-branch", PinRequest::Follow(Pin::FollowBranch(b))));
-    }
-    if let Some(t) = pin_tag {
-        crate::git::validate_ref_value(&t)?;
-        set.push(("--pin-tag", PinRequest::Follow(Pin::Tag(t))));
-    }
-    if let Some(r) = pin_ref {
-        crate::git::validate_ref_value(&r)?;
-        set.push(("--pin-ref", PinRequest::Freeze(Some(r))));
-    }
-    if set.len() > 1 {
-        return Err(MindError::ConflictingPin {
-            first: set[0].0.to_string(),
-            second: set[1].0.to_string(),
-        });
-    }
-    Ok(set.into_iter().next().map_or(PinRequest::None, |(_, r)| r))
+/// The [`PinRequest`] of a `meld --pin` flag (CLI-17). Each ref is validated
+/// with [`crate::git::validate_ref_value`], so a leading-dash value is rejected
+/// with `InvalidRef` before it can reach any git subprocess (DSC-66).
+pub fn parse_pin_flag(pin: Option<String>) -> Result<PinRequest> {
+    pin.map_or(Ok(PinRequest::None), parse_pin_value)
 }
 
 /// Parse the required `--pin` value into a [`PinRequest`] (CLI-200, CLI-201).
@@ -67,7 +32,7 @@ pub fn parse_pin_flags(
 /// resolved and frozen. A value carrying an unrecognized `key=` form is a
 /// `BadPinSpec` usage error so a mistyped key (e.g. `brnach=x`) is not silently
 /// treated as a ref name.
-pub(super) fn parse_pin_value(value: String) -> Result<PinRequest> {
+fn parse_pin_value(value: String) -> Result<PinRequest> {
     if value == "HEAD" {
         return Ok(PinRequest::Freeze(None));
     }
@@ -97,7 +62,7 @@ pub(super) fn parse_pin_value(value: String) -> Result<PinRequest> {
 }
 
 /// Resolve a consumer `--pin` request against the lower-precedence base point
-/// (CLI-17, CLI-200..202): what a bare `--pin HEAD` freezes. `meld_recursive`
+/// (CLI-17, CLI-200, CLI-201): what a bare `--pin HEAD` freezes. `meld_recursive`
 /// passes the curator/link/directive-resolved base (Step 2); `repin_source`
 /// (CLI-209) passes the source's currently recorded pin, so a re-meld's
 /// `--pin HEAD` freezes whatever the source is pinned/following today.

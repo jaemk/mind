@@ -802,7 +802,7 @@ fn unguarded_ref_under_prefix_is_advisory() {
     );
     let paths = paths_for(base);
 
-    // With --as jk: a prefix is in effect, so the unguarded ref is flagged.
+    // With --namespace jk: a prefix is in effect, so the unguarded ref is flagged.
     let result = run_checks(&paths, &source_dir, Some("jk".to_string()), false, true).unwrap();
     assert!(
         result.hard.is_empty(),
@@ -1329,7 +1329,7 @@ fn unguarded_ref_without_prefix_not_reported() {
     );
 }
 
-/// A source with a [source].prefix that is not overridden by --as also
+/// A source with a [source].prefix that is not overridden by --namespace also
 /// triggers unguarded-reference detection.
 /// spec: CLI-131, CLI-133
 #[test]
@@ -1462,7 +1462,7 @@ fn unknown_kind_blocks_before_reference_checks() {
     );
 }
 
-/// `--as <prefix>` overrides the source's own `[source].prefix` for token
+/// `--namespace <prefix>` overrides the source's own `[source].prefix` for token
 /// expansion: a token that resolves to a *prefixed* sibling stays clean.
 /// Confirms the consumer alias flows into effective-name resolution.
 /// spec: CLI-133
@@ -1485,7 +1485,7 @@ fn alias_flows_into_token_resolution() {
     let result = run_checks(&paths, &source_dir, Some("jk".to_string()), false, true).unwrap();
     assert!(
         result.hard.iter().all(|f| f.kind != "bad-reference"),
-        "valid token must resolve under --as prefix: {:?}",
+        "valid token must resolve under --namespace prefix: {:?}",
         result.hard
     );
 }

@@ -206,7 +206,7 @@ fn source_selector_matches_full_name_or_trailing_suffix() {
 // unchanged by the CLI-204/STO-64 tightening. What DID change is at the
 // identity-construction layer (`source::validate_identity_part`): before
 // STO-64, `host/owner/foo@bar` could be produced two ways -- a repo
-// literally named `foo@bar` (unaliased), or repo `foo` melded `--as bar`
+// literally named `foo@bar` (unaliased), or repo `foo` melded `--namespace bar`
 // -- so the string a selector matches against was not reliably tied to
 // one meaning. `repo` can no longer contain `@`, so this suffix form is
 // now producible only via an identity alias, making a selector like

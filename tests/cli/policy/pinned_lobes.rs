@@ -4,7 +4,7 @@ use super::*;
 fn meld_pinned_policy_accepts_source_directive_tag() {
     // spec: POL-20
     // The pin may come from the source's own mind.toml `[source]` directive
-    // (DSC-41), not just the --pin-tag flag. A directive that resolves to a tag
+    // (DSC-41), not just the --pin tag= flag. A directive that resolves to a tag
     // satisfies pinned = true and the meld is accepted.
     let (sb, sha_v1, _v2) = make_pinnable_repo("pindir-tag");
     sb.write_and_commit("mind.toml", "[source]\npin-tag = \"v1.0\"\n");

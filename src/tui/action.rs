@@ -208,7 +208,7 @@ fn dispatch(paths: &Paths, kind: ActionKind, upgrade_keys: &[String], force: boo
             crate::hook::Accept::default(),
         )?,
         // spec: TUI-21
-        // The TUI's `forget` toggle maps to the inverted `--unlink-only`; `yes =
+        // The TUI's `forget` toggle maps to the inverted `--keep-items`; `yes =
         // true` so it never reads a CLI prompt from inside raw mode.
         ActionKind::Unmeld { name, forget } => commands::unmeld(
             paths,

@@ -337,15 +337,15 @@ fn consumer_pin_flag_overrides_curator_follow_branch() {
     //
     // The un-onboarded source carries a `stable` branch (what a curator would
     // pin via follow-branch) and a `v1` tag (the consumer's explicit choice).
-    // Melding it directly with --pin-tag v1 must record the tag pin: the consumer
+    // Melding it directly with --pin tag=v1 must record the tag pin: the consumer
     // flag wins. (A nested meld passes no consumer pin, so the curator branch is
     // what applies there; the apply test covers that positive path.)
     let nested = make_unonboarded_nested("pinned");
     git(&nested.source, &["tag", "v1"]);
     let spec = nested.source_spec();
 
-    let r = nested.mind(&["meld", &spec, "--pin-tag", "v1"]);
-    assert!(r.success, "meld --pin-tag should succeed: {}", r.stderr);
+    let r = nested.mind(&["meld", &spec, "--pin", "tag=v1"]);
+    assert!(r.success, "meld --pin tag= should succeed: {}", r.stderr);
     let json = read_sources_json(&nested);
     assert!(
         json.contains("\"kind\": \"tag\"") && json.contains("v1"),

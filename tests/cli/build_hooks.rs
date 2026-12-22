@@ -112,7 +112,7 @@ fn build_hook_runs_when_flag_is_given() {
     sb.write_and_commit("mind.toml", &toml);
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let learn = sb.mind(&["learn", "tool:mytool", "--accept-hooks=build"]);
     assert!(
@@ -156,7 +156,7 @@ fn failing_build_hook_rolls_back_install() {
     sb.write_and_commit("mind.toml", toml);
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let learn = sb.mind(&["learn", "tool:badtool", "--accept-hooks=build"]);
     assert!(
@@ -211,7 +211,7 @@ fn build_hook_reruns_on_reinstall() {
     sb.write_and_commit("mind.toml", &toml);
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     // First learn: build hook runs once.
     let learn1 = sb.mind(&["learn", "tool:counter", "--accept-hooks=build"]);
@@ -275,7 +275,7 @@ fn build_hook_reruns_on_upgrade() {
     sb.write_and_commit("mind.toml", &toml);
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     // First install.
     let learn = sb.mind(&["learn", "tool:utool", "--accept-hooks=build"]);
@@ -347,7 +347,7 @@ fn build_hook_is_skipped_without_flag_in_non_tty() {
     sb.write_and_commit("mind.toml", &toml);
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     // No --accept-hooks=build: hook must be skipped.
     let learn = sb.mind(&["learn", "tool:skiptool"]);
@@ -404,7 +404,7 @@ fn build_hook_output_streams_like_every_other_hook() {
     sb.write_and_commit("mind.toml", toml);
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--link-only"]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let learn = sb.mind(&["learn", "tool:mytool", "--accept-hooks=build"]);
     assert!(
         learn.success,

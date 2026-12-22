@@ -111,13 +111,13 @@ struct Opts<'a> {
     uninstall_hook: Option<&'a str>,
 }
 
-/// `mind unmeld <name> [--unlink-only] [--yes] [--accept-hooks]`
+/// `mind unmeld <name> [--keep-items] [--yes] [--accept-hooks]`
 /// — drop a source. `name` may be the full `owner/repo`, an unambiguous repo
 /// basename, or a glob (`*`, `?`, `[`) matched against each source's identity and
 /// its trailing-suffix forms (CLI-28); a glob removes every source it matches,
 /// listing them and confirming first when it matches more than one. By default
 /// every item installed from a matched source is uninstalled (via its file
-/// registry) before the source is removed (CLI-21); `--unlink-only` keeps the
+/// registry) before the source is removed (CLI-21); `--keep-items` keeps the
 /// items and only removes the source (CLI-22). Runs the source's declared
 /// uninstall hooks (HOOK-54) before removal; `accept.uninstall`
 /// bypasses the prompt. `yes` skips the removal confirmations (CLI-42).
@@ -568,7 +568,7 @@ impl Teardown<'_> {
         self.registry.save(self.paths)
     }
 
-    /// CLI-22: `--unlink-only` removes only the source, leaving its items in
+    /// CLI-22: `--keep-items` removes only the source, leaving its items in
     /// place, and lists them with the command to remove them later. Uninstall
     /// hooks still run on this path (before the source is removed).
     fn unlink(mut self, item_keys: &[String]) -> Result<()> {

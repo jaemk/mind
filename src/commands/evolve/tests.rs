@@ -923,7 +923,7 @@ fn policy_disabled_denies_evolve_check_and_run() {
     // [binary].self-update = false -> Err(SelfUpdatePolicy) in all invocation modes.
     let pol = policy_from_toml("[binary]\nself-update = false\n");
 
-    // No --version: disabled.
+    // No --to: disabled.
     let err = check_policy_for_evolve(Some(&pol), None).unwrap_err();
     match err {
         MindError::SelfUpdatePolicy { detail } => {
@@ -935,44 +935,44 @@ fn policy_disabled_denies_evolve_check_and_run() {
         other => panic!("expected SelfUpdatePolicy, got {other:?}"),
     }
 
-    // With --version: still disabled (no version makes it OK).
+    // With --to: still disabled (no version makes it OK).
     let err = check_policy_for_evolve(Some(&pol), Some("9.9.9")).unwrap_err();
     assert!(
         matches!(err, MindError::SelfUpdatePolicy { .. }),
-        "disabled policy must error even with a --version arg: {err:?}"
+        "disabled policy must error even with a --to arg: {err:?}"
     );
 }
 
 #[test]
 // spec: POL-53
 fn policy_pinned_no_version_arg_returns_pin() {
-    // Policy pins to "0.14.0"; no --version -> return the pin, no network call.
+    // Policy pins to "0.14.0"; no --to -> return the pin, no network call.
     let pol = policy_from_toml("[binary]\nself-update = \"0.14.0\"\n");
     let pin = check_policy_for_evolve(Some(&pol), None).unwrap();
     assert_eq!(
         pin,
         Some("0.14.0".to_string()),
-        "pinned policy with no --version must return the pin"
+        "pinned policy with no --to must return the pin"
     );
 }
 
 #[test]
 // spec: POL-53
 fn policy_pinned_matching_version_arg_returns_pin() {
-    // Policy pins to "0.14.0"; --version 0.14.0 matches -> returns the pin.
+    // Policy pins to "0.14.0"; --to 0.14.0 matches -> returns the pin.
     let pol = policy_from_toml("[binary]\nself-update = \"0.14.0\"\n");
     let pin = check_policy_for_evolve(Some(&pol), Some("0.14.0")).unwrap();
     assert_eq!(
         pin,
         Some("0.14.0".to_string()),
-        "matching --version must succeed with a pinned policy"
+        "matching --to must succeed with a pinned policy"
     );
 }
 
 #[test]
 // spec: POL-53
 fn policy_pinned_mismatched_version_arg_errors() {
-    // Policy pins to "0.14.0"; --version 0.15.0 conflicts -> Err.
+    // Policy pins to "0.14.0"; --to 0.15.0 conflicts -> Err.
     let pol = policy_from_toml("[binary]\nself-update = \"0.14.0\"\n");
     let result = check_policy_for_evolve(Some(&pol), Some("0.15.0"));
     match result.unwrap_err() {
@@ -986,12 +986,10 @@ fn policy_pinned_mismatched_version_arg_errors() {
                 detail.contains("conflicts"),
                 "must say 'conflicts': {detail}"
             );
-            // `--to` is the canonical evolve flag (`--version` is a hidden
-            // deprecated alias, commit 40c495f); the pin-conflict message
-            // must name the flag `evolve --help` actually documents.
+            // The message must name the flag `evolve --help` documents.
             assert!(
                 detail.contains("--to 0.15.0"),
-                "must name the canonical --to flag, not the hidden --version alias: {detail}"
+                "must name the --to flag: {detail}"
             );
         }
         other => panic!("expected SelfUpdatePolicy, got {other:?}"),
@@ -1077,7 +1075,7 @@ fn decision_compares_versions() {
 #[test]
 // spec: CLI-147
 fn decision_explicit_pinned_below_current_yields_pinned_below() {
-    // An explicit --version strictly below the running version must NOT return
+    // An explicit --to strictly below the running version must NOT return
     // UpToDate; the caller needs PinnedBelowCurrent to emit a "not downgrading"
     // message rather than silently claiming up to date.
     assert_eq!(
@@ -1104,7 +1102,7 @@ fn decision_explicit_equal_to_current_is_up_to_date() {
 #[test]
 // spec: CLI-140
 fn decision_explicit_above_current_is_update() {
-    // An explicit --version newer than the running version requests an upgrade.
+    // An explicit --to newer than the running version requests an upgrade.
     assert_eq!(decision("0.2.0", "0.3.0", true), Decision::Update);
 }
 
