@@ -112,6 +112,7 @@ impl MindError {
             MindError::UpgradeRenameCollision { .. } => "upgrade-rename-collision",
             MindError::NotInstalled { .. } => "not-installed",
             MindError::ItemDropped { .. } => "item-dropped",
+            MindError::RebuildNeedsUpgrade { .. } => "rebuild-needs-upgrade",
             MindError::SyncFailed { .. } => "sync-failed",
             MindError::IncompatibleVersion { .. } => "incompatible-version",
             MindError::MindTomlTooNew { .. } => "mind-toml-too-new",

@@ -239,7 +239,8 @@ current commit); `--force` re-runs every install hook regardless. An item target
 runs the item's hooks in place against its installed store copy and requires the
 item to be installed. `--event build` rebuilds the item through the normal
 transactional install path, so a failed rebuild leaves the existing copy
-untouched.
+untouched. It is refused when `mind upgrade` has changes for the item, since
+the upgrade builds it too.
 
 `--accept-hooks` applies exactly as it does to the automatic flows: without it a non-TTY run
 skips the hooks, and a required hook's failure or abort is a non-zero exit. A

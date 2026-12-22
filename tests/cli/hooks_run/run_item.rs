@@ -176,6 +176,96 @@ fn hooks_run_item_build_reinstalls() {
     );
 }
 
+/// A source with one tool, installed by a profile, that has a build hook and an
+/// install hook.
+fn built_tool_sandbox(name: &str) -> Sandbox {
+    let sb = Sandbox::new(name);
+    sb.write_and_commit("tools/fmt/run.sh", "echo one\n");
+    sb.write_and_commit(
+        "mind.toml",
+        concat!(
+            "[profiles]\ndefault = [\"tool:fmt\"]\n\n",
+            "[[items]]\nkind = \"tool\"\nname = \"fmt\"\npath = \"tools/fmt\"\n",
+            "build = \"echo built > out\"\ninstall = \"true\"\n",
+        ),
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes", "--accept-hooks"]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+    sb
+}
+
+fn manifest_items(sb: &Sandbox) -> serde_json::Value {
+    let text = std::fs::read_to_string(sb.mind_home.join("manifest.json")).unwrap();
+    serde_json::from_str::<serde_json::Value>(&text).unwrap()["items"].clone()
+}
+
+/// A rebuild is the same install over again, so its record is the same: the
+/// profile that wanted it (else disabling the profile would leave it behind)
+/// and the install hooks that ran (else they would be pending again).
+#[test]
+fn a_rebuild_keeps_the_items_record() {
+    // spec: HOOK-201 HOOK-103 PROF-20 HOOK-110
+    let sb = built_tool_sandbox("rebuild-record");
+    let before = manifest_items(&sb);
+    assert_eq!(before["tool:fmt"]["profiles"][0], "default", "{before}");
+    assert!(
+        before["tool:fmt"]["install_hooks"][0]["ran_at"].is_string(),
+        "{before}"
+    );
+    let built = sb.mind_home.join("store/tool/fmt/out");
+    std::fs::remove_file(&built).expect("the build ran at install");
+
+    let r = sb.mind(&[
+        "hooks",
+        "run",
+        "rebuild-record#fmt",
+        "--event",
+        "build",
+        "--accept-hooks=build",
+    ]);
+    assert!(r.success, "{}\n{}", r.stdout, r.stderr);
+    assert!(built.is_file(), "the build hook ran again");
+    assert_eq!(manifest_items(&sb), before);
+}
+
+/// A rebuild consents to the build hook alone. With upstream changes waiting,
+/// it would install them unreported and leave `upgrade` nothing to do, so that
+/// version's own install or update hooks would never run.
+#[test]
+fn a_rebuild_does_not_apply_pending_upstream_changes() {
+    // spec: HOOK-201
+    let sb = built_tool_sandbox("rebuild-pending");
+    sb.write_and_commit("tools/fmt/run.sh", "echo two\n");
+    let r = sb.mind(&["sync"]);
+    assert!(r.success, "sync: {}", r.stderr);
+    let before = manifest_items(&sb);
+    let script = sb.mind_home.join("store/tool/fmt/run.sh");
+
+    let rebuild = [
+        "hooks",
+        "run",
+        "rebuild-pending#fmt",
+        "--event",
+        "build",
+        "--accept-hooks=build",
+    ];
+    let r = sb.mind(&rebuild);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("`mind upgrade 'tool:fmt'`"),
+        "names the command that applies them: {}",
+        r.stderr
+    );
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), "echo one\n");
+    assert_eq!(manifest_items(&sb), before);
+
+    let r = sb.mind(&["upgrade", "tool:fmt", "--yes", "--accept-hooks"]);
+    assert!(r.success, "{}\n{}", r.stdout, r.stderr);
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), "echo two\n");
+    let r = sb.mind(&rebuild);
+    assert!(r.success, "{}\n{}", r.stdout, r.stderr);
+}
+
 /// HOOK-110 / CLI-195: `--force` on `--event build` is a documented no-op --
 /// the build path (`run_item_build`) reinstalls transactionally and never
 /// consults the recorded-run filter that `--force` overrides, so passing

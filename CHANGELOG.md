@@ -28,6 +28,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An installed item whose store copy was deleted is no longer reported as fine: `introspect` names it, `recall` and `probe` mark it out of date, and `upgrade` reinstalls it.
 - A `mind.toml` parse error keeps its line breaks, so the caret points at the offending text again instead of being joined onto one line.
 - Under a non-English locale, an authentication failure is recognized: `meld` and `sync` print the credential hint, and a curator's `on-auth-failure` applies.
+- `hooks run --event build` keeps the item's profiles and hook run records, which it dropped: disabling a profile then left the item installed, and its install hooks were pending again. On an item with upstream changes it names `mind upgrade` instead of installing them without running the update hooks.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14

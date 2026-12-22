@@ -158,6 +158,15 @@ fn upgrading_a_link_whose_upstream_added_a_requires_warns_instead_of_failing() {
         "the drop record must reflect the upgraded version: {}",
         after.stdout
     );
+
+    // spec: HOOK-201 -- so does a rebuild, and the record stays.
+    let source = sb.mind(&["recall", "skill:review", "--json"]);
+    let source: serde_json::Value = serde_json::from_str(&source.stdout).unwrap();
+    let target = format!("{}#skill:review", source["source"].as_str().unwrap());
+    let rebuild = sb.mind(&["hooks", "run", &target, "--event", "build"]);
+    assert!(rebuild.success, "{} {}", rebuild.stdout, rebuild.stderr);
+    let again = sb.mind(&["recall", "skill:review"]);
+    assert_eq!(again.stdout, after.stdout);
 }
 
 #[test]
