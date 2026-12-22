@@ -1,5 +1,7 @@
 //! `mind recall`.
 
+use std::collections::{BTreeMap, HashSet};
+
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
@@ -513,6 +515,74 @@ impl<'a> Status<'a> {
         v
     }
 
+    /// The installed items of sources that are not melded (honoring `--kind` and
+    /// the `--source` filter), by source name.
+    // spec: CLI-276
+    fn unmelded(
+        &self,
+        registry: &Registry,
+        source: Option<&str>,
+    ) -> BTreeMap<&'a str, Vec<&'a InstalledItem>> {
+        let melded: HashSet<&str> = registry.sources.iter().map(|s| s.name.as_str()).collect();
+        let mut by_source: BTreeMap<&str, Vec<&InstalledItem>> = BTreeMap::new();
+        for m in self.manifest.items.values() {
+            if !melded.contains(m.source.as_str())
+                && self.kind.is_none_or(|k| m.kind == k)
+                && source.is_none_or(|q| source_matches_glob(&m.source, q))
+            {
+                by_source.entry(&m.source).or_default().push(m);
+            }
+        }
+        by_source
+    }
+
+    /// The `recall --json` entry of a source that is not melded.
+    fn unmelded_json(&self, name: &str, items: &[&InstalledItem]) -> serde_json::Value {
+        let rows: Vec<serde_json::Value> = items
+            .iter()
+            .map(|m| {
+                let mut row = serde_json::json!({
+                    "key": m.display_key(),
+                    "installed": true,
+                    "commit": m.commit.clone(),
+                    "orphaned": true,
+                });
+                insert_when_to_use(&mut row, installed_when_to_use(self.paths, m));
+                row
+            })
+            .collect();
+        serde_json::json!({
+            "name": strip_ansi(name),
+            "url": null,
+            "commit": null,
+            "alias": null,
+            "melded": false,
+            "items": rows,
+        })
+    }
+
+    fn print_unmelded(&self, name: &str, items: &[&InstalledItem]) {
+        let out = crate::render::ctx();
+        // spec: DSC-95
+        println!(
+            "{} {}  {}",
+            out.bullet(),
+            out.bold(&strip_ansi(name)),
+            out.yellow("[not melded; run mind prune to remove its items]")
+        );
+        let rows: Vec<Vec<String>> = items
+            .iter()
+            .map(|m| {
+                vec![
+                    format!("  {}", out.warn()),
+                    m.display_key(),
+                    format!("installed @ {}", short(&m.commit)),
+                ]
+            })
+            .collect();
+        out.print_rows(&rows);
+    }
+
     /// The manifest entry of a catalog item, matched by stable identity (source,
     /// kind, bare_name), so a pure namespace/prefix rename still resolves to it.
     fn installed(&self, it: &CatalogItem) -> Option<&'a InstalledItem> {
@@ -682,9 +752,17 @@ fn recall_status(
         .sources
         .iter()
         .filter(|s| source.is_none_or(|q| source_matches_glob(&s.name, q)));
+    let unmelded = status.unmelded(&registry, source);
 
     if json {
-        let docs: Vec<serde_json::Value> = shown.map(|s| status.source_json(s)).collect();
+        let docs: Vec<serde_json::Value> = shown
+            .map(|s| status.source_json(s))
+            .chain(
+                unmelded
+                    .iter()
+                    .map(|(name, items)| status.unmelded_json(name, items)),
+            )
+            .collect();
         // spec: CLI-167 - array wrapped in versioned envelope.
         return print_json_envelope(&docs);
     }
@@ -704,6 +782,9 @@ fn recall_status(
         }
         let cap = auto_update_cap(display_policy.as_ref(), s);
         status.print_source(s, cap, items, orphans);
+    }
+    for (name, items) in &unmelded {
+        status.print_unmelded(name, items);
     }
 
     // UNM-2: list unmanaged lobe items after the sources. Human view only;

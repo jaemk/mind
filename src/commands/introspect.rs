@@ -1,5 +1,7 @@
 //! `mind introspect`.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 
 use crate::discovery::catalog;
@@ -49,7 +51,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
     let registry = Registry::load(paths)?;
     let mut manifest = Manifest::load(paths)?;
     let mut found = Findings::default();
-    let catalog = scan_catalog(paths, &registry, &mut found);
+    let offered = Offered::scan(paths, &registry, &mut found);
     // Before the per-item checks, so --fix prunes vanished lobes from config and
     // the relink pass sees only live ones.
     check_vanished_lobes(paths, &mut manifest, fix, &mut found)?;
@@ -58,7 +60,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
 
     let lobes_locked = paths.settings().policy()?.is_some_and(|p| p.lobes_lock());
     for it in manifest.items.values_mut() {
-        check_store_copy(paths, it, &catalog, &mut found);
+        check_store_copy(paths, it, &offered, &mut found);
         check_missing_links(paths, it, fix, &mut found)?;
         // spec: LOBE-2 -- a refused lobe is reported, once per source, and
         // leaves the source's items unchecked against the lobes rather than
@@ -78,7 +80,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
             Err(e) => return Err(e),
         };
         check_lobe_links(paths, it, &live_lobes, fix, &mut found);
-        check_upstream(it, &catalog, &mut found);
+        check_upstream(it, &offered, &registry, &mut found);
     }
     // Reported after the structural checks so it never displaces a broken link
     // or a missing store.
@@ -90,24 +92,43 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
     report(found, notes, &registry, &manifest, json)
 }
 
-/// Scan every source for the catalog the items are checked against.
-// spec: CLI-210 -- a source whose clone is missing or otherwise unscannable (e.g.
-// an item-link instance whose linked path vanished) must not abort the whole run:
-// scan each source independently, report the failure as a "source-scan-failed"
-// issue, and keep going with a partial catalog built from the sources that DID
-// scan successfully.
-fn scan_catalog(paths: &Paths, registry: &Registry, found: &mut Findings) -> Vec<CatalogItem> {
-    let mut catalog: Vec<CatalogItem> = Vec::new();
-    for s in &registry.sources {
-        if let Err(e) = catalog::scan_source(paths, s, &mut catalog) {
-            found.issue(
-                "source-scan-failed",
-                &s.name,
-                format!("source '{}' could not be scanned: {e}", s.name),
-            );
+/// What the melded sources offer, which the items are checked against.
+struct Offered {
+    catalog: Vec<CatalogItem>,
+    /// The sources that could not be scanned: an item of one of these is not
+    /// known to be dropped.
+    unscanned: HashSet<String>,
+}
+
+impl Offered {
+    // spec: CLI-210 -- a source whose clone is missing or otherwise unscannable
+    // (e.g. an item-link instance whose linked path vanished) must not abort the
+    // whole run: scan each source independently, report the failure as a
+    // "source-scan-failed" issue, and keep going with a partial catalog built
+    // from the sources that DID scan successfully.
+    fn scan(paths: &Paths, registry: &Registry, found: &mut Findings) -> Self {
+        let mut catalog: Vec<CatalogItem> = Vec::new();
+        let mut unscanned = HashSet::new();
+        for s in &registry.sources {
+            if let Err(e) = catalog::scan_source(paths, s, &mut catalog) {
+                found.issue(
+                    "source-scan-failed",
+                    &s.name,
+                    format!("source '{}' could not be scanned: {e}", s.name),
+                );
+                unscanned.insert(s.name.clone());
+            }
         }
+        Self { catalog, unscanned }
     }
-    catalog
+
+    /// The catalog entry an item was installed from, matched on stable identity
+    /// (source, kind, bare_name).
+    fn upstream(&self, it: &InstalledItem) -> Option<&CatalogItem> {
+        self.catalog
+            .iter()
+            .find(|c| c.kind == it.kind && c.name == it.bare_name && c.source == it.source)
+    }
 }
 
 /// Report each configured lobe whose parent dir is gone; with `--fix`, prune it
@@ -133,7 +154,7 @@ fn check_vanished_lobes(
         }
         .reachable()
     };
-    let mut pruned: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut pruned: HashSet<String> = HashSet::new();
     for entry in &cfg.lobes {
         if reachable(entry) {
             continue;
@@ -260,32 +281,22 @@ fn live_lobes_for(
         .collect())
 }
 
-/// The catalog entry an item was installed from, matched on stable identity
-/// (source, kind, bare_name).
-fn upstream<'a>(it: &InstalledItem, catalog: &'a [CatalogItem]) -> Option<&'a CatalogItem> {
-    catalog
-        .iter()
-        .find(|c| c.kind == it.kind && c.name == it.bare_name && c.source == it.source)
-}
-
 /// Report an item whose store copy is gone. Its links still exist, dangling, so
 /// no link check sees it. `upgrade` reinstalls it, unless its source no longer
 /// offers it.
 // spec: CLI-271
-fn check_store_copy(
-    paths: &Paths,
-    it: &InstalledItem,
-    catalog: &[CatalogItem],
-    found: &mut Findings,
-) {
+fn check_store_copy(paths: &Paths, it: &InstalledItem, offered: &Offered, found: &mut Findings) {
     if !paths.store_copy_missing(it) {
         return;
     }
     // spec: DSC-95 CLI-225 -- sanitized, then quoted: the command is pasteable.
     let key = crate::sanitize::shell_quote(&it.display_key());
-    let remedy = match upstream(it, catalog) {
-        Some(_) => format!("run `mind upgrade {key}` to restore it"),
-        None => format!("run `mind forget {key}` to remove it"),
+    let remedy = if offered.upstream(it).is_some() {
+        format!("run `mind upgrade {key}` to restore it")
+    } else if offered.unscanned.contains(&it.source) {
+        format!("run `mind upgrade {key}` to restore it once its source can be scanned")
+    } else {
+        format!("run `mind forget {key}` to remove it")
     };
     found.issue(
         "missing-store",
@@ -411,8 +422,30 @@ fn check_lobe_links(
 }
 
 /// Compare an item with its catalog entry.
-fn check_upstream(it: &InstalledItem, catalog: &[CatalogItem], found: &mut Findings) {
-    let Some(cat) = upstream(it, catalog) else {
+fn check_upstream(
+    it: &InstalledItem,
+    offered: &Offered,
+    registry: &Registry,
+    found: &mut Findings,
+) {
+    let Some(cat) = offered.upstream(it) else {
+        // spec: CLI-277
+        if registry.find(&it.source).is_none() {
+            found.issue(
+                "source-not-melded",
+                it.key(),
+                format!(
+                    "{}: its source '{}' is not melded; run `mind prune` to remove it",
+                    it.key().as_str(),
+                    it.source
+                ),
+            );
+            return;
+        }
+        // The `source-scan-failed` finding covers it.
+        if offered.unscanned.contains(&it.source) {
+            return;
+        }
         // spec: DSC-123 -- skipped by the scan for an unreadable manifest, so
         // still shipped: not a removal.
         if catalog::dropped_as_unreadable(&it.source, it.kind, &it.bare_name) {
@@ -431,7 +464,7 @@ fn check_upstream(it: &InstalledItem, catalog: &[CatalogItem], found: &mut Findi
                 "removed-upstream",
                 it.key(),
                 format!(
-                    "{}: no longer present in source '{}'",
+                    "{}: no longer present in source '{}'; run `mind prune` to remove it",
                     it.key().as_str(),
                     it.source
                 ),

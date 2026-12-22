@@ -148,6 +148,7 @@ pub fn run(
     // spec: DUMP-8 — with no melded sources, emit a valid super-source whose
     // [discover].sources is empty, and exit 0.
     let entries = build_entries(paths, &registry, &manifest, whole_sources, ranges)?;
+    warn_unmelded(&registry, &manifest);
 
     let doc = DumpDoc {
         source: DumpSource {
@@ -182,6 +183,24 @@ pub fn run(
 // ---------------------------------------------------------------------------
 // Core logic
 // ---------------------------------------------------------------------------
+
+/// Warn about the installed items no entry can list, because their source is
+/// not melded.
+// spec: DUMP-13
+fn warn_unmelded(registry: &Registry, manifest: &Manifest) {
+    let left: Vec<String> = manifest
+        .items
+        .values()
+        .filter(|i| registry.find(&i.source).is_none())
+        .map(|i| i.display_key())
+        .collect();
+    if !left.is_empty() {
+        eprintln!(
+            "warning: left out of the dump: {}; the source of each is not melded",
+            left.join(", ")
+        );
+    }
+}
 
 /// Build the `[[discover.sources]]` entry list.
 fn build_entries(

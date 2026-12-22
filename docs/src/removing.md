@@ -37,7 +37,8 @@ mind forget --dropped 'agent:*'    # only the dropped agents
 
 An item a source stops offering stays installed, and `recall` marks it
 "removed upstream". `prune` removes those, plus the items of a source you
-dropped with `unmeld --keep-items`. A source with no clone on disk is left
+dropped with `unmeld --keep-items`, which `recall` lists under a "not melded"
+header. A source with no clone on disk is left
 alone, since nothing says what it dropped. `mind forget --dropped` is the same
 operation, narrowed by item instead of by source.
 

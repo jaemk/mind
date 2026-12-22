@@ -1136,6 +1136,14 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   inline: an installed item shows that it is installed and its short commit; a
   not-installed item is marked available. Items are grouped under their source, so
   the source a given item comes from is unambiguous.
+- `CLI-276` The status view lists installed items whose source is not melded
+  (`unmeld --keep-items`, CLI-22) after the melded sources, grouped under the
+  source name each records, with a header that says the source is not melded and
+  names `mind prune`. With no source melded they follow the CLI-187 line. Under
+  `--json` each such source is an entry with `"melded": false`, a null `url`,
+  `commit`, and `alias`, and its items marked `"orphaned": true`; a melded
+  source's entry has no `melded` field. `--kind` and `--source` filter them as
+  they do other items.
 - `CLI-75` The status view marks an installed item out of date exactly when
   `upgrade` would act on it (LIFE-11): its current source-content hash differs from
   the hash recorded at install (LIFE-15), its effective name changed (a
@@ -1592,6 +1600,12 @@ only appear at meld or install time. It is read-only and installs nothing.
   reinstall it from, so `introspect` names `mind forget` instead. Only an absent
   path counts. A store copy whose contents were edited is not detected: hashes
   compare source with source (LIFE-15).
+- `CLI-277` `introspect` tells apart the causes of an installed item that no
+  source offers. An item its melded source no longer ships is `removed-upstream`,
+  and one whose source is not melded (`unmeld --keep-items`) is
+  `source-not-melded`; both messages name `mind prune`. An item of a source that
+  could not be scanned gets neither, since nothing says it was dropped: the
+  source's `source-scan-failed` issue (CLI-210) covers it.
 
 ## evolve
 

@@ -81,6 +81,9 @@ and the manifest are defined in [storage.md](storage.md).
   re-meld (DSC-63). Such an item is left out of the directive (it counts as
   neither offered nor installed), with a warning naming it, so the output still
   melds (DUMP-7).
+- `DUMP-13` An installed item whose source is not melded (`unmeld --keep-items`)
+  has no entry to be listed under. `dump` names these items in a warning on
+  stderr and writes the rest.
 - `DUMP-3` `--whole-sources` disables item filtering: every melded source is
   emitted with `install = true` regardless of how many of its items are installed,
   so the output offers each source's full inventory rather than the recorded

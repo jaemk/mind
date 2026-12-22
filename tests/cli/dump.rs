@@ -81,6 +81,31 @@ fn dump_records_prefix_and_bare_install_items() {
     );
 }
 
+/// Items kept by `unmeld --keep-items` have no source entry to be listed under,
+/// so `dump` says on stderr that the output does not reproduce them.
+#[test]
+fn dump_names_the_items_whose_source_is_not_melded() {
+    // spec: DUMP-13
+    let sb = melded();
+    assert!(sb.mind(&["learn", "review"]).success);
+    assert!(sb.mind(&["learn", "dev"]).success);
+    assert!(!sb.mind(&["dump"]).stderr.contains("left out"));
+    assert!(
+        sb.mind(&["unmeld", "agents", "--keep-items", "--yes"])
+            .success
+    );
+    let r = sb.mind(&["dump"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("left out of the dump")
+            && r.stderr.contains("agent:dev, skill:review")
+            && r.stderr.contains("not melded"),
+        "{}",
+        r.stderr
+    );
+    assert!(!r.stdout.contains("review"), "{}", r.stdout);
+}
+
 // ---------------------------------------------------------------------------
 // NS-25: the reserved-kind-word prefix guard fires on the re-meld `--as` path
 // (CLI-13) and for every reserved word, not just `skill`/`agent`.
