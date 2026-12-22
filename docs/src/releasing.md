@@ -84,8 +84,8 @@ A consumer can still pin your source to anything else with `--pin`. See
 
 ## What a release contains
 
-`release-tags`, `yanked`, and `pin-version` are read from your default branch,
-since `mind` needs them before it can pick a release. Everything else (items,
+`release-tags`, `yanked`, `pin-version`, and `auto-update` are read from your
+default branch, since `mind` needs them before it can pick a release. Everything else (items,
 hooks, profiles, `min-mind-version`) comes from the tagged commit, so a release
 is exactly the tree you tagged.
 

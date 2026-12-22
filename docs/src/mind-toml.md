@@ -106,6 +106,9 @@ ignore = ["scratch/", "**/*.tmp"]        # exclude from install + hash
 - **`roots`**: convention discovery scans under each listed directory instead of
   the repo root, for a monorepo or subtree layout. Ignored when the file is
   authoritative (`[[items]]`/`[discover]` paths are always repo-root-relative).
+- **`flat-skills`**: `true` when the skill directories sit directly under the
+  repo root (or each of `roots`), with no `skills/` container. Default `false`.
+  See [Skills at the repo root](authoring.md#skills-at-the-repo-root).
 - **`ignore`**: glob patterns, relative to each
   item's own path, excluded from both the store copy and the content hash. Needed
   when an item's path holds more than the item, such as a top-level `SKILL.md`
@@ -275,8 +278,7 @@ full file name as the resource name (`assets/logo.svg` is `resource:logo.svg`).
 A `[discover].commands` glob names each command by its file stem, so
 `commands/frontend/component.md` installs as `component` and is offered as
 `/component`, not the `/frontend:component` the harness gives it in the
-source repo; two files with the same stem collide with a `DuplicateItem`
-error at meld. To keep a grouped name or a nested layout, declare the item
+source repo; two files with the same stem fail the meld (`duplicate-item`). To keep a grouped name or a nested layout, declare the item
 with an `[[items]]` entry (`kind`/`name`/`path`, plus a `link` when the
 subdirectory itself must be preserved); see [Source layout](source-layout.md).
 
@@ -318,7 +320,7 @@ all     = ["*"]
   already offers.
 
 Consumers pick profiles with `meld --profile`, `learn --profile`, and
-`forget --profile` (see [Commands](choosing-items.md#install-profiles)).
+`forget --profile` (see [Install profiles](choosing-items.md#install-profiles)).
 
 ## `[discover].sources` - curated super-source
 
@@ -362,7 +364,7 @@ install = true
   This is source truth and takes literal `kind:name` refs only: globs are not
   expanded here (`install-items = ["skill:*"]` fails at meld), unlike the
   consumer-side `meld --learn <NAME|GLOB>`, which does accept globs and matches
-  an item's bare or effective name (see [Commands](choosing-items.md#install-items-by-name-or-pattern)).
+  an item's bare or effective name (see [Choose what to install](choosing-items.md#install-items-by-name-or-pattern)).
 - **`profiles`** and **`default-profile`**: install directive for the nested
   source's [profiles](#profiles---install-profiles). `profiles = ["full"]`
   enables those profiles, and `default-profile = false` leaves `default` out, as
@@ -373,11 +375,26 @@ install = true
 - **`kind`**: `"agent"`, `"rule"`, or `"command"` -- declares what an [item
   link](item-links.md)'s linked file is, the
   curator-side form of `meld --kind`. Only valid when `source` is itself an
-  item link (a deep `tree`/`blob` URL); on an ordinary `source` it is a
-  `LinkKindMismatch` error. Without it, the kind comes from the file's
+  item link (a deep `tree`/`blob` URL); on an ordinary `source` it is an
+  error (`link-kind-mismatch`). Without it, the kind comes from the file's
   containing directory (`agents/`, `rules/`, `commands/`), then from the
   file's own frontmatter `kind:`. `workflow` is not a valid item-link kind,
-  for the same `.md`-only reason.
+  since a file link takes `.md` files only.
+- **`mind-home`**: the [mind home](configuration.md#mind-homes) to meld that
+  source into, as `meld --home` does. It must be one the consumer allows.
+- **`on-auth-failure`**: what to do when cloning that source fails
+  authentication, for a private repo not every consumer can read:
+
+  ```toml
+  [[discover.sources]]
+  source = "owner/private-repo"
+  on-auth-failure = { action = "skip", message = "Ask #platform for access" }
+  ```
+
+  `action = "skip"` warns, prints the optional `message`, and melds the rest.
+  `action = "error"` stops with the `message`. Without the key, the failure
+  stops the meld with git's own error. It covers that source alone, not the
+  sources it lists in turn.
 
 By default a melded super-source registers the whole chain but installs only its
 own items plus the `install = true` (or `install-items`) entries.
@@ -397,6 +414,8 @@ has no `mind.toml` of its own:
   subtree layout.
 - **`add-roots`**: extra convention scan roots that compose with the nested
   source's own discovery, the curator-side form of `meld --add-root`.
+- **`flat-skills`**: `true` when the nested source's skill directories sit at
+  its root with no `skills/` container.
 - **`[[discover.sources.hooks]]`**: one or more hooks to run for the nested
   source. Each entry has the same shape as a source's own `[[hooks]]` entry: a
   required `run` field, and optional `name`, `optional`, and `event` fields

@@ -12,7 +12,25 @@ mind probe --kind skill    # open it filtered to skills
 ```
 
 Quick keys: arrows move, `Enter` opens a details dialog with the actions for
-the selected source or item, `m` melds a new source, `q` quits.
+the selected source or item, `m` melds a new source, `q` quits. `?` lists every
+key.
+
+| key | does |
+|-----|------|
+| `Up` / `Down`, `k` / `j` | move the highlight |
+| `PgUp` / `PgDn`, `Ctrl-u` / `Ctrl-d` | move a page |
+| `Left` / `Right`, `h` / `l` | collapse / expand |
+| `Space` | collapse or expand |
+| `Enter` | open the details dialog |
+| `/` | search; `Esc` clears it |
+| `i` | install the selected item, or everything under the selected node |
+| `d` | forget the selected item |
+| `s` | sync every source |
+| `u` | upgrade every pending item |
+| `m` / `M` | meld a source / unmeld the selected one |
+| `C` | manage agent homes (lobes) |
+| `?` | show or hide the key list |
+| `q`, or `Ctrl-C` twice | quit |
 
 ## Opening it
 
@@ -39,17 +57,15 @@ A third **Unmanaged** group appears below them when the agent home holds items
 mind did not install. See [Adopt items you placed by hand](unmanaged.md).
 
 Under each group the hierarchy is source -> kind (skills, agents, rules,
-commands, workflows, tools, resources) -> item -> detail. Expanding an item shows its description
-and frontmatter, and for a skill its file tree.
+commands, workflows, tools, resources) -> item. Expanding an item shows the
+items it depends on, each of which expands in turn. `Enter` on one of those jumps
+to that item's own line.
 
-### Navigation keys
+### Moving around
 
-- `Up` / `Down`: move the highlight.
-- `Left` / `Right`: collapse / expand a structural node (source and kind
-  buckets).
-- `Space`: also collapses / expands a structural node.
-- `Enter`: open the details dialog on a source or item; on a group header or kind
-  bucket it toggles instead.
+`Left`, `Right`, and `Space` act on group headers, sources, kind buckets, and
+items with dependencies. `Enter` opens the details dialog on a source or item; on a group header
+or kind bucket it collapses or expands instead.
 
 As the selection moves, the view scrolls to keep the highlighted row away from
 the top and bottom edges while there are more rows to scroll. Near the start or
@@ -93,8 +109,8 @@ since the hook's output went to a terminal the TUI has since redrawn.
   shown as an error and the input stays open with your text. The meld then runs
   the CLI's full flow on the normal terminal: registering, the profile picker,
   and the install offer.
-- **Sync**: sync all or the selected source.
-- **Upgrade**: upgrade pending items (or the selected item), showing the same
+- **Sync**: sync every source. For one source, run `mind sync <source>`.
+- **Upgrade**: upgrade every pending item, showing the same
   deltas the CLI would and confirming before applying. Unlike the CLI's plain
   `upgrade`, this does NOT sync first: it acts on whatever the last sync or poll
   already found to be out of date. Run **Sync** first if you want to check

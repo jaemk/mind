@@ -62,7 +62,7 @@ offers a single item (a skill, or -- for a file link -- an agent, rule, or
 command), so a reference to a sibling has nothing to resolve against. A
 `requires:` entry there is dropped and the item still installs; the drop is
 warned about and recorded, so `mind recall <item>` and `mind introspect` show
-it afterwards. A token (`{{ns:}}`, `{{tools:}}`, `{{path:}}`) is an error,
+it afterwards. A token (`{{ns:}}`, `{{tools:}}`, `{{resources:}}`, `{{path:}}`) is an error,
 since it is rewritten into the item's text. Both point at the same
 kind-qualified remedy: `mind unmeld <identity> --yes && mind meld <repo-url>
 --learn '<kind>:<name>' --yes` (adding `--add-root <dir>` before `--learn`
@@ -74,7 +74,7 @@ full command for every other form.
 
 ## Partial `learn` pulls in the closure
 
-When `learn` selects every item in a source (e.g. `learn owner/repo#*`),
+When `learn` selects every item in a source (e.g. `learn 'owner/repo#*'`),
 resolution is a no-op: every referent installs anyway. The work is for
 a partial selection.
 

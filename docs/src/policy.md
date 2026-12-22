@@ -154,7 +154,7 @@ needs to name a `#path` or `@prefix` suffix.
 `[sources].lock` is the enforcement switch:
 
 - With `lock = true`, `meld` refuses any repo whose identity does not match
-  `allow` (`SourceNotAllowed`) before any clone or egress. `learn`,
+  `allow` (`source-not-allowed`) before any clone or egress. `learn`,
   `sync`, and `upgrade` operate only on allow-matching sources. A registered
   source that is no longer allowed is reported and skipped, not updated or
   installed from.
@@ -196,7 +196,7 @@ allow-insecure-transport = false   # default: true
 the `https://` URL. `allow-insecure-transport = false` refuses `http://` and
 `git://` for every source, whether or not `lock` is set:
 
-- `meld` of such a spec fails before any clone (`InsecureTransportForbidden`).
+- `meld` of such a spec fails before any clone (`insecure-transport-forbidden`).
 - Every git command `mind` runs is limited to https, ssh, and local paths
   (`GIT_ALLOW_PROTOCOL`), including submodules and http redirects, so a
   cleartext source registered earlier fails to sync instead of fetching.
@@ -207,25 +207,28 @@ internal git server without TLS). Note that a remote rewritten with
 
 ### Require pinned
 
-With `[sources].pinned = true`, every `meld` must resolve to a tag or ref pin
-(`--pin <ref>`, `--pin tag=<name>`, or a `[source]` pin directive that resolves to
-a tag or ref); a floating branch (`--pin branch=<name>` or the default branch) is
-refused (`UnpinnedSourceForbidden`).
+With `[sources].pinned = true`, every `meld` must resolve to a tag, a ref, or an
+exact release version (`--pin tag=<name>`, `--pin <ref>`,
+`--pin version==1.2.3`, or a `[source]` directive that resolves to a tag or
+ref). A floating branch (`--pin branch=<name>` or the default branch) is refused
+(`unpinned-source-forbidden`), and so is a version range unless
+`allow-version-ranges = true`.
 
 Note that a `tag=<name>` pin is accepted but is still a *moving* ref: `sync`
 re-points it if the upstream tag is moved. Only `--pin <ref>` (which freezes a
 resolved commit) is truly immutable, so `pinned = true` alone does not guarantee a
 source is frozen to one commit.
 
-With `pinned = true`, every `[sources].auto_meld` entry must declare a `tag` or
-`ref`. A policy whose `auto_meld` contains an unpinned entry or a `follow_branch`
-entry is invalid and is reported by `mind review --policy`.
+With `pinned = true`, every `[sources].auto_meld` entry must declare a `tag`, a
+`ref`, or an exact `version` (`"=1.2.3"`), or a version range under
+`allow-version-ranges`. A policy whose `auto_meld` contains an unpinned entry or
+a `follow_branch` entry is invalid and is reported by `mind review --policy`.
 
 ### Auto-meld (org provisioning)
 
 `[sources].auto_meld` is a list of tables, each with `repo` (a repo spec as
 `meld` accepts: `owner/repo`, a URL, `git@...`, or a path) and an optional pin:
-`tag`, `ref`, or `follow_branch`. `mind` provisions these by melding any that are
+`tag`, `ref`, `follow_branch`, or `version`. `mind` provisions these by melding any that are
 not already melded. It is a base set, not an exclusive one: with `lock`
 off the user may meld additional sources beyond it; when locked, only
 allow-matching sources are permitted.
