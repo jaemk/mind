@@ -45,6 +45,8 @@ pub(in crate::commands) fn learn_selected(
     let order = resolution.install_order();
     let closure: Vec<&CatalogItem> = order.iter().map(|&i| &items[i]).collect();
 
+    note_other_sources(paths, resolution.roots().iter().map(|&i| &items[i]))?;
+
     // CLI-157: empty closure means every requested item is already installed.
     // Treat as a distinct no-op rather than being silent or claiming "installed".
     if closure.is_empty() {
@@ -153,6 +155,32 @@ pub(in crate::commands) fn learn_selected(
             Ok(())
         }
     }
+}
+
+/// Name on stderr each selected item whose name an item of another source is
+/// installed under. It counts as installed (DEP-23), so `learn` skips it.
+// spec: CLI-275
+fn note_other_sources<'a>(
+    paths: &Paths,
+    selected: impl Iterator<Item = &'a CatalogItem>,
+) -> Result<()> {
+    let manifest = Manifest::load(paths)?;
+    for item in selected {
+        if let Some(installed) = manifest.items.get(item.key().as_str())
+            && installed.source != item.source
+        {
+            // spec: DSC-95 CLI-225
+            let key = installed.display_key();
+            eprintln!(
+                "note: {key} is installed from {}, so the one from {} is not; run `mind forget {}` \
+                 first to replace it",
+                strip_ansi(&installed.source),
+                strip_ansi(&item.source),
+                crate::sanitize::shell_quote(&key)
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The items of `closure` a locked policy allowlist lets install (POL-12).

@@ -60,6 +60,8 @@ and verified.
 | An installed item whose store copy is gone is reported by `introspect`, marked out of date, and reinstalled by `upgrade` | done | CLI-271 |
 | Git's messages are requested in English, so a failure is recognized under any locale | done | CLI-272 |
 | An item ref that matches nothing is named in full in the error, qualifiers included | done | CLI-273 |
+| A pin on a local directory that is not a git repository root is refused by name | done | CLI-274 |
+| `learn` notes a selected item whose name is installed from another source | done | CLI-275 |
 | `sync --upgrade` (refresh then upgrade) | done | CLI-53 |
 | `recall` (no arg): source+item status view, install state per item | done | CLI-70, CLI-74, CLI-83 |
 | `probe`/`recall` `--kind` / `--source` filters | done | CLI-83 |

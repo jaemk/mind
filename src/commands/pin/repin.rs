@@ -84,6 +84,10 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
         probe.pin = Pin::Ref(String::new());
     }
     let target = clone_dir_checked(paths, &probe)?;
+    // spec: CLI-274
+    if is_local && !target.join(".git").is_dir() {
+        git::require_repo_root(std::path::Path::new(&url))?;
+    }
 
     // spec: VER-80 -- a re-pin to a range resolves it the way a first meld
     // does, reading release-tags from the default branch (VER-3): the clone's

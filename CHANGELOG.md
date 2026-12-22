@@ -17,6 +17,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `meld`, `learn`, or `upgrade` that skips install, update, or build hooks because there is no terminal ends with the `mind hooks run` commands that run them.
 - The "is not installed" error points at `mind recall`. It and "no item matches" name the whole ref (`other#review`), not only the bare name, which may be installed from another source.
 - `hooks run` on an installed item its source dropped says so (error kind `item-dropped`) instead of calling it not installed.
+- `learn` notes on stderr when a selected item's name is installed from another source. It printed only "already installed".
+- Pinning a local directory that is not the root of a git repository says so (error kind `not-a-repo-root`) instead of printing git's "does not exist".
 - `evolve` stops a download larger than 256 MiB.
 - Update dependencies, including off the yanked `serde` 1.0.229, `sha2` 0.11.2, and `pin-project-lite` 0.2.18.
 

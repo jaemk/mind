@@ -93,7 +93,7 @@ fn a_local_version_pin_is_a_snapshot_of_the_release() {
 }
 
 #[test]
-fn a_local_directory_that_is_not_a_repo_fails_with_the_git_error() {
+fn a_local_directory_that_is_not_a_repo_is_refused_by_name() {
     // spec: VER-81
     let sb = Sandbox::new("ver-not-a-repo");
     let plain = sb.base.join("plain");

@@ -345,6 +345,57 @@ fn relearn_already_installed_signals_noop() {
     assert_eq!(r4.stdout, "already installed; nothing to do\n");
 }
 
+/// `learn` of an item whose name another source's item is installed under does
+/// not install it, and says whose is installed.
+#[test]
+fn learn_of_a_name_installed_from_another_source_says_so() {
+    // spec: CLI-275
+    let sb = Sandbox::bare("first");
+    let other = Sandbox::bare("other");
+    for repo in [&sb, &other] {
+        repo.write_and_commit("skills/both/SKILL.md", "---\nname: both\n---\n# both\n");
+    }
+    for repo in [&sb, &other] {
+        let r = sb.mind(&["meld", &repo.source_spec(), "--register-only"]);
+        assert!(r.success, "{}", r.stderr);
+    }
+    let r = sb.mind(&["learn", "first#skill:both"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(!r.stderr.contains("is installed from"), "{}", r.stderr);
+
+    for args in [
+        &["learn", "other#skill:both"][..],
+        &["learn", "other#*"],
+        &["learn", "other#skill:both", "--dry-run"],
+        &["learn", "other#skill:both", "--json"],
+    ] {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {}", r.stderr);
+        assert!(
+            r.stderr.contains("note: skill:both is installed from")
+                && r.stderr.contains("/first")
+                && r.stderr.contains("`mind forget 'skill:both'`"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    // The source whose item is installed gets no note.
+    let r = sb.mind(&["learn", "first#skill:both"]);
+    assert!(!r.stderr.contains("is installed from"), "{}", r.stderr);
+
+    // The note also comes with a selection that has something to install.
+    other.write_and_commit("skills/more/SKILL.md", "---\nname: more\n---\n# more\n");
+    assert!(sb.mind(&["sync"]).success);
+    let r = sb.mind(&["learn", "other#*"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(r.stdout.contains("learned skill:more"), "{}", r.stdout);
+    assert!(
+        r.stderr.contains("note: skill:both is installed from"),
+        "{}",
+        r.stderr
+    );
+}
+
 // ---- DSC-74..77 / STO-44 / CLI-158 / DUMP-10: flat skill layout -------------
 
 #[test]
