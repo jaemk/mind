@@ -62,6 +62,9 @@ and verified.
 | An item ref that matches nothing is named in full in the error, qualifiers included | done | CLI-273 |
 | A pin on a local directory that is not a git repository root is refused by name | done | CLI-274 |
 | `learn` notes a selected item whose name is installed from another source | done | CLI-275 |
+| `recall` lists the installed items of a source that is not melded | done | CLI-276 |
+| `introspect` tells a dropped item, an item of a source that is not melded, and an unscannable source apart | done | CLI-277 |
+| `dump` names the installed items it leaves out because their source is not melded | done | DUMP-13 |
 | `sync --upgrade` (refresh then upgrade) | done | CLI-53 |
 | `recall` (no arg): source+item status view, install state per item | done | CLI-70, CLI-74, CLI-83 |
 | `probe`/`recall` `--kind` / `--source` filters | done | CLI-83 |

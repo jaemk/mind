@@ -959,6 +959,82 @@ fn removed_upstream_still_flagged_in_recall_human_and_json() {
     );
 }
 
+/// Items kept by `unmeld --keep-items` are installed, so `recall` lists them
+/// under the source they came from, whether or not another source is melded.
+#[test]
+fn recall_lists_the_items_of_an_unmelded_source() {
+    // spec: CLI-276
+    let sb = melded();
+    assert!(sb.mind(&["learn", "dev"]).success);
+    assert!(sb.mind(&["learn", "skill:review"]).success);
+    let r = sb.mind(&["recall", "--json"]);
+    assert!(
+        parse_json(&r.stdout)["items"][0].get("melded").is_none(),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        sb.mind(&["unmeld", "agents", "--keep-items", "--yes"])
+            .success
+    );
+
+    let check = |sources_before: usize| {
+        let r = sb.mind(&["recall"]);
+        assert!(r.success, "{}", r.stderr);
+        assert_eq!(
+            r.stdout.contains("no sources melded"),
+            sources_before == 0,
+            "{}",
+            r.stdout
+        );
+        assert!(
+            r.stdout.contains("/agents  [not melded; run mind prune"),
+            "{}",
+            r.stdout
+        );
+        assert!(
+            r.stdout.contains("agent:dev") && r.stdout.contains("skill:review"),
+            "{}",
+            r.stdout
+        );
+        let j = parse_json(&sb.mind(&["recall", "--json"]).stdout);
+        let docs = j["items"].as_array().unwrap();
+        assert_eq!(docs.len(), sources_before + 1, "{j:#}");
+        let doc = &docs[sources_before];
+        assert_eq!(doc["melded"], false, "{doc:#}");
+        assert!(doc["url"].is_null(), "{doc:#}");
+        assert_eq!(doc["items"].as_array().unwrap().len(), 2, "{doc:#}");
+        assert_eq!(doc["items"][0]["key"], "agent:dev", "{doc:#}");
+        assert_eq!(doc["items"][0]["installed"], true, "{doc:#}");
+        assert_eq!(doc["items"][0]["orphaned"], true, "{doc:#}");
+    };
+    check(0);
+    let other = Sandbox::bare("other");
+    other.write_and_commit("skills/more/SKILL.md", "---\nname: more\n---\n# more\n");
+    assert!(sb.mind(&["meld", &other.source_spec(), "--yes"]).success);
+    check(1);
+
+    // The listing filters apply.
+    let r = sb.mind(&["recall", "--kind", "agent"]);
+    assert!(
+        r.stdout.contains("agent:dev") && !r.stdout.contains("skill:review"),
+        "{}",
+        r.stdout
+    );
+    let r = sb.mind(&["recall", "--source", "other"]);
+    assert!(!r.stdout.contains("not melded"), "{}", r.stdout);
+    let r = sb.mind(&["recall", "--source", "agents"]);
+    assert!(
+        r.stdout.contains("not melded") && !r.stdout.contains("skill:more"),
+        "{}",
+        r.stdout
+    );
+
+    assert!(sb.mind(&["prune", "--yes"]).success);
+    let r = sb.mind(&["recall"]);
+    assert!(!r.stdout.contains("not melded"), "{}", r.stdout);
+}
+
 /// EDGE 3 (same bare name across two sources does not cross-match): identity is
 /// (source, kind, bare_name). Two melded sources each ship a `review` skill (the
 /// second namespaced so both can install). Removing `review` from source A must

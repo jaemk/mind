@@ -229,3 +229,65 @@ fn introspect_survives_a_source_scan_failure_and_still_reports_the_healthy_sourc
         r.stdout
     );
 }
+
+/// The finding for an installed item that no melded source offers says which
+/// case it is, and names the command that clears it.
+#[test]
+fn an_item_without_an_upstream_is_told_apart_by_cause() {
+    // spec: CLI-277
+    let kinds = |sb: &Sandbox| -> Vec<(String, String)> {
+        let r = sb.mind(&["introspect", "--json"]);
+        parse_json(&r.stdout)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                (
+                    i["kind"].as_str().unwrap().to_string(),
+                    i["message"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    };
+
+    // Its source dropped it.
+    let sb = melded();
+    assert!(sb.mind(&["learn", "review"]).success);
+    let skill = sb.source.join("skills/review");
+    let aside = sb.base.join("review-aside");
+    std::fs::rename(&skill, &aside).unwrap();
+    let found = kinds(&sb);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "removed-upstream");
+    assert!(found[0].1.contains("run `mind prune`"), "{found:?}");
+    std::fs::rename(&aside, &skill).unwrap();
+
+    // Its source cannot be scanned: nothing says the item was dropped.
+    let moved = sb.base.join("source-aside");
+    std::fs::rename(&sb.source, &moved).unwrap();
+    let found = kinds(&sb);
+    assert!(
+        found.iter().any(|(k, _)| k == "source-scan-failed"),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|(k, _)| k == "removed-upstream"),
+        "{found:?}"
+    );
+    std::fs::rename(&moved, &sb.source).unwrap();
+
+    // Its source is not melded.
+    assert!(
+        sb.mind(&["unmeld", "agents", "--keep-items", "--yes"])
+            .success
+    );
+    let found = kinds(&sb);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "source-not-melded");
+    assert!(
+        found[0].1.contains("is not melded") && found[0].1.contains("run `mind prune`"),
+        "{found:?}"
+    );
+    assert!(sb.mind(&["prune", "--yes"]).success);
+    assert!(kinds(&sb).is_empty());
+}

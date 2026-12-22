@@ -35,6 +35,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `upgrade` no longer repoints another source's agent link when an agent's frontmatter `name` changes to one already in use. It refuses, with error kind `agent-collision`, before changing anything.
 - An item whose declared `link` is a path another installed item links at is refused (error kind `link-collision`) instead of taking the link over.
 - An agent collision in a `learn` or `meld` of several items is refused before any of them is installed, and the `mind forget` command it prints names the installed agent's own ref (`agent:jk:dev`). When `meld` refuses a name collision, it also names the colliding agents, which the suggested namespace does not help.
+- `recall` lists the items that `unmeld --keep-items` left installed, under their source's name. They were missing from its text and `--json` output. The `--json` entry of such a source has `"melded": false` and a null `url`.
+- `introspect` reports an item whose source is not melded as `source-not-melded` instead of `removed-upstream`, and names `mind prune` for both. It no longer reports every item of a source it could not scan as removed upstream.
+- `dump` warns about the installed items it leaves out because their source is not melded.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14

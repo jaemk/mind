@@ -29,7 +29,8 @@ each melded source. Each entry:
     plus `install-items` for anything you installed by name on top.
 
 An [item link](item-links.md) source is written back as its URL, so a skill you
-installed from a pasted link reproduces too.
+installed from a pasted link reproduces too. An item whose source you dropped
+with `unmeld --keep-items` is left out, with a warning.
 
 ```
 mind dump                          # to stdout
