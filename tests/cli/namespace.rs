@@ -367,6 +367,200 @@ fn meld_warns_when_incoming_agent_would_collide() {
     );
 }
 
+/// Where `dev.md` in the sandbox's agent home points.
+fn dev_link(sb: &Sandbox) -> std::path::PathBuf {
+    std::fs::read_link(sb.claude_home.join("agents/dev.md")).expect("agents/dev.md is a link")
+}
+
+#[test]
+fn agent_collision_names_the_installed_agents_own_ref() {
+    // spec: NS-41 -- the `mind forget` remedy names the installed agent by its
+    // own ref, which a prefix or a file name can make differ from the harness
+    // name, so the printed command works as pasted.
+    let sb = Sandbox::new();
+    let spec = sb.source_spec();
+    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(sb.mind(&["learn", "jk:dev"]).success);
+    let other = Sandbox::bare("other");
+    other.write_and_commit(
+        "agents/coder.md",
+        "---\nname: dev\ndescription: another dev\n---\n# dev\n",
+    );
+    assert!(sb.mind(&["meld", &other.source_spec()]).success);
+
+    let r = sb.mind(&["learn", "coder"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("`mind forget 'agent:jk:dev'`"),
+        "{}",
+        r.stderr
+    );
+    assert!(sb.mind(&["forget", "agent:jk:dev", "--yes"]).success);
+    let r = sb.mind(&["learn", "coder"]);
+    assert!(r.success, "{}", r.stderr);
+}
+
+#[test]
+fn agent_collision_in_a_batch_installs_nothing() {
+    // spec: LIFE-67 NS-41 -- the refusal comes before the batch's first
+    // install, not after the items that sort ahead of the agent.
+    let sb = Sandbox::new();
+    let spec = sb.source_spec();
+    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["learn", "dev"]).success);
+    let other = Sandbox::bare("other");
+    other.write_and_commit("skills/extra/SKILL.md", "---\nname: extra\n---\n# extra\n");
+    other.write_and_commit("agents/coder.md", "---\nname: dev\n---\n# dev\n");
+
+    for json in [false, true] {
+        let spec = other.source_spec();
+        let mut args = vec!["meld", spec.as_str(), "--yes"];
+        if json {
+            args.push("--json");
+        }
+        let r = sb.mind(&args);
+        assert!(!r.success, "json {json}: {}", r.stdout);
+        assert!(
+            !sb.claude_home.join("skills/extra").exists(),
+            "json {json}: nothing may be installed before the refusal: {}",
+            r.stdout
+        );
+        assert!(sb.mind(&["unmeld", "other", "--yes"]).success);
+    }
+}
+
+#[test]
+fn agent_collision_between_two_items_of_one_batch_installs_neither() {
+    // spec: LIFE-67 -- neither is installed, so the remedy is to pick one.
+    let sb = Sandbox::bare("both");
+    sb.write_and_commit("agents/one.md", "---\nname: same\n---\n# one\n");
+    sb.write_and_commit("agents/two.md", "---\nname: same\n---\n# two\n");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("learn only one of them") && r.stderr.contains("#agent:one'`"),
+        "{}",
+        r.stderr
+    );
+    assert!(!sb.claude_home.join("agents/same.md").exists());
+    let r = sb.mind(&["learn", "agent:one"]);
+    assert!(r.success, "{}", r.stderr);
+}
+
+#[test]
+fn name_collision_refusal_also_names_a_colliding_agent() {
+    // spec: NS-41 NS-45 -- the suggested namespace does not reach the agent, so
+    // its warning comes with the refusal, not on the next try.
+    let sb = Sandbox::bare("first");
+    let other = Sandbox::bare("other");
+    for repo in [&sb, &other] {
+        repo.write_and_commit("skills/both/SKILL.md", "---\nname: both\n---\n# both\n");
+        repo.write_and_commit("agents/dev.md", "---\nname: dev\n---\n# dev\n");
+    }
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    let r = sb.mind(&["meld", &other.source_spec(), "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stderr.contains("name collision"), "{}", r.stderr);
+    assert!(
+        r.stderr.contains("`mind forget 'agent:dev'`"),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        !r.stderr.contains("`mind forget 'skill:both'`"),
+        "the skill is named once, by the refusal: {}",
+        r.stderr
+    );
+}
+
+#[test]
+fn upgrade_refuses_an_agent_renamed_onto_another_sources_link() {
+    // spec: LIFE-67 NS-41 -- an upstream edit of an agent's frontmatter `name`
+    // must not repoint the link of an agent another source installed.
+    let sb = Sandbox::new();
+    let spec = sb.source_spec();
+    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["learn", "dev"]).success);
+    let other = Sandbox::bare("other");
+    other.write_and_commit("agents/coder.md", "---\nname: coder\n---\n# coder\n");
+    let r = sb.mind(&["meld", &other.source_spec(), "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    let before = dev_link(&sb);
+
+    other.write_and_commit("agents/coder.md", "---\nname: dev\n---\n# coder\n");
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert_eq!(dev_link(&sb), before, "the link must not move");
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("`mind forget 'agent:dev'`"),
+        "{}",
+        r.stderr
+    );
+    assert!(sb.claude_home.join("agents/coder.md").exists());
+}
+
+#[test]
+fn upgrade_refuses_two_agents_renamed_onto_one_link() {
+    // spec: LIFE-67 -- neither agent holds the link yet, so the conflict is
+    // between two items of the same pass.
+    let sb = Sandbox::bare("first");
+    sb.write_and_commit("agents/one.md", "---\nname: one\n---\n# one\n");
+    let other = Sandbox::bare("other");
+    other.write_and_commit("agents/two.md", "---\nname: two\n---\n# two\n");
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    assert!(sb.mind(&["meld", &other.source_spec(), "--yes"]).success);
+
+    sb.write_and_commit("agents/one.md", "---\nname: both\n---\n# one\n");
+    other.write_and_commit("agents/two.md", "---\nname: both\n---\n# two\n");
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        !sb.claude_home.join("agents/both.md").exists(),
+        "neither upgrade may be applied: {}",
+        r.stdout
+    );
+}
+
+#[test]
+fn learn_refuses_a_declared_link_another_item_holds() {
+    // spec: LIFE-67 -- a `link` in `mind.toml` can name any path in the agent
+    // home, including one another source's item already links at.
+    let sb = Sandbox::bare("first");
+    sb.write_and_commit("rules/style.md", "# style\n");
+    let other = Sandbox::bare("other");
+    other.write_and_commit("docs/house.md", "# house\n");
+    other.write_and_commit(
+        "mind.toml",
+        "[[items]]\nkind = \"rule\"\nname = \"house\"\npath = \"docs/house.md\"\nlink = \"rules/style.md\"\n",
+    );
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    let link = sb.claude_home.join("rules/style.md");
+    let before = std::fs::read_link(&link).unwrap();
+
+    let r = sb.mind(&["meld", &other.source_spec(), "--yes"]);
+    assert_eq!(
+        std::fs::read_link(&link).unwrap(),
+        before,
+        "the link must not move: {}",
+        r.stdout
+    );
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("both link as rules/style.md")
+            && r.stderr.contains("`mind forget 'rule:style'`"),
+        "{}",
+        r.stderr
+    );
+    let r = sb.mind(&["learn", "rule:house", "--json"]);
+    assert!(!r.success);
+    assert!(
+        format!("{}{}", r.stdout, r.stderr).contains("link-collision"),
+        "{} {}",
+        r.stdout,
+        r.stderr
+    );
+}
+
 #[test]
 fn no_agent_collision_when_reinstalling_same_source() {
     // spec: NS-41 -- re-learning the same agent (same source + bare name) is not

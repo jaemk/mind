@@ -12,6 +12,7 @@ pub mod hooks_run;
 
 mod absorb;
 mod auto_update;
+mod collisions;
 mod config;
 mod forget;
 mod homes;

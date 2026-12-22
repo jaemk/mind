@@ -47,6 +47,7 @@ and verified.
 | Transactional install, upgrade, rename, uninstall, drift | done | [lifecycle.md](lifecycle.md) |
 | `forget`/`recall`/`upgrade` honor kind + source qualifier, error on ambiguity | done | CLI-40, CLI-63, CLI-71 |
 | Clobber guard: refuse to overwrite a non-mind link target | done | LIFE-41 |
+| `learn` and `upgrade` refuse a batch in which an item would take a link another item holds, before changing anything | done | LIFE-67 |
 | Release pipeline + Homebrew tap (a merged version bump on `main` releases; the workflow creates the tag) | done | `.github/workflows/release.yml`, `Formula/mind.rb` |
 | `curl \| sh` install script (Linux/macOS) | done | `resources/install.sh` |
 | Intel macOS release artifact (`x86_64-apple-darwin`) for install.sh, `evolve`, and Homebrew | done | STO-83 |

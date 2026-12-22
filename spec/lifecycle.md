@@ -37,6 +37,20 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   link path. The guard is overridable per install with force (`learn --force`,
   CLI-35): when forced, the check is skipped and the conflicting target is
   replaced.
+- `LIFE-67` A link belongs to one item. Before `learn` (and the installs `meld`,
+  `sync`, and `curate` make through it) or `upgrade` changes anything, each
+  item's planned links are compared with the links the manifest records for
+  every other item, and with those planned by the other items of the same batch.
+  The LIFE-41 check does not cover this, since another item's link is also
+  mind's own. A match refuses the whole batch: with `AgentCollision` when both
+  items are agents (NS-41), else with `LinkCollision`, which takes a declared
+  `link` (DSC-72) at a path another item uses. The error names both items, their
+  sources, and the link, and gives `mind forget <holder>` when the holder is
+  installed, else a `mind learn` of one of the two. In an `upgrade` this covers
+  an upstream edit that moves an item onto another's link, and the check comes
+  after the pending report, as in LIFE-46. `learn --dry-run` refuses too. An
+  item with the same identity `(source, kind, bare_name)` is a re-install, not a
+  match.
 - `LIFE-42` A melded source's item file tree must not contain symlinks. During
   staging, `copy_recursive` uses `symlink_metadata` (which does not follow
   symlinks) and rejects any entry that is a symlink with a clear `Io` error

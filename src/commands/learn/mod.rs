@@ -14,6 +14,7 @@ use crate::resolve::{
 use crate::sanitize::{display_path, strip_ansi};
 use crate::source::Registry;
 
+use super::collisions::refuse_link_conflicts;
 use super::hooks::{catalog_item_hook_env, item_hook_env};
 use super::init_source::read_item_text;
 use super::link::{link_reconciled, require_link_platform, siblings_of};
@@ -24,7 +25,7 @@ use super::shared::{
 };
 use super::tracking::record_whole_sources;
 use super::upgrade::{SourceScope, UpgradeOpts, policy_identity, upgrade_pass};
-use super::warnings::{agent_collision, warn_forged_namespaces, warn_workflows};
+use super::warnings::{warn_forged_namespaces, warn_workflows};
 
 mod flow;
 mod items;

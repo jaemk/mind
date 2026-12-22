@@ -112,23 +112,33 @@ pub(super) fn linked_source_gone_message(source_name: &str, path: &str) -> Strin
     )
 }
 
-/// The [`MindError::AgentCollision`] message (NS-41). The
-/// `mind forget agent:<name>` remedy is a copy-paste command, and `name` is the
-/// agent's bare harness name -- its frontmatter `name:` field, source-controlled
-/// and not restricted against shell metacharacters (the effective-name safety
-/// check in `install.rs` guards only path traversal, not `;`/`'`/`$`/backtick).
-/// The whole `agent:<name>` argument is passed through [`shell_quote`] so a
-/// name carrying a quote or `$(...)` cannot turn the pasteable remedy into an
-/// injection (CLI-225, the same rule as HOOK-106). The earlier `agent '{name}'`
-/// and `agents/{name}.md` mentions are prose / a path illustration, not a
-/// command, so they are left unquoted.
-pub(super) fn agent_collision_message(name: &str, existing: &str, incoming: &str) -> String {
-    let forget_arg = shell_quote(&format!("agent:{name}"));
-    format!(
-        "agent '{name}' from source '{incoming}' conflicts with the installed agent from \
-         '{existing}': both link as agents/{name}.md in the agent home -- \
-         run `mind forget {forget_arg}` (or the prefixed name) to remove the existing agent first"
-    )
+/// The [`MindError::AgentCollision`] and [`MindError::LinkCollision`] message
+/// (NS-41, LIFE-67). Both remedies are copy-paste commands carrying
+/// source-controlled names, which are not restricted against shell
+/// metacharacters, so the argument is shell-quoted (CLI-225).
+pub(super) fn link_conflict_message(c: &LinkConflict) -> String {
+    let LinkConflict {
+        item,
+        source,
+        link,
+        holder,
+        holder_source,
+        ..
+    } = c;
+    if c.installed {
+        let arg = shell_quote(holder);
+        format!(
+            "{item} from source '{source}' conflicts with the installed {holder} from \
+             '{holder_source}': both link as {link} in the agent home -- run \
+             `mind forget {arg}` to remove the installed one first"
+        )
+    } else {
+        let arg = shell_quote(&format!("{holder_source}#{holder}"));
+        format!(
+            "{item} from source '{source}' conflicts with {holder} from '{holder_source}': both \
+             link as {link} in the agent home -- learn only one of them, e.g. `mind learn {arg}`"
+        )
+    }
 }
 
 /// The [`MindError::UpgradeRenameCollision`] message (LIFE-46, CLI-225). The

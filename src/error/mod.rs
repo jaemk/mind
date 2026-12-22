@@ -23,6 +23,21 @@ pub use badref::*;
 /// The crate-wide result type.
 pub type Result<T> = std::result::Result<T, MindError>;
 
+/// Two items that link at one path, every field sanitized for display.
+#[derive(Debug)]
+pub struct LinkConflict {
+    /// The `kind:name` of the item being installed or upgraded, and its source.
+    pub item: String,
+    pub source: String,
+    /// The link path, relative to an agent home.
+    pub link: String,
+    /// The `kind:name` of the item that has the link, and its source.
+    pub holder: String,
+    pub holder_source: String,
+    /// Whether the holder is installed, or only part of the same batch.
+    pub installed: bool,
+}
+
 /// All the ways a `mind` operation can fail.
 #[derive(Debug, thiserror::Error)]
 pub enum MindError {
@@ -890,17 +905,15 @@ pub enum MindError {
         dest_path: String,
     },
 
-    /// NS-41: two agents from different sources share the same harness name and
-    /// would overwrite each other's agent-home link.
-    #[error("{}", agent_collision_message(name, existing, incoming))]
-    AgentCollision {
-        /// The bare harness name (frontmatter `name:`) that both agents share.
-        name: String,
-        /// The source of the already-installed agent.
-        existing: String,
-        /// The source of the agent being installed.
-        incoming: String,
-    },
+    /// NS-41: two agents share the same harness name and would overwrite each
+    /// other's agent-home link.
+    #[error("{}", link_conflict_message(.0))]
+    AgentCollision(Box<LinkConflict>),
+
+    /// LIFE-67: the same for any other pair of items, which a declared `link`
+    /// can put at one path.
+    #[error("{}", link_conflict_message(.0))]
+    LinkCollision(Box<LinkConflict>),
 
     /// Cross-source skill/rule/tool name collision detected at `meld` (NS-43/NS-45).
     /// One or more incoming items share a `(kind, effective_name)` with an already-
