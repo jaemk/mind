@@ -133,8 +133,9 @@ says so. A local path meld stays linked to the working tree; pass
 `--pin version=<range>` to pin it. Any pin of a local path needs the path to be
 the root of a git repository.
 
-`recall` shows a version-pinned source's release and range
-(`release 1.4.2 (^1.4.2)`), and marks a breaking release available or a
+`recall` shows a source's pin after its commit: `tag v2.0`, `branch stable`,
+`pinned` for a frozen commit, or a release and its range
+(`release 1.4.2 (^1.4.2)`). For a version-pinned source it also marks a breaking release available or a
 resolved release that was since yanked. Maintainers: see
 [Publish versioned releases](releasing.md).
 

@@ -64,6 +64,7 @@ and verified.
 | `learn` notes a selected item whose name is installed from another source | done | CLI-275 |
 | `recall` lists the installed items of a source that is not melded | done | CLI-276 |
 | `introspect` tells a dropped item, an item of a source that is not melded, and an unscannable source apart | done | CLI-277 |
+| `recall` shows a source's tag, branch, or commit pin next to its commit | done | CLI-278 |
 | `dump` names the installed items it leaves out because their source is not melded | done | DUMP-13 |
 | `sync --upgrade` (refresh then upgrade) | done | CLI-53 |
 | `recall` (no arg): source+item status view, install state per item | done | CLI-70, CLI-74, CLI-83 |

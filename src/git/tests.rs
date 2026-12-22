@@ -1122,7 +1122,7 @@ fn ref_pin_name_never_fetches_outside_branches_and_tags() {
     let url = format!("file://{}", remote.display());
     let dest = base.join("clone");
     let refused = clone_at(&url, &dest, &Pin::Ref("pull/1/head".into())).unwrap_err();
-    assert!(matches!(refused, MindError::Git { .. }), "{refused}");
+    assert!(matches!(refused, MindError::InvalidRef { .. }), "{refused}");
     if dest.exists() {
         assert!(!has_commit(&dest, &pr), "the pull request never arrives");
     }
@@ -1142,7 +1142,7 @@ fn follow_branch_sync_never_fetches_outside_branches() {
     let dest = base.join("clone");
     clone_at(&url, &dest, &Pin::DefaultBranch).unwrap();
     let refused = sync_to_pin(&url, &dest, &Pin::FollowBranch("pull/1/head".into())).unwrap_err();
-    assert!(matches!(refused, MindError::Git { .. }), "{refused}");
+    assert!(matches!(refused, MindError::InvalidRef { .. }), "{refused}");
     assert!(!has_commit(&dest, &pr));
     assert_eq!(read_head(&dest), sha_c, "a failed sync leaves the clone");
     // A qualified branch name still follows.

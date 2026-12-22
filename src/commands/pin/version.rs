@@ -158,14 +158,21 @@ pub(in crate::commands) fn version_marks(source: &crate::source::Source) -> Vec<
     lines
 }
 
-/// The release a version-pinned source is on, for `recall`'s source header
-/// (VER-90): ` release 1.4.2 (^1.4.2)`. Empty for any other pin kind.
-pub(in crate::commands) fn version_token(pin: &Pin) -> String {
+/// What a source is pinned to, for `recall`'s source header, after its commit:
+/// ` release 1.4.2 (^1.4.2)` (VER-90), ` tag v1.0`, ` branch main`, or
+/// ` pinned` for the commit itself (CLI-278). Empty when it follows the default
+/// branch.
+// spec: VER-90 CLI-278
+pub(in crate::commands) fn pin_token(pin: &Pin) -> String {
     match pin {
+        Pin::DefaultBranch => String::new(),
+        // A curator or a source can choose the name (DSC-95).
+        Pin::FollowBranch(b) => format!(" branch {}", strip_ansi(b)),
+        Pin::Tag(t) => format!(" tag {}", strip_ansi(t)),
+        Pin::Ref(_) => " pinned".to_string(),
         Pin::Version(vp) => match &vp.resolved {
             Some(resolved) => format!(" release {resolved} ({})", vp.range),
             None => format!(" release ({})", vp.range),
         },
-        _ => String::new(),
     }
 }

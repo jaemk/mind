@@ -226,7 +226,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   branch or tag; a `ref` pin checks out the commit. For a `--pin` value that
   freezes (`HEAD` or a bare ref, CLI-200), the point is first checked out to
   resolve its current commit, which is then persisted as a `ref` pin. A pin that
-  does not resolve in the remote is a `Git` error and nothing is registered.
+  does not resolve in the remote is an `InvalidRef` error (kind `invalid-ref`)
+  naming the value and what is missing (a branch, a tag, or a commit), without
+  git's output, and nothing is registered; a re-pin and a `sync` report it the
+  same way. A `branch=` value that names only a tag does not resolve.
   The clone is shallow (DSC-118) unless the source declares `history = "full"`
   (DSC-120).
 - `CLI-200` `--pin <value>` where the value freezes to an immutable `ref` pin:
@@ -1606,6 +1609,10 @@ only appear at meld or install time. It is read-only and installs nothing.
   `source-not-melded`; both messages name `mind prune`. An item of a source that
   could not be scanned gets neither, since nothing says it was dropped: the
   source's `source-scan-failed` issue (CLI-210) covers it.
+- `CLI-278` `recall` and `recall --sources` show what a source is pinned to in
+  its bracket, after the commit: `tag <name>`, `branch <name>`, `pinned` for a
+  commit, or a release and its range (VER-90). A source that follows the default
+  branch shows only the commit.
 
 ## evolve
 
