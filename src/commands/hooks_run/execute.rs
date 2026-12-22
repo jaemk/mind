@@ -589,7 +589,7 @@ pub(super) fn run_item_hooks(
     if matches.is_empty() {
         // spec: HOOK-102 -- not-installed item is an error naming the item.
         return Err(MindError::NotInstalled {
-            name: item_ref.name.clone(),
+            name: item_ref.to_string(),
         });
     }
 
@@ -685,9 +685,7 @@ pub(super) fn run_item_build(
     let catalog_item = catalog_items
         .iter()
         .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
-        .ok_or_else(|| MindError::NotInstalled {
-            name: installed.name.clone(),
-        })?;
+        .ok_or_else(|| MindError::item_dropped(installed))?;
 
     let commit = installed.commit.clone();
     // A progress line, not an aside, so it stays a `println!`: stdout in text
@@ -754,9 +752,7 @@ pub(super) fn run_item_lifecycle_hooks(
     let catalog_item = catalog_items
         .iter()
         .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
-        .ok_or_else(|| MindError::NotInstalled {
-            name: installed.name.clone(),
-        })?;
+        .ok_or_else(|| MindError::item_dropped(installed))?;
 
     let store = paths.mind_home.join(&installed.store);
     let commit = &installed.commit;

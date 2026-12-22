@@ -356,6 +356,10 @@ fn dispatch(mut cli: Cli, paths: &Paths) -> Result<()> {
     if let (Some((verb, scope, accept)), Some(before)) = (settle, before) {
         hook::items::settle(paths, &before, verb, &scope, accept)?;
     }
+    // spec: HOOK-200
+    if let Some(note) = hook::log::skipped_note(&hook::log::records()) {
+        render::note(note);
+    }
     Ok(())
 }
 

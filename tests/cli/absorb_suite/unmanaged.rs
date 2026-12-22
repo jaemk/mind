@@ -28,7 +28,7 @@ fn unm9_absorb_refuses_unsafe_derived_workflow_name() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("error: '..' is not installed"),
+        r.stderr.contains("error: 'workflow:..' is not installed"),
         "the ref must fail to resolve at all, the entry having been skipped \
          out of the scan (UNM-9), not surfaced and then refused downstream: {}",
         r.stderr
@@ -72,7 +72,7 @@ fn unm9_absorb_refuses_unsafe_derived_command_name() {
         r.stdout, r.stderr
     );
     assert!(
-        r.stderr.contains("error: '..' is not installed"),
+        r.stderr.contains("error: 'command:..' is not installed"),
         "the ref must fail to resolve at all: {}",
         r.stderr
     );
@@ -171,7 +171,8 @@ fn unm9_refusal_protects_an_existing_store_from_the_traversal() {
     // it: a failure from some later step would mean the unsafe name was still
     // resolved and acted on, and the next refactor could make it succeed.
     assert!(
-        evil.stderr.contains("error: '..' is not installed"),
+        evil.stderr
+            .contains("error: 'workflow:..' is not installed"),
         "the traversal ref must simply not resolve: stdout={} stderr={}",
         evil.stdout,
         evil.stderr
@@ -524,7 +525,7 @@ fn unm9_unsafe_entry_in_a_secondary_lobe_is_also_skipped() {
          stdout={stdout} stderr={stderr}"
     );
     assert!(
-        stderr.contains("error: '..' is not installed"),
+        stderr.contains("error: 'workflow:..' is not installed"),
         "the ref must simply fail to resolve: stdout={stdout} stderr={stderr}"
     );
     assert_eq!(

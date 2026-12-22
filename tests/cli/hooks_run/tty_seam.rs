@@ -494,6 +494,117 @@ fn remedy_from_an_item_target_runs_the_items_hook_verbatim() {
     );
 }
 
+/// The `mind ...` commands of a run's closing HOOK-200 note, each as argv.
+fn closing_note_commands(text: &str) -> Vec<Vec<String>> {
+    let Some(at) = text.find("skipped (not a terminal); to run") else {
+        return Vec::new();
+    };
+    text[at..]
+        .lines()
+        .skip(1)
+        .take_while(|l| l.starts_with("  mind "))
+        .map(|l| shell_split(l.trim()).split_off(1))
+        .collect()
+}
+
+/// A verb other than `hooks run` ends with the commands that run what it
+/// skipped, and each one, run verbatim, runs its hook.
+#[test]
+fn a_meld_that_skips_hooks_closes_with_the_commands_that_run_them() {
+    // spec: HOOK-200 HOOK-22
+    let sb = Sandbox::new("closing-note");
+    sb.write_and_commit(
+        "mind.toml",
+        &format!(
+            concat!(
+                "[[hooks]]\nname = \"one\"\nrun = \"{}\"\nevent = \"install\"\n\n",
+                "[[hooks]]\nname = \"two\"\nrun = \"{}\"\nevent = \"install\"\n\n",
+                "[[items]]\nkind = \"skill\"\nname = \"scanner\"\npath = \"skills/scanner\"\n",
+                "install = \"{}\"\nuninstall = \"true\"\n\n",
+                "[[items]]\nkind = \"tool\"\nname = \"built\"\npath = \"tools/built\"\n",
+                "build = \"{}\"\n",
+            ),
+            sb.touch("one.sentinel"),
+            sb.touch("two.sentinel"),
+            sb.touch("item.sentinel"),
+            sb.touch("build.sentinel"),
+        ),
+    );
+    sb.write_and_commit(
+        "skills/scanner/SKILL.md",
+        "---\ndescription: scanner\n---\n# scanner\n",
+    );
+    sb.write_and_commit("tools/built/run.sh", "true\n");
+
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "meld: {}", r.stderr);
+    assert!(
+        r.stdout.contains("4 hooks skipped (not a terminal)"),
+        "every skipped hook counts: {}",
+        r.stdout
+    );
+    let commands = closing_note_commands(&r.stdout);
+    assert_eq!(
+        commands.len(),
+        3,
+        "the source's two install hooks share one command: {commands:?}"
+    );
+    for argv in &commands {
+        let redo = sb.mind(&as_args(argv));
+        assert!(redo.success, "{argv:?}: {}\n{}", redo.stdout, redo.stderr);
+    }
+    for name in ["one", "two", "item", "build"] {
+        assert!(
+            sb.sentinel(&format!("{name}.sentinel")).exists(),
+            "the printed commands must run hook {name}: {commands:?}"
+        );
+    }
+
+    // An uninstall hook's item is gone, so there is nothing left to run.
+    let r = sb.mind(&["forget", "scanner"]);
+    assert!(r.success, "forget: {}", r.stderr);
+    assert!(r.stdout.contains("skipped uninstall hook"), "{}", r.stdout);
+    assert!(
+        closing_note_commands(&r.stdout).is_empty(),
+        "a removed item's hook cannot be run later: {}",
+        r.stdout
+    );
+}
+
+/// The closing note is for hooks nobody was asked about, on stdout only in
+/// text mode.
+#[test]
+fn the_closing_note_is_absent_when_hooks_ran_or_were_declined() {
+    // spec: HOOK-200 CLI-217
+    let make = |name: &str| {
+        let sb = Sandbox::new(name);
+        sb.write_and_commit(
+            "mind.toml",
+            "[[hooks]]\nname = \"setup\"\nrun = \"true\"\nevent = \"install\"\n",
+        );
+        sb
+    };
+    let noted =
+        |r: &Run| format!("{}{}", r.stdout, r.stderr).contains("skipped (not a terminal); to run");
+
+    let sb = make("closing-accepted");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes", "--accept-hooks"]);
+    assert!(r.success && !noted(&r), "{}\n{}", r.stdout, r.stderr);
+
+    let sb = make("closing-hooks-run");
+    let r = sb.mind(&["--json", "meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("1 hook skipped (not a terminal)"),
+        "under --json the note is on stderr: {}",
+        r.stderr
+    );
+    serde_json::from_str::<serde_json::Value>(&r.stdout).expect("stdout is one document");
+    // `hooks run` names its own remedy (HOOK-106).
+    let r = sb.mind(&["hooks", "run", "closing-hooks-run"]);
+    assert!(!r.success && !noted(&r), "{}\n{}", r.stdout, r.stderr);
+}
+
 /// The combination the remedy is most likely to get wrong: an ITEM target on
 /// the UNINSTALL event. The error's remedy, run verbatim, must run the item's
 /// uninstall hook and leave its install hook alone.

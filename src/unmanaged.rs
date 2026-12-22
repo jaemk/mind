@@ -235,7 +235,7 @@ pub fn select<'a>(items: &'a [UnmanagedItem], r: Option<&ItemRef>) -> Vec<&'a Un
 pub fn resolve<'a>(items: &'a [UnmanagedItem], r: &ItemRef) -> Result<&'a UnmanagedItem> {
     if r.source.is_some() {
         return Err(MindError::NotInstalled {
-            name: r.name.clone(),
+            name: r.to_string(),
         });
     }
     let matches: Vec<&UnmanagedItem> = items
@@ -244,7 +244,7 @@ pub fn resolve<'a>(items: &'a [UnmanagedItem], r: &ItemRef) -> Result<&'a Unmana
         .collect();
     match matches.as_slice() {
         [] => Err(MindError::NotInstalled {
-            name: r.name.clone(),
+            name: r.to_string(),
         }),
         [only] => Ok(only),
         many => Err(MindError::AmbiguousItem {

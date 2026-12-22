@@ -242,7 +242,9 @@ transactional install path, so a failed rebuild leaves the existing copy
 untouched.
 
 `--accept-hooks` applies exactly as it does to the automatic flows: without it a non-TTY run
-skips the hooks, and a required hook's failure or abort is a non-zero exit.
+skips the hooks, and a required hook's failure or abort is a non-zero exit. A
+`meld`, `learn`, or `upgrade` that skipped hooks this way ends with the
+`mind hooks run` commands that run them.
 
 `mind hooks list <target>` reports the hooks in effect for a source and its
 installed items -- each hook's event, required/optional flag, and command, and for
@@ -367,8 +369,8 @@ is installed or removed.
 
 ## Visibility
 
-`recall --sources` marks a source that carries hooks with a count-aware token in
-its status bracket (e.g. `1 hook` or `3 hooks`). `mind review <repo>` lists every
+`recall --sources` marks a source that carries hooks in its status bracket:
+`hook` for one, `hooks(3)` for three. `mind review <repo>` lists every
 declared hook (source and item, whichever event), showing each hook's command,
 event, and whether it is required or optional. `mind hooks list <target>` shows the same
 detail plus the pending/last-ran state of recorded install and update hooks.

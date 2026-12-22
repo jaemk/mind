@@ -15,6 +15,21 @@ pub struct ItemRef {
     pub source: Option<String>,
 }
 
+/// The ref as it is written, qualifiers included. An error about a ref that
+/// matched nothing names this, since the bare name may well exist elsewhere.
+// spec: CLI-273
+impl std::fmt::Display for ItemRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(source) = &self.source {
+            write!(f, "{source}#")?;
+        }
+        if let Some(kind) = self.kind {
+            write!(f, "{}:", kind.as_str())?;
+        }
+        f.write_str(&self.name)
+    }
+}
+
 /// A parsed hook target: either a source selector or an item ref.
 ///
 /// The rule is simple: if the raw string contains `#`, it is an item ref
@@ -265,7 +280,7 @@ pub fn resolve<'a>(
 
     match matches.as_slice() {
         [] => Err(MindError::ItemNotFound {
-            query: r.name.clone(),
+            query: r.to_string(),
             sources,
         }),
         [only] => Ok(only),
@@ -376,7 +391,7 @@ pub fn resolve_installed<'a>(
     }
     match matches.as_slice() {
         [] => Err(MindError::NotInstalled {
-            name: r.name.clone(),
+            name: r.to_string(),
         }),
         [only] => Ok(only),
         many => Err(MindError::AmbiguousItem {

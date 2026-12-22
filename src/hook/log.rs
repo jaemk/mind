@@ -291,6 +291,67 @@ pub fn records() -> Vec<HookRecord> {
     with_run(|run| run.records.clone())
 }
 
+/// How many commands [`skipped_note`] prints before it only counts the rest.
+const SKIPPED_NOTE_MAX: usize = 10;
+
+/// The note that ends a run which skipped hooks for want of a terminal
+/// (HOOK-200): one `mind hooks run` command per source or item and event.
+/// `None` when nothing was skipped that can still be run. An uninstall hook's
+/// source or item is gone, and an items hook's own note (HOOK-106) and
+/// `hooks run`'s error (HOOK-107) already carry the command.
+// spec: HOOK-200
+pub fn skipped_note(records: &[HookRecord]) -> Option<String> {
+    let skipped: Vec<&HookRecord> = records
+        .iter()
+        .filter(|r| {
+            r.outcome == Outcome::Skipped
+                && r.verb != "hooks run"
+                && matches!(r.event.as_str(), "install" | "update" | "build")
+        })
+        .collect();
+    let mut commands: Vec<String> = Vec::new();
+    for r in &skipped {
+        let target = match &r.item {
+            Some(item) => format!("{}#{item}", r.source),
+            None => r.source.clone(),
+        };
+        // spec: CLI-225 -- the identity is source-controlled.
+        let command = format!(
+            "mind hooks run {} --event {event} --accept-hooks={event}",
+            crate::sanitize::shell_quote(&target),
+            event = r.event
+        );
+        if !commands.contains(&command) {
+            commands.push(command);
+        }
+    }
+    if commands.is_empty() {
+        return None;
+    }
+    let (hooks, them) = match skipped.len() {
+        1 => ("hook", "it"),
+        _ => ("hooks", "them"),
+    };
+    let mut note = format!(
+        "note: {} {hooks} skipped (not a terminal); to run {them}:",
+        skipped.len()
+    );
+    for command in commands.iter().take(SKIPPED_NOTE_MAX) {
+        note.push_str("\n  ");
+        note.push_str(command);
+    }
+    if let Some(more) = commands
+        .len()
+        .checked_sub(SKIPPED_NOTE_MAX)
+        .filter(|n| *n > 0)
+    {
+        note.push_str(&format!(
+            "\n  ... and {more} more (see `mind hooks history --outcome skipped`)"
+        ));
+    }
+    Some(note)
+}
+
 /// Build a record for a hook that did not run, and file it (HOOK-160). A skip
 /// with no terminal is `skipped`; a skip on a terminal is the user's answer,
 /// so `declined`.
@@ -680,6 +741,47 @@ mod tests {
             error: None,
             log,
         }
+    }
+
+    // spec: HOOK-200
+    #[test]
+    fn skipped_note_lists_each_command_once_quoted_and_capped() {
+        let skipped = |source: &str, item: Option<&str>, event: &str| HookRecord {
+            source: source.into(),
+            item: item.map(Into::into),
+            event: event.into(),
+            outcome: Outcome::Skipped,
+            ..rec(0, None)
+        };
+        assert_eq!(skipped_note(&[rec(0, None)]), None, "a hook that ran");
+        assert_eq!(
+            skipped_note(&[
+                skipped("a", None, "uninstall"),
+                skipped("a", None, "items"),
+                HookRecord {
+                    verb: "hooks run".into(),
+                    ..skipped("a", None, "install")
+                },
+            ]),
+            None
+        );
+        assert_eq!(
+            skipped_note(&[
+                skipped("a'; id; '", None, "install"),
+                skipped("a'; id; '", None, "install"),
+                skipped("a", Some("skill:x"), "update"),
+            ])
+            .unwrap(),
+            "note: 3 hooks skipped (not a terminal); to run them:\n  \
+             mind hooks run 'a'\\''; id; '\\''' --event install --accept-hooks=install\n  \
+             mind hooks run 'a#skill:x' --event update --accept-hooks=update"
+        );
+        let many: Vec<HookRecord> = (0..SKIPPED_NOTE_MAX + 2)
+            .map(|n| skipped(&format!("s{n}"), None, "install"))
+            .collect();
+        let note = skipped_note(&many).unwrap();
+        assert_eq!(note.matches("mind hooks run").count(), SKIPPED_NOTE_MAX);
+        assert!(note.contains("... and 2 more"), "{note}");
     }
 
     // spec: HOOK-163

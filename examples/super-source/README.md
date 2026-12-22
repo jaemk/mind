@@ -152,6 +152,8 @@ learned agent:rev:lead from namespacing
 learned rule:rev:style from namespacing
 learned skill:scan from tooling
 note: this source curates other sources; run `mind probe` to browse and search what is available
+note: 1 hook skipped (not a terminal); to run it:
+  mind hooks run 'starter' --event install --accept-hooks=install
 ```
 
 `../explicit` is registered but none of its items are installed (no install

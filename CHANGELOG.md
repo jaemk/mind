@@ -14,6 +14,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Installing, upgrading, and removing items sync the disk about a third as often, and the interrupted-change journal no longer grows more expensive with each item. An older `mind` cannot recover a journal this version leaves behind.
 - `upgrade <name>` notes on stderr when the name matches no installed item or melded source. It still exits 0.
 - `learn <name>` with no match names `mind probe <name>` once, in the error, instead of in the error and a hint. `learn --dry-run` of an installed item says it is already installed.
+- A `meld`, `learn`, or `upgrade` that skips install, update, or build hooks because there is no terminal ends with the `mind hooks run` commands that run them.
+- The "is not installed" error points at `mind recall`. It and "no item matches" name the whole ref (`other#review`), not only the bare name, which may be installed from another source.
+- `hooks run` on an installed item its source dropped says so (error kind `item-dropped`) instead of calling it not installed.
 - `evolve` stops a download larger than 256 MiB.
 - Update dependencies, including off the yanked `serde` 1.0.229, `sha2` 0.11.2, and `pin-project-lite` 0.2.18.
 

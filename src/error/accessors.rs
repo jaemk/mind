@@ -19,6 +19,16 @@ impl MindError {
         }
     }
 
+    /// Build an [`MindError::ItemDropped`] for an installed item with no entry
+    /// in its source's catalog.
+    pub fn item_dropped(item: &crate::manifest::InstalledItem) -> Self {
+        // spec: DSC-95
+        MindError::ItemDropped {
+            key: item.display_key(),
+            source_name: crate::sanitize::strip_ansi(&item.source),
+        }
+    }
+
     /// The process exit code for this error (CLI-175, CLI-255): 3 for a hook
     /// that failed, 130 for a hook interrupted by Ctrl-C (the shell convention
     /// for SIGINT), and 1 for everything else.
@@ -101,6 +111,7 @@ impl MindError {
             MindError::AmbiguousItem { .. } => "ambiguous-item",
             MindError::UpgradeRenameCollision { .. } => "upgrade-rename-collision",
             MindError::NotInstalled { .. } => "not-installed",
+            MindError::ItemDropped { .. } => "item-dropped",
             MindError::SyncFailed { .. } => "sync-failed",
             MindError::IncompatibleVersion { .. } => "incompatible-version",
             MindError::MindTomlTooNew { .. } => "mind-toml-too-new",
