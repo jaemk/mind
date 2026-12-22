@@ -136,3 +136,11 @@ dependency-first order; declining installs nothing.
 `forget` removes exactly the one named item. It does not automatically remove
 its dependencies, because a dependency may be shared by another installed item.
 Uninstall is always a per-item operation.
+
+## When a dependency is missing
+
+An installed item can end up without something it depends on: you removed the
+dependency with `--yes` or a glob, or a new version started to use a sibling you
+do not have. `forget` and `upgrade` print a warning that names both items and the
+`mind learn` command that installs the missing one. `mind introspect` reports the
+same thing later.

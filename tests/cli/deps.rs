@@ -852,6 +852,113 @@ fn forget_glob_path_uses_existing_cli42_confirmation_not_dep60() {
 }
 
 // ---------------------------------------------------------------------------
+// DEP-65: an installed item whose dependency is not installed
+// ---------------------------------------------------------------------------
+
+/// The `mind learn '<ref>'` argument a message suggests.
+fn suggested_learn(text: &str) -> String {
+    let (_, rest) = text
+        .split_once("run `mind learn '")
+        .unwrap_or_else(|| panic!("no learn command: {text}"));
+    rest.split_once('\'').unwrap().0.to_string()
+}
+
+/// Removing a dependency without a prompt leaves the dependent broken, which
+/// `forget` says and `introspect` reports until it is put back.
+#[test]
+fn a_removed_dependency_is_reported() {
+    // spec: DEP-65
+    for prefix in [None, Some("jk")] {
+        for target in ["reviewer", "agent:*"] {
+            let sb = dep_fixture();
+            if let Some(p) = prefix {
+                let r = sb.mind(&["meld", &sb.source_spec(), "--namespace", p]);
+                assert!(r.success, "{}", r.stderr);
+            }
+            let key = |k: &str| {
+                let (kind, name) = k.split_once(':').unwrap();
+                prefix.map_or(k.to_string(), |p| format!("{kind}:{p}:{name}"))
+            };
+            let r = sb.mind(&["learn", &key("skill:review"), "--yes"]);
+            assert!(r.success, "{}", r.stderr);
+            assert!(sb.mind(&["introspect"]).stdout.contains("all good"));
+
+            let target = match (prefix, target) {
+                (Some(p), "reviewer") => format!("{p}:reviewer"),
+                _ => target.to_string(),
+            };
+            let r = sb.mind(&["forget", &target, "--yes"]);
+            assert!(r.success, "{}", r.stderr);
+            let says = format!(
+                "{} depends on {}, which is not installed",
+                key("skill:review"),
+                key("agent:reviewer")
+            );
+            assert!(r.stderr.contains(&says), "{says}: {}", r.stderr);
+
+            let r = sb.mind(&["introspect", "--json"]);
+            let issues = parse_json(&r.stdout)["issues"].clone();
+            assert_eq!(issues.as_array().unwrap().len(), 1, "{issues:#}");
+            assert_eq!(issues[0]["kind"], "missing-dependency", "{issues:#}");
+            assert_eq!(issues[0]["target"], key("skill:review").as_str());
+
+            // The command it names puts the dependency back.
+            let fix = suggested_learn(issues[0]["message"].as_str().unwrap());
+            let r = sb.mind(&["learn", &fix]);
+            assert!(r.success, "{fix}: {}", r.stderr);
+            assert!(sb.mind(&["introspect"]).stdout.contains("all good"));
+        }
+    }
+}
+
+/// Forgetting the dependent along with its dependency breaks nothing, and
+/// neither does forgetting an item nothing depends on.
+#[test]
+fn forget_is_quiet_when_nothing_is_left_broken() {
+    // spec: DEP-65
+    let sb = dep_fixture();
+    assert!(sb.mind(&["learn", "skill:review", "--yes"]).success);
+    let r = sb.mind(&["forget", "*", "--yes"]);
+    assert!(r.success && r.stderr.is_empty(), "{}", r.stderr);
+
+    assert!(sb.mind(&["learn", "skill:review", "--yes"]).success);
+    let r = sb.mind(&["forget", "skill:review", "--yes"]);
+    assert!(r.success && r.stderr.is_empty(), "{}", r.stderr);
+}
+
+/// A new version can start to use a sibling that is not installed.
+#[test]
+fn upgrade_names_a_new_dependency_that_is_not_installed() {
+    // spec: DEP-65
+    let sb = dep_fixture();
+    sb.write_and_commit(
+        "agents/tester.md",
+        "---\nname: tester\ndescription: Tests changes\n---\n# tester agent\n",
+    );
+    assert!(sb.mind(&["learn", "skill:review", "--yes"]).success);
+    sb.write_and_commit(
+        "skills/review/SKILL.md",
+        "---\nname: review\ndescription: Review\n---\n{{ns:reviewer}} then {{ns:tester}}\n",
+    );
+
+    // The installed version does not need it yet.
+    let r = sb.mind(&["introspect"]);
+    assert!(!r.stdout.contains("tester"), "{}", r.stdout);
+
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(
+        r.stderr
+            .contains("skill:review depends on agent:tester, which is not installed"),
+        "{}",
+        r.stderr
+    );
+    let fix = suggested_learn(&r.stderr);
+    assert!(sb.mind(&["learn", &fix]).success, "{fix}");
+    assert!(sb.mind(&["introspect"]).stdout.contains("all good"));
+}
+
+// ---------------------------------------------------------------------------
 // DEP-61: recall --tree
 // ---------------------------------------------------------------------------
 

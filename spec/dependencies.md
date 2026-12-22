@@ -161,6 +161,20 @@ identified by stable identity `(source, kind, bare_name)` (see namespacing.md).
   cascade to dependents (it warns, it does not remove them) and does not remove the
   item's own dependencies (DEP-50). The check is for a single-item `forget`; a glob
   `forget` keeps its existing multi-item confirmation (CLI-42).
+- `DEP-65` An installed item that depends on a sibling that is not installed is
+  named, with the sibling and the `mind learn` command that installs it:
+  - `forget` and `prune` warn on stderr about each item they leave depending on
+    one they removed, whatever selected it. A single-item removal confirmed at
+    the DEP-60 prompt has already listed them.
+  - `upgrade` warns on stderr about each item it upgraded whose new version
+    depends on one, after installing what the pass adds.
+  - `introspect` reports it as a `missing-dependency` issue on the dependent, with
+    or without `--fix`, which installs nothing. An item that is not at the version
+    its source offers is skipped, since the catalog has the references of another
+    version than the installed one.
+
+  A dependency another source's installed item provides under the same
+  `kind:name` counts as installed.
 
 ## recall --tree
 

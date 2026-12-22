@@ -16,6 +16,7 @@ use super::absorb::item_catalog_match;
 use super::homes::clone_dir_checked;
 use super::init_source::read_item_text;
 use super::learn::uninstall_item;
+use super::missing_deps::missing_dependencies;
 use super::profiles::{manifest_graph, profile_leftovers};
 use super::shared::{
     MutationResult, confirm, item_uninstall_plan, json_confirmation_action, print_json,
@@ -583,6 +584,7 @@ fn forget_keys(
     // DEP-60: for a single-item forget, warn about installed items that depend on
     // the item being removed. The check only applies to the single-item path
     // (keys.len() == 1); the glob path already handled its CLI-42 confirmation.
+    let mut confirmed_broken = false;
     if keys.len() == 1 {
         let removed_key = &keys[0];
         // Match by stable identity (source as well as key): a key-only match
@@ -630,10 +632,12 @@ fn forget_keys(
                 println!("cancelled; nothing removed");
                 return Ok(());
             }
+            confirmed_broken = true;
         }
     }
 
     let mut removed: Vec<String> = Vec::new();
+    let mut removed_identities: BTreeSet<(String, &'static str, String)> = BTreeSet::new();
     // spec: CLI-226 -- a BTreeSet (not HashSet) so the per-source forget hints
     // below print in a deterministic order rather than HashSet's random
     // iteration order.
@@ -659,6 +663,11 @@ fn forget_keys(
             return Err(e);
         }
         removed_sources.insert(item.source.clone());
+        removed_identities.insert((
+            item.source.clone(),
+            item.kind.as_str(),
+            item.bare_name.clone(),
+        ));
         // spec: DSC-95 -- the display copy pushed for `--json`'s
         // `removed` array and the human line are sanitized; `key` itself stays
         // raw (used above to key `manifest.items`).
@@ -674,6 +683,15 @@ fn forget_keys(
         }
     }
     manifest.save(paths)?;
+    // spec: DEP-65 -- the prompt already listed what a confirmed removal breaks.
+    if !confirmed_broken {
+        for m in missing_dependencies(&catalog, manifest, |m| removed_sources.contains(&m.source)) {
+            let d = m.dependency;
+            if removed_identities.contains(&(d.source.clone(), d.kind.as_str(), d.name.clone())) {
+                eprintln!("warning: {m}");
+            }
+        }
+    }
     // spec: LNK-5 -- a forget that empties an item-link instance leaves it
     // registered; point at `unmeld` to drop the source itself.
     for src_name in &removed_sources {

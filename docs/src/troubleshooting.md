@@ -1,7 +1,8 @@
 # Troubleshooting
 
 Find the symptom below. `mind introspect` is a good first step for anything
-installed: it reports missing links, drift, and unsynced sources.
+installed: it reports missing links, missing dependencies, drift, and unsynced
+sources.
 
 ## Installing
 
