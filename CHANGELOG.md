@@ -20,9 +20,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `[source] prefix`: `[source] namespace`
   - `[source] install`: a `[[hooks]]` entry with `run`
   - `[[discover.sources]] as`: `namespace`
+- The `guidance` array in `config lobes detect --json`, which was always empty.
 
 ### Changed
 
+- `sync --upgrade` is no longer marked deprecated.
 - `recall --tree --json` prints `{"schema": 1, "items": [...]}` instead of a bare array. A script that reads the array now reads `.items`.
 - `recall <item> --json` (with or without `--tree`), `config show --json`, `config lobes list --json`, `config lobes detect --json`, and `evolve --json` carry `"schema": 1`, as every other `--json` document does.
 - An unknown key in `config.toml` also says to run `mind evolve` if a newer `mind` wrote it. One in a source's `mind.toml` that declares no `min-mind-version` says the same.

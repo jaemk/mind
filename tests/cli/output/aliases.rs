@@ -207,17 +207,15 @@ fn verb_aliases_dispatch_to_correct_commands() {
 }
 
 #[test]
-fn sync_upgrade_is_noted_as_deprecated_in_help() {
-    // spec: CLI-169 - `sync --upgrade` continues to work but the --upgrade flag
-    // is noted as deprecated in help text; prefer `upgrade` which now syncs
-    // first by default.
+fn sync_upgrade_is_not_deprecated_in_help() {
+    // spec: CLI-169 - `sync --upgrade` is a supported spelling.
     let sb = Sandbox::new();
     let r = sb.mind(&["sync", "--help"]);
     assert!(r.success, "sync --help failed: {}", r.stderr);
     let out = r.stdout + &r.stderr;
     assert!(
-        out.to_lowercase().contains("deprecated"),
-        "sync --help must note that --upgrade is deprecated: {out}"
+        out.contains("--upgrade") && !out.to_lowercase().contains("deprecated"),
+        "sync --help must list --upgrade and not call it deprecated: {out}"
     );
 }
 

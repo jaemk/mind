@@ -469,8 +469,6 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
                 })
             })
             .collect();
-        // spec: HARN-5 -- kept, always empty, for scripts that read it.
-        let guidance: Vec<String> = Vec::new();
         if do_add {
             // spec: HARN-9
             if cfg.lobes.is_empty() {
@@ -496,7 +494,6 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
             "action": "lobe-detect",
             "detected": detected_json,
             "added": do_add,
-            "guidance": guidance,
         }));
     }
 

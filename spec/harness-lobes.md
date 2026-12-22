@@ -79,9 +79,8 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   `devin-cli`) are detected, and the detected lobe is added after confirmation
   (or immediately with `--yes`). A project preset (`devin`, `windsurf`) has no
   detection marker, since the project directory is not known at detect time, so
-  detection neither offers nor mentions it. Under `--json` the result keeps its
-  `guidance` array for compatibility, always empty. The default lobe set is
-  unchanged (`~/.claude` only, STO-14/STO-15).
+  detection neither offers nor mentions it. The default lobe set is unchanged
+  (`~/.claude` only, STO-14/STO-15).
 - `HARN-6` mind links the skill/agent files verbatim. Frontmatter portability
   across harnesses (e.g. Gemini's `mcp_*` tool-permission wildcards vs Claude's
   `tools:` schema) is the author's responsibility; mind does not rewrite

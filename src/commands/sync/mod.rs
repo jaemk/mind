@@ -208,8 +208,7 @@ pub fn sync_with_selector(
     let mut breaking_moves: Vec<BreakingMoveJson> = Vec::new();
     if let Some(new_items) = then_upgrade {
         // spec: HOOK-11, HOOK-23 - sync already done above; run the pass with
-        // no_sync to avoid a redundant fetch. Deprecated: prefer `mind upgrade`
-        // (CLI-169).
+        // no_sync to avoid a redundant fetch.
         // spec: CLI-217 -- `upgrade_pass` (not the `upgrade` verb) so the
         // pass does not emit its own document: the caller
         // invoked `sync`, and what the pass applied is folded into sync's one
