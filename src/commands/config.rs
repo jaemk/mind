@@ -72,27 +72,27 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     if cfg.lobes.is_empty() {
         println!(
             "  {} lobes = []  (default: {})",
-            out.dim("·"),
+            out.detail(),
             paths.claude_home.display()
         );
     } else {
         let rendered: Vec<String> = cfg.lobes.iter().map(format_lobe).collect();
-        println!("  {} lobes = {}", out.dim("·"), rendered.join(", "));
+        println!("  {} lobes = {}", out.detail(), rendered.join(", "));
     }
     println!(
         "  {} ssh = {}  (prefer SSH for melded remotes)",
-        out.dim("·"),
+        out.detail(),
         cfg.ssh
     );
     println!(
         "  {} max-metadata-size = {}  (cap on every metadata file read from a source)",
-        out.dim("·"),
+        out.detail(),
         crate::limits::format_metadata_size(limit)
     );
     // spec: HOOK-164 HOOK-165
     println!(
         "  {} hook-history = {}  (hook results kept for `mind hooks history`)",
-        out.dim("·"),
+        out.detail(),
         cfg.hook_history
             .unwrap_or(crate::hook::log::DEFAULT_HISTORY)
     );
@@ -102,7 +102,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     };
     println!(
         "  {} hook-log = {hook_log}  (save each hook's output to a log file)",
-        out.dim("·")
+        out.detail()
     );
     // spec: HOOK-170
     let keep = match keep {
@@ -111,7 +111,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     };
     println!(
         "  {} hook-log-keep = {keep}  (which hook logs to keep: all, or failed only)",
-        out.dim("·")
+        out.detail()
     );
     // spec: HOME-2
     let quoted = |hs: &[std::path::PathBuf]| -> String {
@@ -123,7 +123,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     let user_homes = paths.user_homes();
     println!(
         "  {} mind-homes = [{}]  (extra mind homes, with MIND_HOMES; {} is always allowed)",
-        out.dim("·"),
+        out.detail(),
         quoted(&user_homes),
         paths.mind_home.display()
     );
@@ -141,7 +141,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
             .collect();
         println!(
             "  {} source-homes = [{}]  ({note})",
-            out.dim("·"),
+            out.detail(),
             quoted(&recorded)
         );
     }
@@ -154,7 +154,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
             .collect();
         println!(
             "  {} known-lobes = [{}]  (lobes of sources in other homes that mind linked into)",
-            out.dim("·"),
+            out.detail(),
             quoted(&recorded)
         );
     }

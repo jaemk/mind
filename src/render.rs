@@ -233,6 +233,15 @@ impl OutputCtx {
         }
     }
 
+    /// Marker of a detail line under a bullet.  Unicode "·" (dim) or ASCII "-".
+    pub fn detail(&self) -> String {
+        if self.unicode {
+            self.dim("·")
+        } else {
+            "-".to_string()
+        }
+    }
+
     // --- Color wrappers ---
 
     /// Wrap `s` in green SGR codes, or return `s` unchanged when color is off.

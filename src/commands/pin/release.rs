@@ -312,7 +312,8 @@ pub(in crate::commands) fn settle_breaking_moves(
                 eprintln!(
                     "  {} could not take breaking release for {shown}: {}",
                     out.err(),
-                    strip_ansi(&e.to_string())
+                    // spec: CLI-279
+                    crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
                 );
             }
         }

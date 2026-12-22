@@ -1613,6 +1613,11 @@ only appear at meld or install time. It is read-only and installs nothing.
   its bracket, after the commit: `tag <name>`, `branch <name>`, `pinned` for a
   commit, or a release and its range (VER-90). A source that follows the default
   branch shows only the commit.
+- `CLI-279` A warning that ends with an error (a source `upgrade` could not
+  check, a source left in its mind home, a breaking release that could not be
+  taken, hooks `unmeld` could not read) keeps the error's line breaks, each line
+  sanitized (CLI-186), so a TOML error's caret stays under the text it points at.
+  A remedy after it is on its own line.
 
 ## evolve
 

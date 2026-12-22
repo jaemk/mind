@@ -145,7 +145,8 @@ the hooks alone. Without a terminal, `unmeld` needs `--yes`, and then skips the
 hooks and notes it. `unmeld --uninstall-hook
 <cmd>` supplies or overrides the source's declared uninstall hooks. `unmeld
 --accept-hooks` runs them unattended. A required uninstall hook that
-fails or is aborted leaves the source melded.
+fails or is aborted leaves the source melded. If the source's `mind.toml` no
+longer parses, `unmeld` warns that its hooks will not run and removes it.
 
 ## Items hooks
 

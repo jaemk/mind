@@ -68,6 +68,39 @@ fn unmeld_plan(
     Ok(plan)
 }
 
+/// Warn when `source`'s uninstall hooks, or its items', cannot be read, so the
+/// unmeld runs without them. A directory that is gone has nothing to run them
+/// in and gets no warning.
+// spec: HOOK-202
+fn warn_unread_hooks(paths: &Paths, source: &crate::source::Source, keep_items: bool) {
+    let dir = source.clone_dir(paths);
+    if !dir.is_dir() {
+        return;
+    }
+    let manifest = crate::discovery::mindfile::MindToml::load(&dir).err();
+    let (whose, err) = match manifest {
+        Some(e) => ("", e),
+        None if keep_items => return,
+        None => {
+            // The plan and the removal scan again and print any warnings.
+            let was_quiet = crate::render::scan_quiet();
+            crate::render::set_scan_quiet(true);
+            let scanned = catalog::scan_source(paths, source, &mut Vec::new());
+            crate::render::set_scan_quiet(was_quiet);
+            match scanned {
+                Ok(_) => return,
+                Err(e) => ("'s items", e),
+            }
+        }
+    };
+    crate::render::warn(format!(
+        "could not read the uninstall hooks of {}{whose}, so any it declares do not run: {}",
+        strip_ansi(&source.name),
+        // spec: CLI-279
+        crate::sanitize::strip_ansi_lines(err.to_string().trim_end())
+    ));
+}
+
 /// What an `unmeld` was asked to do, shared by the removal and the preview.
 struct Opts<'a> {
     /// Keep the installed items and only drop the source (CLI-22).
@@ -218,6 +251,7 @@ fn preview_matched(
     let mut hooks = Vec::new();
     let mut rows: Vec<PreviewSource> = Vec::new();
     for source in matched.iter().map(|i| &registry.sources[*i]) {
+        warn_unread_hooks(paths, source, opts.unlink_only);
         hooks.extend(unmeld_plan(
             paths,
             registry,
@@ -316,6 +350,10 @@ fn remove_matched(
                 ),
             });
         }
+    }
+    // Before any confirmation, so the answer takes it into account.
+    for i in matched {
+        warn_unread_hooks(paths, &registry.sources[*i], opts.unlink_only);
     }
     if matched.len() > 1 {
         // spec: HOOK-186 -- one plan for every matched source's hooks: with the
