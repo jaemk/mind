@@ -39,9 +39,9 @@ pub fn is_markdown(path: &std::path::Path) -> bool {
 
 /// Whether a token expands in `path`, a file belonging to an item of `kind`.
 ///
-/// The single chokepoint for "does a token expand here" (NS-53): all four token
-/// families (`{{ns:}}`, `{{path:}}`, `{{tools:}}`, `{{self}}`) expand only in a
-/// file this returns `true` for. `install.rs` skips any other file before
+/// The single chokepoint for "does a token expand here" (NS-53): all five token
+/// families (`{{ns:}}`, `{{path:}}`, `{{tools:}}`, `{{resources:}}`, `{{self}}`)
+/// expand only in a file this returns `true` for. `install.rs` skips any other file before
 /// expansion. Every caller that needs this question answered goes through here
 /// rather than repeating an extension check.
 ///

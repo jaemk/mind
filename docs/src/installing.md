@@ -18,12 +18,12 @@ releases and asks before a new major. See
 ## Browse what is available
 
 `mind probe` opens an interactive browser on a terminal (see
-[Browse in the terminal UI](tui.md)). Give it a query, or pipe it, for a plain
-listing:
+[Browse in the terminal UI](tui.md)), starting from the query if you give one.
+Pass `--no-tui`, or pipe it, for a plain listing:
 
 ```
-mind probe --no-tui               # everything every source offers
 mind probe pdf                    # names or descriptions containing "pdf"
+mind probe --no-tui               # everything every source offers, as a listing
 mind probe --kind agent           # only agents
 mind probe --source '*anthropic*' # only items from matching sources
 mind probe --json                 # one JSON document, for scripts

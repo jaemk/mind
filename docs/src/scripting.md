@@ -11,8 +11,8 @@ mind recall --json
 ## Prompts
 
 Pass `--yes` (`-y`) to answer every confirmation. Without it, a command that
-would ask on a terminal fails with `ConfirmationRequired` when stdin is not a
-terminal, rather than hanging.
+would ask on a terminal fails (`confirmation-required` under `--json`) when
+stdin is not a terminal, rather than hanging.
 
 `meld` is the exception: without `--yes` and without a terminal, it registers
 the source, prints that nothing was installed, and exits 0. Pass `--yes` to

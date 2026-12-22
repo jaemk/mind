@@ -31,6 +31,36 @@ fn a_path_token_in_a_workflow_renders_in_the_home_form() {
     );
 }
 
+/// `{{resources:}}` expands in a workflow like the other token families, and
+/// installs the resource it names.
+#[test]
+fn a_resources_token_in_a_workflow_expands_and_installs_the_resource() {
+    // spec: WF-25 DEP-8 RES-10
+    let sb = Sandbox::new();
+    sb.write_and_commit("resources/checklist.md", "# checklist\n");
+    sb.write_and_commit(
+        "workflows/review-changes.js",
+        "export const meta = {\n  name: 'review-changes',\n  \
+         description: 'Review changed files',\n}\n\
+         agent(`follow {{resources:checklist.md}}`)\n",
+    );
+    assert!(sb.mind_under_home(&["meld", &sb.source_spec()]).success);
+    let r = sb.mind_under_home(&["learn", "workflow:review-changes", "--yes"]);
+    assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
+
+    let installed = std::fs::read_to_string(sb.link("review-changes.js")).unwrap();
+    assert!(
+        installed.contains("follow ~/mind/store/resource/checklist.md`"),
+        "the resources token must render the store path: {installed}"
+    );
+    assert!(
+        sb.mind_home.join("store/resource/checklist.md").exists(),
+        "the named resource must be installed with the workflow: {}\n{}",
+        r.stdout,
+        r.stderr
+    );
+}
+
 /// `review` does not report a workflow's tokens as inert: they expand (WF-25),
 /// so the finding would be false. It still reports one that does not resolve,
 /// as a hard failure rather than the advisory dead text gets.

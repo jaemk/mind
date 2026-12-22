@@ -19,7 +19,7 @@ Everything else stays registered and available to `learn` or `probe`.
 
 ```
 mind meld acme/agent-registry --recursive   # also offer every listed source's items
-mind probe --source acme                    # browse what the chain offers
+mind probe --source 'acme/*'                # browse what acme's sources offer
 ```
 
 `mind probe`'s Available group also suggests sources listed by your curators

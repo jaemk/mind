@@ -58,6 +58,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
 
     let lobes_locked = paths.settings().policy()?.is_some_and(|p| p.lobes_lock());
     for it in manifest.items.values_mut() {
+        check_store_copy(paths, it, &catalog, &mut found);
         check_missing_links(paths, it, fix, &mut found)?;
         // spec: LOBE-2 -- a refused lobe is reported, once per source, and
         // leaves the source's items unchecked against the lobes rather than
@@ -259,6 +260,44 @@ fn live_lobes_for(
         .collect())
 }
 
+/// The catalog entry an item was installed from, matched on stable identity
+/// (source, kind, bare_name).
+fn upstream<'a>(it: &InstalledItem, catalog: &'a [CatalogItem]) -> Option<&'a CatalogItem> {
+    catalog
+        .iter()
+        .find(|c| c.kind == it.kind && c.name == it.bare_name && c.source == it.source)
+}
+
+/// Report an item whose store copy is gone. Its links still exist, dangling, so
+/// no link check sees it. `upgrade` reinstalls it, unless its source no longer
+/// offers it.
+// spec: CLI-271
+fn check_store_copy(
+    paths: &Paths,
+    it: &InstalledItem,
+    catalog: &[CatalogItem],
+    found: &mut Findings,
+) {
+    if !paths.store_copy_missing(it) {
+        return;
+    }
+    // spec: DSC-95 CLI-225 -- sanitized, then quoted: the command is pasteable.
+    let key = crate::sanitize::shell_quote(&it.display_key());
+    let remedy = match upstream(it, catalog) {
+        Some(_) => format!("run `mind upgrade {key}` to restore it"),
+        None => format!("run `mind forget {key}` to remove it"),
+    };
+    found.issue(
+        "missing-store",
+        it.key(),
+        format!(
+            "{}: its store copy is gone from {}; {remedy}",
+            it.display_key(),
+            paths.mind_home.join(&it.store).display()
+        ),
+    );
+}
+
 /// Report the item's recorded symlinks that are gone from disk. With `--fix`,
 /// re-link from the store copy and report only what cannot be repaired (e.g. the
 /// store copy itself is gone).
@@ -371,13 +410,9 @@ fn check_lobe_links(
     }
 }
 
-/// Compare an item with its catalog entry, matched on stable identity (source,
-/// kind, bare_name).
+/// Compare an item with its catalog entry.
 fn check_upstream(it: &InstalledItem, catalog: &[CatalogItem], found: &mut Findings) {
-    let Some(cat) = catalog
-        .iter()
-        .find(|c| c.kind == it.kind && c.name == it.bare_name && c.source == it.source)
-    else {
+    let Some(cat) = upstream(it, catalog) else {
         // spec: DSC-123 -- skipped by the scan for an unreadable manifest, so
         // still shipped: not a removal.
         if catalog::dropped_as_unreadable(&it.source, it.kind, &it.bare_name) {

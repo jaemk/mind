@@ -47,12 +47,15 @@ pub(in crate::commands) fn learn_selected(
 
     // CLI-157: empty closure means every requested item is already installed.
     // Treat as a distinct no-op rather than being silent or claiming "installed".
-    if closure.is_empty() && !dry_run {
-        if out.json {
-            return print_json(&MutationResult::new("learn", item_ref, "up-to-date"));
+    if closure.is_empty() {
+        note_missing_store(paths, resolution.roots().iter().map(|&i| &items[i]))?;
+        if !dry_run {
+            if out.json {
+                return print_json(&MutationResult::new("learn", item_ref, "up-to-date"));
+            }
+            println!("already installed; nothing to do");
+            return Ok(());
         }
-        println!("already installed; nothing to do");
-        return Ok(());
     }
 
     // DEP-30: the collision check (CLI-33) runs over the FULL closure, not just
@@ -146,6 +149,29 @@ pub(in crate::commands) fn learn_selected(
             Ok(())
         }
     }
+}
+
+/// Name on stderr each selected item that is installed but whose store copy is
+/// gone: `learn` leaves an installed item alone, and `upgrade` restores it.
+// spec: CLI-271
+fn note_missing_store<'a>(
+    paths: &Paths,
+    selected: impl Iterator<Item = &'a CatalogItem>,
+) -> Result<()> {
+    let manifest = Manifest::load(paths)?;
+    for item in selected {
+        if let Some(installed) = manifest.items.get(item.key().as_str())
+            && paths.store_copy_missing(installed)
+        {
+            // spec: DSC-95 CLI-225
+            let key = installed.display_key();
+            eprintln!(
+                "note: the store copy of {key} is gone; run `mind upgrade {}` to restore it",
+                crate::sanitize::shell_quote(&key)
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Add the `mind learn --all` hint to an `ItemNotFound` before it is returned

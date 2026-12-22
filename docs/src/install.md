@@ -119,11 +119,12 @@ Remove installed items and sources first, then the binary.
   every unmanaged item across all lobes).
 - `mind unmeld <name>` drops a melded source and uninstalls the items it
   installed; `--keep-items` drops the source without touching installed items.
+- `mind config auto-update off` removes the Claude `SessionStart` hook, if you
+  turned auto-update on.
 - `rm -rf ~/.mind` (or the `MIND_HOME` override) removes the store, source
   clones, manifest, registry, and config -- everything mind tracks on disk.
   `forget`/`unmeld` the items you want cleaned up first: deleting `~/.mind`
-  leaves lobe symlinks dangling, and `mind introspect` on a lobe with no
-  `~/.mind` reports every link as broken.
+  leaves lobe symlinks dangling, with no record of which links were mind's.
 - Remove the `mind` binary itself:
   - Install script: delete it from `~/.local/bin/mind`, or from
     `$MIND_INSTALL_DIR/mind` if you overrode the target directory.

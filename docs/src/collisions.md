@@ -38,9 +38,8 @@ installed, `unmeld` and meld again with the new namespace.
 The harness identifies an agent by the `name` in its frontmatter, not by its
 file name, so a namespace cannot rename an agent. `mind` links agents under
 their bare name even in a namespaced source. Two sources shipping an agent with
-the same frontmatter `name` therefore still collide: `learn` fails with an
-`AgentCollision` error naming the agent already installed, and `meld` warns
-about it in advance.
+the same frontmatter `name` therefore still collide: `learn` fails, naming the
+source of the agent already installed, and `meld` warns about it in advance.
 
 To resolve it, `forget` the agent you do not want before installing the other.
 

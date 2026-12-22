@@ -917,6 +917,14 @@ fn snapshot_installed_marks_stale_after_in_place_content_edit() {
         "a freshly installed item must not be marked stale"
     );
 
+    // spec: CLI-271 -- a store copy that is gone marks it too, on the next poll.
+    let store = paths.mind_home.join("store/skill/review");
+    let aside = base.join("review-aside");
+    std::fs::rename(&store, &aside).unwrap();
+    assert!(load(&paths).unwrap().installed[0].stale, "store copy gone");
+    std::fs::rename(&aside, &store).unwrap();
+    assert!(!load(&paths).unwrap().installed[0].stale, "store copy back");
+
     // Edit the item source file in place without committing (mirrors the
     // CLI-75 test): content hash changes, commit does not.
     std::fs::write(

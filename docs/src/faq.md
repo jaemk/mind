@@ -26,8 +26,8 @@ sources it needs and then updates installed items, after confirmation.
 
 ## Can I edit an installed skill?
 
-Edits to the store copy show up as drift and are replaced on the next upgrade.
-To change a skill, edit it in a repo you own: [`absorb`](unmanaged.md) moves a
+Not safely. `mind` does not notice an edit to the store copy, and the next
+upgrade that changes the item replaces it. To change a skill, edit it in a repo you own: [`absorb`](unmanaged.md) moves a
 hand-made item into one, and for someone else's skill, fork the repo and meld
 your fork.
 

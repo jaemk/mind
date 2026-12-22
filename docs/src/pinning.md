@@ -170,7 +170,8 @@ mind upgrade skill:review --yes
 
 Pick `<old-sha>` from the forge's history, or run `git log` in the clone under
 `~/.mind/sources/`. A tag or branch works too (`--pin tag=v1.4`). To go forward
-again, re-pin (`--pin HEAD`, `--pin branch=main`) and `upgrade`.
+again, follow the branch (`--pin branch=main`) and `upgrade`. Note that `--pin
+HEAD` stays on the old commit, since that is what the source resolves to now.
 
 ## Pin a single-item link
 

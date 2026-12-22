@@ -28,8 +28,9 @@ namespace = "jk"
 
 With prefix `jk`, every item in the source installs as `jk:<bare-name>`. The
 catalog and the item's stable identity keep the bare name; the prefix is applied
-at install time. To change a prefix after items are installed, forget
-the installed items first (`mind forget`) and then re-meld with the new prefix.
+at install time. To change a prefix after items are installed, `mind unmeld` the
+source and meld it again with the new prefix. Melding it with a different prefix
+without the `unmeld` registers a second instance beside the first.
 
 ## Agents are not namespaced
 
@@ -47,7 +48,7 @@ Because agents link under their bare name, two melded sources that each ship an
 agent with the same frontmatter `name` resolve to the same lobe link. mind
 detects this instead of silently repointing: `learn`ing an agent whose bare name
 already maps to an installed agent from a different source fails with an
-`AgentCollision` error telling you to `mind forget` the existing one first, and
+error (`agent-collision` under `--json`) telling you to `mind forget` the existing one first, and
 `meld` surfaces it as an advisory warning. A prefix does not avert the
 collision, since it does not reach the agent link.
 
@@ -108,8 +109,8 @@ A worked multi-item source is at
 
 ## Validation at install time
 
-A token whose `name` is not a sibling in the same source is a `BadReference`
-error at install time, naming the referencing item and the bad referent.
+A token whose `name` is not a sibling in the same source is an error at install
+time (`bad-reference` under `--json`), naming the referencing item and the bad referent.
 Expansion runs in a staging copy during the transactional install, so a bad
 reference fails before the live install is touched.
 

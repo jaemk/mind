@@ -59,7 +59,7 @@ pub(super) fn expand_references(
         files.push(root.to_path_buf());
     }
     for file in files {
-        // NS-53: all four token families expand only in a file the gate admits
+        // NS-53: all five token families expand only in a file the gate admits
         // -- a markdown one, a workflow's own `.js` (WF-25), or one the item
         // lists in `expand:` (NS-57). A token in any other file (a script,
         // data) is left exactly as written -- including one that would not

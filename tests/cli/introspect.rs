@@ -71,6 +71,83 @@ fn introspect_fix_relinks_missing_symlink() {
 }
 
 #[test]
+fn a_missing_store_copy_is_reported_and_upgrade_restores_it() {
+    // spec: CLI-271, CLI-75, CLI-91 -- the link still exists (dangling), so no
+    // link check sees it.
+    let sb = melded();
+    assert!(sb.mind(&["learn", "review"]).success);
+    let store = sb.mind_home.join("store/skill/review");
+    let link = sb.claude_home.join("skills/review");
+    std::fs::remove_dir_all(&store).unwrap();
+    assert!(std::fs::symlink_metadata(&link).is_ok());
+
+    for args in [&["introspect"][..], &["introspect", "--fix"]] {
+        let r = sb.mind(args);
+        assert!(r.stdout.contains("its store copy is gone"), "{}", r.stdout);
+        assert!(
+            r.stdout.contains("run `mind upgrade 'skill:review'`"),
+            "{}",
+            r.stdout
+        );
+    }
+    let r = sb.mind(&["introspect", "--json"]);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(v["issues"][0]["kind"], "missing-store", "{}", r.stdout);
+    assert_eq!(v["issues"][0]["target"], "skill:review", "{}", r.stdout);
+    assert_eq!(v["issues"].as_array().unwrap().len(), 1, "{}", r.stdout);
+
+    // The listings mark it, and `learn` names the command that restores it.
+    for args in [
+        &["recall"][..],
+        &["recall", "review"],
+        &["probe", "--no-tui"],
+        &["meld", &sb.source_spec(), "--register-only"],
+    ] {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {}", r.stderr);
+        assert!(
+            r.stdout.contains("outdated") || r.stdout.contains("out of date"),
+            "{args:?}: {}",
+            r.stdout
+        );
+    }
+    let r = sb.mind(&["learn", "review"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("run `mind upgrade 'skill:review'`"),
+        "{}",
+        r.stderr
+    );
+
+    let r = sb.mind(&["upgrade", "--no-sync", "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(r.stdout.contains("1 item to restore:"), "{}", r.stdout);
+    assert!(link.join("SKILL.md").is_file(), "restored through the link");
+    assert!(sb.mind(&["introspect"]).stdout.contains("all good"));
+    let r = sb.mind(&["learn", "review"]);
+    assert!(!r.stderr.contains("store copy"), "{}", r.stderr);
+}
+
+#[test]
+fn a_missing_store_copy_of_a_dropped_item_is_left_to_forget() {
+    // spec: CLI-271 -- `upgrade` has nothing to reinstall it from.
+    let sb = melded();
+    assert!(sb.mind(&["learn", "review"]).success);
+    std::fs::remove_dir_all(sb.mind_home.join("store/skill/review")).unwrap();
+    std::fs::remove_dir_all(sb.source.join("skills/review")).unwrap();
+
+    let r = sb.mind(&["introspect"]);
+    assert!(
+        r.stdout.contains("run `mind forget 'skill:review'`"),
+        "{}",
+        r.stdout
+    );
+    let r = sb.mind(&["forget", "skill:review", "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(std::fs::symlink_metadata(sb.claude_home.join("skills/review")).is_err());
+}
+
+#[test]
 fn introspect_json_emits_report() {
     // spec: CLI-92, CLI-189
     let sb = melded();

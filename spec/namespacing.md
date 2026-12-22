@@ -253,8 +253,9 @@ at runtime. Prefixing changes installed names, so references must be rewritten.
   closing `}}`) is left verbatim rather than treated as a reference or an error.
 - `NS-53` A token expands in a file when the file has a markdown extension, or
   the item is of the `workflow` kind, or the file is on the item's NS-57
-  `expand:` list. All four token families -- `{{ns:}}` (this doc), `{{path:}}`,
-  `{{tools:}}`, and `{{self}}` (tooling.md, TOOL-19) -- share this gate. The
+  `expand:` list. All five token families -- `{{ns:}}` (this doc), `{{path:}}`,
+  `{{tools:}}`, `{{self}}` (tooling.md, TOOL-19), and `{{resources:}}`
+  (resources.md, RES-10) -- share this gate. The
   markdown branch matches by extension, case-insensitively: `md`, `markdown`,
   `mdown`, or `mkd`. `install` skips a file the gate does not admit before
   expansion, leaving its content -- including any token in it, resolvable or
@@ -280,9 +281,9 @@ at runtime. Prefixing changes installed names, so references must be rewritten.
 - `NS-57` An item may opt specific non-markdown files into expansion with an
   `expand:` frontmatter key: a whitespace-separated list of item-relative file
   paths (the same scalar form `requires:` uses, DEP-4). At install, each listed
-  file is scanned and expanded exactly as a markdown file is -- all four token
-  families (`{{ns:}}`, `{{path:}}`, `{{tools:}}`, `{{self}}`), the same resolver
-  and the same bad-reference rule (NS-11, NS-12) -- overriding the NS-53
+  file is scanned and expanded exactly as a markdown file is -- all five token
+  families (`{{ns:}}`, `{{path:}}`, `{{tools:}}`, `{{resources:}}`, `{{self}}`),
+  the same resolver and the same bad-reference rule (NS-11, NS-12) -- overriding the NS-53
   extension test for that file alone. This is the designed escape for a bundled
   script that must reference a sibling tool or an adjacent file in a language
   whose own path handling makes self-location awkward. Properties:

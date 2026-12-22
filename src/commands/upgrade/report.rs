@@ -341,6 +341,8 @@ pub(super) struct Upgrade {
     /// Where the item's links move (LOBE-5): the source's own lobe, or `None`
     /// inside for the configured lobes. `None` outside when they stay put.
     pub(in crate::commands) relink: Option<Option<std::path::PathBuf>>,
+    /// The store copy is gone and is put back (CLI-271).
+    pub(super) restore: bool,
 }
 
 /// Whether `item`'s links are not where its source's lobe puts them (LOBE-5),
@@ -398,18 +400,19 @@ pub(super) fn print_upgrade_report(
     } else {
         ("items", "have")
     };
-    // spec: HOME-8 LOBE-5 -- a batch of home moves and relinks alone is not
-    // an upstream change: it is headed "to move" when any item changes home,
-    // else "to relink".
-    let unchanged = pending.iter().all(|up| {
-        (up.home_move.is_some() || up.relink.is_some())
-            && up.new_hash == up.old.hash
-            && up.new_name == up.old.name
-    });
+    // spec: HOME-8 LOBE-5 CLI-271 -- a batch of home moves, relinks, and
+    // restored store copies alone is not an upstream change: it is headed "to
+    // move" when any item changes home, else "to relink" when any item's links
+    // move, else "to restore".
+    let unchanged = pending
+        .iter()
+        .all(|up| up.new_hash == up.old.hash && up.new_name == up.old.name);
     if unchanged && pending.iter().any(|up| up.home_move.is_some()) {
         println!("{n} {noun} to move:\n");
-    } else if unchanged {
+    } else if unchanged && pending.iter().any(|up| up.relink.is_some()) {
         println!("{n} {noun} to relink:\n");
+    } else if unchanged {
+        println!("{n} {noun} to restore:\n");
     } else {
         println!("{n} {noun} {verb} upstream changes:\n");
     }
@@ -460,6 +463,10 @@ pub(super) fn print_upgrade_report(
                 crate::sanitize::display_path(from),
                 crate::sanitize::display_path(to)
             );
+        }
+        // spec: CLI-271
+        if up.restore {
+            println!("    {}   missing, to be reinstalled", out.dim("store"));
         }
         // spec: LOBE-5 LOBE-8
         if let Some(to) = &up.relink {

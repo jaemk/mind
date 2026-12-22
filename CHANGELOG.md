@@ -22,6 +22,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `sources.json`, `manifest.json`, or interrupted-change journal with a newer schema names its version instead of failing with a JSON parse error.
 - `sync` and `meld` of a version-pinned source no longer fail when the default branch's `mind.toml` uses keys this `mind` does not know.
 - A pinned `meld` checks the `lobe`, and whether a curator's `roots`, `add-roots`, `flat-skills`, and `hooks` apply, against the `mind.toml` at the pinned commit instead of the default branch's.
+- An installed item whose store copy was deleted is no longer reported as fine: `introspect` names it, `recall` and `probe` mark it out of date, and `upgrade` reinstalls it.
 - A `mind.toml` parse error keeps its line breaks, so the caret points at the offending text again instead of being joined onto one line.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
