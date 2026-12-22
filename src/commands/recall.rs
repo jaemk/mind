@@ -315,7 +315,7 @@ fn recall_item(paths: &Paths, item_ref: &str, json: bool) -> Result<()> {
     if let Some(cat) = catalog
         .iter()
         .find(|c| c.kind == found.kind && c.name == found.bare_name && c.source == found.source)
-        && lags(cat, found)
+        && lags(paths, cat, found)
     {
         let out = crate::render::ctx();
         println!(
@@ -328,12 +328,17 @@ fn recall_item(paths: &Paths, item_ref: &str, json: bool) -> Result<()> {
 }
 
 /// Whether `upgrade` would act on `installed` given its catalog entry: the
-/// source content changed, or the effective name did (a rename).
-// spec: CLI-75 LIFE-11 -- a hash error counts as drift; the marker errs toward
-// flagging rather than hiding it.
-fn lags(cat: &CatalogItem, installed: &InstalledItem) -> bool {
+/// source content changed, the effective name did (a rename), or the store copy
+/// is gone. A commit advance alone does not count.
+// spec: CLI-75 CLI-271 LIFE-11 -- a hash error counts as drift; the marker errs
+// toward flagging rather than hiding it, since a listing cannot abort on one.
+pub(in crate::commands) fn lags(
+    paths: &Paths,
+    cat: &CatalogItem,
+    installed: &InstalledItem,
+) -> bool {
     let hash_lag = cat.content_hash().map_or(true, |h| h != installed.hash);
-    hash_lag || cat.effective_name() != installed.name
+    hash_lag || cat.effective_name() != installed.name || paths.store_copy_missing(installed)
 }
 
 /// The `recall <item> --json` document.
@@ -599,7 +604,7 @@ impl<'a> Status<'a> {
             match self.installed(it) {
                 Some(m) => {
                     // A commit advance alone does not mark an item outdated.
-                    let lag = lags(it, m);
+                    let lag = lags(self.paths, it, m);
                     let outdated = if lag {
                         format!("  {}", out.yellow("(outdated; run mind upgrade)"))
                     } else {

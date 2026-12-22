@@ -751,8 +751,7 @@ pub(super) fn pending_installs(
 }
 
 /// How many of a source's installed items are out of date, by the CLI-75 test
-/// `recall` and `upgrade` share: the source content hash moved, or the
-/// effective name did (a rename).
+/// `recall` and `upgrade` share.
 pub(super) fn outdated_count(
     paths: &Paths,
     registry: &Registry,
@@ -775,10 +774,8 @@ pub(super) fn outdated_count(
         let Some(cat) = by_identity.get(&(installed.kind, installed.bare_name.as_str())) else {
             continue; // gone upstream: `upgrade` reports it, `curate` does not
         };
-        // spec: CLI-75 -- a hash error counts as drift, erring toward flagging.
-        let hash_lag = cat.content_hash().map_or(true, |h| h != installed.hash);
-        let rename_lag = cat.effective_name() != installed.name;
-        if hash_lag || rename_lag {
+        // spec: CLI-75
+        if commands::recall::lags(paths, cat, installed) {
             count += 1;
         }
     }

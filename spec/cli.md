@@ -1122,8 +1122,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   the source a given item comes from is unambiguous.
 - `CLI-75` The status view marks an installed item out of date exactly when
   `upgrade` would act on it (LIFE-11): its current source-content hash differs from
-  the hash recorded at install (LIFE-15), or its effective name changed (a
-  namespace change). The marker is independent of the source commit: a commit that
+  the hash recorded at install (LIFE-15), its effective name changed (a
+  namespace change), or its store copy is gone (CLI-271). The marker is independent of the source commit: a commit that
   advanced without changing an item's content or effective name does NOT mark that
   item, because `upgrade` would report it up to date and the marker must stay
   actionable -- it appears only when `mind upgrade` will change the item. This still
@@ -1542,7 +1542,7 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-91` `introspect --fix` repairs what it can without changing versions: it
   recreates missing link(s) for installed items from their file registry
   (re-linking the existing store copy). If the store copy itself is gone the link
-  is left reported, not recreated. A recorded link outside every lobe recovery
+  is left reported, not recreated (CLI-271). A recorded link outside every lobe recovery
   trusts (LIFE-61) is not recreated either; a warning names it, so a doctored
   manifest cannot have `--fix` plant a link at an arbitrary path. Drifted or
   renamed items are still left to `upgrade`.
@@ -1560,12 +1560,23 @@ only appear at meld or install time. It is read-only and installs nothing.
   not abort the run: `introspect` scans each source independently, reports the
   failure as a `source-scan-failed` issue naming the source, and completes with
   the findings computed from the sources that DID scan successfully (CLI-90/92).
+- `CLI-271` An installed item whose store copy is gone (deleted by hand, or lost)
+  is broken although its links still exist: they dangle. `introspect` reports it
+  as a `missing-store` issue, with or without `--fix`. `upgrade` treats it as
+  pending and reinstalls it even when nothing changed upstream, printing `store
+  missing, to be reinstalled` for it; a pass that does only that is headed `N
+  items to restore:`. Each out-of-date marker (CLI-75, TUI-63) covers it, and
+  `learn` of such an item changes nothing but names the `upgrade` command on
+  stderr. When the source no longer offers the item there is nothing to
+  reinstall it from, so `introspect` names `mind forget` instead. Only an absent
+  path counts. A store copy whose contents were edited is not detected: hashes
+  compare source with source (LIFE-15).
 
 ## evolve
 
 `evolve` upgrades the `mind` executable itself (distinct from `upgrade`, which
-upgrades installed items, and `sync`, which refreshes sources). It uses the same
-native curl/wget downloader as `resources/install.sh` and resolves the same
+upgrades installed items, and `sync`, which refreshes sources). It makes its own
+HTTPS requests, with no `curl` or `wget` on `PATH`, and resolves the same
 release artifacts as the install script and the Homebrew formula.
 
 - `CLI-140` `evolve` compares the running version against the latest published

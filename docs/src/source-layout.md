@@ -134,7 +134,7 @@ effective name, rather than failing loudly, until `review`/`upgrade` catches it.
 The opposite mistake also becomes possible: a literal `{{ns:...}}`-shaped string
 elsewhere in the file's JS, written with no intention of it being a token (a
 template string, a comment, test fixture data), is now expanded and validated
-like any other reference, so an unresolvable name there is a hard `BadReference`
+like any other reference, so an unresolvable name there is a hard `bad-reference`
 install failure rather than inert text. The usual remedy for an unwanted
 expansion in a bundled non-markdown file -- omit the file from `expand:` -- does
 not apply here, since a workflow's `.js` has no frontmatter to carry an `expand:`

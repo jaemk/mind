@@ -7,8 +7,9 @@ installed: it reports missing links, drift, and unsynced sources.
 
 ### An item did not show up in `~/.claude`
 
-Run `mind introspect`. It reports missing links and drift, and
-`mind introspect --fix` recreates missing links. If the item links into a
+Run `mind introspect`. It reports missing links, missing store copies, and
+drift. `mind introspect --fix` recreates missing links, and `mind upgrade`
+restores a missing store copy. If the item links into a
 non-Claude lobe only, check that lobe's kinds filter (next entry).
 
 ### A skill links into Gemini or Codex but a rule, command, or workflow does not
@@ -17,7 +18,7 @@ Presets link skills only. Rules, commands, and workflows have no directory
 equivalent in those harnesses, so they stay in `~/.claude`. See
 [Which kinds link where](lobes.md#which-kinds-link-where).
 
-### `learn` refuses with `LinkOccupied`
+### `learn` says a path already exists and is not managed by mind
 
 `mind` never overwrites a file or link it did not create. Move the existing
 entry aside and `learn` again, pass `--overwrite` to `learn` or `meld` to
@@ -54,8 +55,10 @@ Claude's `tools:` allow-list may be ignored by another harness. See
 
 ### An item shows as out of date with no upstream change
 
-Its content no longer matches the source, usually because a store or source
-file was edited by hand. `sync` then `upgrade` the item, or restore the file.
+The source's files no longer match what was installed. For a local source that
+means a file in its working tree was edited, committed or not. The item's store
+copy may also have been deleted; `mind introspect` says which. `mind upgrade`
+fixes both.
 
 ### Roll back to an older version
 

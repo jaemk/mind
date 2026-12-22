@@ -105,9 +105,11 @@ See [Use more than one agent](lobes.md).
 
 1. `mind unmeld '*' --yes` uninstalls every item and drops every source. Do
    this first: deleting `~/.mind` alone leaves dangling links in your lobes.
-2. Optionally `mind forget --unmanaged` to remove items you placed by hand.
-3. `rm -rf ~/.mind` (or your `MIND_HOME`) removes the store, clones, and
+2. If you turned on auto-update, `mind config auto-update off` removes the hook
+   it added to each Claude `settings.json`.
+3. Optionally `mind forget --unmanaged` to remove items you placed by hand.
+4. `rm -rf ~/.mind` (or your `MIND_HOME`) removes the store, clones, and
    config.
-4. Remove the binary: delete `~/.local/bin/mind` (or `$MIND_INSTALL_DIR/mind`)
+5. Remove the binary: delete `~/.local/bin/mind` (or `$MIND_INSTALL_DIR/mind`)
    for the install script, `brew uninstall mind`, or
    `cargo uninstall mind-cli`.

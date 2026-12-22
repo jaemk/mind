@@ -202,9 +202,9 @@ that mind depends on is called out at the requirement that depends on it.
   advice would trade an advisory warning for a hard `bad-reference` that fails
   the install (NS-12). The token renders as the effective name once expanded,
   which is what makes it the fix.
-- `WF-25` All four token families expand in a workflow file: `{{ns:}}`,
-  `{{path:}}`, `{{tools:}}`, and `{{self}}`, over the whole file, with the same
-  resolver and the same hard bad-reference failure as a markdown file (NS-11,
+- `WF-25` All five token families expand in a workflow file: `{{ns:}}`,
+  `{{path:}}`, `{{tools:}}`, `{{resources:}}`, and `{{self}}`, over the whole
+  file, with the same resolver and the same hard bad-reference failure as a markdown file (NS-11,
   NS-12). The extension test alone would leave a `.js` file untouched, so NS-53's
   gate reads the item's kind as well and grants this one. It is granted on the
   kind, not the extension: a workflow's content is agent prompts, so a sibling reference in

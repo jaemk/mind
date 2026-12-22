@@ -662,7 +662,10 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
         .map(|it| {
             let entry = by_identity.get(&(it.source.as_str(), it.kind, it.bare_name.as_str()));
             let flags = (&mut prev_stale, &mut next_stale);
-            snapshot_installed(it, entry.copied(), flags, refresh, now)
+            let mut row = snapshot_installed(it, entry.copied(), flags, refresh, now);
+            // spec: CLI-271 TUI-63 -- one stat, so never memoized.
+            row.stale |= entry.is_some() && paths.store_copy_missing(it);
+            row
         })
         .collect();
     cache.stale = next_stale;

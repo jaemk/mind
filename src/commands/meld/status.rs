@@ -77,22 +77,8 @@ pub(in crate::commands) fn source_status(paths: &Paths, source_name: &str) -> Re
             .find(|m| m.source == it.source && m.kind == it.kind && m.bare_name == it.name);
         match installed {
             Some(m) => {
-                // CLI-75 / LIFE-11: an item is outdated exactly when `upgrade`
-                // would act on it -- its source-content hash changed, or its
-                // effective name changed (a namespace/prefix rename). A commit
-                // advance that did not touch the item's content or name does NOT
-                // mark it outdated; `upgrade` would report nothing pending for it.
-                //
-                // CLI-75: `upgrade` aborts the whole run via `?` when it cannot
-                // hash the source content. This best-effort listing marker cannot
-                // abort -- it must still print the other rows -- so it errs toward
-                // flagging: a hash-computation error counts as drift (outdated)
-                // rather than being silently read as "up to date". The same
-                // hash-error-counts-as-lag rule is applied at all four marker
-                // sites for consistency.
-                let hash_lag = it.content_hash().map_or(true, |h| h != m.hash);
-                let rename_lag = it.effective_name() != m.name;
-                let stale = hash_lag || rename_lag;
+                // spec: CLI-75
+                let stale = crate::commands::recall::lags(paths, it, m);
                 let lag = if stale {
                     out.yellow(" (outdated; run `mind upgrade`)")
                 } else {

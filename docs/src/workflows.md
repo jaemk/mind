@@ -131,31 +131,28 @@ with many same-named workflows produces one bounded message rather than one
 report per file.
 
 A workflow has no frontmatter, so the `requires:` key
-([Dependencies between items](dependencies.md)) is not available to it. Its only dependency
-channel is a `{{ns:}}` token in its body: that is the one token family that
-pulls a referenced sibling into the install closure, the way `requires:` does
-for a markdown item. All four token families still expand in a workflow file,
-not just in `meta`, since a workflow's strings are agent prompts:
+([Dependencies between items](dependencies.md)) is not available to it. It
+depends on a sibling by naming it in a token: `{{ns:}}`, `{{tools:}}`,
+`{{resources:}}`, and `{{path:}}` each pull the item they name into the
+install. Tokens expand anywhere in a workflow file, not just in `meta`, since a
+workflow's strings are agent prompts:
 
 ```js
 agent(`follow the checklist in {{path:skill:review}}/SKILL.md`)
 ```
 
 A path token renders in the `~` home form there, the reading an agent gets, not
-the absolute form an [`expand:`-listed script](tooling.md) gets. Note the
-footgun in the example above: `{{path:}}`, unlike `{{ns:}}`, forms no
-dependency edge, so this workflow can install with `skill:review` absent.
-Write `{{ns:review}}` instead of, or alongside, the path token if the workflow
-should actually depend on that skill.
+the absolute form an [`expand:`-listed script](tooling.md) gets. Learning this
+workflow also installs `skill:review`.
 
-One consequence: only four openers are live tokens in a workflow's code --
-`{{ns:`, `{{self}}`, `{{tools:`, and `{{path:` -- the same families a markdown
+One consequence: only five openers are live tokens in a workflow's code --
+`{{ns:`, `{{self}}`, `{{tools:`, `{{resources:`, and `{{path:` -- the same families a markdown
 item expands. Anything else starting with `{{` (a template literal's `${{`, or
 ordinary JS object-literal syntax that happens to contain `{{`) passes through
 untouched: it is not scanned for and never read as a token. That is the same
 rule markdown items have lived under, and it has the same consequence for
-these four forms: one that resolves to no sibling is a hard install failure
-(`BadReference`), not inert text.
+these five forms: one that resolves to no sibling is a hard install failure
+(`bad-reference`), not inert text.
 
 `review` reports a bad reference in a workflow the same as in any markdown
 item, but `review --fix` will not rewrite a `.js` file: the rewrite passes

@@ -84,7 +84,7 @@ Until then, `recall` marks the source "breaking release 2.0.0 available". See
 
 ```
 mind sync                 # fetch every source
-mind sync acme            # only sources whose name matches acme
+mind sync 'acme/*'        # only sources owned by acme
 ```
 
 `sync` updates the clones and catalogs, so `probe` and `recall` show what is
@@ -103,10 +103,11 @@ mind introspect           # report drift, broken links, unsynced sources
 mind introspect --fix     # recreate missing links
 ```
 
-Drift means an installed item's content no longer matches its source. Editing a
-store copy by hand causes it, and so does a source that changed without an
-upgrade. `introspect --fix` repairs links but never changes versions; use
-`upgrade` for that.
+Drift means an item's source has changed since the item was installed. Edits to
+the store copy are not detected, and the next upgrade that changes the item
+replaces them. `introspect --fix` repairs links but never changes versions; use
+`upgrade` for that. `upgrade` also reinstalls an item whose store copy was
+deleted.
 
 ## Follow curators
 

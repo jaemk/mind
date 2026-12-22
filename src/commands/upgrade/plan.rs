@@ -582,8 +582,13 @@ impl ItemScan<'_> {
         });
         // spec: LOBE-5 -- links not where the source's lobe puts them.
         let relink = links_misplaced(paths, installed, cat)?;
-        let changed =
-            new_hash != installed.hash || renamed || home_move.is_some() || relink.is_some();
+        // spec: CLI-271 -- nothing is left to link to, so reinstall it.
+        let restore = paths.store_copy_missing(installed);
+        let changed = new_hash != installed.hash
+            || renamed
+            || home_move.is_some()
+            || relink.is_some()
+            || restore;
         Ok(changed.then(|| Upgrade {
             cat: cat.clone(),
             old: installed.clone(),
@@ -592,6 +597,7 @@ impl ItemScan<'_> {
             new_name,
             home_move,
             relink,
+            restore,
         }))
     }
 }

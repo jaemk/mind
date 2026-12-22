@@ -27,6 +27,14 @@ impl Paths {
         self.home_of_item_store(store).join("store")
     }
 
+    /// Whether an installed item's store copy is gone, so its links dangle.
+    /// Only an absent path counts, not one that cannot be read.
+    // spec: CLI-271
+    pub fn store_copy_missing(&self, item: &crate::manifest::InstalledItem) -> bool {
+        std::fs::symlink_metadata(self.mind_home.join(&item.store))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    }
+
     /// The store root of every allowed home, default first. A lobe symlink
     /// into any of them is mind's own (HOME-6).
     pub fn store_roots(&self) -> Vec<PathBuf> {

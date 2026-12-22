@@ -313,8 +313,8 @@ manifest, and store.
 - `TUI-63` An installed row carries a `stale` flag, computed at the snapshot
   boundary (data.rs) the same way the CLI's CLI-75 outdated check is computed at
   its three call sites: the source content hash no longer matches the recorded
-  manifest hash, or the effective name has changed (a rename, e.g. a prefix
-  change). A stale row shows a trailing drift marker (`\u{2191}`, ASCII `^` under
+  manifest hash, the effective name has changed (a rename, e.g. a prefix
+  change), or the store copy is gone (CLI-271). A stale row shows a trailing drift marker (`\u{2191}`, ASCII `^` under
   TUI-65) matching the CLI's CLI-155 glyph, and its details dialog (TUI-26) adds
   an `out of date` status line. The upgrade confirm (`u`, TUI-22) is no longer
   blind: instead of a bare "Upgrade all pending items?", it lists every stale

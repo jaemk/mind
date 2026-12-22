@@ -91,7 +91,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-10` upgrade matches each installed item to a catalog item by stable
   identity `(source, kind, bare_name)`, not by effective name.
 - `LIFE-11` An item is pending when its source-content hash changed, or its
-  effective name changed (a namespace change), or both.
+  effective name changed (a namespace change), or its store copy is gone
+  (CLI-271).
 - `LIFE-12` An installed item with no catalog match is left alone by upgrade and is
   reported by introspect.
 - `LIFE-13` Applying a content-only upgrade reinstalls under the same effective

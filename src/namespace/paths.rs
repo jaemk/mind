@@ -1,4 +1,4 @@
-//! Path tokens (`{{self}}`, `{{tools:}}`, `{{path:}}`) expanded to store paths, and the hardcoded install-path scan that suggests them.
+//! Path tokens (`{{self}}`, `{{tools:}}`, `{{resources:}}`, `{{path:}}`) expanded to store paths, and the hardcoded install-path scan that suggests them.
 
 use super::*;
 
@@ -69,8 +69,8 @@ pub(super) enum Token {
     Bad(crate::error::BadRefReason),
 }
 
-/// Expand the path tokens `{{self}}`, `{{tools:name}}`, and `{{path:ref}}` in
-/// `content` to absolute store paths.
+/// Expand the path tokens `{{self}}`, `{{tools:name}}`, `{{resources:name}}`, and
+/// `{{path:ref}}` in `content` to store paths.
 ///
 /// `{{ns:...}}` tokens are left untouched (handled by [`expand`]); any other
 /// `{{...}}` span is passed through verbatim. Returns `Err(token)` with the

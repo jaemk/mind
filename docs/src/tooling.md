@@ -154,7 +154,7 @@ det = Path("{{tools:detect}}")
 The key lives on the item, so declaring it keeps convention discovery on and
 says nothing about other items (it does not make a source authoritative). An
 entry naming a file the item does not ship, an absolute path, or a `..` segment
-fails the install (`BadReference`) and is reported by `review` as a hard
+fails the install (`bad-reference`) and is reported by `review` as a hard
 `bad-expand` finding, so a typo surfaces before a meld. An unresolved token in a
 listed file is a hard failure, exactly as in markdown.
 
@@ -186,7 +186,7 @@ kind-qualifier used in `{{path:}}`.
 ```
 
 A `name` that is not a sibling tool, or a tool with no resolvable `bin`, is a
-`BadReference` error.
+`bad-reference` error.
 
 ### `{{path:ref}}`
 
@@ -198,8 +198,8 @@ Expands to a sibling item's store directory, for reaching non-entrypoint files.
 {{path:skill:review}}/resources/pr.py
 ```
 
-An unqualified `ref` that matches items of more than one kind is a `BadReference`
-error. A `ref` matching no sibling is also a `BadReference` error.
+An unqualified `ref` that matches items of more than one kind is a
+`bad-reference` error, and so is a `ref` matching no sibling.
 
 `{{tools:name}}` is shorthand for `{{path:tool:name}}/<bin>`: use `{{tools:name}}`
 when you want the entrypoint, `{{path:tool:name}}` when you want the directory.

@@ -249,6 +249,11 @@ impl Resolution {
         &self.order
     }
 
+    /// The explicitly selected items, installed or not.
+    pub fn roots(&self) -> &[usize] {
+        &self.roots
+    }
+
     /// True iff the closure pulls in any item beyond the explicit selection,
     /// i.e. dependencies were added (DEP-31). Used to decide whether to prompt.
     pub fn adds_dependencies(&self) -> bool {

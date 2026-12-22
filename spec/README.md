@@ -56,6 +56,7 @@ and verified.
 | `unmeld` uninstalls source items by default; `--keep-items` keeps them | done | CLI-21, CLI-22 |
 | `unmeld` glob/partial source selection (multi-source, mirrors `learn`/`forget` globs) | done | CLI-28 |
 | `introspect --fix` (re-link missing symlinks) | done | CLI-91 |
+| An installed item whose store copy is gone is reported by `introspect`, marked out of date, and reinstalled by `upgrade` | done | CLI-271 |
 | `sync --upgrade` (refresh then upgrade) | done | CLI-53 |
 | `recall` (no arg): source+item status view, install state per item | done | CLI-70, CLI-74, CLI-83 |
 | `probe`/`recall` `--kind` / `--source` filters | done | CLI-83 |
