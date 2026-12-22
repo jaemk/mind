@@ -59,8 +59,9 @@ mind forget owner/repo --profile full       # disable it again
 - `PROF-5` A profile's expansion is the union of its item patterns' matches and
   the expansions of the profiles it includes. An exact item pattern (no glob
   metacharacters) naming an item the source does not offer is `BadReference`
-  when the profile is expanded, at `meld`, `learn`, `upgrade`, or `curate`; it
-  cannot be caught at parse time, since it needs the catalog. A glob pattern
+  when the profile is expanded, at `meld` or `learn`; it cannot be caught at
+  parse time, since it needs the catalog. `upgrade` (PROF-43) and `curate`
+  (PROF-27) skip the source's profiles instead. A glob pattern
   that matches nothing is not an error, so a source can keep `agent:*` before it
   ships an agent; `review` reports it (PROF-30).
 - `PROF-6` Installing a profile installs each item of its expansion through the
@@ -132,7 +133,8 @@ mind forget owner/repo --profile full       # disable it again
   The gate is `learn`'s, including the dependency-closure confirmation and
   `--dry-run`.
 - `PROF-18` Under `--json`, the `meld` and `learn` result objects carry a
-  `profiles` array of the enabled profile names. `pending_items` (CLI-156)
+  `profiles` array of the enabled profile names, for `learn` including those
+  enabled earlier (PROF-17). `pending_items` (CLI-156)
   counts the union of the expansion and its closures, each item once.
 
 ## Recording
@@ -187,6 +189,14 @@ the user named.
 - `PROF-24` An enabled profile the source no longer declares is removed from the
   recorded set with a warning naming it, and its former members are reported
   per PROF-22.
+- `PROF-43` A source whose enabled set does not expand (PROF-5) does not fail an
+  upgrade pass. The pass warns, naming the member, and skips PROF-21..24 and
+  PROF-39 for that source without recording anything, so the pass after the
+  maintainer's fix tracks every change since. The source's installed items, and
+  every other source, upgrade as usual. A pass with nothing else pending reports
+  the source as not checked, as CLI-211 does, instead of up to date (`--json`
+  outcome `incomplete`), and `--dry-run` lists it under `Could not check` and in
+  `unscannable`. `introspect` reports it as a `profiles-not-expanded` issue.
 
 ## Disabling
 
@@ -342,8 +352,9 @@ items only the old set wanted are then leftovers, which `prune` removes.
   nothing; under `--json` it emits PROF-32's document. An empty `--profile`
   value given alongside named profiles is ignored.
 - `PROF-34` The profile header that `meld`, a re-meld, and `learn <source>
-  --profile` print before installing (PROF-12) names the declared profiles that
-  are not enabled together with `mind recall --profiles <source>` and `mind
+  --profile` print before installing (PROF-12) names the profiles enabled once
+  the install is applied, including those recorded earlier unless it replaces
+  them (PROF-40), and the declared profiles that are not enabled together with `mind recall --profiles <source>` and `mind
   learn <source> --profile <name>`, so the line is still actionable after the
   meld finishes, including when nothing was installed (PROF-10).
 - `PROF-35` A profile install says what it is doing before it resolves: outside

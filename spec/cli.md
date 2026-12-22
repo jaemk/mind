@@ -921,8 +921,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   dependencies the additions would install beyond
   themselves, and the install hooks of every addition and dependency. JSON
   reports these as structured arrays (`breaking`, `home_moves`,
-  `dependencies`, `hooks`). Preview rejects the same rename collisions as the
-  application pass. It discloses that content diffs and build output are not
+  `dependencies`, `hooks`). Preview rejects the same rename and link collisions
+  (LIFE-46, LIFE-67) as the application pass. It discloses that content diffs and build output are not
   predicted, and in text mode says `everything is up to date` when nothing
   would change; `--allow-breaking` cannot be combined with the preview. As with other shared-lock commands, the mind home
   and lock file may be created when absent.

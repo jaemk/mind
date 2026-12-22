@@ -529,23 +529,111 @@ fn undeclared_enabled_profile_is_dropped_with_a_warning() {
 // ----- PROF-5 at upgrade -----
 
 #[test]
-fn exact_member_naming_no_item_is_bad_reference_at_upgrade() {
-    // spec: PROF-5 -- an exact member the source does not offer fails the
-    // upgrade with BadReference naming it; nothing is installed or recorded.
+fn upgrade_skips_only_the_tracking_of_profiles_that_do_not_expand() {
+    // spec: PROF-43 PROF-5 PROF-39 -- the maintainer's mistake must not hold
+    // back any item's upgrade, of this source or another. `prune` puts the
+    // leftovers check, which expands the profiles too, on the path.
+    let sb = Sandbox::with_toml("src", PRUNING_PROFILES);
+    sb.ok(&["meld", &sb.spec(), "--yes"]);
+    let other = register_other(&sb, "other", "");
+    sb.ok(&["learn", "only-other", "--yes"]);
+    let before = sb.source_entry();
+    sb.commit_toml(
+        "[source]\nprune = true\n\n\
+         [profiles]\n\
+         basic = [\"skill:review\", \"skill:test\", \"skill:nope\"]\n\
+         default = [\"basic\"]\n",
+    );
+
+    // Nothing else is pending, and the run does not claim to be up to date.
+    let warning = "could not expand the enabled profiles of";
+    let r = sb.ok(&["upgrade", "--yes"]);
+    assert!(r.all().contains(warning), "{}", r.all());
+    assert!(r.all().contains("skill:nope"), "{}", r.all());
+    assert!(!r.stdout.contains("up to date"), "{}", r.all());
+    let doc = json_doc(&sb.ok(&["upgrade", "--yes", "--json"]));
+    assert_eq!(doc["outcome"], "incomplete", "{doc}");
+    let r = sb.ok(&["upgrade", "--dry-run"]);
+    assert!(!r.stdout.contains("up to date"), "{}", r.all());
+    assert!(
+        r.stdout
+            .contains(&format!("Could not check: {}", sb.identity())),
+        "{}",
+        r.all()
+    );
+
+    sb.commit_file("skills/review/SKILL.md", "# edited\n");
+    write_file(&other.join("skills/only-other/SKILL.md"), "# edited\n");
+    git(&other, &["commit", "-qam", "edit"]);
+    let r = sb.ok(&["upgrade", "--yes"]);
+    assert!(r.stdout.contains("upgraded skill:review"), "{}", r.all());
+    assert!(
+        r.stdout.contains("upgraded skill:only-other"),
+        "{}",
+        r.all()
+    );
+
+    // The recorded state is as it was, so the fix below is tracked in full.
+    let after = sb.source_entry();
+    for field in ["profiles", "profile_snapshot"] {
+        assert_eq!(after[field], before[field], "{field}");
+    }
+    sb.commit_toml(&format!("[source]\nprune = true\n\n{PROFILES_PLUS_TEST}"));
+    let r = sb.ok(&["upgrade", "--yes"]);
+    assert!(!r.all().contains(warning), "{}", r.all());
+    assert!(sb.manifest_item("skill:test").is_some());
+}
+
+#[test]
+fn introspect_reports_enabled_profiles_that_do_not_expand() {
+    // spec: PROF-43
     let sb = Sandbox::new("src");
     sb.ok(&["meld", &sb.spec(), "--yes"]);
-    sb.commit_toml(
-        "[profiles]\n\
-         default = [\"basic\"]\n\
-         basic = [\"skill:review\", \"rule:style\", \"skill:nope\"]\n",
+    // `full` is not enabled, so its bad member is not this consumer's problem.
+    let bad_full = "[profiles]\n\
+         default = [\"skill:review\", \"rule:style\"]\n\
+         full = [\"skill:nope\"]\n";
+    sb.commit_toml(bad_full);
+    let r = sb.ok(&["introspect"]);
+    assert!(r.stdout.contains("all good"), "{}", r.all());
+
+    sb.commit_toml(&bad_full.replace("rule:style", "rule:nope"));
+    let doc = json_doc(&sb.mind(&["introspect", "--json"]));
+    let issues = doc["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 1, "{doc:#}");
+    assert_eq!(issues[0]["kind"], "profiles-not-expanded");
+    assert_eq!(issues[0]["target"], sb.identity());
+    assert!(
+        issues[0]["message"].as_str().unwrap().contains("rule:nope"),
+        "{doc:#}"
     );
-    let r = sb.mind(&["upgrade", "--yes"]);
-    assert!(!r.success, "{}", r.stdout);
-    assert!(r.stderr.contains("skill:nope"), "{}", r.stderr);
+}
+
+#[test]
+fn learn_profile_names_the_whole_enabled_set() {
+    // spec: PROF-34 PROF-18 PROF-17 -- `learn` adds to the recorded set, so a
+    // profile enabled earlier is not listed as not enabled.
+    let sb = Sandbox::new("src");
+    sb.ok(&["meld", &sb.spec(), "--yes"]);
+    let r = sb.ok(&["learn", "src", "--profile", "full", "--yes"]);
+    assert!(
+        r.stdout.contains(": enabled default, full\n"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("not enabled: basic;"), "{}", r.stdout);
+    assert_eq!(sb.recorded_profiles(), Some(svec(&["default", "full"])));
+
+    let doc = json_doc(&sb.ok(&["learn", "src", "--profile", "basic", "--yes", "--json"]));
     assert_eq!(
-        sb.recorded_snapshot(),
-        Some(svec(&["rule:style", "skill:review"]))
+        strings(&doc["profiles"]),
+        Some(svec(&["basic", "default", "full"])),
+        "{doc}"
     );
+
+    // A re-meld replaces the set.
+    let r = sb.ok(&["meld", &sb.spec(), "--profile", "basic", "--yes"]);
+    assert!(r.stdout.contains("not enabled: full;"), "{}", r.stdout);
 }
 
 // ----- PROF-20: reasons survive a content upgrade -----

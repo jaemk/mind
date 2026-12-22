@@ -75,7 +75,9 @@ pub(super) fn apply_upgrade(
             hook_scope.as_ref(),
             policy.as_ref(),
         )?;
-        return Ok(report_nothing_pending(target, &unscannable).map(with_profiles));
+        // spec: PROF-43
+        let unchecked = [unscannable, tracking.unexpanded.clone()].concat();
+        return Ok(report_nothing_pending(target, &unchecked).map(with_profiles));
     }
 
     if !out.json {
@@ -205,21 +207,21 @@ pub(super) fn apply_upgrade(
 
 /// Report a pass with no item to change: the `--json` result to emit, or `None`
 /// once the text line is printed.
-fn report_nothing_pending(target: &str, unscannable: &[String]) -> Option<MutationResult> {
+fn report_nothing_pending(target: &str, unchecked: &[String]) -> Option<MutationResult> {
     let out = crate::render::ctx();
     // spec: CLI-211 -- an unscannable source makes "up to date" a lie: the
     // items it would have contributed were never compared. Report the sources
     // that could not be checked instead of the plain up-to-date line.
-    if !unscannable.is_empty() {
+    if !unchecked.is_empty() {
         if out.json {
             let mut result = MutationResult::new("upgrade", target, "incomplete");
-            result.count = Some(unscannable.len());
+            result.count = Some(unchecked.len());
             return Some(result);
         }
         println!(
             "no pending upgrades among the source(s) that could be checked; {} source(s) could not be checked: {}",
-            unscannable.len(),
-            unscannable.join(", ")
+            unchecked.len(),
+            unchecked.join(", ")
         );
         return None;
     }

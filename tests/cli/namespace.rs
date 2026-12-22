@@ -488,6 +488,9 @@ fn upgrade_refuses_an_agent_renamed_onto_another_sources_link() {
     let before = dev_link(&sb);
 
     other.write_and_commit("agents/coder.md", "---\nname: dev\n---\n# coder\n");
+    // spec: CLI-263 -- the preview refuses what the upgrade would.
+    let r = sb.mind(&["upgrade", "--dry-run"]);
+    assert!(!r.success, "{}", r.stdout);
     let r = sb.mind(&["upgrade", "--yes"]);
     assert_eq!(dev_link(&sb), before, "the link must not move");
     assert!(!r.success, "{}", r.stdout);

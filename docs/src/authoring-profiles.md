@@ -39,8 +39,10 @@ Rules:
   named `frontend:build`.
 - A profile may not include itself, directly or through others.
 - An exact member naming an item the source does not offer is an error when the
-  profile is used. A glob matching nothing is not, so you can list `agent:*`
-  before you ship an agent.
+  profile is used, so drop a removed item from its profiles too. Until you do,
+  consumers' `mind upgrade` warns and does not apply your profile changes. A
+  glob matching nothing is not an error, so you can list `agent:*` before you
+  ship an agent.
 - Profiles are read from the repo's root `mind.toml` only.
 
 `[profiles]` does not change discovery. It only selects among items the source

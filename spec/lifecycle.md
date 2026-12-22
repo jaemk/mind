@@ -48,8 +48,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   sources, and the link, and gives `mind forget <holder>` when the holder is
   installed, else a `mind learn` of one of the two. In an `upgrade` this covers
   an upstream edit that moves an item onto another's link, and the check comes
-  after the pending report, as in LIFE-46. `learn --dry-run` refuses too. An
-  item with the same identity `(source, kind, bare_name)` is a re-install, not a
+  after the pending report, as in LIFE-46. `learn --dry-run` and `upgrade
+  --dry-run` refuse too. An item with the same identity `(source, kind, bare_name)` is a re-install, not a
   match.
 - `LIFE-42` A melded source's item file tree must not contain symlinks. During
   staging, `copy_recursive` uses `symlink_metadata` (which does not follow

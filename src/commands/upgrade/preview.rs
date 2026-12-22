@@ -27,7 +27,11 @@ pub(super) fn preview_upgrade(
         home_moves,
         ..
     } = plan;
+    // spec: PROF-43
+    let unscannable = [unscannable, tracking.unexpanded.clone()].concat();
     validate_upgrade_collisions(&pending, &manifest)?;
+    // spec: LIFE-67
+    refuse_link_conflicts(paths, &manifest, pending.iter().map(|up| &up.cat), true)?;
     let mut hooks = source_plan.clone();
     for up in &pending {
         let is_update = up.new_name == up.old.name;

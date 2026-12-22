@@ -98,7 +98,7 @@ pub fn learn_source_profiles(
     let result = |outcome: &'static str, installed: Vec<String>| {
         let mut r = MutationResult::new("learn", &source_name, outcome);
         r.installed = installed.iter().map(|k| strip_ansi(k)).collect();
-        r.profiles = Some(plan.enabled.clone());
+        r.profiles = Some(plan.all_enabled.clone());
         r
     };
     if !out.json {
