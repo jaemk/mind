@@ -37,13 +37,13 @@ the lock it takes per action is defined in storage.md (STO-40, STO-41).
   Each is an independently collapsible tree. A third **Unmanaged** group appears
   below them when the agent home holds items mind did not install (UNM-6).
 - `TUI-11` Under each group the hierarchy is source -> kind (skills, agents,
-  rules) -> item -> detail. Left/Right (and Space) collapse/expand structural nodes
+  rules, commands, workflows, tools, resources) -> item. Left/Right (and Space)
+  collapse/expand structural nodes
   (source and kind buckets); Enter opens the details dialog on a source or item
   (TUI-26) and toggles a group header or kind bucket. Collapse state for structural
   nodes is tracked in a per-node collapsed
-  set distinct from the item-detail expansion set, so a source's items can be
-  hidden and re-shown independently of item detail. Expanding an item shows its
-  description and frontmatter, and for a skill its file tree. Navigation is
+  set distinct from the item expansion set (TUI-50), so a source's items can be
+  hidden and re-shown independently of an item's dependencies. Navigation is
   keyboard-driven (move, expand, collapse, page, jump to search).
 - `TUI-12` **Installed** is the manifest (manifest.json): installed items grouped
   source -> kind -> item, each showing effective name, source, and short commit,
@@ -90,9 +90,9 @@ manifest, and store.
   source (`unmeld`, CLI-20). The TUI's unmeld uninstalls the source's installed
   items (the `--forget` purge, CLI-22) by default; this is a destructive action
   and is confirmed before applying (TUI-24).
-- `TUI-22` Sync all or the selected source (`sync`, CLI-50); upgrade pending or the
-  selected item(s) (`upgrade`, CLI-60), showing the same deltas and confirming
-  before applying (CLI-61).
+- `TUI-22` Sync every source (`sync`, CLI-50); upgrade every pending item
+  (`upgrade`, CLI-60), showing the same deltas and confirming before applying
+  (CLI-61). Neither has a form scoped to the selection.
 - `TUI-23` View and manage agent homes (`config lobes` list / add / remove,
   CLI-111..113).
 - `TUI-24` Every mutating action confirms before applying; destructive actions

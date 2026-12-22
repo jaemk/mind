@@ -9,8 +9,10 @@ against the machine's certificate store. `install.sh` still uses `curl` or
 `wget`, since it runs before `mind` exists. Where the three differ, each section
 below says so.
 
-`mind` sets or strips nothing from the environment except to turn off git's
-own prompts. In the TUI, in a parallel `sync`/`upgrade` fetch, in an
+`mind` passes git the environment it was started with, apart from what the
+following needs: it turns off `core.fsmonitor`, limits the transports when a
+policy sets [`allow-insecure-transport = false`](policy.md#cleartext-transports-allow-insecure-transport),
+and turns off git's own prompts where one could not be answered. In the TUI, in a parallel `sync`/`upgrade` fetch, in an
 auto-update run, and while the progress spinner may draw, a clone, fetch, or
 `ls-remote` runs with `GIT_TERMINAL_PROMPT=0` and a `GIT_SSH_COMMAND` built
 from the ssh command git would have used (`core.sshCommand`, `GIT_SSH`) plus

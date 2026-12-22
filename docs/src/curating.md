@@ -35,6 +35,7 @@ what you already have installed; see [Back up and reproduce your setup](dump.md)
 | `follow-branch`, `pin-tag`, `pin-ref`, `pin-version` | pin that source (at most one); `pin-version` takes a release range such as `"^1.2"`, or `"*"` for every tagged release |
 | `kind` | for an item link to a `.md` file: `agent`, `rule`, or `command` |
 | `mind-home` | the [mind home](configuration.md#mind-homes) to meld that source into, as `meld --home` does; it must be one the consumer allows |
+| `on-auth-failure` | `{ action = "skip", message = "..." }` leaves out a private repo the consumer cannot read instead of stopping the meld; see [The mind.toml file](mind-toml.md#discoversources---curated-super-source) |
 
 `install = true` cannot be combined with `install-items` or `profiles`.
 `install-items` with `profiles` installs the union. An `install = true` entry
@@ -82,8 +83,7 @@ name = "build tooling"
 These four apply only when the listed repo has no `mind.toml` at all. If it
 has one, even one that sets none of them, its own file wins and `mind` warns
 that yours were ignored. This keeps a curator from reaching past a repo's own
-export control. The pin keys, `namespace`, `install`, `install-items`, and
-`profiles` always apply.
+export control. The keys in [Entry keys](#entry-keys) always apply.
 
 ## How changes reach consumers
 

@@ -147,10 +147,12 @@ layers](mind-toml.md). A source's own `mind.toml` still wins:
 
 - A `mind.toml` that declares `[[items]]` or `[discover]` kind globs is
   **authoritative** and suppresses the plugin-manifest layer, the same way it
-  suppresses convention scanning. `meld` prints a note that a `.claude-plugin/`
-  manifest was found and ignored.
-- A `[source]`-only `mind.toml` (metadata, no item globs) composes: its metadata
-  is read and the plugin manifest supplies the items.
+  suppresses convention scanning. `[source].roots` and `[source].flat-skills`
+  suppress the manifest too, as do a consumer's `meld --root` and
+  `--flat-skills`. `meld` prints a note that a `.claude-plugin/` manifest was
+  found and ignored.
+- A `mind.toml` with none of those keys composes: its other metadata is read and
+  the plugin manifest supplies the items.
 - With no authoritative `mind.toml`, a plugin manifest (if present) is
   authoritative for the items it declares, and convention scanning is skipped for
   the paths it covers.
@@ -205,11 +207,12 @@ and `workflows/<name>.js` next to it, same as any `mind` source ([Source
 layout](source-layout.md)). `hooks/`, `.mcp.json`, and the other Claude-only
 component kinds are fine to keep in the repo for Claude users; `mind` just
 skips them (with a printed count) rather than erroring, so one repo layout
-serves both consumers. There is no plugin-level place for a `rule` or a
-`tool` - if you want `mind` users to get those, add a `mind.toml` with
-`[[items]]` for them; it composes with the plugin manifest as long as it
-stays metadata-only or covers different items
-([Precedence](#precedence-when-a-plugin-manifest-is-used)).
+serves both consumers. A plugin has no place for a `rule` or a `tool`. To offer
+those to `mind` users, declare every item, the plugin's skills and agents
+included, in a `mind.toml` with `[[items]]` or `[discover]` globs. It replaces
+the manifest's items rather than adding to them
+([Precedence](#precedence-when-a-plugin-manifest-is-used)). A consumer can
+reach unlisted ones without that, with `mind meld <repo> --add-root .`.
 
 Pick `name` deliberately: it becomes every consumer's default namespace prefix
 (`acme-tools:greet`), so treat it like a package name - short, unique enough to

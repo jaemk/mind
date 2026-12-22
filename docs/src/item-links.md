@@ -82,7 +82,7 @@ mind unmeld 'github.com/owner/repo#skills/foo'
 
 A link offers one item, so an item that references others in its repo cannot
 get them this way. That covers a `requires:` frontmatter entry and a `{{ns:}}`,
-`{{tools:}}`, or `{{path:}}` token (see
+`{{tools:}}`, `{{resources:}}`, or `{{path:}}` token (see
 [Dependencies between items](dependencies.md)).
 
 - A `requires:` entry is metadata. The item installs, `mind` warns which

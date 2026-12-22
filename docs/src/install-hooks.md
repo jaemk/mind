@@ -418,7 +418,7 @@ command) has no directory of its own: its hook runs in the shared kind
 directory (`~/.mind/store/agent/`, `~/.mind/store/rule/`,
 `~/.mind/store/command/`), and the item ships no scripts, so its hook must be
 a command on `PATH` or an absolute path. A relative script there fails the
-install with a `HookFailed` hard stop that rolls the install back.
+hook (`hook-failed`), which rolls the install back.
 
 An item manifest is part of the item's content: it is copied into the store and
 hashed like any other file, so editing it upstream is drift `upgrade` picks up.
