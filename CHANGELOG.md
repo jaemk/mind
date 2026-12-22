@@ -19,6 +19,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `hooks run` on an installed item its source dropped says so (error kind `item-dropped`) instead of calling it not installed.
 - `learn` notes on stderr when a selected item's name is installed from another source. It printed only "already installed".
 - Pinning a local directory that is not the root of a git repository says so (error kind `not-a-repo-root`) instead of printing git's "does not exist".
+- `recall` shows a source's tag, branch, or commit pin after its commit (`[1a2b3c4d tag v2.0]`), as it already did a version range.
+- A pin to a branch, tag, or commit the remote does not have says so in one line (error kind `invalid-ref`, was `git`) instead of printing git's output.
 - `evolve` stops a download larger than 256 MiB.
 - Update dependencies, including off the yanked `serde` 1.0.229, `sha2` 0.11.2, and `pin-project-lite` 0.2.18.
 
@@ -44,6 +46,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `upgrade` no longer fails for every source when one source's enabled profile names an item it does not offer. It warns, leaves that source's profile changes for later, and upgrades the rest. `introspect` reports it as `profiles-not-expanded`.
 - `learn <source> --profile` lists the profiles enabled earlier as enabled, in its header and in the `--json` `profiles`.
 - `~/repo` in a repo spec that no shell expanded (quoted, in a `mind.toml`, or typed into the TUI) is the local directory. It was read as a GitHub repo owned by `~`. `mind meld ..` works, as `mind meld .` does.
+- `meld --pin branch=<name>` refuses a name that is only a tag. It melded, and every later `sync` failed.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14

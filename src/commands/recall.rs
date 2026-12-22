@@ -18,7 +18,7 @@ use super::auto_update::{
 use super::hooks::hook_token;
 use super::init_source::read_item_text;
 use super::meld::origin_label;
-use super::pin::{version_json, version_marks, version_pin_hint, version_token};
+use super::pin::{pin_token, version_json, version_marks, version_pin_hint};
 use super::profiles::{insert_profile_json, print_profile_block};
 use super::shared::{print_json, print_json_envelope, short};
 use super::warnings::{insert_when_to_use, installed_when_to_use, workflow_detail};
@@ -229,7 +229,7 @@ fn recall_sources(paths: &Paths, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// The bracketed state of one source: commit, release, auto-update level,
+/// The bracketed state of one source: commit, pin, auto-update level,
 /// namespace, hooks, and manifest origin.
 fn source_tokens(s: &Source, cap: Option<crate::auto_update::Level>) -> String {
     let commit = s
@@ -247,11 +247,11 @@ fn source_tokens(s: &Source, cap: Option<crate::auto_update::Level>) -> String {
     // MKT-10: show the manifest origin so a native-plugin source is
     // distinguishable from a convention or mind.toml source.
     let origin = origin_label(s.origin);
-    // spec: VER-90
-    let release = version_token(&s.pin);
+    // spec: VER-90 CLI-278
+    let pin = pin_token(&s.pin);
     // spec: AUP-11
     let auto = auto_update_token(s, cap);
-    format!("{commit}{release}{auto}{ns}{hook}{origin}")
+    format!("{commit}{pin}{auto}{ns}{hook}{origin}")
 }
 
 /// One source's `recall --sources --json` document.

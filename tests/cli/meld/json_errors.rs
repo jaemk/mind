@@ -151,24 +151,15 @@ fn meld_top_level_proxy_failure_prints_proxy_hint() {
 fn meld_top_level_clone_error_leads_with_git_stderr() {
     // spec: CLI-180 -- git's stderr leads the output; the explicitly constructed
     // "  command:" and "  store:" lines are suppressed without --verbose.
-    let sb = Sandbox::new();
-    let spec = sb.source_spec();
-    // Clone a valid local repo but request a branch that does not exist; this
-    // exercises the re-clone-at-pin error path (top_level=true).
-    let r = sb.mind_env(
-        &["meld", &spec, "--follow-branch", "nonexistent-branch"],
-        &[("LC_ALL", "C")],
-    );
+    let sb = Sandbox::bare("clone-stderr-test");
+    let new_path = prepend_path(&fake_git_bin_dir(&sb.base));
+    let url = "https://example.com/owner/repo";
+    let r = sb.mind_env(&["meld", url], &[("PATH", &new_path)]);
     assert!(!r.success, "meld must fail: {}", r.stderr);
-    // Git writes its clone progress line before the missing-branch diagnostic.
     assert!(
-        r.stderr.starts_with("Cloning into "),
-        "stderr must begin with Git's clone output: {}",
         r.stderr
-    );
-    assert!(
-        r.stderr.contains("fatal: Remote branch nonexistent-branch"),
-        "stderr must include Git's missing-branch diagnostic: {}",
+            .starts_with(&format!("fatal: Authentication failed for '{url}'\n")),
+        "stderr must begin with Git's clone output: {}",
         r.stderr
     );
     // Without --verbose the explicitly constructed "  command:" and "  store:"
@@ -188,21 +179,18 @@ fn meld_top_level_clone_error_leads_with_git_stderr() {
 #[test]
 fn meld_top_level_clone_error_verbose_shows_command_and_store() {
     // spec: CLI-180 -- under --verbose the command line and store path lines appear.
-    let sb = Sandbox::new();
-    let spec = sb.source_spec();
-    let branch = "nonexistent-branch";
-    let r = sb.mind_env(
-        &["meld", "--verbose", &spec, "--follow-branch", branch],
-        &[("LC_ALL", "C")],
-    );
+    let sb = Sandbox::bare("clone-verbose-test");
+    let new_path = prepend_path(&fake_git_bin_dir(&sb.base));
+    let url = "https://example.com/owner/repo";
+    let r = sb.mind_env(&["meld", "--verbose", url], &[("PATH", &new_path)]);
     assert!(!r.success, "meld must fail: {}", r.stderr);
-    let store = clone_dir_of(&sb, "agents");
+    let store = sb.mind_home.join("sources/example.com/owner/repo");
     let command = format!(
-        "  command: git clone --depth 1 --branch {branch} -- {spec} {}",
+        "  command: git clone --depth 1 -- {url} {}",
         store.display()
     );
     let store_line = format!("  store:   {}", store.display());
-    let diagnostic = r.stderr.find("fatal: Remote branch nonexistent-branch");
+    let diagnostic = r.stderr.find("fatal: Authentication failed");
     let verbose_command = r.stderr.find(&command);
     assert!(
         r.stderr.lines().any(|line| line == command),

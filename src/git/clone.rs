@@ -47,7 +47,14 @@ pub fn clone_shallow_at(url: &str, dest: &Path, pin: &Pin) -> Result<()> {
                 &[
                     "clone", "--depth", "1", "--branch", short, "--", url, &dest_str,
                 ],
-            )?;
+            )
+            .map_err(|e| missing_ref(e, branch, "branch"))?;
+            // `--branch` also takes a tag, which a sync would then not find
+            // under `refs/heads/` (DSC-122).
+            let tracked = format!("refs/remotes/origin/{short}");
+            if run(url, Some(dest), &["rev-parse", "--verify", "-q", &tracked]).is_err() {
+                return Err(no_such_ref(branch, "branch"));
+            }
         }
         Pin::Tag(tag) => {
             // git clone accepts a tag name as the --branch argument (value, not
@@ -59,7 +66,8 @@ pub fn clone_shallow_at(url: &str, dest: &Path, pin: &Pin) -> Result<()> {
                 &[
                     "clone", "--depth", "1", "--branch", tag, "--", url, &dest_str,
                 ],
-            )?;
+            )
+            .map_err(|e| missing_ref(e, tag, "tag"))?;
             settle_on_tag(url, dest, tag)?;
         }
         Pin::Ref(sha) => {
@@ -105,18 +113,44 @@ pub(super) fn settle_on_tag(url: &str, dir: &Path, tag: &str) -> Result<()> {
     if run(url, Some(dir), &["rev-parse", "--verify", "-q", &object]).is_ok_and(|s| s == head) {
         return Ok(());
     }
-    fetch(
-        url,
-        dir,
-        &[
-            "--force",
-            "origin",
-            "--",
-            &format!("+refs/tags/{tag}:refs/tags/{tag}"),
-        ],
-    )?;
+    fetch_tag(url, dir, tag)?;
     let sha = run(url, Some(dir), &["rev-parse", "--verify", &object])?;
     run(url, Some(dir), &["checkout", "-q", "--detach", &sha]).map(|_| ())
+}
+
+/// Force-fetch one tag, so a re-pointed one moves the local ref. The refspec
+/// holds the tag inside a fixed prefix, and the `--` before it guards the
+/// positional argument (DSC-66).
+pub(super) fn fetch_tag(url: &str, dir: &Path, tag: &str) -> Result<()> {
+    let refspec = format!("+refs/tags/{tag}:refs/tags/{tag}");
+    fetch(url, dir, &["--force", "origin", "--", &refspec])
+        .map(|_| ())
+        .map_err(|e| missing_ref(e, tag, "tag"))
+}
+
+/// The error for a pin whose `what` (`branch`, `tag`) the remote does not have
+/// (CLI-18).
+// spec: CLI-18
+pub(super) fn no_such_ref(name: &str, what: &str) -> MindError {
+    MindError::InvalidRef {
+        value: name.to_string(),
+        reason: format!("the remote has no {what} with this name"),
+    }
+}
+
+/// `err` as [`no_such_ref`] when git failed because the remote lacks the ref
+/// (`clone --branch` and `fetch` word it differently), else `err` unchanged.
+/// Git's messages are requested in English (CLI-272).
+pub(super) fn missing_ref(err: MindError, name: &str, what: &str) -> MindError {
+    match &err {
+        MindError::Git { stderr, .. }
+            if stderr.contains("not found in upstream")
+                || stderr.contains("couldn't find remote ref") =>
+        {
+            no_such_ref(name, what)
+        }
+        _ => err,
+    }
 }
 
 /// The release tag a version pin resolved to. Unresolved is a caller bug, but
@@ -206,7 +240,12 @@ pub(super) fn ensure_commit(url: &str, dir: &Path, rev: &str) -> Result<String> 
             if fetch(url, dir, &["origin", "--", rev]).is_err() {
                 fetch_all_history(url, dir)?;
             }
-            run(url, Some(dir), &["cat-file", "-e", &object])?;
+            run(url, Some(dir), &["cat-file", "-e", &object]).map_err(|_| {
+                MindError::InvalidRef {
+                    value: rev.to_string(),
+                    reason: "no branch or tag on the remote reaches this commit".to_string(),
+                }
+            })?;
         }
         return Ok(rev.to_string());
     }
@@ -223,6 +262,7 @@ pub(super) fn ensure_commit(url: &str, dir: &Path, rev: &str) -> Result<String> 
     // remote's branches and tags, the only refs the fallback fetches.
     fetch_all_history(url, dir)?;
     run(url, Some(dir), &["rev-parse", "--verify", &object])
+        .map_err(|_| no_such_ref(rev, "branch or tag"))
 }
 
 /// Fetch the complete history of every branch and tag into the clone at `dir`

@@ -74,27 +74,16 @@ pub(super) fn sync_to_pin_shallow(url: &str, dir: &Path, pin: &Pin) -> Result<()
             // end-of-options form for `git fetch`. The branch is fetched by
             // its qualified name so it cannot match another namespace (DSC-122).
             let remote_ref = pin_refs(branch, true)?.remove(0);
-            fetch(url, dir, &["origin", "--", &remote_ref])?;
+            fetch(url, dir, &["origin", "--", &remote_ref])
+                .map_err(|e| missing_ref(e, branch, "branch"))?;
             // FETCH_HEAD is an internal git ref, not user-supplied.
             run(url, Some(dir), &["reset", "--hard", "FETCH_HEAD"])?;
         }
         Pin::Tag(tag) => {
-            // Force-fetch tags so a re-pointed tag moves the local ref.
-            // The refspec `+refs/tags/{tag}:refs/tags/{tag}` already encodes the
-            // tag name inside a fixed-prefix string; the `--` before the refspec
-            // guards the positional argument position (DSC-66). Depth 1 while
-            // the clone is shallow (DSC-119). `reject_pin_refspec` above has
-            // refused a `*` (a pattern) or `:` (a second destination).
-            fetch(
-                url,
-                dir,
-                &[
-                    "--force",
-                    "origin",
-                    "--",
-                    &format!("+refs/tags/{tag}:refs/tags/{tag}"),
-                ],
-            )?;
+            // Depth 1 while the clone is shallow (DSC-119).
+            // `reject_pin_refspec` above has refused a `*` (a pattern) or `:`
+            // (a second destination).
+            fetch_tag(url, dir, tag)?;
             // `git reset --hard <tree-ish>`: the commit argument is positional
             // and NOT preceded by `--` because that form means "paths follow",
             // not "end of options". Injection safety is from `validate_ref_value`
@@ -119,16 +108,7 @@ pub(super) fn sync_to_pin_shallow(url: &str, dir: &Path, pin: &Pin) -> Result<()
             // The caller has already resolved the range and decided whether a
             // moved tag may be followed (VER-44); this only moves to the tag.
             let tag = resolved_tag(url, v)?;
-            fetch(
-                url,
-                dir,
-                &[
-                    "--force",
-                    "origin",
-                    "--",
-                    &format!("+refs/tags/{tag}:refs/tags/{tag}"),
-                ],
-            )?;
+            fetch_tag(url, dir, tag)?;
             // spec: DSC-122
             run(
                 url,
