@@ -382,6 +382,15 @@ pub enum MindError {
     )]
     ItemDropped { key: String, source_name: String },
 
+    /// `hooks run --event build` on an item `upgrade` has changes for: the
+    /// rebuild would install them. `key` is sanitized by the caller (DSC-95).
+    // spec: HOOK-201 CLI-225
+    #[error(
+        "'{key}' has changes that are not applied yet, and a rebuild would install them; run `mind upgrade {}` instead, which builds it too",
+        crate::sanitize::shell_quote(key)
+    )]
+    RebuildNeedsUpgrade { key: String },
+
     #[error("sync failed for {failed} of {total} source(s); see the messages above")]
     SyncFailed { failed: usize, total: usize },
 

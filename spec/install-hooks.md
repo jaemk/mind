@@ -779,6 +779,13 @@ outside the surrounding verb, under the same consent model.
   swap; LIFE-1/LIFE-4) rather than running the build command against the live store
   copy, so a failed rebuild leaves the existing copy untouched. This is the
   supported way to rebuild an item whose build output was deleted or corrupted.
+- `HOOK-201` A rebuild (HOOK-103) is the same install over again: the item's
+  manifest record (its profile reasons, hook run records, release version, and
+  commit) is unchanged, apart from the link of a lobe added since. When
+  `upgrade` has a change for the item (its content, name, home, or lobe), the
+  rebuild is refused (kind `rebuild-needs-upgrade`) and names `mind upgrade`:
+  it would install the change under consent for the build alone, and the item's
+  update hooks would never run. A missing store copy does not refuse it.
 - `HOOK-104` `mind hooks list <target>` reports the hooks in effect for a source
   (and its installed items) without running any: per hook, its event, its
   required/optional flag, its command, and -- for a recorded source install hook

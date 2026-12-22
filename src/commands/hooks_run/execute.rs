@@ -686,8 +686,20 @@ pub(super) fn run_item_build(
         .iter()
         .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
         .ok_or_else(|| MindError::item_dropped(installed))?;
+    // spec: HOOK-201 -- the store copy is not compared: a rebuild may well be
+    // how a damaged one is put right.
+    if catalog_item.content_hash()? != installed.hash
+        || catalog_item.effective_name() != installed.name
+        || crate::commands::item_in_other_home(paths, installed)
+        || crate::commands::links_misplaced(paths, installed, catalog_item)?.is_some()
+    {
+        return Err(MindError::RebuildNeedsUpgrade {
+            key: installed.display_key(),
+        });
+    }
+    // spec: LNK-18 -- as at install, so a link instance rebuilds too.
+    let (catalog_item, _) = crate::commands::link_reconciled(paths, &registry, catalog_item)?;
 
-    let commit = installed.commit.clone();
     // A progress line, not an aside, so it stays a `println!`: stdout in text
     // mode, and unreachable from `--json` stdout because the run's fd 1 points
     // at stderr (main.rs's `json_stdout`). See
@@ -702,20 +714,25 @@ pub(super) fn run_item_build(
         item_profiles: installed.profiles.clone(),
         ..crate::commands::source_hook_env(source)
     };
-    let mut new_installed = crate::install::install(
+    let rebuilt = crate::install::install(
         paths,
-        catalog_item,
-        &commit,
+        &catalog_item,
+        &installed.commit,
         &catalog_items,
         false,
         accept_build,
         &hook_env,
     )?;
-    // Same commit, so the same release (VER-60).
-    new_installed.version = installed.version.clone();
-    // Persist the updated InstalledItem (hash may change after a build hook).
+    // spec: HOOK-201 -- the same install over again, so the same record, plus
+    // the link of any lobe added since.
+    let mut record = installed.clone();
+    for link in rebuilt.links {
+        if !record.links.contains(&link) {
+            record.links.push(link);
+        }
+    }
     let mut manifest = Manifest::load(paths)?;
-    manifest.insert(new_installed);
+    manifest.insert(record);
     manifest.save(paths)?;
     Ok(())
 }

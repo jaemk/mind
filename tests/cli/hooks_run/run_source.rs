@@ -211,27 +211,23 @@ fn hooks_run_running_hook_note_is_one_document() {
 fn hooks_run_build_rebuilding_note_is_one_document() {
     // spec: CLI-217 CLI-181 HOOK-103
     let sb = Sandbox::new("rebuild-leak");
-    sb.write_and_commit("skills/widget/SKILL.md", "---\ndescription: d\n---\n# w\n");
+    // The build fails once `broken` exists, so the rebuild fails after
+    // `run_item_build` has already printed "rebuilding ...".
+    let broken = sb.sentinel("broken");
+    sb.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[[items]]\nkind = \"tool\"\nname = \"widget\"\npath = \"tools/widget\"\n\
+             build = \"test ! -e {}\"\n",
+            broken.display()
+        ),
+    );
+    sb.write_and_commit("tools/widget/run.sh", "true\n");
     let r = sb.mind(&["meld", &sb.source_spec()]);
     assert!(r.success, "meld: {}", r.stderr);
-    let r = sb.mind(&[
-        "learn",
-        "widget",
-        "--accept-hooks=install,update,uninstall",
-        "--accept-hooks=build",
-    ]);
+    let r = sb.mind(&["learn", "widget", "--accept-hooks=build"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
-
-    // Break the source so the transactional reinstall staging step -- which
-    // runs after `run_item_build` has already printed "rebuilding ..." --
-    // fails: a `{{ns:}}` reference to a non-existent sibling is a
-    // `BadReference` install-time error (NS-28).
-    write(
-        &sb.source.join("skills/widget/SKILL.md"),
-        "---\ndescription: d\n---\n# w\nSee {{ns:does-not-exist}}.\n",
-    );
-    git(&sb.source, &["add", "-A"]);
-    git(&sb.source, &["commit", "-qm", "break reference"]);
+    write(&broken, "");
 
     let r = sb.mind(&[
         "--json",
@@ -244,7 +240,7 @@ fn hooks_run_build_rebuilding_note_is_one_document() {
     ]);
     assert!(
         !r.success,
-        "the rebuild must fail once the item is gone from the source: {}\n{}",
+        "the rebuild must fail with its build hook: {}\n{}",
         r.stdout, r.stderr
     );
     serde_json::from_str::<serde_json::Value>(r.stdout.trim()).unwrap_or_else(|e| {

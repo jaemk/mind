@@ -354,7 +354,7 @@ pub(super) struct Upgrade {
 /// An item from a source that never had a lobe is never misplaced, so where
 /// the configured lobes point does not matter here.
 // spec: LOBE-5
-pub(super) fn links_misplaced(
+pub(in crate::commands) fn links_misplaced(
     paths: &Paths,
     item: &crate::manifest::InstalledItem,
     cat: &CatalogItem,
