@@ -56,6 +56,9 @@ pub(super) fn scan_and_report(
     if top_level && offer_declared_prefix(source, mindfile, &items)? {
         items = scan_or_discard(paths, source, dir)?;
     }
+    // spec: NS-41 -- ahead of the NS-43 refusal, whose namespace remedy does not
+    // reach an agent.
+    warn_link_conflicts(paths, &items);
     // NS-43: only a top-level `meld` is checked; the caller controls curated
     // nested sources.
     if top_level && resolve_collisions(paths, source, dir, &items, yes)? {
@@ -64,7 +67,6 @@ pub(super) fn scan_and_report(
 
     warn_forged_namespaces(&items); // spec: DSC-99 advisory
     warn_unguarded_references(&items);
-    warn_agent_collisions(paths, &items); // spec: NS-41 advisory
     if !out.json {
         // spec: CLI-205 -- a top-level meld that discovers zero items by
         // convention scanning gets a non-success glyph plus explicit guidance

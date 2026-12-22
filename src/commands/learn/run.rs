@@ -68,6 +68,10 @@ pub(in crate::commands) fn learn_selected(
         });
     }
 
+    let permitted = permitted(policy.as_ref(), &registry, &closure);
+    // spec: LIFE-67
+    refuse_link_conflicts(paths, &Manifest::load(paths)?, permitted, false)?;
+
     // spec: DSC-99 -- name a forged namespace over the whole closure, before the
     // dry-run report as well as the install, so it reaches the user while the
     // decision to install is still theirs.
@@ -149,6 +153,20 @@ pub(in crate::commands) fn learn_selected(
             Ok(())
         }
     }
+}
+
+/// The items of `closure` a locked policy allowlist lets install (POL-12).
+fn permitted<'a>(
+    policy: Option<&crate::policy::Policy>,
+    registry: &Registry,
+    closure: &[&'a CatalogItem],
+) -> Vec<&'a CatalogItem> {
+    let locked = policy.filter(|p| p.lock());
+    closure
+        .iter()
+        .copied()
+        .filter(|t| locked.is_none_or(|p| p.allow_matches(&policy_identity(registry, &t.source))))
+        .collect()
 }
 
 /// Name on stderr each selected item that is installed but whose store copy is
@@ -360,12 +378,6 @@ fn install_closure(
             }
         };
         let target: &CatalogItem = &reconciled;
-        // spec: NS-41 -- refuse to install an agent whose bare harness name
-        // already maps to an installed agent from a different source.
-        if let Some(err) = agent_collision(paths, &manifest, target)? {
-            failure = Some(err);
-            break;
-        }
         let siblings = siblings_of(items, &target.source);
         let force = clobber.overwrites();
         // A `learn` never takes the re-install path: DEP-23 drops every already-
@@ -500,15 +512,13 @@ pub(in crate::commands) fn learn_collecting_selected(
     }
 
     let mut manifest = Manifest::load(paths)?;
+    // policy-blocked items are silently skipped in collect mode
+    let closure = permitted(policy.as_ref(), &registry, &closure);
+    // spec: LIFE-67
+    refuse_link_conflicts(paths, &manifest, closure.iter().copied(), false)?;
     let mut failure = None;
     let mut installed_keys: Vec<String> = Vec::new();
     for target in &closure {
-        if let Some(policy) = policy.as_ref()
-            && policy.lock()
-            && !policy.allow_matches(&policy_identity(&registry, &target.source))
-        {
-            continue; // policy-blocked items are silently skipped in collect mode
-        }
         let commit = match registry.find(&target.source) {
             Some(s) => s.commit.clone().unwrap_or_default(),
             None => {
@@ -528,11 +538,6 @@ pub(in crate::commands) fn learn_collecting_selected(
             }
         };
         let target: &CatalogItem = &reconciled;
-        // spec: NS-41 -- refuse to install a colliding agent (same check as learn).
-        if let Some(err) = agent_collision(paths, &manifest, target)? {
-            failure = Some(err);
-            break;
-        }
         let siblings = siblings_of(&items, &target.source);
         let force = clobber.overwrites();
         // The same defensive guard as the `learn` path above: DEP-23 has

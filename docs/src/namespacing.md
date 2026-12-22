@@ -49,7 +49,8 @@ agent with the same frontmatter `name` resolve to the same lobe link. mind
 detects this instead of silently repointing: `learn`ing an agent whose bare name
 already maps to an installed agent from a different source fails with an
 error (`agent-collision` under `--json`) telling you to `mind forget` the existing one first, and
-`meld` surfaces it as an advisory warning. A prefix does not avert the
+`meld` surfaces it as an advisory warning. `upgrade` fails the same way when an
+agent's `name` changes to one in use. A prefix does not avert the
 collision, since it does not reach the agent link.
 
 Because a prefix cannot disambiguate agents for you, give a custom agent profile

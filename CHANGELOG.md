@@ -30,6 +30,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Under a non-English locale, an authentication failure is recognized: `meld` and `sync` print the credential hint, and a curator's `on-auth-failure` applies.
 - `hooks run --event build` keeps the item's profiles and hook run records, which it dropped: disabling a profile then left the item installed, and its install hooks were pending again. On an item with upstream changes it names `mind upgrade` instead of installing them without running the update hooks.
 - `hooks run` refuses a source that a locked managed-policy allowlist does not permit. Only its uninstall hooks still run.
+- `upgrade` no longer repoints another source's agent link when an agent's frontmatter `name` changes to one already in use. It refuses, with error kind `agent-collision`, before changing anything.
+- An item whose declared `link` is a path another installed item links at is refused (error kind `link-collision`) instead of taking the link over.
+- An agent collision in a `learn` or `meld` of several items is refused before any of them is installed, and the `mind forget` command it prints names the installed agent's own ref (`agent:jk:dev`). When `meld` refuses a name collision, it also names the colliding agents, which the suggested namespace does not help.
 - `evolve` runs when `config.toml` has a malformed `max-metadata-size` or an unknown key.
 
 ## [0.56.0] - 2026-12-14

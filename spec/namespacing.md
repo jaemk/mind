@@ -191,8 +191,13 @@ that rewrite, so a prefix cannot transparently namespace an agent.
   silently repointing the link: installing an agent whose bare name already maps to
   an installed agent from a different source is refused at `learn` with an
   `AgentCollision` error that tells the user to `mind forget` the existing agent
-  first. The collision is also surfaced at `meld` as an advisory warning (does not
-  prevent the source from being melded). A prefix does not avert it (the prefix
+  first, by the ref it is installed under. The check runs before anything in the
+  batch is installed, and `upgrade` makes it too (LIFE-67). The collision is also
+  surfaced at `meld` as an advisory warning (does not prevent the source from
+  being melded), printed before the NS-43 check so that a refusal there does not
+  hide it: the namespace NS-45 suggests leaves the agent colliding. A declared
+  `link` another item holds is warned about the same way. A prefix does not avert
+  an agent collision (the prefix
   does not reach the agent link), so two same-named agents from different sources
   cannot both be active; this is an inherent limit of the harness's global agent
   namespace, made explicit instead of mishandled.

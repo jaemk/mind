@@ -16,6 +16,7 @@ use crate::sanitize::strip_ansi;
 use crate::source::{HookOrigin, Pin, RecordedEvent, Registry};
 
 use super::absorb::item_catalog_match;
+use super::collisions::refuse_link_conflicts;
 use super::homes::{HomeMoveJson, clone_dir_checked, follow_declared_homes, item_in_other_home};
 use super::hooks::{hook_ran_at, record_install_hook, source_hook_env};
 use super::init_source::read_item_text;

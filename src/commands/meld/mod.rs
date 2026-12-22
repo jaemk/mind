@@ -17,6 +17,7 @@ use crate::source::{
 };
 
 use super::auto_update::{apply_auto_update_grant, parse_auto_update_grant};
+use super::collisions::warn_link_conflicts;
 use super::homes::{clone_dir_checked, move_to_home, relocate_clone};
 use super::hooks::{
     DeferredMeldHooks, HookOutcome, InstallHookRun, MeldPlanScope, defers_meld_hooks, meld_aborted,
@@ -41,7 +42,7 @@ use super::shared::{
     MeldSummary, MutationResult, SkippedEntry, ask_plan, confirm, json_mode, print_json,
     prompt_line, scan_one, short, single, unresolvable_managed_local_entry,
 };
-use super::warnings::{warn_agent_collisions, warn_forged_namespaces, warn_unguarded_references};
+use super::warnings::{warn_forged_namespaces, warn_unguarded_references};
 
 mod acquire;
 mod curated;

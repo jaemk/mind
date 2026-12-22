@@ -41,7 +41,15 @@ their bare name even in a namespaced source. Two sources shipping an agent with
 the same frontmatter `name` therefore still collide: `learn` fails, naming the
 source of the agent already installed, and `meld` warns about it in advance.
 
-To resolve it, `forget` the agent you do not want before installing the other.
+Nothing from that `learn` is installed. `upgrade` refuses in the same way when a
+source renames its agent to a name in use.
+
+To resolve it, `forget` the agent you do not want before installing the other,
+or install the source's other items by name or kind:
+
+```
+mind learn 'github.com/acme/skills#skill:*'
+```
 
 ## When a namespaced item breaks
 

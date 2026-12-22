@@ -1,7 +1,6 @@
 //! warnings
 
 use crate::discovery::catalog::CatalogItem;
-use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
@@ -99,123 +98,6 @@ pub(super) fn warn_unguarded_references(items: &[CatalogItem]) {
             );
         }
     }
-}
-
-/// Warn when melding a source whose agents would collide with already-installed
-/// agents from a different source (NS-41 advisory). Does not fail meld; the
-/// actual enforcement is at `learn` time with `AgentCollision`.
-pub(super) fn warn_agent_collisions(paths: &Paths, items: &[CatalogItem]) {
-    // spec: NS-41
-    let manifest = match Manifest::load(paths) {
-        Ok(m) => m,
-        Err(_) => return, // manifest unavailable; skip advisory rather than propagate
-    };
-    for item in items {
-        if item.kind != ItemKind::Agent {
-            continue;
-        }
-        // spec: LOBE-3 -- the lobes this item would actually link into.
-        let Ok(agent_homes) = paths.agent_homes_for(&item.source) else {
-            return;
-        };
-        let harness_name = item
-            .agent_harness_name()
-            .unwrap_or_else(|| item.name.clone());
-        let link_rel = item
-            .link_rel
-            .clone()
-            .or_else(|| paths.default_link_rel(ItemKind::Agent, &harness_name));
-        let Some(rel) = link_rel else { continue };
-        let planned: Vec<std::path::PathBuf> = agent_homes
-            .iter()
-            .filter(|h| h.admits(ItemKind::Agent))
-            .map(|h| h.path.join(&rel))
-            .collect();
-        for entry in manifest.items.values() {
-            if entry.kind != ItemKind::Agent {
-                continue;
-            }
-            // Same item (re-meld of the same source): not a collision.
-            if entry.source == item.source && entry.bare_name == item.name {
-                continue;
-            }
-            let collides = entry.links.iter().any(|link| {
-                planned
-                    .iter()
-                    .any(|p| p.as_path() == std::path::Path::new(link.as_str()))
-            });
-            if collides {
-                // spec: CLI-225 -- `entry.key()` is `kind:name` built from the
-                // installed item's (source-influenced) name, which
-                // `is_safe_item_name` keeps free of control and bidi code points
-                // (DSC-96) but not of shell metacharacters, and lands in a
-                // pasteable `mind forget` remedy, so it is shell-quoted.
-                let quoted_key = crate::sanitize::shell_quote(&entry.display_key());
-                eprintln!(
-                    "warning: agent '{harness_name}' from '{}' would collide with the installed \
-                     agent from '{}' at agents/{harness_name}.md -- run `mind forget {quoted_key}` to \
-                     remove it first",
-                    item.source, entry.source,
-                );
-            }
-        }
-    }
-}
-
-/// NS-41: if `target` is an agent whose bare harness link would collide with an
-/// already-installed agent from a *different* source, return the `AgentCollision`
-/// error to raise. Returns `Ok(None)` for a non-agent, no collision, or a
-/// same-identity re-install/upgrade (matched by stable identity
-/// `(source, bare_name)`). The planned links mirror what `install` will create,
-/// so an explicit `mind.toml` `link` is honored the same way.
-pub(super) fn agent_collision(
-    paths: &Paths,
-    manifest: &Manifest,
-    target: &CatalogItem,
-) -> Result<Option<MindError>> {
-    // spec: NS-41
-    if target.kind != ItemKind::Agent {
-        return Ok(None);
-    }
-    let harness_name = target
-        .agent_harness_name()
-        .unwrap_or_else(|| target.name.clone());
-    let Some(rel) = target
-        .link_rel
-        .clone()
-        .or_else(|| paths.default_link_rel(ItemKind::Agent, &harness_name))
-    else {
-        return Ok(None);
-    };
-    // spec: LOBE-3
-    let planned: Vec<std::path::PathBuf> = paths
-        .agent_homes_for(&target.source)?
-        .iter()
-        .filter(|h| h.admits(ItemKind::Agent))
-        .map(|h| h.path.join(&rel))
-        .collect();
-    for entry in manifest.items.values() {
-        if entry.kind != ItemKind::Agent {
-            continue;
-        }
-        // Same item from the same source (upgrade / re-install): not a collision.
-        if entry.source == target.source && entry.bare_name == target.name {
-            continue;
-        }
-        let collides = entry.links.iter().any(|link| {
-            planned
-                .iter()
-                .any(|p| p.as_path() == std::path::Path::new(link.as_str()))
-        });
-        if collides {
-            return Ok(Some(MindError::AgentCollision {
-                name: harness_name,
-                existing: entry.source.clone(),
-                incoming: target.source.clone(),
-            }));
-        }
-    }
-    Ok(None)
 }
 
 /// Warn about each freshly installed workflow the harness would skip (WF-30/31),

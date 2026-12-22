@@ -1711,19 +1711,20 @@ fn linked_source_gone_remedy_shell_quotes_the_source_identity() {
 }
 
 /// CLI-225 (P1 injection sweep): `AgentCollision`'s `mind forget agent:<name>`
-/// remedy must shell-quote the `agent:<name>` argument. The agent's bare
-/// harness name is its source-controlled frontmatter `name:`, unrestricted
-/// against shell metacharacters, and the old message spliced it straight into
-/// the runnable command.
+/// remedy must shell-quote the `agent:<name>` argument. The name is
+/// source-controlled and unrestricted against shell metacharacters.
 // spec: CLI-225
 #[test]
 fn agent_collision_remedy_shell_quotes_the_forget_argument() {
     let evil = "dev'; touch /tmp/mind-agentcol-pwned; echo '`id`";
-    let e = MindError::AgentCollision {
-        name: evil.to_string(),
-        existing: "github.com/a/one".into(),
-        incoming: "github.com/a/two".into(),
-    };
+    let e = MindError::AgentCollision(Box::new(LinkConflict {
+        item: "agent:dev".into(),
+        source: "github.com/a/two".into(),
+        link: "agents/dev.md".into(),
+        holder: format!("agent:{evil}"),
+        holder_source: "github.com/a/one".into(),
+        installed: true,
+    }));
     let msg = e.to_string();
     let command = format!("mind forget {}", shell_quote(&format!("agent:{evil}")));
     assert!(
