@@ -26,7 +26,7 @@ pub struct MeldArgs {
     pub repo: Option<String>,
 
     /// Namespace every item from this source under this prefix
-    /// (overrides the repo's own `[source].prefix`). The prefix is part of
+    /// (overrides the repo's own `[source].namespace`). The prefix is part of
     /// the source's identity: melding an already-melded repo under a
     /// different prefix registers a distinct `host/owner/repo@<prefix>`
     /// instance that coexists with the original, rather than re-prefixing it.

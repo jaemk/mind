@@ -8,11 +8,22 @@ use crate::error::{MindError, Result};
 
 static CTX: OnceLock<OutputCtx> = OnceLock::new();
 
+/// `value` as a pretty-printed `--json` document. Every document is an object
+/// with a top-level `"schema": 1`; a debug build panics on one that is not, so
+/// a test driving the verb catches it.
+// spec: CLI-270
+pub(crate) fn json_document<T: Serialize>(value: &T) -> Result<String> {
+    debug_assert!(
+        serde_json::to_value(value).is_ok_and(|v| v["schema"] == 1),
+        "a --json document is an object with `schema: 1`"
+    );
+    serde_json::to_string_pretty(value).map_err(|e| MindError::json("json output", e))
+}
+
 /// Serialize `value` as pretty JSON to stdout (for the `--json` flags). Shared by
 /// every verb that emits structured output and by `evolve` (`commands/evolve.rs`).
 pub(crate) fn print_json<T: Serialize>(value: &T) -> Result<()> {
-    let s = serde_json::to_string_pretty(value).map_err(|e| MindError::json("json output", e))?;
-    println!("{s}");
+    println!("{}", json_document(value)?);
     Ok(())
 }
 

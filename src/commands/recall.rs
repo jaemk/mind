@@ -125,14 +125,25 @@ fn recall_tree(paths: &Paths, item: Option<&str>, json: bool) -> Result<()> {
             let node = graph
                 .subtree_node(found.key().as_str())
                 .unwrap_or_else(|| crate::deps::DepNode::normal(found.display_key(), vec![]));
-            return print_json(&node);
+            // spec: CLI-270
+            #[derive(serde::Serialize)]
+            struct TreeDoc {
+                schema: u8,
+                #[serde(flatten)]
+                root: crate::deps::DepNode,
+            }
+            return print_json(&TreeDoc {
+                schema: 1,
+                root: node,
+            });
         }
-        // Full forest: emit a JSON array of root nodes.
+        // Full forest: the root nodes in the array envelope.
         let mut roots = graph.forest_nodes();
         roots.extend(
             missing_items().map(|item| crate::deps::DepNode::normal(item.display_key(), vec![])),
         );
-        return print_json(&roots);
+        // spec: CLI-167
+        return print_json_envelope(&roots);
     }
 
     if let Some(found) = found {
@@ -335,8 +346,15 @@ fn item_doc(
     // bare name; sanitize the display copy so a bidi/ANSI name cannot ride the
     // `--json` document to a terminal (serde escapes ESC but not a bidi
     // override).
-    let mut doc = serde_json::to_value(found.sanitized_for_display())
-        .map_err(|e| MindError::json("recall item", e))?;
+    // spec: CLI-270
+    let mut doc = serde_json::json!({ "schema": 1 });
+    if let (Some(obj), serde_json::Value::Object(item)) = (
+        doc.as_object_mut(),
+        serde_json::to_value(found.sanitized_for_display())
+            .map_err(|e| MindError::json("recall item", e))?,
+    ) {
+        obj.extend(item);
+    }
     // spec: WF-60 -- a workflow answers to its `meta.name`, which the manifest
     // does not record, so a `--json` consumer had no way to learn of a WF-24
     // divergence or a WF-29 collision that the text view printed right below.

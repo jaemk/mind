@@ -39,6 +39,7 @@ pub fn config_show(paths: &Paths) -> Result<()> {
     let extra_homes = paths.extra_homes();
     if out.json {
         return print_json(&serde_json::json!({
+            "schema": 1,
             "config_file": file.display().to_string(),
             "lobes": cfg.lobes,
             "default_lobe": paths.claude_home.display().to_string(),

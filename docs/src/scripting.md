@@ -23,8 +23,8 @@ install.
 
 ## Hooks
 
-Install, update, uninstall, and build hooks are skipped without a terminal,
-with a note. `--accept-hooks` runs them unattended on every verb that runs
+Install, update, uninstall, build, and items hooks are skipped without a
+terminal, with a note. `--accept-hooks` runs them unattended on every verb that runs
 hooks (`meld`, `learn`, `forget`, `unmeld`, `upgrade`, `sync --upgrade`,
 `curate`, `hooks run`). Bare, it accepts every hook; with a list, only those
 events:
@@ -35,8 +35,8 @@ mind upgrade --yes --accept-hooks=install,update    # not build hooks
 mind forget scan --accept-hooks=uninstall
 ```
 
-The events are `install`, `update`, `uninstall`, and `build`. Any hook whose
-event is not listed is skipped as usual. This runs code from the source
+The events are `install`, `update`, `uninstall`, `build`, and `items`. Any hook
+whose event is not listed is skipped as usual. This runs code from the source
 without asking, so use it only for sources you trust. See
 [Run setup with hooks](install-hooks.md).
 
@@ -80,11 +80,21 @@ it with exactly one JSON document on stdout, except:
 - `dump`, which always writes TOML.
 - `completions` and `man`, which print a script or a roff page.
 - `init-source`, which has no result document.
-- `evolve`, which writes its own JSON document by a separate path.
+
+Every document is an object with `"schema": 1`. The number changes only when a
+field is removed or changes meaning. New fields can appear without a change, so
+ignore the ones you do not know.
 
 Shapes:
 
-- `recall` and `probe`: `{"schema": 1, "items": [...]}`.
+- `recall` (also with `--sources` or `--tree`) and `probe`:
+  `{"schema": 1, "items": [...]}`.
+- `recall <item>`: the item's fields beside `schema`. With `--tree`:
+  `{"schema": 1, "key": "<kind:name>", "dependencies": [...]}`.
+- `config show`, `config lobes list`, and `config lobes detect`: the settings or
+  lobes beside `schema`.
+- `evolve`: `{"schema": 1, "action": "evolve", "target": "<version>",
+  "target_triple": "<triple>", "outcome": "..."}`.
 - `introspect`: `{"schema": 1, "issues": [...], "sources": N, "items": N}`.
 - Every changing verb (`meld`, `learn`, `forget`, `prune`, `sync`, `upgrade`,
   `unmeld`, `config lobes add` and `remove`) returns an object with

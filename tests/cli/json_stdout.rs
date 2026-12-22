@@ -107,12 +107,15 @@ impl Drop for Sandbox {
 /// ahead of the envelope) or trailing bytes (a second document) is a
 /// "trailing characters" / syntax parse error here, not silently ignored.
 fn assert_stdout_is_one_json_document(stdout: &str) -> serde_json::Value {
-    serde_json::from_str(stdout.trim()).unwrap_or_else(|e| {
+    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|e| {
         panic!(
             "stdout under --json must parse as exactly one JSON document \
              and nothing else ({e}): {stdout:?}"
         )
-    })
+    });
+    // spec: CLI-270
+    assert_eq!(v["schema"], 1, "every document carries `schema`: {v}");
+    v
 }
 
 /// The one document on stdout, minus its `hooks` member (HOOK-161), as text.
