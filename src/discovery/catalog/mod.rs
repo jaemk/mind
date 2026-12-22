@@ -521,8 +521,9 @@ fn scan_root(clone_root: &Path, source: &Source, out: &mut Vec<CatalogItem>) -> 
     // spec: DSC-112 -- a source melded before a prefix word became reserved
     // still fails `MindToml::load`'s NS-25 check on every scan, and the bare
     // `ReservedPrefix` message is written for a meld that has not happened yet.
-    // Re-point it at the one thing an already-melded user can do.
-    let mindfile = MindToml::load(clone_root).map_err(|e| melded_prefix_error(source, e))?;
+    // Re-point it at the one thing an already-melded user can do. A removed key
+    // (DSC-127) is the same case.
+    let mindfile = MindToml::load(clone_root).map_err(|e| melded_load_error(source, e))?;
     let lobe = mindfile.as_ref().and_then(|m| m.source.lobe.clone());
 
     // spec: DSC-40 -- a source that wants a newer `mind` is scanned anyway,
@@ -536,9 +537,9 @@ fn scan_root(clone_root: &Path, source: &Source, out: &mut Vec<CatalogItem>) -> 
 
     // Effective prefix: consumer alias wins over the repo's own declaration. An
     // empty alias (`--namespace ''`, or the meld prompt's "no prefix" choice) is the
-    // explicit "no prefix" override and suppresses a declared `[source].prefix`.
+    // explicit "no prefix" override and suppresses a declared `[source].namespace`.
     // Both inputs are validated where they are SET (the `--namespace`
-    // alias in commands/, the `[source].prefix` at mindfile load) -- but a
+    // alias in commands/, the `[source].namespace` at mindfile load) -- but a
     // registry entry is never re-validated, and the reserved list grows: an
     // alias recorded before `workflow` (or any future kind word) joined it is
     // still in `sources.json` and still in effect here.
@@ -691,22 +692,28 @@ fn read_expanding_text(item: &CatalogItem) -> String {
     buf
 }
 
-/// Re-word a `MindToml::load` failure that refused the source's declared
-/// `[source].prefix` as a reserved word, for a source that is already melded.
+/// Re-word a `MindToml::load` failure for a source that is already melded, when
+/// a newer `mind` can refuse a file an older one read: a declared
+/// `[source].namespace` that is now a reserved word, or a removed key.
 ///
-/// Every other load failure passes through untouched. `ReservedPrefix` alone is
-/// re-pointed: it is the one refusal that can appear for a source the user
-/// already melded successfully (the reserved list is append-only, so a word can
-/// become reserved under a registered source), and its own message tells the
-/// user only that the prefix "cannot be used" -- advice for a meld they already
-/// did, with no mention of the source or of `unmeld`.
+/// Every other load failure passes through untouched. These two carry advice
+/// for the file's author or for a meld that has not happened yet, with no
+/// mention of the source or of `unmeld`.
 ///
-/// spec: DSC-112
-fn melded_prefix_error(source: &Source, e: MindError) -> MindError {
+/// spec: DSC-112 DSC-127
+fn melded_load_error(source: &Source, e: MindError) -> MindError {
     match e {
         MindError::ReservedPrefix { prefix } => MindError::MeldedSourceReservedPrefix {
             source_name: crate::sanitize::strip_ansi(&source.name),
             prefix: crate::sanitize::strip_ansi(&prefix),
+        },
+        MindError::RemovedKey {
+            path, key, instead, ..
+        } => MindError::RemovedKey {
+            path,
+            key,
+            instead,
+            melded: Some(source.name.clone()),
         },
         other => other,
     }

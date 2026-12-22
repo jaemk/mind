@@ -16,6 +16,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `evolve --version V`: `--to V`
   - `--dangerously-skip-install-hook-check` and `--dangerously-skip-hook-check`: `--accept-hooks=install,update,uninstall`
   - `--dangerously-skip-build-hook-check`: `--accept-hooks=build`
+- The deprecated `mind.toml` keys. A source that sets one is refused with an error (kind `mind-toml-removed-key`) naming the replacement, and while one is melded, `recall`, `upgrade`, and the other commands that scan sources fail, naming it, until its author fixes it (then `mind sync`) or it is dropped (`mind unmeld`). Every `mind` since 0.13.0 reads the replacements:
+  - `[source] prefix`: `[source] namespace`
+  - `[source] install`: a `[[hooks]]` entry with `run`
+  - `[[discover.sources]] as`: `namespace`
 
 ### Changed
 

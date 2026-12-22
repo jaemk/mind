@@ -141,7 +141,6 @@ pub(super) fn run_checks(
         if !source_hook_findings(mf, &toml_path, &mut f) {
             return Ok(f.into_result(Vec::new()));
         }
-        deprecated_alias_findings(mf, &mut f);
     }
 
     // Check 3: version gate and catalog scan. `scan_source_reporting` takes

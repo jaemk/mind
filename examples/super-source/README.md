@@ -35,8 +35,7 @@ super-source does with that nested source's items:
 `namespace = "<prefix>"` imposes a namespace prefix on a nested source, exactly
 like `meld --namespace`: its items install as `<prefix>:<name>`. The `../namespacing`
 entry sets `namespace = "rev"`, so its `review` skill installs as `rev:review`.
-`as = "<prefix>"` is a backwards-compatible alias for `namespace` (DSC-78); new
-entries should use `namespace`. The prefix is a registry concern and always
+The prefix is a registry concern and always
 applies, independent of the DSC-60 gate below.
 
 ### Authoritative pin vs the fallback gate (DSC-59/60/65)
@@ -46,10 +45,10 @@ its own `mind.toml`: a pin directive (one of `follow-branch` / `pin-tag` /
 `pin-ref`, DSC-41), `roots` (DSC-50), and `[[discover.sources.hooks]]` (HOOK-50).
 These split into two categories with different precedence:
 
-* `roots` and `hooks` are fallback-only (DSC-60). They apply only when the nested
-  source ships no `mind.toml` of its own. If it has one (even a `mind.toml` that
-  does not itself declare roots/hooks), that file is authoritative and the
-  curator-supplied `roots`/`hooks` are ignored with a warning.
+* `roots` and `hooks` are fallback-only (DSC-60). They apply only while the
+  nested source's own `mind.toml`, if any, declares no discovery or hooks
+  (`[[items]]`, `[discover]` globs, `roots`, `flat-skills`, `[[hooks]]`).
+  Otherwise both are ignored with a warning.
 * the pin directive is authoritative (DSC-65). It sets the nested source's pin
   whether or not that source ships a `mind.toml`, overriding the source's own
   `[source]` pin. It is exempt from the DSC-60 gate; an entry that supplies only
@@ -303,6 +302,6 @@ as the code changes.
 scopes it to sources it or a curator registered, and `--adopt`) and
 `../../spec/discovery.md` (DSC-58, DSC-59, DSC-60, DSC-61, DSC-62, DSC-63,
 DSC-64, DSC-65, DSC-78: the `[discover].sources` registry, per-entry install
-control, the `namespace` prefix and its `as` alias, the authoritative pin, and
+control, the `namespace` prefix, the authoritative pin, and
 the fallback gate) and `../../spec/dump.md` (DUMP-1..10: generating a
 super-source from installed state).

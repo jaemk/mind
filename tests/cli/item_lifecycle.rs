@@ -838,7 +838,7 @@ fn optional_item_hook_parses_and_runs_two_way_without_abort() {
 // ---------------------------------------------------------------------------
 
 /// Seed a source with two agents where one mentions the other's bare name in
-/// prose. `prefix` (when Some) is written as `[source].prefix` in `mind.toml`.
+/// prose. `prefix` (when Some) is written as `[source].namespace` in `mind.toml`.
 fn init_fixture(name: &str, prefix: Option<&str>) -> Sandbox {
     let sb = Sandbox::new(name);
     // `dev` mentions sibling `review` in bare prose (an unguarded reference).
@@ -853,7 +853,7 @@ fn init_fixture(name: &str, prefix: Option<&str>) -> Sandbox {
     if let Some(p) = prefix {
         write(
             &sb.source.join("mind.toml"),
-            &format!("[source]\nprefix = \"{p}\"\n"),
+            &format!("[source]\nnamespace = \"{p}\"\n"),
         );
     }
     sb
@@ -881,7 +881,7 @@ fn init_source_without_prefix_emits_no_unguarded_reference_advisory() {
 #[test]
 fn init_source_with_prefix_emits_the_unguarded_reference_advisory() {
     // spec: INIT-9
-    // With an effective prefix in force ([source].prefix), the same bare-prose
+    // With an effective prefix in force ([source].namespace), the same bare-prose
     // sibling mention IS flagged as an unguarded-reference advisory.
     let sb = init_fixture("prefixed", Some("jk"));
     let r = sb.mind_cwd(&["init-source", "."], &sb.source);

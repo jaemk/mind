@@ -54,7 +54,7 @@ pub(crate) fn install_curated_sources(
             // spec: STO-58 -- the nested source was melded under this entry's
             // effective alias (DSC-78), so its registered identity carries the
             // `@<alias>` suffix; resolve against that, not the bare name.
-            spec.apply_alias(ns.effective_alias());
+            spec.apply_alias(ns.namespace.clone());
             if !visited.insert(spec.name.clone()) {
                 continue; // already seen (cycle guard / diamond dedup)
             }

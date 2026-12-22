@@ -180,7 +180,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   commit are then reported out of date by `recall`/`upgrade` exactly as any
   other upstream change is (CLI-75/LIFE-11).
 - `CLI-13` `--namespace <prefix>` sets the source's namespace, overriding any
-  `[source].prefix`. It is persisted and is not changed by `sync`. A `--namespace`
+  `[source].namespace`. It is persisted and is not changed by `sync`. A `--namespace`
   prefix is an identity alias (STO-58): `meld <repo> --namespace <prefix>` denotes the
   instance `host/owner/repo@<prefix>`, which coexists with a bare meld of the same
   repo and with other aliases of it. It is never an in-place re-prefixing of a
@@ -286,7 +286,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   effective (prefixed) name, within the melded source only. Requiring the
   effective name would break the first-run case the flag exists for: at meld
   time the consumer has not necessarily seen the source's declared
-  `[source].prefix`, and CLI-24 may prompt for it inside this very command, so
+  `[source].namespace`, and CLI-24 may prompt for it inside this very command, so
   `--learn review` must still find the item that installs as `team:review`.
   Within one source the two readings cannot disagree about which item is meant.
   Each match is then installed by its EXACT, kind-qualified ref
@@ -344,7 +344,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   no install occurs; instead the JSON result carries a `pending_items` integer with
   the count of items available to install. In both cases exactly ONE top-level JSON
   object is written to stdout (CLI-153).
-- `CLI-24` When a source declares `[source].prefix` and no `--namespace` was given, an
+- `CLI-24` When a source declares `[source].namespace` and no `--namespace` was given, an
   interactive `meld` prompts whether to namespace its items under that prefix:
   accept it, type a different prefix, or choose none. The prompt previews the
   resulting installed names under the declared prefix (e.g. `skill:jk:foo`) so the
@@ -375,9 +375,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   owned by another user) is reported as git gave it.
 
 - `CLI-159` `meld --namespace <prefix>` sets the source's namespace, opting the
-  source into prefixing (with no flag and no `[source].prefix`, items install bare,
+  source into prefixing (with no flag and no `[source].namespace`, items install bare,
   NS-2). `review` takes the same flag (CLI-133). `--namespace ''` removes the
-  prefix (the explicit no-prefix override of a declared `[source].prefix`,
+  prefix (the explicit no-prefix override of a declared `[source].namespace`,
   CLI-13). The short form is `-N` (uppercase, CLI-163).
 - `CLI-161` Changing a registered source's namespace in place (the TUI
   source-details editor, TUI-53, via `set_source_namespace`) is allowed only
@@ -468,7 +468,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   does not reliably clean every field individually.
 - `CLI-225` Every error message or printed note that interpolates a
   source-or-user-influenced identity (a source name, a `meld --namespace`/
-  `[source].prefix` alias, an item-link `#<path>` segment, an agent's harness
+  `[source].namespace` alias, an item-link `#<path>` segment, an agent's harness
   `name:`, a suggested namespace prefix derived from a repo name, or any similar
   value) into a RUNNABLE command a reader is invited to copy and paste (`mind
   unmeld ...`, `mind forget ...`, `mind meld ...`, `mind hooks run ...`, or any
@@ -1273,7 +1273,7 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-133` `review --namespace <prefix>` evaluates the source under a prospective
   namespace, so token expansion and the unguarded-reference scan are checked as
   they would install under that prefix. With no flag the effective prefix is the
-  source's own `[source].prefix` if any, else none.
+  source's own `[source].namespace` if any, else none.
 - `CLI-134` Supplying both `<target>` and `--policy` to `review` is a usage
   error: clap rejects the combination before any logic runs, exits non-zero, and
   prints a conflict diagnostic to stderr.
@@ -1413,7 +1413,7 @@ only appear at meld or install time. It is read-only and installs nothing.
   path. The advisory's message states which of the three cases it is.
 - `CLI-146` The `hardcoded-path` (CLI-136) and `bare-tool-reference` (CLI-137)
   advisory messages note that a location the source's own install hook populates
-  is safe: when a `[source].install` or `[[hooks]]` step installs the resource or
+  is safe: when a `[[hooks]]` step installs the resource or
   tool to that path, referencing it there is intentional, not a defect. The
   findings stay advisory and are still emitted regardless of prefix (CLI-137), so
   the maintainer keeps the visibility, but the message no longer reads as a flaw

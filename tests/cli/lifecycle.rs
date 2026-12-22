@@ -45,7 +45,7 @@ fn upgrade_treats_a_prefix_change_as_a_rename() {
     assert!(sb.mind(&["learn", "review"]).success); // installed as skill:review
 
     // Upstream adds a namespace prefix.
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success);
 
     let r = sb.mind(&["upgrade", "--yes"]);
@@ -91,7 +91,7 @@ fn upgrade_rename_refuses_to_evict_a_different_sources_item() {
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: X review\n---\n# X review\n",
     );
-    x.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    x.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     let y = Sandbox::bare("y");
     y.write_and_commit(
         "skills/review/SKILL.md",
@@ -164,13 +164,13 @@ fn upgrade_rename_within_batch_collision_is_refused() {
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: X review\n---\n# X review\n",
     );
-    x.write_and_commit("mind.toml", "[source]\nprefix = \"jx\"\n");
+    x.write_and_commit("mind.toml", "[source]\nnamespace = \"jx\"\n");
     let y = Sandbox::bare("y");
     y.write_and_commit(
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: Y review\n---\n# Y review\n",
     );
-    y.write_and_commit("mind.toml", "[source]\nprefix = \"jy\"\n");
+    y.write_and_commit("mind.toml", "[source]\nnamespace = \"jy\"\n");
 
     assert!(x.mind(&["meld", &x.source_spec()]).success);
     assert!(x.mind(&["meld", &y.source_spec()]).success);
@@ -278,7 +278,7 @@ fn upgrade_rename_collision_and_coincident_links_together_still_refuses_cleanly(
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: Y review\n---\n# Y review\n",
     );
-    y.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    y.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
 
     assert!(x.mind(&["meld", &x.source_spec()]).success);
     assert!(x.mind(&["meld", &y.source_spec()]).success);
@@ -299,7 +299,7 @@ fn upgrade_rename_collision_and_coincident_links_together_still_refuses_cleanly(
         "mind.toml",
         concat!(
             "[source]\n",
-            "prefix = \"jk\"\n\n",
+            "namespace = \"jk\"\n\n",
             "[[items]]\n",
             "kind = \"skill\"\n",
             "name = \"review\"\n",
@@ -352,7 +352,7 @@ fn upgrade_rename_keeps_the_just_created_link_when_old_and_new_paths_coincide() 
         "the agent link must exist after learn"
     );
 
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success);
     let r = sb.mind(&["upgrade", "--yes"]);
     assert!(r.success, "{}", r.stderr);
@@ -561,7 +561,7 @@ fn introspect_reports_namespace_change() {
     // spec: LIFE-32
     let sb = melded();
     assert!(sb.mind(&["learn", "review"]).success);
-    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success);
     let r = sb.mind(&["introspect"]);
     assert!(r.stdout.contains("namespace changed"), "{}", r.stdout);
@@ -852,7 +852,7 @@ fn upgrade_source_hook_rerun_mid_batch_failure_saves_earlier_hook_runs() {
     // ran_at stays None), which HOOK-11 also treats as pending -- so it does
     // not need a source-content advance to be re-offered by the upgrade pass.
     let b = Sandbox::bare("bfailer");
-    b.write_and_commit("mind.toml", "[source]\ninstall = \"exit 7\"\n");
+    b.write_and_commit("mind.toml", "[[hooks]]\nrun = \"exit 7\"\n");
     assert!(a.mind(&["meld", &b.source_spec()]).success);
 
     // Advance A so its (successful) hook is pending re-offer too (HOOK-11).

@@ -690,7 +690,7 @@ fn draw_lobe_input(frame: &mut Frame, app: &App, area: Rect) {
 
 /// Draw the namespace-input box (TUI-53): where the user types a namespace
 /// prefix to install items under `<prefix>:<name>` (NS-1). Empty input clears
-/// any consumer alias (falls back to [source].prefix or no prefix). Only
+/// any consumer alias (falls back to [source].namespace or no prefix). Only
 /// reachable when the source has no installed items (NS-30).
 // spec: TUI-53 NS-30
 fn draw_namespace_input(frame: &mut Frame, app: &App, area: Rect) {

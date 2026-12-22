@@ -233,7 +233,7 @@ fn curator_add_roots_applied_when_nested_mind_toml_has_only_metadata() {
     );
     nested.write_and_commit(
         "mind.toml",
-        "[source]\ndescription = \"onboarded\"\nprefix = \"md\"\n",
+        "[source]\ndescription = \"onboarded\"\nnamespace = \"md\"\n",
     );
     let registry = Sandbox::bare("addroot-registry-metadata");
     registry.write_and_commit(

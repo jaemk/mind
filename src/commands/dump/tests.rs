@@ -531,9 +531,9 @@ fn dependency_item_treated_like_any_installed_item() {
 }
 
 #[test]
-fn namespace_field_emitted_not_as_key() {
-    // spec: DSC-78 — dump emits `namespace = "pfx"` (canonical key), not the
-    // legacy `as = "pfx"`, and the value round-trips through NestedSource::namespace.
+fn namespace_field_round_trips() {
+    // spec: DSC-78 — dump emits `namespace = "pfx"`, which parses back into
+    // NestedSource::namespace.
     let entry = DumpEntry {
         source: "/a/b".into(),
         namespace: Some("pfx".into()),
@@ -560,14 +560,8 @@ fn namespace_field_emitted_not_as_key() {
     let text = toml::to_string(&doc).unwrap();
     assert!(
         text.contains("namespace = \"pfx\""),
-        "must emit `namespace = \"pfx\"` (canonical key): {text}"
+        "must emit `namespace = \"pfx\"`: {text}"
     );
-    assert!(
-        !text.contains("as = "),
-        "must NOT emit the legacy `as = ` key: {text}"
-    );
-    // Round-trip: the emitted `namespace` key populates NestedSource::namespace,
-    // not ::alias.
     let back: MindToml = toml::from_str(&text)
         .unwrap_or_else(|e| panic!("namespace output must parse as MindToml: {e}\n{text}"));
     let ns = &back.discover.unwrap().sources[0];
@@ -575,10 +569,6 @@ fn namespace_field_emitted_not_as_key() {
         ns.namespace.as_deref(),
         Some("pfx"),
         "emitted namespace key must populate NestedSource::namespace"
-    );
-    assert!(
-        ns.alias.is_none(),
-        "emitted namespace key must NOT populate NestedSource::alias"
     );
 }
 

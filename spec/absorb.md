@@ -33,7 +33,7 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   manifest keyed `kind:effective-name` with the destination source as its source
   and its file registry (storage.md), and it participates in `sync`, `upgrade`,
   and `forget` like any installed item. Its effective name follows the
-  destination source's prefix (`as` or `[source].prefix`, namespacing.md) when one
+  destination source's prefix (`as` or `[source].namespace`, namespacing.md) when one
   is in effect.
 
 ## Choosing the destination

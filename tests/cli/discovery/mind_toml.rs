@@ -53,7 +53,7 @@ fn an_unprefixed_source_shipping_a_colon_name_is_warned_about() {
     // A source that IS prefixed produces the same shape legitimately, and must
     // not be warned about.
     let prefixed = Sandbox::bare("real-namespace");
-    prefixed.write_and_commit("mind.toml", "[source]\nprefix = \"acme\"\n");
+    prefixed.write_and_commit("mind.toml", "[source]\nnamespace = \"acme\"\n");
     prefixed.write_and_commit(
         "commands/deploy.md",
         "---\ndescription: deploy the thing\n---\n# deploy\n",

@@ -224,7 +224,7 @@ manifest, and store.
   reaches its children.
 - `TUI-53` The source details dialog (TUI-26) shows the namespace the
   source will install under (its effective prefix: the consumer `--namespace` alias,
-  else `[source].prefix`, else none; NS-1). When none of the source's items are
+  else `[source].namespace`, else none; NS-1). When none of the source's items are
   installed, the namespace is editable in the dialog (an input field), and the
   edited value is persisted as the source's display prefix (`alias`) before the
   Install-all action runs (NS-30). This edits the display prefix only, not the

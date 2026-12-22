@@ -86,7 +86,7 @@ pub(super) fn scan_source_layers(
                 // Load the plugin manifest; a parse error propagates as MindToml (MKT-9).
                 let manifest = plugin_manifest::load_plugin_manifest(&plugin_path)?;
 
-                // Effective prefix (MKT-5): alias > mind.toml [source].prefix > plugin name.
+                // Effective prefix (MKT-5): alias > mind.toml [source].namespace > plugin name.
                 // The `prefix` variable above already resolved alias and mindfile prefix.
                 // If it is still `None` AND no explicit override was declared, use the
                 // plugin name as the default prefix. An explicitly-empty alias or mindfile

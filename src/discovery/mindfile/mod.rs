@@ -184,8 +184,9 @@ fn toml_error(toml_path: &Path, e: &toml::de::Error) -> MindError {
 
 /// `err`, the refusal of the `mind.toml` body `text`, as `MindTomlTooNew` when
 /// the file declares a `min-mind-version` this binary does not meet: it likely
-/// uses a key or value this binary predates.
-// spec: DSC-117
+/// uses a key or value this binary predates. Otherwise a refused key that an
+/// earlier `mind` read is `RemovedKey`, which names what replaced it.
+// spec: DSC-117 DSC-127
 fn explain_version_gap(text: &str, err: MindError) -> MindError {
     match (err, unmet_min_version_in_text(text)) {
         (MindError::Toml { path, msg } | MindError::MindToml { path, msg }, Some(required)) => {
@@ -194,6 +195,15 @@ fn explain_version_gap(text: &str, err: MindError) -> MindError {
                 required,
                 running: env!("CARGO_PKG_VERSION").to_string(),
                 msg,
+            }
+        }
+        (MindError::Toml { path, msg }, None) if removed_key(text, &msg).is_some() => {
+            let (key, instead) = removed_key(text, &msg).expect("checked by the guard");
+            MindError::RemovedKey {
+                path,
+                key,
+                instead,
+                melded: None,
             }
         }
         // With no declared floor, an unknown key is as likely to be newer than
@@ -211,13 +221,41 @@ fn explain_version_gap(text: &str, err: MindError) -> MindError {
     }
 }
 
-/// Whether a `toml` parse message reports an unknown key. The reason is its
-/// last line; the lines before it quote the input.
+/// Whether a `toml` parse message reports an unknown key.
 fn names_unknown_field(msg: &str) -> bool {
-    msg.trim_end()
-        .lines()
-        .next_back()
-        .is_some_and(|reason| reason.starts_with("unknown field"))
+    unknown_field(msg).is_some()
+}
+
+/// The key a `toml` parse message reports as unknown. The reason is its last
+/// line; the lines before it quote the input.
+fn unknown_field(msg: &str) -> Option<&str> {
+    let reason = msg.trim_end().lines().next_back()?;
+    let (key, _) = reason.strip_prefix("unknown field `")?.split_once('`')?;
+    Some(key)
+}
+
+/// The removed key a `toml` parse message refuses, as written in `text`, and
+/// what to write instead. A key of the same name in another table is not it.
+// spec: DSC-127
+fn removed_key(text: &str, msg: &str) -> Option<(&'static str, &'static str)> {
+    let key = unknown_field(msg)?;
+    let file: toml::Table = text.parse().ok()?;
+    let in_source = || file.get("source").is_some_and(|s| s.get(key).is_some());
+    let in_nested = || {
+        file.get("discover")
+            .and_then(|d| d.get("sources"))
+            .and_then(toml::Value::as_array)
+            .is_some_and(|entries| entries.iter().any(|e| e.get(key).is_some()))
+    };
+    match key {
+        "prefix" if in_source() => Some(("[source] prefix", "rename it to `namespace`")),
+        "install" if in_source() => Some((
+            "[source] install",
+            "declare the command in a `[[hooks]]` entry, `run = \"...\"`",
+        )),
+        "as" if in_nested() => Some(("[[discover.sources]] as", "rename it to `namespace`")),
+        _ => None,
+    }
 }
 
 /// What a default-branch `mind.toml` says about releases (VER-3): the tag
@@ -309,7 +347,7 @@ impl MindToml {
         parsed.source.yanked_versions(&sanitized_path(file))?;
         // spec: AUP-5
         parsed.source.auto_update_level(&sanitized_path(file))?;
-        // spec: NS-25 — a declared `[source].prefix` that is a reserved
+        // spec: NS-25 — a declared `[source].namespace` that is a reserved
         // item-kind word is rejected at load, before it can reach the
         // effective-prefix resolution.
         //
@@ -394,35 +432,11 @@ impl MindToml {
 
     /// Return all hooks in resolved, normalized form.
     ///
-    /// The legacy `[source].install` (HOOK-50 back-compat) folds in as the
-    /// first required install hook when non-empty after trimming. Then each
-    /// `[[hooks]]` entry is validated and appended in declaration order.
-    /// Entries with an empty/whitespace `run` are silently dropped (HOOK-3).
+    /// Each `[[hooks]]` entry is validated and kept in declaration order
+    /// (HOOK-51). Entries with an empty/whitespace `run` are silently dropped
+    /// (HOOK-3).
     pub fn resolved_hooks(&self, toml_path: &std::path::Path) -> Result<Vec<ResolvedHook>> {
-        let mut out: Vec<ResolvedHook> = Vec::new();
-
-        // HOOK-50: fold legacy [source].install into a required install hook.
-        if let Some(cmd) = &self.source.install {
-            let trimmed = cmd.trim();
-            if !trimmed.is_empty() {
-                out.push(ResolvedHook {
-                    run: trimmed.to_owned(),
-                    name: None,
-                    optional: false,
-                    event: HookEvent::Install,
-                });
-            }
-        }
-
-        // HOOK-51: [[hooks]] entries in declaration order.
-        out.extend(resolve_hook_array(
-            &self.hooks,
-            toml_path,
-            "[source]",
-            HookSite::Source,
-        )?);
-
-        Ok(out)
+        resolve_hook_array(&self.hooks, toml_path, "[source]", HookSite::Source)
     }
 }
 

@@ -58,10 +58,8 @@ fn collect_nested(paths: &Paths, registry: &Registry) -> Result<Vec<NestedTodo>>
             // spec: DSC-88 -- the same lift a fresh meld applies, so
             // `add-roots` is gated by DSC-60 exactly like `roots`.
             let curated = curated_config_for(&ns, &toml_path)?;
-            // spec: DSC-78 — use effective_alias() so the canonical
-            // `namespace =` key is honored (not just the legacy `as =` key).
-            // Compute before consuming fields of `ns`.
-            let ns_alias = ns.effective_alias();
+            // Read before `ns` is consumed below.
+            let ns_alias = ns.namespace.clone();
             // spec: DSC-100 -- the entry's `kind =`, same parse as meld's.
             let ns_kind = ns.item_kind(&toml_path)?;
             nested.push(NestedTodo {

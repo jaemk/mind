@@ -294,7 +294,7 @@ fn wf24_upgrade_reports_a_renamed_workflow_under_its_new_key() {
     // `alpha` becomes `labs:alpha` while its `meta.name` stays `alpha`.
     write_file(
         &sb.src.join("mind.toml"),
-        "[source]\ndescription = \"workflow fixture\"\nprefix = \"labs\"\n",
+        "[source]\ndescription = \"workflow fixture\"\nnamespace = \"labs\"\n",
     );
     sb.commit_src("namespace the source");
 
@@ -776,7 +776,7 @@ fn upgrade_warns_when_the_old_item_fails_to_uninstall_after_a_rename() {
     // divergence: exactly the defect no later run would look for.
     write_file(
         &sb.src.join("mind.toml"),
-        "[source]\nprefix = \"jk\"\n\n\
+        "[source]\nnamespace = \"jk\"\n\n\
          [[items]]\nkind = \"workflow\"\nname = \"deploy\"\n\
          path = \"workflows/deploy.js\"\nuninstall = \"exit 3\"\n",
     );

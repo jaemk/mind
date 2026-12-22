@@ -159,7 +159,7 @@ super-source on top of the manifest (MKT-15, MKT-16). See
 ```toml
 [source]
 description = "..."          # optional; shown by recall --sources
-prefix = "jk"                # optional; namespace (see namespacing.md)
+namespace = "jk"             # optional; see namespacing.md
 min-mind-version = "0.2"     # minimum mind version; enforced at scan/meld (DSC-40)
 roots = ["packages/tools"]   # optional; convention scan roots (DSC-50)
 flat-skills = true           # optional; skills are bare dirs at a root, no
@@ -181,7 +181,7 @@ rules  = { include = ["rules/*.md"] }
 # A curated super-source: list other repos to meld recursively.
 sources = [
   { source = "owner/repo" },
-  { source = "github:foo/bar", as = "fb" },        # impose a namespace on the nested source
+  { source = "github:foo/bar", namespace = "fb" }, # impose a namespace on the nested source
   { source = "owner/recommended", install = true } # offer this one for install on meld
 ]
 # Adopt an un-onboarded source: supply config it lacks (applied only when it has
@@ -447,8 +447,8 @@ run = "make build"
   registration and installation for that identity, including any namespace
   alias. A transitive entry for the same identity is skipped even when the
   traversal encounters it first.
-- `DSC-39` A `[discover].sources` entry may set `as = "<prefix>"` to impose a
-  namespace on that nested source (equivalent to `meld --namespace`).
+- `DSC-39` A `[discover].sources` entry may set `namespace = "<prefix>"` to impose
+  a namespace on that nested source (equivalent to `meld --namespace`).
 - `DSC-100` A `[discover].sources` entry whose `source` is an item link
   (item-link.md LNK-2) may set `kind = "<agent|rule|command>"` to declare what
   the linked file is (equivalent to `meld --kind`, CLI-239). It is the first
@@ -518,7 +518,7 @@ run = "make build"
   When `install-items` is present it governs the entry's install behavior; when it
   is absent the `install` boolean governs as before (DSC-58).
 - `DSC-63` Refs in `install-items` (DSC-62) are bare `kind:name` in source truth;
-  a prefix in effect for the entry (`as`, DSC-39) is applied at install. A ref
+  a prefix in effect for the entry (`namespace`, DSC-39) is applied at install. A ref
   naming an item the nested source does not offer is an error (`BadReference`) at
   meld, not a silent skip.
 - `DSC-64` Setting `install = true` together with a non-empty `install-items` on
@@ -547,11 +547,11 @@ run = "make build"
   `[source].roots`, `[source].flat-skills = true`, or `[[hooks]]`.
   A `mind.toml` declaring any of those is authoritative for the source's roots,
   add-roots, flat-skills, and hooks, and suppresses all four curator-supplied
-  values (a warning is emitted, since the source has onboarded). A `mind.toml` with only `[source]` metadata (a `prefix`, a
-  `description`, a pin directive) or `[profiles]` leaves the curator-supplied
+  values (a warning is emitted, since the source has onboarded). A
+  `mind.toml` with only `[source]` metadata (a `namespace`, a `description`, a pin directive) or `[profiles]` leaves the curator-supplied
   values in effect. The curator-supplied
   pin is NOT gated: it is authoritative regardless of the nested `mind.toml`
-  (DSC-65). `as` (DSC-39) and `install` (DSC-58) are registry/consumer concerns
+  (DSC-65). `namespace` (DSC-39) and `install` (DSC-58) are registry/consumer concerns
   and are likewise unaffected by this gate; they always apply.
 - `DSC-61` A curator-supplied entry behaves as if the source had declared the
   same in its own `mind.toml`: when applied (the DSC-60 gate permits, i.e. the
@@ -859,12 +859,9 @@ can opt into flat skill discovery instead of having to spell out a
   lets a curator adopt a flat-layout source that has not onboarded itself without
   forking it.
 
-- `DSC-78` A `[discover].sources` entry uses the key `namespace` (not `as`) to
-  declare the alias to impose on the nested source; `as` is retained as a
-  backward-compatible alias for `namespace` but `namespace` is the canonical form.
-  `dump` always emits `namespace =` (never `as =`) so round-tripped manifests use
-  the canonical key. `effective_alias()` returns the `namespace` value when present,
-  falling back to the legacy `as` value, so both keys work at meld and sync time.
+- `DSC-78` `namespace` is the only key that names the alias a `[discover].sources`
+  entry imposes on its nested source, at meld and at sync. `dump` emits it. Its
+  old spelling `as` is refused (DSC-127).
 
 ## Authentication failure handling for nested sources
 
@@ -1136,13 +1133,9 @@ field lets the curator opt in to named handling.
 
 ## `[source].namespace`
 
-- `DSC-82` The `[source]` table accepts both `namespace` and `prefix` for the
-  namespace prefix field. Both keys name the same field; `namespace` is the
-  canonical key (written by `init-source` per INIT-11, matching the nested-entry
-  key per DSC-78 and the `--namespace` flag per CLI-159) and `prefix` stays
-  accepted indefinitely as a deprecated parse alias. When a `mind.toml` carries
-  `prefix =` and is rewritten by `init-source`, the `prefix =` line is replaced
-  with `namespace =` so only one key is present after the update.
+- `DSC-82` `[source].namespace` is the only key that declares the source's own
+  namespace prefix, matching the nested-entry key (DSC-78) and the
+  `--namespace` flag (CLI-159). Its old spelling `prefix` is refused (DSC-127).
 
 - `DSC-112` The reserved-prefix list (namespacing.md NS-25, NS-29) is
   append-only and grows when a word becomes an item kind, so a source can be
@@ -1157,7 +1150,7 @@ field lets the curator opt in to named handling.
     <other>` as the fix. It is advisory: the items are already installed under
     that prefix, and failing every scanning verb over a naming problem would
     take the whole lobe down.
-  - A source-declared `[source].prefix` is validated at every `mind.toml` load
+  - A source-declared `[source].namespace` is validated at every `mind.toml` load
     (NS-25), so the refusal is a hard error on any verb that scans the source
     (`recall`, `probe`, `learn`, `upgrade`, `introspect`). For a source that is
     already melded, that error names the source and `mind unmeld <source>` as
@@ -1205,4 +1198,15 @@ field lets the curator opt in to named handling.
   key or value added after this release. A failure in a file whose declared version
   is met, or that declares none, stays the plain `Toml` or `MindToml` error. An
   unknown key in a file that declares none also says that the key is misspelled
-  or the source needs a newer mind, and points at `mind evolve`.
+  or the source needs a newer mind, and points at `mind evolve`, unless it is a
+  removed key (DSC-127).
+
+- `DSC-127` A key an earlier `mind` read and this one does not is refused with
+  its own error (`RemovedKey`, kind `mind-toml-removed-key`), which names the
+  file, the key, and what to write instead: `[source].prefix` and
+  `[[discover.sources]].as` (`namespace`), and `[source].install` (a `[[hooks]]`
+  entry). The same key name in another table is an ordinary unknown key. An
+  unmet `min-mind-version` in the file takes precedence (DSC-117). For a source
+  already melded, the error also names the source and two commands: `mind sync`,
+  which works on such a source and recovers it once its author has fixed the
+  file, and `mind unmeld`, which drops it (HOOK-202).

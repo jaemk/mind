@@ -204,13 +204,13 @@ fn suggested_registry_strips_ansi_from_alias() {
     let super_src = base.join("super-source");
     std::fs::create_dir_all(&super_src).unwrap();
     std::fs::write(super_src.join("README.md"), "# super\n").unwrap();
-    // The alias ("as"/"namespace") is a free TOML string: inject an ANSI
+    // The `namespace` value is a free TOML string: inject an ANSI
     // color escape via a  TOML unicode-escape so the parsed String
     // actually contains ESC (0x1B), not literal backslash-u.
     std::fs::write(
             super_src.join("mind.toml"),
             format!(
-                "[source]\ndescription = \"super\"\n\n[discover]\n[[discover.sources]]\nsource = \"{}\"\nas = \"\\u001b[31mevil\\u001b[0m\"\n",
+                "[source]\ndescription = \"super\"\n\n[discover]\n[[discover.sources]]\nsource = \"{}\"\nnamespace = \"\\u001b[31mevil\\u001b[0m\"\n",
                 nested_src.to_str().unwrap()
             ),
         )

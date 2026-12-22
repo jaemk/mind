@@ -95,39 +95,6 @@ fn scan_error_finding_separates_unknown_kinds() {
     assert!(msg.starts_with("scan error: "), "{msg}");
 }
 
-// spec: DSC-78
-#[test]
-fn deprecated_alias_flags_only_as_without_namespace() {
-    let tmp = TmpDir::new();
-    std::fs::write(
-        tmp.0.join("mind.toml"),
-        r#"
-[[discover.sources]]
-source = "only-as"
-as = "a"
-
-[[discover.sources]]
-source = "both"
-as = "b"
-namespace = "b"
-
-[[discover.sources]]
-source = "only-namespace"
-namespace = "c"
-
-[[discover.sources]]
-source = "neither"
-"#,
-    )
-    .unwrap();
-    let mf = MindToml::load(&tmp.0).unwrap().unwrap();
-    let mut f = Findings::default();
-    deprecated_alias_findings(&mf, &mut f);
-    assert!(f.hard.is_empty());
-    assert_eq!(kinds(&f.advisory), ["deprecated-field"]);
-    assert!(f.advisory[0].message.contains("'only-as'"));
-}
-
 // spec: DEP-6
 #[test]
 fn requires_flags_missing_and_ambiguous_siblings() {

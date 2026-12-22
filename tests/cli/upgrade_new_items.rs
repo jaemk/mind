@@ -421,7 +421,7 @@ fn ignore_new_records_new_items_without_installing_them() {
 fn the_ignore_note_names_a_command_that_installs_the_item() {
     // spec: LIFE-55 -- the suggested ref is source-qualified, so it resolves
     // under a prefix and beside a same-named item in another source.
-    let sb = Sandbox::with_toml("[source]\nprefix = \"jk\"\n");
+    let sb = Sandbox::with_toml("[source]\nnamespace = \"jk\"\n");
     sb.ok(&["meld", &sb.spec(), "--yes"]);
     sb.add_skill("deploy");
     let r = sb.ok(&["upgrade", "--yes", "--ignore-new"]);

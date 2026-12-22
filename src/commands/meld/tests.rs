@@ -244,7 +244,7 @@ fn set_source_namespace_never_sets_identity_alias() {
     // spec: STO-60 -- the fork note's guard checks ONLY `Source.as_alias`
     // (the pre-clone identity alias, STO-58), never the display `alias`.
     // `set_source_namespace` is the same kind of *display-only* prefix
-    // mutation as an accepted `[source].prefix` (see its doc comment: "this
+    // mutation as an accepted `[source].namespace` (see its doc comment: "this
     // changes the source's effective display prefix (`alias`), not its
     // identity"). This locks in that `as_alias` stays untouched when the
     // display alias changes, so a source that only ever received a display

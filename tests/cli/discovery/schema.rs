@@ -178,3 +178,75 @@ fn meld_names_the_version_gap_when_a_newer_mind_toml_does_not_parse() {
     assert!(r.stderr.contains("future-key"), "{}", r.stderr);
     assert!(r.stderr.contains("mind evolve"), "{}", r.stderr);
 }
+
+#[test]
+fn meld_refuses_a_removed_key_naming_its_replacement() {
+    // spec: DSC-127
+    let sb = Sandbox::new();
+    sb.write_and_commit("mind.toml", "[source]\nprefix = \"jk\"\n");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    for needle in ["`[source] prefix`", "rename it to `namespace`"] {
+        assert!(r.stderr.contains(needle), "{needle}: {}", r.stderr);
+    }
+    assert!(
+        !r.stderr.contains("mind unmeld"),
+        "nothing is melded yet: {}",
+        r.stderr
+    );
+
+    let r = sb.mind(&["review", &sb.source_spec()]);
+    assert!(
+        !r.success,
+        "review reports it as a hard finding: {}",
+        r.stdout
+    );
+    assert!(
+        format!("{}{}", r.stdout, r.stderr).contains("rename it to `namespace`"),
+        "{} {}",
+        r.stdout,
+        r.stderr
+    );
+}
+
+#[test]
+fn a_melded_source_that_sets_a_removed_key_names_the_source_and_remedies() {
+    // spec: DSC-127 CLI-181
+    // The clone predates the binary that dropped the key: `sync` brings it in
+    // here, an update of `mind` does it in the field.
+    let sb = Sandbox::new();
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(meld.success, "{} {}", meld.stdout, meld.stderr);
+    sb.write_and_commit("mind.toml", "[source]\ninstall = \"make\"\n");
+    let _ = sb.mind(&["sync"]);
+
+    let r = sb.mind(&["recall"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    for needle in [
+        "`[source] install`",
+        "`[[hooks]]`",
+        "mind sync ",
+        "mind unmeld ",
+    ] {
+        assert!(r.stderr.contains(needle), "{needle}: {}", r.stderr);
+    }
+    let r = sb.mind(&["--json", "recall"]);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("one JSON document");
+    assert_eq!(doc["error"]["kind"], "mind-toml-removed-key", "{doc}");
+
+    // Once the author fixes it, `sync` recovers the source.
+    sb.write_and_commit("mind.toml", "[source]\ndescription = \"fixed\"\n");
+    let r = sb.mind(&["sync"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let r = sb.mind(&["recall"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+
+    // Until then, `unmeld` drops it.
+    sb.write_and_commit("mind.toml", "[source]\ninstall = \"make\"\n");
+    let _ = sb.mind(&["sync"]);
+    assert!(!sb.mind(&["recall"]).success);
+    let r = sb.mind(&["unmeld", "agents", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let r = sb.mind(&["recall"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+}

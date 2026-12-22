@@ -256,7 +256,10 @@ fn a_workflow_with_a_meta_description_draws_neither_description_finding() {
 #[test]
 fn a_meta_name_naming_a_sibling_agent_is_predicted_bare_under_a_prefix() {
     let sb = Sandbox::new("wf");
-    write(&sb.source.join("mind.toml"), "[source]\nprefix = \"jk\"\n");
+    write(
+        &sb.source.join("mind.toml"),
+        "[source]\nnamespace = \"jk\"\n",
+    );
     write(
         &sb.source.join("agents/dev.md"),
         "---\nname: dev\ndescription: dev agent\n---\n# dev\n",
@@ -1013,7 +1016,10 @@ fn fix_leaves_a_workflow_js_untouched() {
 /// (`{{tools:nonesuch}}`), the tool-by-bare-name check (`{{ns:mytool}}`), and
 /// the prose sibling check (`helper`), padded by `pad` bytes.
 fn prefixed_source_with_workflow(sb: &Sandbox, name: &str, pad: usize) {
-    write(&sb.source.join("mind.toml"), "[source]\nprefix = \"pre\"\n");
+    write(
+        &sb.source.join("mind.toml"),
+        "[source]\nnamespace = \"pre\"\n",
+    );
     write(
         &sb.source.join("skills/helper/SKILL.md"),
         "---\ndescription: helper skill\n---\n# helper\n",

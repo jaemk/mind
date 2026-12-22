@@ -953,7 +953,7 @@ fn hooks_list_shows_an_item_hooks_last_result() {
     sb.write_and_commit(
         "mind.toml",
         concat!(
-            "[source]\nprefix = \"jk\"\n\n",
+            "[source]\nnamespace = \"jk\"\n\n",
             "[[items]]\nkind = \"skill\"\nname = \"scan\"\npath = \"skills/scan\"\ninstall = \"exit 4\"\n",
         ),
     );

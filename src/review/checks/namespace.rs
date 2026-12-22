@@ -184,7 +184,7 @@ pub(super) fn item_file_findings(scan: &Scan, item: &CatalogItem, f: &mut Findin
         f.advisory(
             "bare-tool-reference",
             format!(
-                "{}: names tool item(s) in prose: {}; a tool item is reached by a token ({{{{tools:name}}}}), or if a [source].install / [[hooks]] step places the helper at a known location calling it there is intentional and safe",
+                "{}: names tool item(s) in prose: {}; a tool item is reached by a token ({{{{tools:name}}}}), or if an install hook ([[hooks]]) places the helper at a known location calling it there is intentional and safe",
                 item.key().as_str(),
                 bare_tools.join(", ")
             ),
@@ -279,7 +279,7 @@ pub(super) fn hardcoded_path_findings(
                 "{key}: hardcodes a shared tool path '{matched}'; a tool is store-only and never linked into an agent home, so this will not resolve{suggestion}"
             ),
             HardcodedKind::OtherItem => format!(
-                "{key}: hardcoded install path '{matched}'; a literal mind install path is fragile - use a path token to track it dynamically, or if a [source].install / [[hooks]] step places the resource at that path the reference is intentional and safe{suggestion}"
+                "{key}: hardcoded install path '{matched}'; a literal mind install path is fragile - use a path token to track it dynamically, or if an install hook ([[hooks]]) places the resource at that path the reference is intentional and safe{suggestion}"
             ),
         };
         f.advisory("hardcoded-path", msg);

@@ -397,7 +397,7 @@ same repo, and a plain meld of that repo, coexist as separate sources.
   STO-58), not a display-only prefix, so re-melding reproduces the exact
   `host/owner/repo#path@alias` instance (LNK-4) an aliased link was
   registered under; an unaliased link emits no `namespace` and, on re-meld,
-  naturally re-reads the repo's own `[source].prefix` (if any) exactly as the
+  naturally re-reads the repo's own `[source].namespace` (if any) exactly as the
   original meld did. `roots`/`add-roots`/`flat-skills` are never emitted for
   a link entry: a link instance's catalog is exactly its one skill (LNK-7),
   so convention scan roots do not apply to it. A link instance always has a

@@ -38,7 +38,7 @@ install-items = ["skill:scan"]
 # the hook below runs as if it had declared it itself (DSC-59/60/61). Hooks
 # (and roots, DSC-50/60, not needed here since ../starter's own convention
 # layout already needs no override) are fallback-only: if the source ever
-# gains a mind.toml, that file takes over and they are ignored (a warning is
+# declares its own discovery or hooks, those take over and they are ignored (a warning is
 # emitted). A pin directive (follow-branch/pin-tag/pin-ref) would go on this
 # same entry, and is NOT gated: it is authoritative and overrides the
 # source's own [source] pin whether or not the source ships a mind.toml

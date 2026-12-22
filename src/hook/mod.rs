@@ -1,4 +1,4 @@
-//! Lifecycle hooks: source-declared (`[source].install`/`[[hooks]]`) or
+//! Lifecycle hooks: source-declared (`[[hooks]]`) or
 //! item-declared (`[[items.hooks]]`, HOOK-86) shell commands that run at
 //! install, update, or uninstall, plus the per-item `build` step. Because each
 //! is arbitrary code from the source, `mind` discloses it and prompts before

@@ -37,7 +37,7 @@ namespacing.md.
   install. A repo that requires a newer `mind` (`min-mind-version`, DSC-40) is
   scanned with the same warning.
 - `INIT-3` When `path` has no `mind.toml`, `init-source` creates one with a
-  `[source]` table (a `description` placeholder and a commented-out `prefix`),
+  `[source]` table (a `description` placeholder and a commented-out `namespace`),
   leaving discovery to convention. An existing `mind.toml` is never overwritten:
   it is reported and left as-is.
 - `INIT-4` `init-source` reports the intra-source dependency graph: for each
@@ -80,11 +80,11 @@ namespacing.md.
   (the `--template` hint is shown only for bare prose references, INIT-5);
   extracting a shared tool is a structural change the maintainer makes by hand.
 - `INIT-8` Removed (never implemented). `init-source` does not scaffold a
-  `[source].install` stub: that field is deprecated (HOOK-90), and the scaffold
+  `[source].install` stub: the key is removed (HOOK-90), and the scaffold
   already nudges toward install hooks through commented `[[hooks]]` examples
-  (HOOK-57), which is the canonical, more expressive form.
+  (HOOK-57).
 - `INIT-9` `init-source` emits the `unguarded-reference` advisory (INIT-4) only
-  when an effective prefix is in force (the repo's `[source].prefix`). With no
+  when an effective prefix is in force (the repo's `[source].namespace`). With no
   prefix it does not flag a sibling named in bare prose, since an unprefixed
   source's bare references resolve as written and the absence of a prefix is taken
   as the maintainer not intending to namespace. This matches `meld` (NS-23) and
@@ -117,9 +117,8 @@ install model. The generated file is an input to Claude's plugin system and to
 
 - `INIT-11` The plugin `name` in the generated marketplace entry defaults to the
   repo directory basename (the same value `mind` uses as the source identity). If
-  the repo's `mind.toml` carries `[source].namespace` (or the deprecated `prefix`
-  alias, DSC-82), that value is the default instead, since a `mind` source
-  namespace and a marketplace plugin name serve the same namespacing role: they
+  the repo's `mind.toml` carries `[source].namespace` (DSC-82), that value is the
+  default instead, since a `mind` source namespace and a marketplace plugin name serve the same namespacing role: they
   both scope a source's skills under a publisher identity. Passing
   `--namespace <n>` (or `-N <n>`) to `init-source` overrides the default; if
   `--namespace` causes `mind.toml` to be created or updated (INIT-3, INIT-12),

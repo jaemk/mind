@@ -66,8 +66,8 @@ The on-disk layout and the two persisted JSON files.
 
 - `STO-10` Each source records: `name`, `url`, `host`, `owner`, `repo`, `commit`
   (last synced, or absent), `description` (from `mind.toml`, optional), `alias`
-  (the effective display prefix - `--namespace`, a curated `as`/`namespace`, a
-  marketplace entry name, an accepted `[source].prefix`, or a collision prompt;
+  (the effective display prefix - `--namespace`, a curated `namespace`, a
+  marketplace entry name, an accepted `[source].namespace`, or a collision prompt;
   optional), and `as_alias` (the identity alias, STO-58: the subset of `alias`
   known before the clone; optional, absent for a bare meld or a display-only
   prefix).
@@ -99,7 +99,7 @@ The on-disk layout and the two persisted JSON files.
   are distinct sources and coexist in one registry.
 - `STO-58` The *identity alias* is part of a source's identity. It is the
   namespace declared BEFORE the clone: the consumer `--namespace <alias>` (STO-10), a
-  curated `[discover].sources` entry's `as`/`namespace` (DSC-78), or a marketplace
+  curated `[discover].sources` entry's `namespace` (DSC-78), or a marketplace
   entry name (MKT-8). A source with an identity alias carries a trailing
   `@<alias>` segment on its `name` (`host/owner/repo@<alias>`), composing with an
   item-link `#<path>` suffix (LNK-4) as `host/owner/repo#<path>@<alias>` (`@<alias>`
@@ -109,7 +109,7 @@ The on-disk layout and the two persisted JSON files.
   consumer uses to track several branches or versions of one source side by side,
   each installing its items under its own prefix. Two melds that resolve to the
   same `host/owner/repo@<alias>` identity are the same instance (a re-meld, CLI-12).
-  A prefix decided AFTER the clone - an accepted `[source].prefix` (CLI-24) or a
+  A prefix decided AFTER the clone - an accepted `[source].namespace` (CLI-24) or a
   collision-resolved prefix (NS-44) - is a display prefix only (STO-10 `alias`),
   NOT an identity alias: it changes the effective item names but leaves the
   identity and clone at the bare `host/owner/repo`. Managed-policy allowlist

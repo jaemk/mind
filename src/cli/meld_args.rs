@@ -124,7 +124,7 @@ pub struct MeldArgs {
     /// after checkout to build the tooling its items rely on. Before it runs,
     /// a prompt offers three choices: run it (the default, a bare Enter),
     /// skip it but still install the source, or abort and install nothing.
-    /// Overriding a declared `[source].install` is shown loudly in that
+    /// Overriding a declared install hook is shown loudly in that
     /// prompt. The command replaces the source's declared install and
     /// update hooks: `upgrade` offers your command in place of the
     /// author's for either event.

@@ -344,7 +344,7 @@ fn install_items_prefixed_name_ref_is_rejected() {
     registry.write_and_commit(
         "mind.toml",
         &format!(
-            "[discover]\nsources = [{{ source = {:?}, as = \"pfx\", install-items = [\"skill:pfx:review\"] }}]\n",
+            "[discover]\nsources = [{{ source = {:?}, namespace = \"pfx\", install-items = [\"skill:pfx:review\"] }}]\n",
             nested.source_spec()
         ),
     );
@@ -371,7 +371,7 @@ fn install_items_bare_ref_accepted_despite_prefix_in_effect() {
     registry.write_and_commit(
         "mind.toml",
         &format!(
-            "[discover]\nsources = [{{ source = {:?}, as = \"pfx\", install-items = [\"skill:review\"] }}]\n",
+            "[discover]\nsources = [{{ source = {:?}, namespace = \"pfx\", install-items = [\"skill:review\"] }}]\n",
             nested.source_spec()
         ),
     );
@@ -399,13 +399,13 @@ fn install_items_bare_ref_accepted_despite_prefix_in_effect() {
 fn install_items_prefix_applied_at_install_time() {
     // spec: DSC-63 — refs in install-items are bare (source truth); the prefix
     // in effect for the entry (`as`, DSC-39) is applied at install time.
-    // A ref of "skill:review" with `as = "pfx"` installs as "pfx:review".
+    // A ref of "skill:review" with `namespace = "pfx"` installs as "pfx:review".
     let nested = Sandbox::new("nested");
     let registry = Sandbox::bare("registry");
     registry.write_and_commit(
         "mind.toml",
         &format!(
-            "[discover]\nsources = [{{ source = {:?}, as = \"pfx\", install-items = [\"skill:review\"] }}]\n",
+            "[discover]\nsources = [{{ source = {:?}, namespace = \"pfx\", install-items = [\"skill:review\"] }}]\n",
             nested.source_spec()
         ),
     );

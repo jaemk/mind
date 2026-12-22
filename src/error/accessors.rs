@@ -116,6 +116,7 @@ impl MindError {
             MindError::SyncFailed { .. } => "sync-failed",
             MindError::IncompatibleVersion { .. } => "incompatible-version",
             MindError::MindTomlTooNew { .. } => "mind-toml-too-new",
+            MindError::RemovedKey { .. } => "mind-toml-removed-key",
             MindError::LinkOccupied { .. } => "link-occupied",
             MindError::BadReference { .. } => "bad-reference",
             MindError::Git { .. } => "git",

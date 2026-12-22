@@ -264,7 +264,7 @@ pub enum MindError {
 
     /// DSC-112: the same refusal, but for a source that is ALREADY melded --
     /// registered (and possibly installed from) before the word its
-    /// `[source].prefix` names became reserved. `ReservedPrefix`'s wording is
+    /// `[source].namespace` names became reserved. `ReservedPrefix`'s wording is
     /// written for a meld that has not happened yet ("cannot be used as a
     /// namespace prefix"), so an existing user meets it on every scanning verb
     /// with no stated way out: the value is in the SOURCE's `mind.toml`, so
@@ -280,7 +280,7 @@ pub enum MindError {
     MeldedSourceReservedPrefix { source_name: String, prefix: String },
 
     /// NS-28/NS-72: prefix contains a path-unsafe character or structure. A
-    /// melded repo's `[source].prefix` reaches this variant, so the offending
+    /// melded repo's `[source].namespace` reaches this variant, so the offending
     /// value is sanitized before display (`unsafe_prefix_message`) rather than
     /// interpolated raw: otherwise a hostile source's rejected prefix (e.g. one
     /// carrying a bidi override) would still write its raw payload to the
@@ -419,6 +419,17 @@ pub enum MindError {
         source_name: String,
         required: String,
         running: String,
+    },
+
+    /// DSC-127: a `mind.toml` with a key an earlier `mind` read. `melded` is
+    /// the source's name when it is already melded, for a remedy its consumer
+    /// can run.
+    #[error("{}", removed_key_message(path, key, instead, melded.as_deref()))]
+    RemovedKey {
+        path: PathBuf,
+        key: &'static str,
+        instead: &'static str,
+        melded: Option<String>,
     },
 
     /// A `mind.toml` this binary cannot parse that declares a newer

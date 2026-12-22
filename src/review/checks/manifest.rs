@@ -48,12 +48,10 @@ pub(super) fn pin_findings(mf: &MindToml, toml_path: &Path, f: &mut Findings) {
 
 /// Check 6: disclose every declared source hook (install + uninstall,
 /// required + optional) so a consumer sees, before melding, that the source
-/// will ask to run code (HOOK-40, HOOK-58), and flag the deprecated
-/// `[source].install` (HOOK-90).
+/// will ask to run code (HOOK-40, HOOK-58).
 ///
-/// `resolved_hooks` folds legacy `[source].install` (HOOK-50) in as the first
-/// required install hook. Returns `false` when the hook list itself is invalid:
-/// that is reported as a hard `toml-parse-error` and ends the run.
+/// Returns `false` when the hook list itself is invalid: that is reported as a
+/// hard `toml-parse-error` and ends the run.
 pub(super) fn source_hook_findings(mf: &MindToml, toml_path: &Path, f: &mut Findings) -> bool {
     let hooks = match mf.resolved_hooks(toml_path) {
         Ok(hooks) => hooks,
@@ -79,21 +77,6 @@ pub(super) fn source_hook_findings(mf: &MindToml, toml_path: &Path, f: &mut Find
             ),
         );
     }
-    // spec: HOOK-90 -- [source].install is deprecated in favor of [[hooks]].
-    if let Some(raw) = &mf.source.install {
-        let cmd = raw.trim();
-        if !cmd.is_empty() {
-            // spec: CLI-224 -- sanitize before composing.
-            let cmd = strip_ansi(cmd);
-            f.advisory(
-                "deprecated-field",
-                format!(
-                    "[source].install is deprecated; use a [[hooks]] entry instead: \
-                     run = \"{cmd}\", event = \"install\""
-                ),
-            );
-        }
-    }
     true
 }
 
@@ -103,30 +86,6 @@ pub(super) fn required_or_optional(optional: bool) -> &'static str {
         "an optional"
     } else {
         "a required"
-    }
-}
-
-/// Check 6b: a `[[discover.sources]]` entry using the deprecated `as` key
-/// without the canonical `namespace` (advisory).
-///
-/// spec: DSC-78
-pub(super) fn deprecated_alias_findings(mf: &MindToml, f: &mut Findings) {
-    let Some(d) = mf.discover.as_ref() else {
-        return;
-    };
-    for entry in &d.sources {
-        if entry.alias.is_some() && entry.namespace.is_none() {
-            // spec: CLI-224 -- sanitize before composing.
-            let source = strip_ansi(&entry.source);
-            f.advisory(
-                "deprecated-field",
-                format!(
-                    "[discover.sources] entry for '{}': use 'namespace = ...' instead of \
-                     the deprecated 'as = ...' key",
-                    source
-                ),
-            );
-        }
     }
 }
 

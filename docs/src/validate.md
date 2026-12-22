@@ -45,7 +45,6 @@ Findings are hard (non-zero exit) or advisory (exit 0):
 - a `{{ns:}}` token in a code block or path, where it does not belong
 - an item that names a sibling in plain text when a namespace is in effect
 - the same helper script copied into several items (`duplicate-tooling`)
-- a deprecated `[source].install` field
 - each declared source or item hook, so a consumer sees the source runs code
 - workflow defects the harness would reject (see [Workflows](workflows.md))
 - for a source declaring `release-tags` (see

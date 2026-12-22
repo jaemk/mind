@@ -14,7 +14,10 @@ use super::*;
 #[test]
 fn init_source_template_reads_the_document_structure() {
     let sb = Sandbox::new("kit");
-    write(&sb.source.join("mind.toml"), "[source]\nprefix = \"kit\"\n");
+    write(
+        &sb.source.join("mind.toml"),
+        "[source]\nnamespace = \"kit\"\n",
+    );
     write(
         &sb.source.join("skills/beta/SKILL.md"),
         "---\nname: beta\ndescription: beta\n---\n# beta\n",

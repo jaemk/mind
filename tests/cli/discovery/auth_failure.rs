@@ -34,7 +34,7 @@ fn super_source_applies_nested_alias() {
     registry.write_and_commit(
         "mind.toml",
         &format!(
-            "[discover]\nsources = [{{ source = \"{}\", as = \"tl\" }}]\n",
+            "[discover]\nsources = [{{ source = \"{}\", namespace = \"tl\" }}]\n",
             tools.source_spec()
         ),
     );

@@ -211,7 +211,7 @@ fn dest_source_prefix_none_when_unset() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// dest_source_prefix reads `[source].prefix` from the destination mind.toml
+/// dest_source_prefix reads `[source].namespace` from the destination mind.toml
 /// when the source is not yet melded (no alias to consult).
 // spec: ABS-8
 #[test]
@@ -219,26 +219,26 @@ fn dest_source_prefix_reads_mindfile_prefix() {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("mind-abs-pfx-toml-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("mind.toml"), "[source]\nprefix = \"tomlpfx\"\n").unwrap();
+    std::fs::write(dir.join("mind.toml"), "[source]\nnamespace = \"tomlpfx\"\n").unwrap();
     let registry = crate::source::Registry::default();
     assert_eq!(
         dest_source_prefix(&dir, &registry),
         Some("tomlpfx".to_string()),
-        "an unmelded destination uses its mind.toml [source].prefix"
+        "an unmelded destination uses its mind.toml [source].namespace"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// When the destination is already melded with a recorded alias (`meld --namespace`),
-/// the alias wins over the repo's own `[source].prefix` (namespacing.md).
+/// the alias wins over the repo's own `[source].namespace` (namespacing.md).
 // spec: ABS-8
 #[test]
 fn dest_source_prefix_alias_beats_mindfile_prefix() {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("mind-abs-pfx-alias-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // The repo declares prefix = "tomlpfx" ...
-    std::fs::write(dir.join("mind.toml"), "[source]\nprefix = \"tomlpfx\"\n").unwrap();
+    // The repo declares namespace = "tomlpfx" ...
+    std::fs::write(dir.join("mind.toml"), "[source]\nnamespace = \"tomlpfx\"\n").unwrap();
     // ... but the melded source records alias = "aliaspfx" (the consumer's --namespace).
     let mut src = crate::source::parse_spec(&dir.to_string_lossy()).unwrap();
     src.alias = Some("aliaspfx".to_string());
@@ -246,7 +246,7 @@ fn dest_source_prefix_alias_beats_mindfile_prefix() {
     assert_eq!(
         dest_source_prefix(&dir, &registry),
         Some("aliaspfx".to_string()),
-        "the recorded alias must win over the repo's [source].prefix"
+        "the recorded alias must win over the repo's [source].namespace"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -259,7 +259,7 @@ fn dest_source_prefix_empty_alias_falls_through_to_mindfile() {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("mind-abs-pfx-empty-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("mind.toml"), "[source]\nprefix = \"tomlpfx\"\n").unwrap();
+    std::fs::write(dir.join("mind.toml"), "[source]\nnamespace = \"tomlpfx\"\n").unwrap();
     let mut src = crate::source::parse_spec(&dir.to_string_lossy()).unwrap();
     src.alias = Some(String::new()); // empty alias
     let registry = crate::source::Registry { sources: vec![src] };

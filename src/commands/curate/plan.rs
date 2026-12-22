@@ -191,7 +191,7 @@ impl Planner<'_> {
         };
         // spec: STO-58/DSC-78 -- an entry registers under its effective
         // alias, so compare against that identity.
-        spec.apply_alias(entry.effective_alias());
+        spec.apply_alias(entry.namespace.clone());
 
         // spec: CUR-17 -- an entry naming the curator's OWN identity
         // contributes nothing, not even to `listed`: otherwise a source
@@ -263,13 +263,13 @@ impl Planner<'_> {
                             "{} now declares namespace {}; adopt it with `mind unmeld {} --yes && mind meld {} {}--yes`",
                             strip_ansi(&curator.name),
                             entry
-                                .effective_alias()
+                                .namespace.clone()
                                 .map(|a| format!("'{}'", strip_ansi(&a)))
                                 .unwrap_or_else(|| "none".to_string()),
                             crate::sanitize::shell_quote(&strip_ansi(&existing.name)),
                             crate::sanitize::shell_quote(&strip_ansi(&existing.url)),
                             entry
-                                .effective_alias()
+                                .namespace.clone()
                                 .map(|a| format!(
                                     "--namespace {} ",
                                     crate::sanitize::shell_quote(&strip_ansi(&a))

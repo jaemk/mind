@@ -255,9 +255,9 @@ fn init_source_marketplace_generates_correct_json() {
 }
 
 #[test]
-fn init_source_marketplace_uses_mindtoml_prefix() {
+fn init_source_marketplace_uses_mindtoml_namespace() {
     // spec: INIT-10 INIT-11
-    // When mind.toml has [source].prefix, that value becomes the plugin name.
+    // When mind.toml has [source].namespace, that value becomes the plugin name.
     let sb = Sandbox::new();
     let repo = sb.base.join("irrelevant-dirname");
     write(
@@ -266,7 +266,7 @@ fn init_source_marketplace_uses_mindtoml_prefix() {
     );
     write(
         &repo.join("mind.toml"),
-        "[source]\nprefix = \"mypkg\"\ndescription = \"A great plugin\"\n",
+        "[source]\nnamespace = \"mypkg\"\ndescription = \"A great plugin\"\n",
     );
     let dir = repo.to_str().unwrap();
     let r = sb.mind(&["init-source", dir, "--marketplace"]);
@@ -276,7 +276,7 @@ fn init_source_marketplace_uses_mindtoml_prefix() {
     let v: serde_json::Value = serde_json::from_str(&content).expect("valid JSON");
     assert_eq!(
         v["name"], "mypkg",
-        "prefix from mind.toml must override dirname"
+        "namespace from mind.toml must override dirname"
     );
     assert_eq!(v["plugins"][0]["name"], "mypkg", "plugin entry name");
     assert_eq!(
@@ -288,8 +288,8 @@ fn init_source_marketplace_uses_mindtoml_prefix() {
 #[test]
 fn init_source_marketplace_namespace_flag_overrides() {
     // spec: INIT-10 INIT-11 INIT-12
-    // --namespace <n> overrides both mind.toml prefix and dir basename; the value
-    // is also written as [source].prefix in mind.toml.
+    // --namespace <n> overrides both mind.toml namespace and dir basename; the value
+    // is also written as [source].namespace in mind.toml.
     let sb = Sandbox::new();
     let repo = sb.base.join("some-dir");
     write(
@@ -306,7 +306,7 @@ fn init_source_marketplace_namespace_flag_overrides() {
     assert_eq!(v["name"], "foo", "name must be the --namespace value");
     assert_eq!(v["plugins"][0]["name"], "foo", "plugin entry name");
 
-    // mind.toml must carry namespace = "foo" (INIT-11, DSC-82 write key).
+    // mind.toml must carry namespace = "foo" (INIT-11).
     let toml = std::fs::read_to_string(repo.join("mind.toml")).unwrap();
     assert!(
         toml.contains("namespace = \"foo\""),
@@ -460,7 +460,7 @@ fn init_source_flat_skills_marketplace_skills_array() {
 fn init_source_namespace_writes_namespace_key() {
     // spec: INIT-11 INIT-12
     // --namespace bar writes namespace = "bar" to mind.toml (creating it if
-    // absent; DSC-82 write key).
+    // absent).
     let sb = Sandbox::new();
     let repo = sb.base.join("ns-test");
     write(
@@ -559,7 +559,7 @@ fn init_source_namespace_updates_existing_mindtoml() {
         "case A: existing content must be preserved: {toml_a}"
     );
 
-    // Case B: existing mind.toml with a different prefix -- prefix is replaced.
+    // Case B: existing mind.toml with a different namespace -- it is replaced.
     let repo_b = sb.base.join("ns-existing-b");
     write(
         &repo_b.join("skills/deploy/SKILL.md"),
@@ -567,7 +567,7 @@ fn init_source_namespace_updates_existing_mindtoml() {
     );
     write(
         &repo_b.join("mind.toml"),
-        "[source]\nprefix = \"old\"\ndescription = \"my source\"\n",
+        "[source]\nnamespace = \"old\"\ndescription = \"my source\"\n",
     );
     let r = sb.mind(&[
         "init-source",
@@ -582,8 +582,8 @@ fn init_source_namespace_updates_existing_mindtoml() {
         "case B: namespace must be updated to new: {toml_b}"
     );
     assert!(
-        !toml_b.contains("prefix = \"old\""),
-        "case B: old prefix key must be gone: {toml_b}"
+        !toml_b.contains("namespace = \"old\""),
+        "case B: old namespace must be gone: {toml_b}"
     );
     assert!(
         toml_b.contains("description = \"my source\""),
@@ -592,12 +592,12 @@ fn init_source_namespace_updates_existing_mindtoml() {
 }
 
 #[test]
-fn init_source_namespace_overrides_existing_prefix_in_marketplace() {
+fn init_source_namespace_overrides_existing_namespace_in_marketplace() {
     // spec: INIT-10 INIT-11
-    // When mind.toml already has [source].prefix = "old" but --namespace "new" is
+    // When mind.toml already has [source].namespace = "old" but --namespace "new" is
     // passed, the generated marketplace.json uses "new" as the plugin name
-    // (--namespace beats [source].prefix, INIT-11) and mind.toml is updated so
-    // the stored prefix also becomes "new".
+    // (--namespace beats [source].namespace, INIT-11) and mind.toml is updated so
+    // the stored namespace also becomes "new".
     let sb = Sandbox::new();
     let repo = sb.base.join("ns-override");
     write(
@@ -606,7 +606,7 @@ fn init_source_namespace_overrides_existing_prefix_in_marketplace() {
     );
     write(
         &repo.join("mind.toml"),
-        "[source]\nprefix = \"old\"\ndescription = \"lint tools\"\n",
+        "[source]\nnamespace = \"old\"\ndescription = \"lint tools\"\n",
     );
     let dir = repo.to_str().unwrap();
     let r = sb.mind(&["init-source", dir, "--marketplace", "--namespace", "new"]);
@@ -629,15 +629,15 @@ fn init_source_namespace_overrides_existing_prefix_in_marketplace() {
         "description from existing mind.toml must be preserved: {content}"
     );
 
-    // mind.toml must have the namespace updated to "new" (DSC-82 write key).
+    // mind.toml must have the namespace updated to "new" (INIT-11).
     let toml = std::fs::read_to_string(repo.join("mind.toml")).unwrap();
     assert!(
         toml.contains("namespace = \"new\""),
         "mind.toml namespace must be updated to 'new': {toml}"
     );
     assert!(
-        !toml.contains("prefix = \"old\""),
-        "old prefix key must no longer be present: {toml}"
+        !toml.contains("namespace = \"old\""),
+        "old namespace must no longer be present: {toml}"
     );
 }
 
