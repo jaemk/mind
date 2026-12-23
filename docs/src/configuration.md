@@ -48,6 +48,9 @@ The legacy spelling `absorb_to` is still read.
 | `GH_TOKEN`, `GITHUB_TOKEN` | token `evolve` sends to `api.github.com` |
 | `NO_COLOR` | plain output |
 
+A blank `MIND_HOME`, `MIND_DEFAULT_LOBE`, `CLAUDE_HOME`, `MIND_AGENT_HOMES`,
+`MIND_ABSORB_TO`, or `MIND_DETECT_HOME` counts as unset.
+
 `mind` sets `MIND_IN_HOOK` and the other [hook variables](install-hooks.md#hook-environment)
 for the hooks it runs; they are not settings.
 
