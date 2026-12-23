@@ -2,6 +2,37 @@
 
 use super::*;
 
+/// The variables that tie a `git` command to one repository, whatever directory
+/// it runs in (`git rev-parse --local-env-vars`, less the config ones). Git
+/// exports some of them to its hooks.
+const CALLER_REPO_VARS: [&str; 15] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_QUARANTINE_PATH",
+    "GIT_SHALLOW_FILE",
+    "GIT_GRAFT_FILE",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_CONFIG",
+];
+
+/// Keep the repository `mind` was started from out of `cmd`'s environment, so a
+/// git command in it acts on the directory it runs in. Without this, `mind`
+/// started by a git hook would check a source out into the user's index.
+// spec: CLI-282
+pub fn leave_caller_repo(cmd: &mut Command) {
+    for var in CALLER_REPO_VARS {
+        cmd.env_remove(var);
+    }
+}
+
 /// When set, every `git` child runs non-interactively: it never prompts on the
 /// controlling terminal for credentials, an SSH passphrase, or a host-key
 /// confirmation. The TUI turns this on while it owns the terminal so an
@@ -199,6 +230,7 @@ pub(super) fn config_ssh(cwd: Option<&Path>) -> ConfigSsh {
 /// repository there.
 pub(super) fn config_ssh_in(cwd: Option<&Path>, outside: &Path) -> ConfigSsh {
     let mut cmd = Command::new("git");
+    leave_caller_repo(&mut cmd);
     cmd.args([
         "config",
         "--get-regexp",

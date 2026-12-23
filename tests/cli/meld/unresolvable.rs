@@ -158,6 +158,123 @@ fn a_renamed_default_remote_does_not_break_meld_or_sync() {
     }
 }
 
+/// `git <args>` in `repo`, returning its trimmed stdout.
+fn git_out(repo: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+#[test]
+fn a_command_run_from_a_git_hook_leaves_the_users_repo_alone() {
+    // spec: CLI-282 -- git exports GIT_DIR and GIT_INDEX_FILE to its hooks, and
+    // they outrank the directory a git command runs in.
+    let (sb, _v1, _v2) = make_pinnable_repo("caller-repo");
+    let url = format!("file://{}", sb.source.display());
+
+    // The user's project: a clone one commit ahead of its own remote.
+    let upstream = sb.base.join("upstream");
+    write(&upstream.join("app.txt"), "upstream\n");
+    git(&upstream, &["-c", "init.defaultBranch=main", "init", "-q"]);
+    git(&upstream, &["config", "user.email", "t@t"]);
+    git(&upstream, &["config", "user.name", "t"]);
+    git(&upstream, &["add", "-A"]);
+    git(&upstream, &["commit", "-qm", "upstream"]);
+    let project = sb.base.join("project");
+    git(
+        &sb.base,
+        &["clone", "-q", &upstream.to_string_lossy(), "project"],
+    );
+    git(&project, &["config", "user.email", "t@t"]);
+    git(&project, &["config", "user.name", "t"]);
+    write(&project.join("app.txt"), "mine\n");
+    git(&project, &["commit", "-aqm", "mine"]);
+    let state = || {
+        (
+            git_out(&project, &["rev-parse", "HEAD"]),
+            git_out(&project, &["status", "--porcelain"]),
+            git_out(&project, &["for-each-ref"]),
+        )
+    };
+    let before = state();
+
+    let git_dir = project.join(".git").to_string_lossy().into_owned();
+    let index = project.join(".git/index").to_string_lossy().into_owned();
+    let env = [
+        ("GIT_DIR", git_dir.as_str()),
+        ("GIT_INDEX_FILE", index.as_str()),
+        ("GIT_PREFIX", ""),
+    ];
+
+    // A pin makes a clone; an unpinned local source is read in place.
+    let r = sb.mind_env(&["meld", &url, "--pin", "branch=main", "--yes"], &env);
+    assert_eq!(state(), before, "meld changed the user's repo");
+
+    sb.write_and_commit(
+        "agents/dev.md",
+        "---\nname: dev\ndescription: dev agent v3\n---\n# dev v3\n",
+    );
+    let r2 = sb.mind_env(&["upgrade", "--yes"], &env);
+    assert_eq!(state(), before, "upgrade changed the user's repo");
+    for r in [r, r2] {
+        assert!(r.success, "{} {}", r.stdout, r.stderr);
+    }
+    let installed = std::fs::read_to_string(sb.claude_home.join("agents/dev.md")).unwrap();
+    assert!(installed.contains("dev v3"), "{installed}");
+}
+
+#[test]
+fn a_mind_hook_does_not_see_the_callers_repo() {
+    // spec: CLI-282 -- a hook that runs git means the repo it runs in.
+    let sb = sandbox_with_declared_hook("caller-hook", "git rev-parse --show-toplevel > top.txt");
+    let other = sb.base.join("other");
+    git(&sb.base, &["init", "-q", "other"]);
+    let git_dir = other.join(".git").to_string_lossy().into_owned();
+    let url = format!("file://{}", sb.source.display());
+    let r = sb.mind_env(
+        &[
+            "meld",
+            &url,
+            "--pin",
+            "branch=main",
+            "--accept-hooks",
+            "--yes",
+        ],
+        &[
+            ("GIT_DIR", &git_dir),
+            ("GIT_WORK_TREE", &other.to_string_lossy()),
+        ],
+    );
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!other.join("top.txt").exists());
+    let clones = sb.mind_home.join("sources");
+    let mut found = Vec::new();
+    let mut dirs = vec![clones.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.ends_with("top.txt") {
+                found.push(std::fs::read_to_string(&path).unwrap());
+            } else if path.is_dir() && !path.ends_with(".git") {
+                dirs.push(path);
+            }
+        }
+    }
+    let [top] = found.as_slice() else {
+        panic!("one hook output expected: {found:?}");
+    };
+    let top = Path::new(top.trim());
+    assert!(
+        top.starts_with(clones.canonicalize().unwrap()),
+        "the hook saw {}",
+        top.display()
+    );
+}
+
 #[test]
 fn recall_shows_what_a_source_is_pinned_to() {
     // spec: CLI-278

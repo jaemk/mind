@@ -94,6 +94,7 @@ pub(super) fn run_hook_framed(
 
     let started = std::time::Instant::now();
     let mut cmd = Command::new("sh");
+    crate::git::leave_caller_repo(&mut cmd);
     cmd.arg("-c")
         .arg(command)
         .envs(env.vars())
