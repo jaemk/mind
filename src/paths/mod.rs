@@ -487,16 +487,27 @@ impl Paths {
     /// Resolve roots from the environment, falling back to the home directory.
     pub fn resolve() -> Result<Self> {
         let mind_home = match Env.mind_home() {
-            Some(p) => p,
+            Some(p) => absolute_root(p)?,
             None => home()?.join(".mind"),
         };
         // spec: CLI-170 - MIND_DEFAULT_LOBE takes precedence over CLAUDE_HOME.
         let claude_home = match Env.default_lobe() {
-            Some(p) => PathBuf::from(p),
+            Some(p) => absolute_root(PathBuf::from(p))?,
             None => home()?.join(".claude"),
         };
         Ok(Self::new(mind_home, claude_home))
     }
+}
+
+/// A root given by a variable, with `~` expanded, as an absolute path: links
+/// into the store name it, and they are read from other directories.
+// spec: STO-98
+fn absolute_root(path: PathBuf) -> Result<PathBuf> {
+    let path = match path.to_str() {
+        Some(s) => expand_home(s),
+        None => path,
+    };
+    std::path::absolute(&path).map_err(|e| MindError::io(&path, e))
 }
 
 fn home() -> Result<PathBuf> {

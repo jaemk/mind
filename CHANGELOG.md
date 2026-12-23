@@ -19,6 +19,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - `upgrade` no longer removes, without a message, the links in a directory that is not a lobe now: one taken out of the config, or every configured lobe when run with `MIND_AGENT_HOMES`. It keeps them, and names the directory when a rename means it cannot.
+- A relative `MIND_HOME` no longer installs links that lead nowhere, and a blank `MIND_HOME`, `CLAUDE_HOME`, or other directory variable counts as unset instead of naming the current directory. A leading `~` in `MIND_HOME`, `MIND_DEFAULT_LOBE`, and `CLAUDE_HOME` is expanded.
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
 

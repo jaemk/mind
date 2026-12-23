@@ -68,16 +68,23 @@ fn non_blank(var: &str) -> Option<String> {
     std::env::var(var).ok().filter(|v| !v.trim().is_empty())
 }
 
+/// [`non_blank`] for a variable that holds a path, which need not be UTF-8.
+// spec: STO-98
+fn non_blank_os(var: &str) -> Option<OsString> {
+    std::env::var_os(var).filter(|v| !v.to_string_lossy().trim().is_empty())
+}
+
 impl Env {
-    /// `$MIND_HOME`.
+    /// `$MIND_HOME`, `None` when unset or blank, as for every variable below that
+    /// names a directory (STO-98).
     pub fn mind_home(self) -> Option<PathBuf> {
-        std::env::var_os(MIND_HOME).map(PathBuf::from)
+        non_blank_os(MIND_HOME).map(PathBuf::from)
     }
 
     /// The default-lobe override: `$MIND_DEFAULT_LOBE`, else `$CLAUDE_HOME`
     /// (CLI-170).
     pub fn default_lobe(self) -> Option<OsString> {
-        std::env::var_os(MIND_DEFAULT_LOBE).or_else(|| std::env::var_os(CLAUDE_HOME))
+        non_blank_os(MIND_DEFAULT_LOBE).or_else(|| non_blank_os(CLAUDE_HOME))
     }
 
     /// `$MIND_HOMES`, the raw path list (HOME-2).
@@ -87,12 +94,12 @@ impl Env {
 
     /// `$MIND_AGENT_HOMES`, the raw `:`-separated lobe list (HARN-2).
     pub fn agent_homes(self) -> Option<OsString> {
-        std::env::var_os(MIND_AGENT_HOMES)
+        non_blank_os(MIND_AGENT_HOMES)
     }
 
     /// `$MIND_DETECT_HOME` (HARN-5).
     pub fn detect_home(self) -> Option<PathBuf> {
-        std::env::var_os(MIND_DETECT_HOME).map(PathBuf::from)
+        non_blank_os(MIND_DETECT_HOME).map(PathBuf::from)
     }
 
     /// `$MIND_POLICY_FILE` (POL-2).
@@ -108,7 +115,7 @@ impl Env {
 
     /// `$MIND_ABSORB_TO` (ABS-2).
     pub fn absorb_to(self) -> Option<OsString> {
-        std::env::var_os(MIND_ABSORB_TO)
+        non_blank_os(MIND_ABSORB_TO)
     }
 
     /// `$MIND_MAX_METADATA_SIZE`, raw: startup tells unset, blank, and
