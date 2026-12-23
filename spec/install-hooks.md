@@ -427,6 +427,13 @@ that step.
   confirmation, naming the source and the error; when only the items cannot be
   scanned the warning is about their hooks. `--dry-run` warns the same way. A
   source whose directory is gone gets no warning.
+- `HOOK-203` A source that cannot be scanned does not affect the removal of
+  another source's items by `forget`, including `--profile`: their uninstall
+  hooks run, and what depends on them is found (DEP-60). A `forget` of an item
+  whose own source cannot be scanned removes it without its uninstall hooks. It
+  warns first, before any confirmation, naming the source and the error.
+  `--dry-run` warns the same way. A source whose directory is gone gets no
+  warning.
 - `HOOK-55` Install hooks are recorded as a set on the source's registry entry
   (`install_hooks`: each an effective command plus the commit it last ran at, or
   null when skipped), superseding the single command/commit pair

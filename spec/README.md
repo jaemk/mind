@@ -234,6 +234,7 @@ and verified.
 | A `meld`, `learn`, or `upgrade` that skips hooks for want of a terminal ends with the `hooks run` commands that run them | done | HOOK-200 |
 | `hooks run --event build` keeps the item's record and refuses an item with changes to upgrade | done | HOOK-201 |
 | `unmeld` warns when it cannot read a source's uninstall hooks | done | HOOK-202 |
+| `forget` with a source that cannot be scanned: other sources' hooks and dependents still count, its own items' hooks are warned about | done | HOOK-203 |
 | Every printed remedy that splices a source-or-user-influenced identity into a runnable copy-paste command shell-quotes it (`mind unmeld`/`forget`/`meld`/`hooks run`), generalizing the `hooks run` rule so a crafted name cannot turn a pasted remedy into an injection | done | CLI-225 |
 | `hook::is_tty` honors a `$MIND_TTY` override ahead of inspecting stdin, so the interactive-consent branches are reachable from a headless test | done | HOOK-109 |
 | Registering a lobe creates its directory, so a preset for an uninstalled harness is reachable immediately | done | HARN-15 |
