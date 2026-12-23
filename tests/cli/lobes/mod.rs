@@ -146,6 +146,7 @@ fn parse_json(stdout: &str) -> serde_json::Value {
 mod backfill;
 mod empty_config;
 mod kinds;
+mod link_identity;
 mod link_project;
 mod lobe_dir;
 mod local;

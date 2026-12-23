@@ -244,6 +244,8 @@ and verified.
 | Lobe paths compared by the directory they name (`~`, relative, `.` components) in `config lobes add`/`remove`/`detect` and `introspect` | done | HARN-27 |
 | Links in a directory that is no longer a lobe: kept by `upgrade`, noted by `introspect` | done | HARN-28, HARN-29, HARN-31 |
 | `config lobes remove --unlink` removes the links in the lobe, or in one removed earlier | done | HARN-30 |
+| Links compared by the directory entry they name, through a respelled or shared lobe | done | HARN-32 |
+| Snapshots change nothing when they collide or a copy fails | done | HARN-33 |
 | `introspect --fix` re-filters findings after repair; a lobe pruned in the same run is not also reported outstanding | done | HARN-18 |
 | The TUI's lobes action shares `config lobes add`'s implementation (lobe-dir creation, kinds-filtered backfill, `--force`-gated foreign-file guard), so it carries the same guarantees with no separate implementation | done | TUI-62 |
 | Selective lobe mode: `--local` on `learn`/`meld` scopes an install to the single registered project lobe the cwd sits inside, instead of the default fan-out | done | HARN-19, HARN-20, HARN-21 |

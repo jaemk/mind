@@ -1,6 +1,7 @@
 //! `mind config lobes` and `mind link-project`.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use crate::error::{MindError, Result};
 use crate::install;
@@ -116,7 +117,7 @@ pub fn lobe_add_resolved(
         // HARN-12: snapshot mode -- write frozen real-file copies, no config entry.
         let manifest = Manifest::load(paths)?;
         let agent_homes = paths.agent_homes()?;
-        let mut copied = 0usize;
+        let mut copies: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut frozen_keys: Vec<String> = Vec::new();
         for item in manifest.items.values() {
             // Respect the lobe's kinds filter.
@@ -124,48 +125,27 @@ pub fn lobe_add_resolved(
                 continue;
             }
             // Determine the relative link path (mirrors link_into_new_lobes).
-            // A recorded link spelled with `..` (a doctored manifest) would
-            // land outside the lobe, so only plain components are used.
-            let link_rel = item
-                .links
-                .iter()
-                .find_map(|link_str| {
-                    let link = std::path::Path::new(link_str);
-                    agent_homes
-                        .iter()
-                        .find_map(|h| link.strip_prefix(&h.path).ok())
-                        .filter(|rel| install::is_plain_rel(rel))
-                        .map(|rel| rel.to_string_lossy().into_owned())
-                })
-                .or_else(|| paths.default_link_rel(item.kind, &item.name));
-            let link_rel = match link_rel {
-                Some(r) => r,
-                None => continue,
+            let Some(link_rel) = install::link_rel_in(&item.links, &agent_homes)
+                .or_else(|| paths.default_link_rel(item.kind, &item.name))
+            else {
+                continue;
             };
             let dst = lobe.path.join(&link_rel);
-            let store_src = paths.mind_home.join(&item.store);
-            // Collision check (mirrors LIFE-41).
-            if std::fs::symlink_metadata(&dst).is_ok() {
-                if !force {
-                    return Err(MindError::LinkOccupied {
-                        path: dst.to_string_lossy().into_owned(),
-                    });
-                }
-                // Force: remove the existing target before copying.
-                if dst.is_dir() {
-                    std::fs::remove_dir_all(&dst).map_err(|e| MindError::io(&dst, e))?;
-                } else {
-                    std::fs::remove_file(&dst).map_err(|e| MindError::io(&dst, e))?;
-                }
+            // Collision check (mirrors LIFE-41), for every item before any copy.
+            if !force && std::fs::symlink_metadata(&dst).is_ok() {
+                return Err(MindError::LinkOccupied {
+                    path: dst.to_string_lossy().into_owned(),
+                });
             }
-            install::copy_recursive(&store_src, &dst)?;
-            copied += 1;
+            copies.push((paths.mind_home.join(&item.store), dst));
             // spec: DSC-95 -- `result.installed` below rides straight into the
             // `--json` envelope with no sanitizing step of its own (mirrors the
             // `learn()`/`sync` pattern of sanitizing before assigning to a
             // `--json` field), so sanitize here at collection.
             frozen_keys.push(item.key().display());
         }
+        freeze(&copies)?;
+        let copied = copies.len();
         // spec: HARN-14 -- machine-readable snapshot result under --json, in place
         // of the prose lines. `outcome` is `snapshot` when anything was frozen,
         // else `no-op`; `count` and `installed` (sorted keys) report what was written.
@@ -183,7 +163,7 @@ pub fn lobe_add_resolved(
         if copied == 0 {
             println!("note: no installed items to snapshot into {path_str}");
         } else {
-            println!("wrote {copied} frozen skill(s) to {path_str}");
+            println!("wrote {copied} frozen item(s) to {path_str}");
             // Advisory: if the target is not inside a git repo, suggest committing.
             let is_git = lobe.path.join(".git").exists()
                 || lobe.path.parent().is_some_and(|p| p.join(".git").exists());
@@ -318,34 +298,89 @@ pub enum LobeLinks {
     Remove,
 }
 
-/// Whether the recorded link `link` lies under `lobe`, spelled with plain
-/// components (a `..` would leave it).
-fn link_in_lobe(link: &std::path::Path, lobe: &std::path::Path) -> bool {
-    link.strip_prefix(lobe)
-        .is_ok_and(|rel| install::is_plain_rel(rel) && rel.components().next().is_some())
+/// A lobe being removed, and the lobes that stay.
+struct Leaving {
+    lobe: PathBuf,
+    remaining: Vec<PathBuf>,
 }
 
-/// Remove mind's links under `lobe` and their records, except those in one of
-/// `remaining` (a lobe inside this one). Returns how many were removed.
+impl Leaving {
+    /// `configured` are the lobes left in the config. The others in effect stay
+    /// too (the default one, a source's own), unless they are this directory.
+    fn of(
+        paths: &Paths,
+        manifest: &Manifest,
+        lobe: PathBuf,
+        configured: HashSet<PathBuf>,
+    ) -> Result<Self> {
+        let mut others: Vec<PathBuf> = Vec::new();
+        if configured.is_empty() {
+            others.push(paths.default_lobe_path()?);
+        }
+        others.extend(
+            manifest
+                .items
+                .values()
+                .filter_map(|it| it.lobe.as_ref().map(PathBuf::from)),
+        );
+        let real = install::canonical_or_same(&lobe);
+        others.retain(|o| install::canonical_or_same(o) != real);
+        let mut remaining: Vec<PathBuf> = configured.into_iter().collect();
+        remaining.extend(others);
+        remaining.sort();
+        remaining.dedup();
+        Ok(Self { lobe, remaining })
+    }
+
+    /// Whether the recorded link `link` is this lobe's: under it, and not in a
+    /// remaining lobe inside it. A link recorded under a spelling no lobe has
+    /// now is compared by the directory it names.
+    // spec: HARN-30 HARN-32
+    fn holds(&self, link: &Path) -> bool {
+        // Plain components only: a `..` would leave the lobe.
+        let within = |link: &Path, lobe: &Path, remaining: &[PathBuf]| {
+            link.strip_prefix(lobe)
+                .is_ok_and(|rel| install::is_plain_rel(rel) && rel.components().next().is_some())
+                && !remaining
+                    .iter()
+                    .any(|r| r.starts_with(lobe) && link.starts_with(r))
+        };
+        if link.starts_with(&self.lobe) || self.remaining.iter().any(|r| link.starts_with(r)) {
+            return within(link, &self.lobe, &self.remaining);
+        }
+        let remaining: Vec<PathBuf> = self
+            .remaining
+            .iter()
+            .map(|r| install::canonical_or_same(r))
+            .collect();
+        within(
+            &install::canonicalize_link_parent(link),
+            &install::canonical_or_same(&self.lobe),
+            &remaining,
+        )
+    }
+
+    /// Take this lobe's links off `item`'s record. Returns the ones to act on:
+    /// an entry another recorded link also names (two lobes sharing one
+    /// `skills` directory) is still in use, so only its record goes.
+    fn take(&self, item: &mut crate::manifest::InstalledItem) -> Vec<String> {
+        let links = std::mem::take(&mut item.links);
+        let (mut leaving, kept): (Vec<String>, Vec<String>) =
+            links.into_iter().partition(|l| self.holds(Path::new(l)));
+        leaving.retain(|l| !install::names_one_of(Path::new(l), &kept));
+        item.links = kept;
+        leaving
+    }
+}
+
+/// Remove mind's links in the lobe and their records. Returns how many were
+/// removed.
 // spec: HARN-30
-fn unlink_lobe(
-    paths: &Paths,
-    manifest: &mut Manifest,
-    lobe: &std::path::Path,
-    remaining: &HashSet<std::path::PathBuf>,
-) -> Result<usize> {
+fn unlink_lobe(paths: &Paths, manifest: &mut Manifest, leaving: &Leaving) -> Result<usize> {
     let mut removed = 0usize;
     for item in manifest.items.values_mut() {
-        let mut kept = Vec::new();
-        for recorded in std::mem::take(&mut item.links) {
-            let link = std::path::Path::new(&recorded);
-            let elsewhere = remaining
-                .iter()
-                .any(|r| r.starts_with(lobe) && link.starts_with(r));
-            if elsewhere || !link_in_lobe(link, lobe) {
-                kept.push(recorded);
-                continue;
-            }
+        for recorded in leaving.take(item) {
+            let link = Path::new(&recorded);
             // Anything else at the path is not mind's: only the record goes.
             if !install::is_store_link(paths, link) {
                 continue;
@@ -356,14 +391,61 @@ fn unlink_lobe(
                 // spec: LOBE-6
                 Err(e) if e.is_unwritable() => {
                     install::note_unwritable_lobe_once(link.parent().unwrap_or(link));
-                    kept.push(recorded);
+                    item.links.push(recorded);
                 }
                 Err(e) => return Err(e),
             }
         }
-        item.links = kept;
     }
     Ok(removed)
+}
+
+/// Replace mind's links in the lobe with copies of their items and drop their
+/// records. Returns how many were replaced.
+// spec: HARN-12
+fn freeze_lobe(paths: &Paths, manifest: &mut Manifest, leaving: &Leaving) -> Result<usize> {
+    let mut copies = Vec::new();
+    for item in manifest.items.values_mut() {
+        let store = paths.mind_home.join(&item.store);
+        for recorded in leaving.take(item) {
+            let link = PathBuf::from(recorded);
+            // Anything there but mind's link is the user's and is left alone.
+            if link.symlink_metadata().is_err() || install::is_store_link(paths, &link) {
+                copies.push((store.clone(), link));
+            }
+        }
+    }
+    freeze(&copies)?;
+    Ok(copies.len())
+}
+
+/// Put a real copy of each `(source, destination)` pair in place, replacing
+/// what is there. Every copy is made beside its destination first, so one that
+/// fails leaves every destination as it was.
+// spec: HARN-33
+fn freeze(copies: &[(PathBuf, PathBuf)]) -> Result<()> {
+    let staged = |dst: &Path| {
+        let name = dst.file_name().unwrap_or_default().to_string_lossy();
+        dst.with_file_name(format!(".{name}.mind-{}", std::process::id()))
+    };
+    let run = || {
+        for (src, dst) in copies {
+            install::remove_path(&staged(dst))?;
+            install::copy_recursive(src, &staged(dst))?;
+        }
+        for (_, dst) in copies {
+            install::remove_path(dst)?;
+            std::fs::rename(staged(dst), dst).map_err(|e| MindError::io(dst, e))?;
+        }
+        Ok(())
+    };
+    let result = run();
+    if result.is_err() {
+        for (_, dst) in copies {
+            let _ = install::remove_path(&staged(dst));
+        }
+    }
+    result
 }
 
 /// `mind config lobes remove <path> [--snapshot | --unlink]` — drop an agent
@@ -386,70 +468,38 @@ pub fn lobe_remove(paths: &Paths, path: &str, links: LobeLinks) -> Result<()> {
     let mut cfg = paths.settings().config()?;
     // spec: HARN-27
     let lobe_path = crate::paths::absolute_home(path)?;
-    if !configured_lobes(&cfg)?.contains(&lobe_path) {
-        // spec: HARN-30 -- a lobe removed earlier can still hold links.
-        let holds_links = links == LobeLinks::Remove
-            && Manifest::load(paths)?
-                .items
-                .values()
-                .flat_map(|it| &it.links)
-                .any(|l| link_in_lobe(std::path::Path::new(l), &lobe_path));
-        if !holds_links {
-            return Err(MindError::UnknownLobe {
-                path: path.to_string(),
-            });
-        }
-    }
+    let known = configured_lobes(&cfg)?.contains(&lobe_path);
     // `configured_lobes` resolved every entry above.
     cfg.lobes
         .retain(|e| crate::paths::absolute_home(e.path()).is_ok_and(|p| p != lobe_path));
-
+    let unknown = || MindError::UnknownLobe {
+        path: path.to_string(),
+    };
     let mut count: Option<usize> = None;
-    if links == LobeLinks::Remove {
-        let mut manifest = Manifest::load(paths)?;
-        let removed = unlink_lobe(paths, &mut manifest, &lobe_path, &configured_lobes(&cfg)?)?;
-        manifest.save(paths)?;
-        count = Some(removed);
-        if !out.json {
-            println!("removed {removed} link(s) in {path}");
+    if links == LobeLinks::Leave {
+        if !known {
+            return Err(unknown());
         }
-    }
-    if links == LobeLinks::Freeze {
-        // HARN-12: freeze symlinks confined under the lobe before dropping the entry.
+    } else {
         let mut manifest = Manifest::load(paths)?;
-        let mut frozen = 0usize;
-        for item in manifest.items.values_mut() {
-            let mut new_links = Vec::new();
-            for link_str in &item.links {
-                let link = std::path::Path::new(link_str);
-                if !link_in_lobe(link, &lobe_path) {
-                    new_links.push(link_str.clone());
-                    continue;
-                }
-                // Replace the symlink with a frozen real-file copy. A real file
-                // or directory there is not mind's link: it is left alone.
-                let store_src = paths.mind_home.join(&item.store);
-                match std::fs::symlink_metadata(link) {
-                    Ok(meta) if meta.file_type().is_symlink() => {
-                        std::fs::remove_file(link).map_err(|e| MindError::io(link, e))?;
-                    }
-                    Ok(_) => continue,
-                    Err(_) => {}
-                }
-                install::copy_recursive(&store_src, link)?;
-                frozen += 1;
-                // The link path stays the same (now a real file/dir); keep it
-                // in the manifest as a record of the on-disk location, but it
-                // is no longer a mind-managed symlink. We strip it so a later
-                // `forget` does not try to remove it (the user owns the copy).
-                // (HARN-12: strip from manifest.)
-            }
-            item.links = new_links;
+        let leaving = Leaving::of(paths, &manifest, lobe_path, configured_lobes(&cfg)?)?;
+        // spec: HARN-30 -- a lobe removed earlier can still hold links.
+        let mut recorded = manifest.items.values().flat_map(|it| &it.links);
+        let holds_links = recorded.any(|l| leaving.holds(Path::new(l)));
+        if !known && (links == LobeLinks::Freeze || !holds_links) {
+            return Err(unknown());
         }
+        let (n, done) = if links == LobeLinks::Remove {
+            let n = unlink_lobe(paths, &mut manifest, &leaving)?;
+            (n, format!("removed {n} link(s) in {path}"))
+        } else {
+            let n = freeze_lobe(paths, &mut manifest, &leaving)?;
+            (n, format!("frozen {n} link(s) in {path} to real files"))
+        };
         manifest.save(paths)?;
-        count = Some(frozen);
+        count = Some(n);
         if !out.json {
-            println!("frozen {frozen} link(s) in {path} to real files");
+            println!("{done}");
         }
     }
 

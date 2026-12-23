@@ -23,6 +23,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A relative `MIND_HOME` no longer installs links that lead nowhere, and a blank `MIND_HOME`, `CLAUDE_HOME`, or other directory variable counts as unset instead of naming the current directory. A leading `~` in `MIND_HOME`, `MIND_DEFAULT_LOBE`, and `CLAUDE_HOME` is expanded.
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
+- `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
+- `introspect` no longer reports those links as missing from the lobe.
+- `config lobes remove --snapshot` leaves the links in a lobe inside the removed one, and in a directory it shares with another lobe.
+- `--snapshot` on `config lobes add`, `config lobes remove`, and `link-project` changes nothing when a target is occupied or a copy fails. It stopped partway.
 
 ## [0.57.0] - 2026-12-22
 
