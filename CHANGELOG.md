@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-22
+
 ### Removed
 
 - The hidden old spellings of renamed flags. Each is now a usage error that names the current flag:
@@ -24,7 +26,6 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `sync --upgrade` is no longer marked deprecated.
 - `recall --tree --json` prints `{"schema": 1, "items": [...]}` instead of a bare array. A script that reads the array now reads `.items`.
 - `recall <item> --json` (with or without `--tree`), `config show --json`, `config lobes list --json`, `config lobes detect --json`, and `evolve --json` carry `"schema": 1`, as every other `--json` document does.
 - An unknown key in `config.toml` also says to run `mind evolve` if a newer `mind` wrote it. One in a source's `mind.toml` that declares no `min-mind-version` says the same.
@@ -39,6 +40,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `recall` shows a source's tag, branch, or commit pin after its commit (`[1a2b3c4d tag v2.0]`), as it already did a version range.
 - A pin to a branch, tag, or commit the remote does not have says so in one line (error kind `invalid-ref`, was `git`) instead of printing git's output.
 - `evolve` stops a download larger than 256 MiB.
+- `sync --upgrade` is no longer marked deprecated.
 - Update dependencies, including off the yanked `serde` 1.0.229, `sha2` 0.11.2, and `pin-project-lite` 0.2.18.
 
 ### Fixed
@@ -2775,7 +2777,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovery, frontmatter descriptions, transactional install/upgrade/uninstall
   with a file registry, and a tag-driven release pipeline with a Homebrew tap.
 
-[Unreleased]: https://github.com/jaemk/mind/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/jaemk/mind/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/jaemk/mind/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/jaemk/mind/compare/v0.55.3...v0.56.0
 [0.55.3]: https://github.com/jaemk/mind/compare/v0.55.2...v0.55.3
 [0.55.2]: https://github.com/jaemk/mind/compare/v0.55.1...v0.55.2
