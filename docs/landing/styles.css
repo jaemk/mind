@@ -134,9 +134,13 @@ a { color: inherit; text-decoration: none; }
 }
 .panel { display: none; }
 .panel.is-active { display: block; }
-/* Multi-line install snippets render their newlines and scroll if too wide. */
-.cmd-multiline { align-items: flex-start; }
-.cmd-multiline code { white-space: pre; line-height: 1.7; }
+/* Multi-line install snippets render their newlines and scroll if too wide.
+   The doubled class outranks `.cmd code` below, which sets `nowrap`; `left`
+   undoes the centered phone layout. Copy sits beside the short last lines so
+   the long first line gets the full width. */
+.cmd-multiline { position: relative; }
+.cmd.cmd-multiline code { flex: 1; white-space: pre; line-height: 1.7; text-align: left; }
+.cmd-multiline .copy { position: absolute; right: 12px; bottom: 12px; }
 /* The GitHub tab's "Open" is a link styled like the Copy button. */
 .copy-link { display: inline-flex; align-items: center; }
 
