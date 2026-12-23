@@ -1557,7 +1557,10 @@ fn hooks_not_run_message_whole_framed_remedy_is_inert_when_pasted_with_the_frame
         .expect("message has a remedy frame");
     let framed_remedy = &msg[lead_at..];
 
-    let _ = Command::new("sh").arg("-c").arg(framed_remedy).output();
+    // `mind` is stubbed: the paste must not run an installed one on the real
+    // home.
+    let pasted = format!("mind() {{ :; }}\n{framed_remedy}");
+    let _ = Command::new("sh").arg("-c").arg(pasted).output();
     assert!(
         !sentinel.exists(),
         "pasting the whole framed remedy (frame included) must not execute \

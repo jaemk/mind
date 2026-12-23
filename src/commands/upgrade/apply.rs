@@ -469,7 +469,15 @@ impl Pass<'_> {
         // leaving the manifest claiming a link that no longer exists (mirrors
         // the in-place case).
         let mut old = up.old.clone();
-        old.links.retain(|l| !installed.links.contains(l));
+        old.links
+            .retain(|l| !install::names_one_of(std::path::Path::new(l), &installed.links));
+        let managed = install::ManagedLobes::of(self.paths, &up.old)?;
+        let dropped: Vec<std::path::PathBuf> = old
+            .links
+            .iter()
+            .map(std::path::PathBuf::from)
+            .filter(|l| std::fs::symlink_metadata(l).is_ok() && !managed.holds(l))
+            .collect();
         uninstall_item(
             self.paths,
             &old,
@@ -477,6 +485,9 @@ impl Pass<'_> {
             &up.old.commit,
             self.accept,
         )?;
+        for link in &dropped {
+            note_dropped_link(&up.old, link);
+        }
         self.manifest.items.remove(up.old.key().as_str());
         self.renamed = true;
         Ok(())
@@ -488,16 +499,27 @@ impl Pass<'_> {
     /// new install no longer owns, leaving no orphaned symlink behind.
     fn replace_in_place(&self, up: &Upgrade, installed: &mut InstalledItem) -> Result<()> {
         let mut kept: Vec<String> = Vec::new();
+        let managed = install::ManagedLobes::of(self.paths, &up.old)?;
         for old_link in &up.old.links {
-            if installed.links.contains(old_link) {
+            let old_path = std::path::Path::new(old_link);
+            if install::names_one_of(old_path, &installed.links) {
                 continue;
             }
-            let old_path = std::path::Path::new(old_link);
+            // spec: HARN-28
+            if install::keeps_old_link(self.paths, &managed, old_path, installed) {
+                kept.push(old_link.clone());
+                continue;
+            }
+            let was_there = std::fs::symlink_metadata(old_path).is_ok();
             // spec: LIFE-59 LIFE-44 -- journaled, so a rollback restores the
             // link along with the old store copy, and confined like
             // uninstall's removals.
             match install::remove_recorded_link(self.paths, &up.old, old_path) {
-                Ok(()) => {}
+                Ok(()) => {
+                    if was_there && !managed.holds(old_path) {
+                        note_dropped_link(&up.old, old_path);
+                    }
+                }
                 // spec: LOBE-6 -- a stale link in a lobe that cannot be written
                 // stays recorded, so a run that can write there removes it.
                 Err(e) if e.is_unwritable() => {
@@ -527,6 +549,21 @@ impl Pass<'_> {
         self.pruned.push(key);
         Ok(())
     }
+}
+
+/// Say that upgrading `old` removed `link` from a directory that is no longer
+/// a lobe, where the new version is not linked. Silent when the link is still
+/// there (its removal was refused, with its own warning, or skipped).
+// spec: HARN-28
+fn note_dropped_link(old: &InstalledItem, link: &std::path::Path) {
+    if std::fs::symlink_metadata(link).is_ok() {
+        return;
+    }
+    crate::render::note(format!(
+        "note: upgrading {} removed its link in '{}', which is not a configured lobe",
+        old.display_key(),
+        crate::sanitize::display_path(link.parent().unwrap_or(link))
+    ));
 }
 
 /// Install what the pass adds rather than upgrades: new profile items and items

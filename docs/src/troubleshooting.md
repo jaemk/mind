@@ -163,13 +163,11 @@ older config whose lobe is unreachable, `mind introspect --fix` prunes it.
 
 The harness reads more than one lobe that holds it. Devin reads both
 `~/.config/devin/skills` (the `devin-cli` lobe) and `~/.agents/skills` (the
-`codex` and `universal` lobe). Keep one of them. `lobes remove` unregisters a
-lobe but leaves its links, so delete those as well:
+`codex` and `universal` lobe). Keep one of them, and remove the other with its
+links:
 
 ```
-mind config lobes remove ~/.config/devin
-ls -l ~/.config/devin/skills        # the links point into ~/.mind/store
-rm ~/.config/devin/skills/<name>    # for each one mind placed
+mind config lobes remove ~/.config/devin --unlink
 ```
 
 A project lobe (`link-project`) on top of a global one has the same effect in

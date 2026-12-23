@@ -136,8 +136,13 @@ project's lobe only, instead of every lobe.
 
 ```
 mind config lobes remove ~/.gemini/config              # unregister; links are left in place
+mind config lobes remove ~/.gemini/config --unlink     # remove the links too
 mind config lobes remove ./.devin --snapshot           # replace links with copies, then unregister
 ```
+
+Links left in place keep following upgrades until the item is renamed or
+forgotten, but nothing new is linked there. `mind introspect` notes such a
+directory and the commands that add it back or remove its links.
 
 ## Frontmatter is not translated
 

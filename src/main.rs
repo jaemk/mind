@@ -753,8 +753,17 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
                 ),
                 LobesCmd::List => commands::lobe_list(paths),
                 LobesCmd::Detect => commands::lobe_detect(paths, yes),
-                LobesCmd::Remove { path, snapshot } => {
-                    commands::lobe_remove(paths, &path, snapshot)
+                LobesCmd::Remove {
+                    path,
+                    snapshot,
+                    unlink,
+                } => {
+                    let links = match (snapshot, unlink) {
+                        (true, _) => commands::LobeLinks::Freeze,
+                        (_, true) => commands::LobeLinks::Remove,
+                        _ => commands::LobeLinks::Leave,
+                    };
+                    commands::lobe_remove(paths, &path, links)
                 }
             },
             ConfigCmd::AutoUpdate { state, every } => {

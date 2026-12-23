@@ -439,7 +439,7 @@ See [Run setup with hooks](install-hooks.md#running-hooks-on-demand) and
 mind config show
 mind config lobes list
 mind config lobes add [PATH] [--preset NAME] [--subdir REL] [--snapshot] [-f]
-mind config lobes remove <PATH> [--snapshot]
+mind config lobes remove <PATH> [--snapshot | --unlink]
 mind config lobes detect [--yes]
 mind config auto-update <on|off> [--every DURATION]
 ```
@@ -452,6 +452,7 @@ manages agent homes:
 | `--preset <NAME>` | `gemini`, `codex`, `universal`, `devin`, `devin-cli`, or `windsurf` (legacy) |
 | `--subdir <REL>` | a subdirectory under `PATH` (skills only) |
 | `--snapshot` | `add`: write real-file copies, register nothing; `remove`: replace links with copies first |
+| `--unlink` | `remove`: remove the links `mind` made there too |
 | `-f`, `--force` | overwrite a colliding file |
 
 `detect` reports which harnesses are installed and offers to add their global

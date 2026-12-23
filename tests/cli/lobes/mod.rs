@@ -154,4 +154,5 @@ mod repair;
 mod snapshot_vanished;
 mod spelling;
 mod unreachable_foreign;
+mod unregistered;
 mod workflows;

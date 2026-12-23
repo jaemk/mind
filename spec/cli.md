@@ -1562,7 +1562,8 @@ only appear at meld or install time. It is read-only and installs nothing.
   recreates missing link(s) for installed items from their file registry
   (re-linking the existing store copy). If the store copy itself is gone the link
   is left reported, not recreated (CLI-271). A recorded link outside every lobe recovery
-  trusts (LIFE-61) is not recreated either; a warning names it, so a doctored
+  trusts (LIFE-61) is not recreated either (HARN-31; one in the lobe its item
+  recorded is named in a warning), so a doctored
   manifest cannot have `--fix` plant a link at an arbitrary path. Drifted or
   renamed items are still left to `upgrade`.
 - `CLI-92` `introspect --json` emits the findings as JSON on stdout: an object
@@ -1694,7 +1695,8 @@ release artifacts as the install script and the Homebrew formula.
 - `CLI-112` `config lobes add <path>` appends an agent home to `config.toml`,
   creating the file if needed; adding one already present is a no-op.
 - `CLI-113` `config lobes remove <path>` drops a configured agent home; a path
-  that is not configured is an error (`UnknownLobe`).
+  that is not configured is an error (`UnknownLobe`). Removing the last one leaves
+  the default home in effect (STO-14), and a note says so.
 
 `config lobes add` also accepts `--preset <name>` to add a non-Claude harness
 home with its canonical path and `kinds` filter in one step, and `config lobes
@@ -1718,7 +1720,7 @@ and per-harness `kinds` defaults.
   conflicts with the positional base path: `config lobes add <dir> --preset
   devin` resolves the lobe as `<dir>/.devin`. `config lobes remove` gains
   `--snapshot` (convert symlinks to frozen copies before dropping the config entry;
-  HARN-12).
+  HARN-12) and `--unlink` (remove them; HARN-30).
 
 ## completions / man
 

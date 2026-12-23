@@ -307,6 +307,35 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   an issue: it does not count toward the issue summary, `--fix` leaves the lobe
   in place, and under `--json` it is listed in a `notes` array (`kind =
   "legacy-windsurf-lobe"`, `target` = the lobe path) that is omitted when empty.
+- `HARN-28` An in-place `upgrade` leaves a recorded link in a directory that is
+  not a lobe now (its lobe was removed from config, or `$MIND_AGENT_HOMES` leaves
+  it out of this run) as it is, still recorded, as `config lobes remove` does: it
+  points at the store copy, so it shows the new version, and `forget` removes it.
+  A link the upgrade makes wrong is removed instead: the store copy moved (a
+  rename, HOME-8), or the item now links under another file name. A note then
+  names the directory it was removed from. A lobe in effect, the lobe a source's
+  own `lobe` replaces or replaced (LOBE-5), and every directory under a policy lobe
+  lock (POL-40) are not covered: `upgrade` removes the old links there. Two
+  spellings of one directory entry (a lobe reached through a symlink) are one link,
+  recorded as the config now spells it.
+- `HARN-29` `introspect` prints one note for each directory that holds recorded
+  links and is no lobe: not in the config, not in effect for the item's source, and
+  not the lobe the item recorded. The note gives the number of items linked there,
+  says that later installs are not, and names `mind config lobes add <dir>` and
+  `mind config lobes remove <dir> --unlink` (HARN-30; both left out under a policy
+  lobe lock). It is a note as in HARN-26, with `kind =
+  "unconfigured-lobe"` and `target` = the directory.
+- `HARN-30` `config lobes remove <path> --unlink` (conflicts with `--snapshot`)
+  also removes each recorded link under the lobe, on disk and from the manifest,
+  and prints how many. It removes only symlinks into a store: at a path that holds
+  anything else, only the record goes. A link in another configured lobe inside
+  this one is left alone. `<path>` may also be a directory that is no longer
+  configured and still holds recorded links; with none, it is `UnknownLobe`
+  (CLI-113). A link that cannot be removed stays recorded, with the LOBE-6 note.
+  Under `--json`, `outcome = "unlinked"` and `count` = the links removed.
+- `HARN-31` A recorded link that is gone from a directory that is no lobe (as in
+  HARN-29) is not a `missing-link` issue: the user deleted it, and `introspect
+  --fix` would not recreate it there (CLI-91). `--fix` drops its record instead.
 
 ## Documentation map
 

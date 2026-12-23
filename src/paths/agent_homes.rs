@@ -255,14 +255,16 @@ impl Paths {
         Ok(found)
     }
 
-    /// The default lobe written into a fresh config: the `$CLAUDE_HOME` override
-    /// if set, else `~/.claude`.
+    /// The default lobe written into a fresh config: `claude_home`, which
+    /// already holds the `$MIND_DEFAULT_LOBE` / `$CLAUDE_HOME` override
+    /// (CLI-170), spelled `~/.claude` when it is that directory. Taken from
+    /// these paths and not the environment, so paths rooted elsewhere (a test's)
+    /// never write a config that links into the real home.
     pub fn default_lobe(&self) -> String {
-        // spec: CLI-170 - MIND_DEFAULT_LOBE takes precedence over CLAUDE_HOME.
-        match Env.default_lobe() {
-            Some(v) => v.to_string_lossy().into_owned(),
-            None => "~/.claude".to_string(),
+        if home().is_ok_and(|h| self.claude_home == h.join(".claude")) {
+            return "~/.claude".to_string();
         }
+        self.claude_home.to_string_lossy().into_owned()
     }
 
     /// Create `config.toml` with default values if it does not exist yet.
