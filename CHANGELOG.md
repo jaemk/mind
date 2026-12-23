@@ -6,6 +6,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `introspect` notes each directory that holds installed items' links and is not a configured lobe, with the `mind config lobes add` command that links there again (`unconfigured-lobe` in the `--json` `notes`).
+- Update dependencies.
+
+### Fixed
+
+- `upgrade` no longer removes, without a message, the links in a directory that is not a lobe now: one taken out of the config, or every configured lobe when run with `MIND_AGENT_HOMES`. It keeps them, and names the directory when a rename means it cannot.
+- `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
+
 ## [0.57.0] - 2026-12-22
 
 ### Removed

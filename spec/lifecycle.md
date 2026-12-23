@@ -280,7 +280,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   link path outside every lobe (its lobe was removed from config after install)
   is still removed when it is a symlink into a store; a file, directory, or
   other symlink there is skipped with the same warning. An in-place `upgrade`
-  removing the old links the new copy no longer owns applies the same check.
+  removing the old links the new copy no longer owns applies the same check
+  (HARN-28 names the ones it keeps).
 
 ## Drift (introspect)
 

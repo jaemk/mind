@@ -1,12 +1,14 @@
 //! `mind introspect`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
+use crate::kind::ItemKind;
 use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
@@ -57,7 +59,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
     // Before the per-item checks, so --fix prunes vanished lobes from config and
     // the relink pass sees only live ones.
     check_vanished_lobes(paths, &mut manifest, fix, &mut found)?;
-    let notes = legacy_windsurf_notes(paths);
+    let mut notes = legacy_windsurf_notes(paths);
     check_clones(paths, &registry, &mut found);
 
     let lobes_locked = paths.settings().policy()?.is_some_and(|p| p.lobes_lock());
@@ -98,6 +100,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
     // or a missing store.
     check_dropped_requires(&manifest, &mut found);
     check_profiles(paths, &registry, &offered, &mut found);
+    notes.extend(unconfigured_lobe_notes(paths, &manifest, lobes_locked)?);
 
     if fix && found.manifest_dirty {
         manifest.save(paths)?;
@@ -239,6 +242,106 @@ fn legacy_windsurf_notes(paths: &Paths) -> Vec<Issue> {
         }
     }
     notes
+}
+
+/// One note per directory that holds links `mind` made and is not a lobe now:
+/// taken out of the config, or left out of a hand edit.
+// spec: HARN-29 -- the links work, so this is advice, not an issue; but nothing
+// new is linked there, which is otherwise only noticed as missing items.
+fn unconfigured_lobe_notes(
+    paths: &Paths,
+    manifest: &Manifest,
+    lobes_locked: bool,
+) -> Result<Vec<Issue>> {
+    // A lobe in the config is configured whether or not `$MIND_AGENT_HOMES`
+    // leaves it out of this run.
+    let mut configured: Vec<PathBuf> = Vec::new();
+    if !lobes_locked {
+        for entry in paths.settings().config()?.lobes {
+            configured.push(crate::paths::absolute_home(entry.path())?);
+        }
+        if configured.is_empty() {
+            configured.push(paths.default_lobe_path()?);
+        }
+    }
+    let mut linked: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for it in manifest.items.values() {
+        let mut lobes = configured.clone();
+        lobes.extend(it.lobe.as_ref().map(PathBuf::from));
+        // A refused source lobe is `lobe-not-allowed`, reported already.
+        let Ok(homes) = paths.agent_homes_for(&it.source) else {
+            continue;
+        };
+        lobes.extend(homes.into_iter().map(|l| l.path));
+        // `upgrade` moves what a source's lobe left in the default one (LOBE-5).
+        if it.lobe.is_some() {
+            lobes.push(paths.default_lobe_path()?);
+        }
+        let roots: Vec<PathBuf> = lobes
+            .iter()
+            .map(|l| install::canonical_or_same(l))
+            .collect();
+        let lobe_of = |link: &Path| {
+            let link = install::canonicalize_link_parent(link);
+            roots.iter().find_map(|r| {
+                let rel = link.strip_prefix(r).ok()?;
+                Some(rel.to_path_buf())
+            })
+        };
+        let links = it.links.iter().map(Path::new);
+        let rel = links.clone().find_map(lobe_of);
+        let dirs: BTreeSet<PathBuf> = links
+            .filter(|l| std::fs::symlink_metadata(l).is_ok() && lobe_of(l).is_none())
+            .map(|l| lobe_root(l, rel.as_deref(), it.kind))
+            .collect();
+        for dir in dirs {
+            *linked.entry(dir).or_default() += 1;
+        }
+    }
+    Ok(linked
+        .into_iter()
+        .map(|(dir, n)| {
+            let dir = dir.to_string_lossy().into_owned();
+            let items = if n == 1 {
+                "1 installed item is"
+            } else {
+                &format!("{n} installed items are")
+            };
+            let remedy = if lobes_locked {
+                String::new()
+            } else {
+                format!(
+                    ". To link there again: `mind config lobes add {}`",
+                    crate::sanitize::shell_quote(&dir)
+                )
+            };
+            Issue {
+                kind: "unconfigured-lobe",
+                message: format!(
+                    "{items} linked in '{dir}', which is not a configured lobe, so items \
+                     installed from now on are not linked there{remedy}"
+                ),
+                target: dir,
+            }
+        })
+        .collect())
+}
+
+/// The lobe directory `link` was made in: what is left without the item's path
+/// in a lobe (`rel`, known from another link), else without the kind's
+/// directory, else the link's own directory.
+fn lobe_root(link: &Path, rel: Option<&Path>, kind: ItemKind) -> PathBuf {
+    if let Some(rel) = rel
+        && link.ends_with(rel)
+        && let Some(root) = link.ancestors().nth(rel.components().count())
+    {
+        return root.to_path_buf();
+    }
+    let dir = link.parent().unwrap_or(link);
+    match dir.parent() {
+        Some(root) if dir.file_name().is_some_and(|n| n == kind.dir()) => root.to_path_buf(),
+        _ => dir.to_path_buf(),
+    }
 }
 
 /// Report each source with no clone on disk, or never synced.

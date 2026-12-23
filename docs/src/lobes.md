@@ -139,6 +139,10 @@ mind config lobes remove ~/.gemini/config              # unregister; links are l
 mind config lobes remove ./.devin --snapshot           # replace links with copies, then unregister
 ```
 
+Links left in place keep following upgrades until the item is renamed or
+forgotten, but nothing new is linked there. `mind introspect` notes such a
+directory and the command that adds it back.
+
 ## Frontmatter is not translated
 
 `mind` links files as they are. A skill or agent whose frontmatter uses

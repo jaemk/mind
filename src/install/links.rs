@@ -127,6 +127,68 @@ pub fn remove_recorded_link(paths: &Paths, item: &InstalledItem, link: &Path) ->
     remove_journaled(paths, link, &paths.home_of_item_store(&item.store))
 }
 
+/// The lobes an upgrade of one item manages links in: every lobe in effect,
+/// and the ones its source's own lobe replaces or replaced (LOBE-5). A link
+/// anywhere else is in a directory that is no longer a lobe (HARN-28).
+pub struct ManagedLobes {
+    roots: Vec<PathBuf>,
+    /// A managed policy fixes the lobes (POL-40), so it owns them all.
+    locked: bool,
+}
+
+impl ManagedLobes {
+    pub fn of(paths: &Paths, old: &InstalledItem) -> Result<Self> {
+        let mut roots: Vec<PathBuf> = paths.agent_homes()?.into_iter().map(|h| h.path).collect();
+        roots.extend(old.lobe.as_ref().map(PathBuf::from));
+        if let Some(own) = paths.effective_source_lobe(&old.source)? {
+            roots.push(own);
+            roots.push(paths.default_lobe_path()?);
+        }
+        Ok(Self {
+            roots: roots.iter().map(|p| canonical_or_same(p)).collect(),
+            locked: paths.settings().policy()?.is_some_and(|p| p.lobes_lock()),
+        })
+    }
+
+    pub fn holds(&self, link: &Path) -> bool {
+        let link = canonicalize_link_parent(link);
+        self.locked || self.roots.iter().any(|r| link.starts_with(r))
+    }
+}
+
+/// `path` with symlinks resolved, or as given when it cannot be resolved.
+pub(crate) fn canonical_or_same(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Whether one of `links` is the directory entry `link` names, however either
+/// is spelled.
+pub fn names_one_of(link: &Path, links: &[String]) -> bool {
+    let link = canonicalize_link_parent(link);
+    links
+        .iter()
+        .any(|l| canonicalize_link_parent(Path::new(l)) == link)
+}
+
+/// Whether an in-place upgrade to `new` leaves the old link `link` as it is:
+/// it is outside every managed lobe, and is still right for the new copy (it
+/// points at its store path, under the same file name).
+// spec: HARN-28
+pub fn keeps_old_link(
+    paths: &Paths,
+    managed: &ManagedLobes,
+    link: &Path,
+    new: &InstalledItem,
+) -> bool {
+    !managed.holds(link)
+        && std::fs::read_link(link).is_ok_and(|t| t == paths.mind_home.join(&new.store))
+        && (new.links.is_empty()
+            || new
+                .links
+                .iter()
+                .any(|l| Path::new(l).file_name() == link.file_name()))
+}
+
 /// Whether `path` is a symlink whose target is under some allowed home's store.
 pub(super) fn is_store_link(paths: &Paths, path: &Path) -> bool {
     std::fs::read_link(path).is_ok_and(|t| {
@@ -182,7 +244,7 @@ pub fn remove_moved_store(paths: &Paths, old: &InstalledItem, new: &InstalledIte
 /// the lobe location instead of the store target. If the link no longer
 /// exists (or has no parent/file-name component), falls back to the raw path
 /// unchanged.
-pub(super) fn canonicalize_link_parent(link: &Path) -> PathBuf {
+pub(crate) fn canonicalize_link_parent(link: &Path) -> PathBuf {
     link.parent()
         .zip(link.file_name())
         .map(|(parent, name)| {

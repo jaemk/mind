@@ -87,7 +87,8 @@ their `CLAUDE.md`).
   recorded, so an in-place upgrade writes nothing in the lobe, and an install
   that fails and rolls back leaves it in place. A link that cannot be made is
   skipped and not recorded; a stale link an upgrade cannot remove is left and
-  stays recorded, so a later run that can write there removes it. `forget`
+  stays recorded, so a later run that can write there removes it, unless the
+  directory is no lobe by then (HARN-28). `forget`
   leaves a link it cannot remove in place, no longer recorded, and
   `introspect --fix` leaves a missing link it cannot make missing (still
   reported). Each such
