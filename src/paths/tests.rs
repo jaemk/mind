@@ -5,6 +5,25 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
+/// A fresh config names the paths' own Claude root, so paths rooted in a temp
+/// dir never link into the real `~/.claude`.
+#[test]
+fn a_fresh_config_names_the_lobe_of_its_own_paths() {
+    // spec: STO-15
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let base = std::env::temp_dir().join(format!("mind-fresh-config-{}-{n}", std::process::id()));
+    let paths = Paths::new(base.join("mind"), base.join("claude"));
+    paths.ensure_layout().unwrap();
+    let lobes = paths.settings().config().unwrap().lobes;
+    let named: Vec<&str> = lobes.iter().map(|l| l.path()).collect();
+    assert_eq!(named, [base.join("claude").to_str().unwrap()]);
+    let _ = std::fs::remove_dir_all(&base);
+
+    let home = dirs::home_dir().expect("home dir");
+    let real = Paths::new(home.join(".mind"), home.join(".claude"));
+    assert_eq!(real.default_lobe(), "~/.claude");
+}
+
 /// A pending `--lobe` applies to the source it names only, and ends with
 /// its scope, restoring an outer one.
 #[test]
