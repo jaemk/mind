@@ -62,6 +62,7 @@ pub(super) fn exec(
     batch: bool,
 ) -> Result<String> {
     let mut cmd = Command::new("git");
+    leave_caller_repo(&mut cmd);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }

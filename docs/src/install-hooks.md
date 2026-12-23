@@ -332,6 +332,10 @@ own.
 | `MIND_ITEM_PROFILES` | for an item or build hook, the profiles the item is installed for; empty for a source hook |
 | `MIND_ITEMS_FILE` | for an [items hook](#items-hooks), a JSON document of what changed and the installed set; empty for every other hook |
 
+Variables that tie git to the repository `mind` was started from, such as
+`GIT_DIR`, are not passed on: a `git` command in a hook acts on the directory
+the hook runs in.
+
 A hook cannot run `mind`. The `mind` command running the hook holds its lock
 until the hook exits, so a `mind` the hook starts would wait forever. With
 `MIND_IN_HOOK=1` set and the lock held, `mind` fails at once with

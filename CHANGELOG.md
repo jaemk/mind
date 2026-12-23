@@ -18,6 +18,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `mind` run from a git hook (e.g. `post-merge`) no longer writes to the repository the hook belongs to. Git passes `GIT_DIR` and `GIT_INDEX_FILE` to its hooks, and `meld`, `sync`, and `upgrade` ran their git commands on that repository, damaging its index.
 - `upgrade` no longer removes, without a message, the links in a directory that is not a lobe now: one taken out of the config, or every configured lobe when run with `MIND_AGENT_HOMES`. It keeps them, and names the directory when a rename means it cannot.
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.

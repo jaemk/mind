@@ -1466,6 +1466,12 @@ only appear at meld or install time. It is read-only and installs nothing.
   authentication failure (DSC-68, CLI-177), a proxy failure (CLI-178), and a
   suppressed prompt (PRG-6) by that text. The other locale variables are left
   alone.
+- `CLI-282` Every `git` child and every hook `mind` runs acts on the directory it
+  runs in, not on the repository `mind` was started from: `GIT_DIR`,
+  `GIT_WORK_TREE`, `GIT_INDEX_FILE`, and the other variables that name one
+  repository (`git rev-parse --local-env-vars`, less the `GIT_CONFIG_*` settings)
+  are not passed on. Git exports them to its own hooks, so `mind upgrade` in a
+  `post-merge` hook would otherwise write to the user's repository.
 - `CLI-192` `review` reports, as an advisory `ns-tool-reference` finding, a
   `{{ns:name}}` reference (namespacing.md) whose only matching sibling is a `tool`.
   A tool is store-only (tooling.md TOOL-3), reached by `{{tools:name}}` for its
