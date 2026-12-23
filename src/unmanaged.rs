@@ -3,8 +3,9 @@
 //! are surfaced read-only by `recall` and `probe`, and removable via `forget`
 //! with a distinct warning.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::cell::LazyCell;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
@@ -72,13 +73,15 @@ impl UnmanagedItem {
 pub fn scan(paths: &Paths, manifest: &Manifest) -> Result<Vec<UnmanagedItem>> {
     // Every managed link path, for the "is this mind's own link?" test. Install
     // records links via the same `agent_homes` paths we walk here (STO-21), so a
-    // direct path comparison matches.
-    let managed: std::collections::HashSet<PathBuf> = manifest
-        .items
-        .values()
-        .flat_map(|it| it.links.iter())
-        .map(PathBuf::from)
-        .collect();
+    // direct path comparison matches unless a lobe was respelled since.
+    let links = || manifest.items.values().flat_map(|it| it.links.iter());
+    let managed: HashSet<PathBuf> = links().map(PathBuf::from).collect();
+    // spec: HARN-32
+    let resolved: LazyCell<HashSet<PathBuf>, _> = LazyCell::new(|| {
+        links()
+            .map(|l| crate::install::canonicalize_link_parent(Path::new(l)))
+            .collect()
+    });
 
     let mut found: BTreeMap<(ItemKind, String), Vec<PathBuf>> = BTreeMap::new();
     for lobe in paths.agent_homes()? {
@@ -90,12 +93,14 @@ pub fn scan(paths: &Paths, manifest: &Manifest) -> Result<Vec<UnmanagedItem>> {
         // the linkable kinds are scanned.
         for kind in ItemKind::LINKABLE {
             // A missing kind dir simply has no items.
-            let Ok(rd) = std::fs::read_dir(home.join(kind.dir())) else {
+            let dir = home.join(kind.dir());
+            let Ok(rd) = std::fs::read_dir(&dir) else {
                 continue;
             };
+            let real_dir = LazyCell::new(|| crate::install::canonical_or_same(&dir));
             for entry in rd.flatten() {
                 let path = entry.path();
-                if managed.contains(&path) {
+                if managed.contains(&path) || resolved.contains(&real_dir.join(entry.file_name())) {
                     continue; // mind's own link
                 }
                 match item_name(kind, &entry) {

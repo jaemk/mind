@@ -21,6 +21,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `upgrade` no longer removes, without a message, the links in a directory that is not a lobe now: one taken out of the config, or every configured lobe when run with `MIND_AGENT_HOMES`. It keeps them, and names the directory when a rename means it cannot.
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
+- `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
+- `introspect` no longer reports those links as missing from the lobe.
+- `config lobes remove --snapshot` leaves the links in a lobe inside the removed one, and in a directory it shares with another lobe.
+- `--snapshot` on `config lobes add`, `config lobes remove`, and `link-project` changes nothing when a target is occupied or a copy fails. It stopped partway.
 
 ## [0.57.0] - 2026-12-22
 

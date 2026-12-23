@@ -763,7 +763,7 @@ pub(super) fn run_item_build(
     // the link of any lobe added since.
     let mut record = installed.clone();
     for link in rebuilt.links {
-        if !record.links.contains(&link) {
+        if !crate::install::names_one_of(std::path::Path::new(&link), &record.links) {
             record.links.push(link);
         }
     }

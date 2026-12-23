@@ -144,15 +144,17 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   registering a managed lobe. For each admitted item, the store directory is copied
   recursively to `<lobe>/<link_rel>` (real files, not symlinks). A colliding target
   that was not placed by mind blocks the copy unless `--force` is given. No config
-  entry is written. On completion, "wrote N frozen skill(s) to <path>" is printed;
+  entry is written. On completion, "wrote N frozen item(s) to <path>" is printed;
   if the target directory does not appear to be inside a git repo, an advisory note
   is printed recommending the copies be committed. Nothing-installed is a no-op note,
   not an error. `config lobes remove <path> --snapshot` detaches a managed lobe by
   converting its symlinks to frozen copies: for each manifest item link confined
   under the lobe path, the symlink is replaced with a recursive real-file copy of
   the store content, the link is stripped from the manifest, and the config entry is
-  removed. A recorded path that holds a real file or directory is the user's and
-  is left in place; a recorded link spelled with `..` is not under the lobe.
+  removed. A recorded path that holds anything but a symlink into a store is the
+  user's and is left in place; a recorded link spelled with `..` is not under the
+  lobe. A link in another configured lobe inside this one is left alone (as in
+  HARN-30).
 
 - `HARN-14` Under `--json`, a snapshot emits a machine-readable [`MutationResult`]
   (CLI-153, schema 1) instead of the prose lines. `config lobes add --snapshot`
@@ -330,12 +332,26 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   and prints how many. It removes only symlinks into a store: at a path that holds
   anything else, only the record goes. A link in another configured lobe inside
   this one is left alone. `<path>` may also be a directory that is no longer
-  configured and still holds recorded links; with none, it is `UnknownLobe`
-  (CLI-113). A link that cannot be removed stays recorded, with the LOBE-6 note.
+  configured and still holds recorded links, other than those of a lobe inside
+  it (the default one and a source's own `lobe` included); with none, it is
+  `UnknownLobe` (CLI-113). A link that cannot be removed stays recorded, with the LOBE-6 note.
   Under `--json`, `outcome = "unlinked"` and `count` = the links removed.
 - `HARN-31` A recorded link that is gone from a directory that is no lobe (as in
   HARN-29) is not a `missing-link` issue: the user deleted it, and `introspect
   --fix` would not recreate it there (CLI-91). `--fix` drops its record instead.
+- `HARN-32` A recorded link is compared by the directory entry it names: symlinks
+  in its parent directory are resolved, the link itself is not. When a lobe is
+  respelled in the config (reached through a symlink instead of directly, or the
+  reverse), its links are still `mind`'s: `recall`, `probe`, and `forget
+  --unmanaged` do not take them for unmanaged items (UNM-1), `introspect` does not
+  report them missing from the lobe (HARN-8), and `config lobes remove` with
+  `--unlink` or `--snapshot` finds them. When two lobes reach one entry (their
+  `skills` directories are one directory), removing one of them drops its record
+  and leaves the entry to the other.
+- `HARN-33` A snapshot (HARN-12) checks every target before it copies, and makes
+  every copy beside its target before it replaces any. A collision, or a copy that
+  fails (a missing store copy, a full disk), leaves each target, the manifest, and
+  the config as they were.
 
 ## Documentation map
 

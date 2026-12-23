@@ -530,16 +530,7 @@ fn check_lobe_links(
     fix: bool,
     found: &mut Findings,
 ) {
-    let link_rel = it
-        .links
-        .iter()
-        .find_map(|link_str| {
-            let link = std::path::Path::new(link_str);
-            live_lobes
-                .iter()
-                .find_map(|lobe| link.strip_prefix(&lobe.path).ok())
-                .map(|rel| rel.to_string_lossy().into_owned())
-        })
+    let link_rel = install::link_rel_in(&it.links, live_lobes)
         .or_else(|| paths.default_link_rel(it.kind, &it.name));
     let Some(rel) = link_rel else {
         return;
@@ -549,8 +540,7 @@ fn check_lobe_links(
             continue;
         }
         let expected = lobe.path.join(&rel);
-        let expected_str = expected.to_string_lossy().into_owned();
-        let in_manifest = it.links.iter().any(|l| l == &expected_str);
+        let in_manifest = install::names_one_of(&expected, &it.links);
         let on_disk = std::fs::symlink_metadata(&expected).is_ok();
         if in_manifest && on_disk {
             continue;

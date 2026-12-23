@@ -163,11 +163,38 @@ pub(crate) fn canonical_or_same(path: &Path) -> PathBuf {
 
 /// Whether one of `links` is the directory entry `link` names, however either
 /// is spelled.
+// spec: HARN-32
 pub fn names_one_of(link: &Path, links: &[String]) -> bool {
+    if links.iter().any(|l| Path::new(l) == link) {
+        return true;
+    }
     let link = canonicalize_link_parent(link);
     links
         .iter()
         .any(|l| canonicalize_link_parent(Path::new(l)) == link)
+}
+
+/// Where an item links inside a lobe, from the first of its recorded `links`
+/// that is in one of `lobes`: as spelled, else by the directory it names. A
+/// link spelled with `..` (a doctored manifest) would land outside another
+/// lobe, so only plain components count.
+// spec: HARN-32
+pub fn link_rel_in(links: &[String], lobes: &[crate::paths::Lobe]) -> Option<String> {
+    let find = |link: &Path, roots: &[PathBuf]| {
+        roots
+            .iter()
+            .find_map(|r| link.strip_prefix(r).ok())
+            .filter(|rel| is_plain_rel(rel))
+            .map(|rel| rel.to_string_lossy().into_owned())
+    };
+    let roots: Vec<PathBuf> = lobes.iter().map(|l| l.path.clone()).collect();
+    let mut spelled = links.iter().map(Path::new);
+    if let Some(rel) = spelled.find_map(|l| find(l, &roots)) {
+        return Some(rel);
+    }
+    let roots: Vec<PathBuf> = roots.iter().map(|r| canonical_or_same(r)).collect();
+    let mut resolved = links.iter().map(|l| canonicalize_link_parent(Path::new(l)));
+    resolved.find_map(|l| find(&l, &roots))
 }
 
 /// Whether an in-place upgrade to `new` leaves the old link `link` as it is:
@@ -348,16 +375,7 @@ pub fn link_into_new_lobes(
 
     // spec: LOBE-3 -- strip the source's own lobe as well as the configured ones.
     let agent_homes = paths.agent_homes_for(&item.source).unwrap_or_default();
-    // A recorded link spelled with `..` (a doctored manifest) would land
-    // outside the new lobe, so only plain components are used.
-    let link_rel = item.links.iter().find_map(|link_str| {
-        let link = Path::new(link_str);
-        agent_homes
-            .iter()
-            .find_map(|lobe| link.strip_prefix(&lobe.path).ok())
-            .filter(|rel| is_plain_rel(rel))
-            .map(|rel| rel.to_string_lossy().into_owned())
-    });
+    let link_rel = link_rel_in(&item.links, &agent_homes);
     let link_rel = match link_rel.or_else(|| paths.default_link_rel(item.kind, &item.name)) {
         Some(rel) => rel,
         None => return (created, failed),
@@ -370,8 +388,7 @@ pub fn link_into_new_lobes(
             continue;
         }
         let expected = lobe.path.join(&link_rel);
-        let expected_str = expected.to_string_lossy().into_owned();
-        if item.links.iter().any(|l| l == &expected_str) {
+        if names_one_of(&expected, &item.links) {
             continue;
         }
         if !force && let Err(e) = ensure_unoccupied(&store_roots, &expected) {
