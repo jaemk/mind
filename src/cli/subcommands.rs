@@ -84,17 +84,24 @@ pub enum LobesCmd {
 
     /// Remove an agent home.
     Remove {
-        /// The configured directory to drop.
+        /// The configured directory to drop. With `--unlink`, also one dropped
+        /// earlier that still holds links.
         path: String,
 
         /// Before removing the config entry, convert symlinks confined under
         /// this lobe to frozen real-file copies of the store content (detach
         /// mode). The links are stripped from the manifest and the entry is
-        /// dropped from config. Without this flag, symlinks are left in place
-        /// and the lobe is simply unregistered.
+        /// dropped from config. Without this flag or `--unlink`, symlinks are
+        /// left in place and the lobe is simply unregistered.
         // spec: HARN-12 CLI-199
         #[arg(long)]
         snapshot: bool,
+
+        /// Also remove the symlinks mind made under this lobe. Files that are
+        /// not mind's stay.
+        // spec: HARN-30
+        #[arg(long, conflicts_with = "snapshot")]
+        unlink: bool,
     },
 }
 

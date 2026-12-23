@@ -307,13 +307,73 @@ fn show_override_note(env_set: bool, lobes_locked: bool) -> bool {
     env_set && !lobes_locked
 }
 
-/// `mind config lobes remove <path> [--snapshot]` — drop an agent home.
+/// What `config lobes remove` does with the links in the lobe.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LobeLinks {
+    /// Leave them in place, still recorded.
+    Leave,
+    /// Replace each with a real copy of its item (`--snapshot`, HARN-12).
+    Freeze,
+    /// Remove them (`--unlink`, HARN-30).
+    Remove,
+}
+
+/// Whether the recorded link `link` lies under `lobe`, spelled with plain
+/// components (a `..` would leave it).
+fn link_in_lobe(link: &std::path::Path, lobe: &std::path::Path) -> bool {
+    link.strip_prefix(lobe)
+        .is_ok_and(|rel| install::is_plain_rel(rel) && rel.components().next().is_some())
+}
+
+/// Remove mind's links under `lobe` and their records, except those in one of
+/// `remaining` (a lobe inside this one). Returns how many were removed.
+// spec: HARN-30
+fn unlink_lobe(
+    paths: &Paths,
+    manifest: &mut Manifest,
+    lobe: &std::path::Path,
+    remaining: &HashSet<std::path::PathBuf>,
+) -> Result<usize> {
+    let mut removed = 0usize;
+    for item in manifest.items.values_mut() {
+        let mut kept = Vec::new();
+        for recorded in std::mem::take(&mut item.links) {
+            let link = std::path::Path::new(&recorded);
+            let elsewhere = remaining
+                .iter()
+                .any(|r| r.starts_with(lobe) && link.starts_with(r));
+            if elsewhere || !link_in_lobe(link, lobe) {
+                kept.push(recorded);
+                continue;
+            }
+            // Anything else at the path is not mind's: only the record goes.
+            if !install::is_store_link(paths, link) {
+                continue;
+            }
+            let home = paths.home_of_item_store(&item.store);
+            match install::remove_journaled(paths, link, &home) {
+                Ok(()) => removed += 1,
+                // spec: LOBE-6
+                Err(e) if e.is_unwritable() => {
+                    install::note_unwritable_lobe_once(link.parent().unwrap_or(link));
+                    kept.push(recorded);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        item.links = kept;
+    }
+    Ok(removed)
+}
+
+/// `mind config lobes remove <path> [--snapshot | --unlink]` — drop an agent
+/// home, doing `links` with the links in it.
 ///
 /// With `--snapshot` (HARN-12): for each manifest item whose recorded link is
 /// confined under the lobe path, replace the symlink with a frozen real-file copy
 /// of the store content, strip the link from the manifest, then drop the config
 /// entry.
-pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
+pub fn lobe_remove(paths: &Paths, path: &str, links: LobeLinks) -> Result<()> {
     let out = crate::render::ctx();
     // POL-40: a lobe lock pins the effective agent homes; refuse and change
     // nothing.
@@ -327,16 +387,34 @@ pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
     // spec: HARN-27
     let lobe_path = crate::paths::absolute_home(path)?;
     if !configured_lobes(&cfg)?.contains(&lobe_path) {
-        return Err(MindError::UnknownLobe {
-            path: path.to_string(),
-        });
+        // spec: HARN-30 -- a lobe removed earlier can still hold links.
+        let holds_links = links == LobeLinks::Remove
+            && Manifest::load(paths)?
+                .items
+                .values()
+                .flat_map(|it| &it.links)
+                .any(|l| link_in_lobe(std::path::Path::new(l), &lobe_path));
+        if !holds_links {
+            return Err(MindError::UnknownLobe {
+                path: path.to_string(),
+            });
+        }
     }
     // `configured_lobes` resolved every entry above.
     cfg.lobes
         .retain(|e| crate::paths::absolute_home(e.path()).is_ok_and(|p| p != lobe_path));
 
-    let mut frozen_count: Option<usize> = None;
-    if snapshot {
+    let mut count: Option<usize> = None;
+    if links == LobeLinks::Remove {
+        let mut manifest = Manifest::load(paths)?;
+        let removed = unlink_lobe(paths, &mut manifest, &lobe_path, &configured_lobes(&cfg)?)?;
+        manifest.save(paths)?;
+        count = Some(removed);
+        if !out.json {
+            println!("removed {removed} link(s) in {path}");
+        }
+    }
+    if links == LobeLinks::Freeze {
         // HARN-12: freeze symlinks confined under the lobe before dropping the entry.
         let mut manifest = Manifest::load(paths)?;
         let mut frozen = 0usize;
@@ -344,12 +422,7 @@ pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
             let mut new_links = Vec::new();
             for link_str in &item.links {
                 let link = std::path::Path::new(link_str);
-                // Only process links confined under this lobe, spelled with
-                // plain components (a `..` would leave it).
-                let confined = link.strip_prefix(&lobe_path).is_ok_and(|rel| {
-                    install::is_plain_rel(rel) && rel.components().next().is_some()
-                });
-                if !confined {
+                if !link_in_lobe(link, &lobe_path) {
                     new_links.push(link_str.clone());
                     continue;
                 }
@@ -374,26 +447,31 @@ pub fn lobe_remove(paths: &Paths, path: &str, snapshot: bool) -> Result<()> {
             item.links = new_links;
         }
         manifest.save(paths)?;
-        frozen_count = Some(frozen);
+        count = Some(frozen);
         if !out.json {
             println!("frozen {frozen} link(s) in {path} to real files");
         }
     }
 
     paths.settings().save_config(&cfg)?;
+    // spec: CLI-113
+    if cfg.lobes.is_empty() {
+        crate::render::note(format!(
+            "note: no lobe is configured now, so items link into the default one, {}",
+            crate::sanitize::display_path(&paths.default_lobe_path()?)
+        ));
+    }
     if out.json {
         // spec: HARN-14 -- a plain remove is `removed`; a `--snapshot` detach is
         // `detached` with `count` = the number of links frozen.
-        let mut result = MutationResult::new(
-            "lobe-remove",
-            path,
-            if frozen_count.is_some() {
-                "detached"
-            } else {
-                "removed"
-            },
-        );
-        result.count = frozen_count;
+        // spec: HARN-30 -- an `--unlink` is `unlinked`, `count` the links removed.
+        let outcome = match links {
+            LobeLinks::Leave => "removed",
+            LobeLinks::Freeze => "detached",
+            LobeLinks::Remove => "unlinked",
+        };
+        let mut result = MutationResult::new("lobe-remove", path, outcome);
+        result.count = count;
         return print_json(&result);
     }
     println!("{} removed lobe {path}", out.ok());

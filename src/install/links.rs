@@ -190,7 +190,7 @@ pub fn keeps_old_link(
 }
 
 /// Whether `path` is a symlink whose target is under some allowed home's store.
-pub(super) fn is_store_link(paths: &Paths, path: &Path) -> bool {
+pub(crate) fn is_store_link(paths: &Paths, path: &Path) -> bool {
     std::fs::read_link(path).is_ok_and(|t| {
         let t = crate::paths::normalize_home(&t);
         paths.all_homes().iter().any(|h| {

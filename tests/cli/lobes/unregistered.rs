@@ -207,6 +207,130 @@ fn introspect_notes_links_outside_every_configured_lobe() {
 }
 
 #[test]
+fn lobes_remove_unlink_removes_minds_links_only() {
+    // spec: HARN-30
+    let sb = Sandbox::new();
+    let lobe = sb.base.join("old lobe");
+    std::fs::create_dir_all(&lobe).unwrap();
+    sb.write_config(&format!(
+        "lobes = [\"{}\", \"{}\"]\n",
+        sb.claude_home.display(),
+        lobe.display()
+    ));
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
+    // The user's own skill, and a directory of theirs where mind's link was.
+    write(&lobe.join("skills/mine/SKILL.md"), "mine");
+    std::fs::remove_file(lobe.join("rules/style.md")).unwrap();
+    write(&lobe.join("rules/style.md"), "mine too");
+
+    let lobe_str = lobe.to_string_lossy().into_owned();
+    let r = sb.mind(&["config", "lobes", "remove", &lobe_str, "--unlink", "--json"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let v = parse_json(&r.stdout);
+    assert_eq!(v["outcome"], "unlinked", "{v}");
+    assert_eq!(v["count"], 1, "{v}");
+    assert!(std::fs::symlink_metadata(lobe.join("skills/review")).is_err());
+    assert!(lobe.join("skills/mine/SKILL.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(lobe.join("rules/style.md")).unwrap(),
+        "mine too"
+    );
+    assert!(sb.claude_home.join("skills/review/SKILL.md").exists());
+
+    let json = parse_json(&sb.mind(&["introspect", "--json"]).stdout);
+    assert_eq!(json["issues"], serde_json::json!([]), "{json}");
+    assert!(json.get("notes").is_none(), "{json}");
+}
+
+#[test]
+fn lobes_remove_unlink_clears_a_lobe_removed_earlier() {
+    // spec: HARN-30 -- the command `introspect` prints for such a directory.
+    let sb = Sandbox::new();
+    let lobe = setup_removed_lobe(&sb);
+    let lobe_str = lobe.to_string_lossy().into_owned();
+    let human = sb.mind(&["introspect"]);
+    assert!(
+        human
+            .stdout
+            .contains(&format!("`mind config lobes remove '{lobe_str}' --unlink`")),
+        "{}",
+        human.stdout
+    );
+
+    let r = sb.mind(&["config", "lobes", "remove", &lobe_str, "--unlink"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("removed 2 link(s)"), "{}", r.stdout);
+    assert!(std::fs::symlink_metadata(lobe.join("skills/review")).is_err());
+    let json = parse_json(&sb.mind(&["introspect", "--json"]).stdout);
+    assert!(json.get("notes").is_none(), "{json}");
+
+    // Nothing left there: the path is unknown again.
+    let again = sb.mind(&["config", "lobes", "remove", &lobe_str, "--unlink"]);
+    assert!(!again.success, "{}", again.stdout);
+}
+
+#[test]
+fn lobes_remove_unlink_keeps_the_links_of_a_lobe_inside() {
+    // spec: HARN-30
+    let sb = Sandbox::new();
+    let inner = sb.claude_home.join("nested");
+    std::fs::create_dir_all(&inner).unwrap();
+    sb.write_config(&format!(
+        "lobes = [\"{}\", \"{}\"]\n",
+        sb.claude_home.display(),
+        inner.display()
+    ));
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
+    let outer = sb.claude_home.to_string_lossy().into_owned();
+    let r = sb.mind(&["config", "lobes", "remove", &outer, "--unlink"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(std::fs::symlink_metadata(sb.claude_home.join("skills/review")).is_err());
+    assert!(inner.join("skills/review/SKILL.md").exists());
+    let json = parse_json(&sb.mind(&["introspect", "--json"]).stdout);
+    assert_eq!(json["issues"], serde_json::json!([]), "{json}");
+}
+
+#[test]
+fn removing_the_last_lobe_notes_that_the_default_applies() {
+    // spec: CLI-113 -- an empty list means the default home (STO-14), so
+    // removing the default itself changes nothing.
+    let sb = Sandbox::new();
+    let home = sb.claude_home.to_string_lossy().into_owned();
+    let other = sb.base.join("other").to_string_lossy().into_owned();
+    sb.write_config(&format!("lobes = [\"{home}\", \"{other}\"]\n"));
+    let note = format!("no lobe is configured now, so items link into the default one, {home}");
+    let first = sb.mind(&["config", "lobes", "remove", &other]);
+    assert!(first.success, "{}", first.stderr);
+    assert!(!first.stdout.contains("no lobe is"), "{}", first.stdout);
+    let last = sb.mind(&["config", "lobes", "remove", &home, "--json"]);
+    assert!(last.success, "{}", last.stderr);
+    assert!(last.stderr.contains(&note), "{}", last.stderr);
+    assert_eq!(parse_json(&last.stdout)["outcome"], "removed");
+}
+
+#[test]
+fn introspect_passes_over_a_link_deleted_from_a_removed_lobe() {
+    // spec: HARN-31 -- `--fix` could not recreate it (CLI-91), so it was
+    // reported on every run.
+    let sb = Sandbox::new();
+    let lobe = setup_removed_lobe(&sb);
+    let link = lobe.join("skills/review");
+    std::fs::remove_file(&link).unwrap();
+
+    let json = parse_json(&sb.mind(&["introspect", "--json"]).stdout);
+    assert_eq!(json["issues"], serde_json::json!([]), "{json}");
+    let recorded = link.to_string_lossy().into_owned();
+    assert!(recorded_links(&sb, "skill:review").contains(&recorded));
+
+    let fixed = sb.mind(&["introspect", "--fix"]);
+    assert!(fixed.success, "{}", fixed.stderr);
+    assert!(!recorded_links(&sb, "skill:review").contains(&recorded));
+    assert!(std::fs::symlink_metadata(&link).is_err());
+}
+
+#[test]
 fn introspect_does_not_note_a_configured_lobe_an_override_leaves_out() {
     // spec: HARN-29 -- a lobe in `config.toml` is configured, whatever
     // `$MIND_AGENT_HOMES` says for this one command.

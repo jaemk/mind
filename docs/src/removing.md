@@ -97,6 +97,7 @@ a hand-placed skill or agent from a lobe, see
 
 ```
 mind config lobes remove ~/.gemini/config              # unregister; links stay
+mind config lobes remove ~/.gemini/config --unlink     # remove the links too
 mind config lobes remove ~/.gemini/config --snapshot   # replace links with copies, then unregister
 ```
 
