@@ -857,3 +857,43 @@ fn hooks_list_item_not_installed_fails() {
     let r = sb.mind(&["hooks", "list", "item-miss#ghost"]);
     assert!(!r.success, "should fail when item not installed");
 }
+
+/// A source whose `mind.toml` cannot be read is not one that declares no
+/// hooks, so `hooks list` and `hooks run` fail with the file's error.
+#[test]
+fn hooks_list_and_run_refuse_an_unreadable_manifest() {
+    // spec: HOOK-204
+    let sb = Sandbox::new("unread");
+    let toml = format!("[[hooks]]\nrun = \"{}\"\n", sb.touch("ran"));
+    sb.write_and_commit("mind.toml", &toml);
+    sb.write_and_commit(
+        "skills/one/SKILL.md",
+        "---\nname: one\ndescription: d\ninstall: true\n---\n# one\n",
+    );
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(meld.success, "{} {}", meld.stdout, meld.stderr);
+    sb.write_and_commit("mind.toml", &format!("{toml}broken\n"));
+
+    for args in [
+        &["hooks", "list", "unread"][..],
+        &["hooks", "list", "unread#one"][..],
+        &["hooks", "run", "unread", "--accept-hooks"][..],
+        &["hooks", "run", "unread", "--event", "items"][..],
+        &["hooks", "run", "unread#one", "--accept-hooks"][..],
+    ] {
+        let r = sb.mind(args);
+        assert_eq!(r.code, Some(1), "{args:?}: {} {}", r.stdout, r.stderr);
+        // spec: CLI-279
+        assert!(
+            r.stderr.contains("\n3 | broken\n"),
+            "{args:?}: {}",
+            r.stderr
+        );
+        assert!(!r.stdout.contains("hooks declared"), "{}", r.stdout);
+
+        let json: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
+        let doc = json_envelope(&sb.mind(&json).stdout);
+        assert_eq!(doc["error"]["kind"], "toml", "{args:?}: {doc}");
+    }
+    assert!(!sb.sentinel("ran").exists());
+}

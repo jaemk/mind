@@ -786,6 +786,10 @@ outside the surrounding verb, under the same consent model.
   rebuild is refused (kind `rebuild-needs-upgrade`) and names `mind upgrade`:
   it would install the change under consent for the build alone, and the item's
   update hooks would never run. A missing store copy does not refuse it.
+- `HOOK-204` `hooks run` and `hooks list` fail with the file's error when the
+  `mind.toml` of a source they match cannot be read, or when an item's source
+  cannot be scanned, before any hook runs. The hooks are unknown then, which is
+  not the same as none declared.
 - `HOOK-104` `mind hooks list <target>` reports the hooks in effect for a source
   (and its installed items) without running any: per hook, its event, its
   required/optional flag, its command, and -- for a recorded source install hook

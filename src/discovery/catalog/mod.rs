@@ -416,6 +416,15 @@ pub fn scan_readable(
     (items, unread)
 }
 
+/// Fail when `source`'s `mind.toml` cannot be read, with the error a scan of it
+/// gives. A source that ships none passes.
+// spec: HOOK-204
+pub fn check_mindfile(paths: &Paths, source: &Source) -> Result<()> {
+    MindToml::load(&source.clone_dir(paths))
+        .map(drop)
+        .map_err(|e| melded_load_error(source, e))
+}
+
 /// One source's catalog, every failure an error and nothing printed: for a
 /// caller that skips a source it cannot scan without speaking for it.
 pub fn scan_one_strict(paths: &Paths, source: &Source) -> Result<Vec<CatalogItem>> {

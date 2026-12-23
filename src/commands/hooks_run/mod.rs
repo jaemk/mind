@@ -134,6 +134,7 @@ pub fn run(
     if event != HookEventArg::Uninstall {
         refuse_locked_out(paths, &resolved)?;
     }
+    refuse_unreadable(paths, &resolved)?;
     let tally = match resolved {
         HookTarget::Source(selector) => {
             // spec: HOOK-103 CLI-195 - --event build is invalid for a source target.
@@ -176,7 +177,9 @@ pub fn run(
 /// reported: `hooks list` takes no `--event` filter (CLI-196, HOOK-126).
 // spec: HOOK-104 CLI-196 HOOK-105 CLI-220 HOOK-126
 pub fn list(paths: &Paths, target: &str) -> Result<()> {
-    match resolve_hook_target(paths, target)? {
+    let resolved = resolve_hook_target(paths, target)?;
+    refuse_unreadable(paths, &resolved)?;
+    match resolved {
         HookTarget::Source(selector) => list_source_hooks(paths, target, &selector),
         HookTarget::Item(item_ref) => list_item_hooks(paths, target, &item_ref),
     }
