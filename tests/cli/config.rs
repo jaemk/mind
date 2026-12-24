@@ -63,6 +63,25 @@ fn config_show_creates_default_and_reports_lobes() {
 }
 
 #[test]
+fn a_config_change_keeps_the_users_comments() {
+    // spec: STO-99
+    let sb = Sandbox::new();
+    let (home, new) = (sb.claude_home.display(), sb.base.join("lobe"));
+    let text =
+        format!("# My lobes.\nlobes = [\n  \"{home}\", # main\n]\n\n# use keys\nssh = true\n");
+    let file = sb.mind_home.join("config.toml");
+    write(&file, &text);
+    let new = new.display().to_string();
+    assert!(sb.mind(&["config", "lobes", "add", &new]).success);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        text.replace("# main\n", &format!("# main\n  \"{new}\",\n"))
+    );
+    assert!(sb.mind(&["config", "lobes", "remove", &new]).success);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
+#[test]
 fn completions_emit_a_shell_script() {
     // spec: CLI-120
     let sb = Sandbox::new();

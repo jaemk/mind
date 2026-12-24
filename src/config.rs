@@ -420,6 +420,8 @@ pub fn zero_turns_cap_off(raw: &str) -> bool {
     !digits.is_empty() && digits.chars().all(|c| c == '0')
 }
 
+pub(crate) mod edit;
+
 #[cfg(test)]
 impl Config {
     /// [`crate::settings::Settings::save_config`], chained onto a fixture's

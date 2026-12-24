@@ -20,6 +20,10 @@ pub fn init_source(
     flat_skills_flag: bool,
     namespace: Option<String>,
 ) -> Result<()> {
+    // spec: INIT-14
+    if let Some(ns) = &namespace {
+        crate::namespace::validate_prefix(ns)?;
+    }
     let dir = dir.unwrap_or(".");
     let path = std::path::Path::new(dir);
     if !path.is_dir() {
@@ -149,14 +153,17 @@ fn report_references(
 /// tags already include releases under it (VER-131). The tags are read from the
 /// local repo, so this stays offline (INIT-6).
 // spec: VER-131
-fn with_release_tags_if_tagged(root: &std::path::Path, text: String) -> String {
+fn with_release_tags_if_tagged(
+    root: &std::path::Path,
+    text: String,
+) -> std::result::Result<String, String> {
     let template = crate::version::Template::parse(crate::scaffold::RELEASE_TAGS)
         .expect("the default template parses");
     let found = git::ls_remote_tags(&root.to_string_lossy())
         .map(|tags| crate::version::releases(&template, &tags).0.len())
         .unwrap_or(0);
     if found == 0 {
-        return text;
+        return Ok(text);
     }
     println!(
         "  {found} release tag(s) match {}; declaring release-tags",
@@ -176,23 +183,20 @@ fn write_mind_toml(
     namespace: Option<&str>,
 ) -> Result<()> {
     let toml_path = root.join("mind.toml");
-    if flat_skills_flag || namespace.is_some() {
-        let mut patched = crate::scaffold::patch_source_meta(pre_toml, flat_skills_flag, namespace);
-        if pre_toml.is_none() {
-            patched = with_release_tags_if_tagged(root, patched);
-        }
-        std::fs::write(&toml_path, &patched).map_err(|e| MindError::io(&toml_path, e))?;
-        println!("  wrote mind.toml");
-    } else if toml_path.exists() {
+    if pre_toml.is_some() && !flat_skills_flag && namespace.is_none() {
         println!("  mind.toml already exists; left unchanged");
-    } else {
-        std::fs::write(
-            &toml_path,
-            with_release_tags_if_tagged(root, crate::scaffold::scaffold()),
-        )
-        .map_err(|e| MindError::io(&toml_path, e))?;
-        println!("  wrote mind.toml");
+        return Ok(());
     }
+    let mut text = crate::scaffold::patch_source_meta(pre_toml, flat_skills_flag, namespace);
+    if pre_toml.is_none() {
+        text = text.and_then(|t| with_release_tags_if_tagged(root, t));
+    }
+    let text = text.map_err(|msg| MindError::MindToml {
+        path: toml_path.clone(),
+        msg,
+    })?;
+    std::fs::write(&toml_path, &text).map_err(|e| MindError::io(&toml_path, e))?;
+    println!("  wrote mind.toml");
     Ok(())
 }
 

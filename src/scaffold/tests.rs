@@ -95,7 +95,7 @@ fn render_marketplace_json_ends_with_newline() {
 fn patch_source_meta_inserts_flat_skills_into_scaffold() {
     // No existing file: starts from scaffold. flat-skills is absent in the
     // scaffold, so it is inserted right after [source].
-    let out = patch_source_meta(None, true, None);
+    let out = patch_source_meta(None, true, None).unwrap();
     assert!(
         out.contains("flat-skills = true"),
         "must insert flat-skills: {out}"
@@ -111,7 +111,7 @@ fn patch_source_meta_inserts_flat_skills_into_scaffold() {
 #[test]
 fn patch_source_meta_inserts_namespace_into_scaffold() {
     // spec: INIT-11
-    let out = patch_source_meta(None, false, Some("mypkg"));
+    let out = patch_source_meta(None, false, Some("mypkg")).unwrap();
     assert!(
         out.contains("namespace = \"mypkg\""),
         "must insert namespace key: {out}"
@@ -121,7 +121,7 @@ fn patch_source_meta_inserts_namespace_into_scaffold() {
 #[test]
 fn patch_source_meta_replaces_existing_flat_skills_false() {
     let existing = "[source]\nflat-skills = false\ndescription = \"\"\n";
-    let out = patch_source_meta(Some(existing), true, None);
+    let out = patch_source_meta(Some(existing), true, None).unwrap();
     assert!(
         out.contains("flat-skills = true"),
         "must replace false with true: {out}"
@@ -136,7 +136,7 @@ fn patch_source_meta_replaces_existing_flat_skills_false() {
 fn patch_source_meta_replaces_existing_namespace_key() {
     // spec: INIT-12 -- the key is replaced, not written a second time.
     let existing = "[source]\nnamespace = \"old\"\ndescription = \"\"\n";
-    let out = patch_source_meta(Some(existing), false, Some("new"));
+    let out = patch_source_meta(Some(existing), false, Some("new")).unwrap();
     assert!(
         out.contains("namespace = \"new\""),
         "must write namespace = new: {out}"
@@ -145,16 +145,39 @@ fn patch_source_meta_replaces_existing_namespace_key() {
 }
 
 #[test]
-fn patch_source_meta_inserts_after_source_header() {
-    let existing = "[source]\ndescription = \"\"\n";
-    let out = patch_source_meta(Some(existing), true, None);
-    // flat-skills must appear before description (inserted right after [source]).
-    let flat_pos = out.find("flat-skills").unwrap();
-    let desc_pos = out.find("description").unwrap();
-    assert!(
-        flat_pos < desc_pos,
-        "flat-skills must appear before description: {out}"
+fn patch_source_meta_adds_to_the_source_table() {
+    // spec: INIT-12
+    let existing = "[source]\ndescription = \"\" # none yet\n\n[[items]]\nkind = \"skill\"\n";
+    let out = patch_source_meta(Some(existing), true, None).unwrap();
+    assert_eq!(
+        out,
+        existing.replace("# none yet\n", "# none yet\nflat-skills = true\n")
     );
+}
+
+#[test]
+fn patch_source_meta_edits_any_form_of_the_source_table() {
+    // spec: INIT-12
+    for (existing, want) in [
+        (
+            "[source]\n\"namespace\" = \"old\" # mine\n",
+            "[source]\n\"namespace\" = \"new\" # mine\nflat-skills = true\n",
+        ),
+        (
+            "source.namespace = \"old\"\n",
+            "source.namespace = \"new\"\nsource.flat-skills = true\n",
+        ),
+        (
+            "source = { namespace = \"old\" }\n",
+            "source = { namespace = \"new\" , flat-skills = true }\n",
+        ),
+    ] {
+        let out = patch_source_meta(Some(existing), true, Some("new")).unwrap();
+        let doc: toml::Value = toml::from_str(&out).expect(&out);
+        assert_eq!(doc["source"]["namespace"].as_str(), Some("new"), "{out}");
+        assert_eq!(doc["source"]["flat-skills"].as_bool(), Some(true), "{out}");
+        assert_eq!(out, want);
+    }
 }
 
 #[test]
@@ -162,7 +185,7 @@ fn patch_source_meta_comment_lines_not_treated_as_active() {
     // A commented key is not treated as an active one; the new namespace
     // is inserted as an active line.
     let existing = "[source]\n# namespace = \"old\"\ndescription = \"\"\n";
-    let out = patch_source_meta(Some(existing), false, Some("real"));
+    let out = patch_source_meta(Some(existing), false, Some("real")).unwrap();
     assert!(
         out.contains("namespace = \"real\""),
         "must insert active namespace key: {out}"
@@ -176,7 +199,7 @@ fn patch_source_meta_comment_lines_not_treated_as_active() {
 #[test]
 fn patch_source_meta_both_flags() {
     // Both flags: flat-skills and namespace (INIT-11/INIT-12 write behavior).
-    let out = patch_source_meta(None, true, Some("mypkg"));
+    let out = patch_source_meta(None, true, Some("mypkg")).unwrap();
     assert!(
         out.contains("flat-skills = true"),
         "must have flat-skills: {out}"
@@ -190,7 +213,7 @@ fn patch_source_meta_both_flags() {
 #[test]
 fn patch_source_meta_no_flags_returns_scaffold() {
     // Neither flag set: content is unchanged (just the scaffold).
-    let out = patch_source_meta(None, false, None);
+    let out = patch_source_meta(None, false, None).unwrap();
     assert_eq!(out, scaffold(), "no-op must return the scaffold unchanged");
 }
 
@@ -226,22 +249,15 @@ fn running_release_version_drops_the_prerelease_suffix() {
 #[test]
 fn patch_source_meta_existing_content_no_flags() {
     let existing = "[source]\ndescription = \"existing\"\n";
-    let out = patch_source_meta(Some(existing), false, None);
+    let out = patch_source_meta(Some(existing), false, None).unwrap();
     assert_eq!(
         out, existing,
         "no-op must return existing content unchanged"
     );
 }
 
-#[test]
-fn toml_string_escapes_quotes_and_backslashes() {
-    assert_eq!(toml_string("foo"), "\"foo\"");
-    assert_eq!(toml_string("foo\"bar"), "\"foo\\\"bar\"");
-    assert_eq!(toml_string("foo\\bar"), "\"foo\\\\bar\"");
-}
-
 // -------------------------------------------------------------------------
-// set_key — M7: missing [source] section
+// set_key: a missing [source] section
 // -------------------------------------------------------------------------
 
 /// spec: M7 — when the file has no [source] header, set_key must append
@@ -250,7 +266,7 @@ fn toml_string_escapes_quotes_and_backslashes() {
 fn set_key_creates_source_section_when_absent() {
     // A mind.toml that only has [[items]] and no [source] block.
     let content = "[[items]]\nkind = \"skill\"\nname = \"foo\"\n";
-    let out = set_key(content, "namespace", "\"mypkg\"");
+    let out = set_key(content, "namespace", "mypkg".into()).unwrap();
 
     // The [source] header must now be present.
     assert!(
@@ -280,7 +296,7 @@ fn set_key_creates_source_section_when_absent() {
 #[test]
 fn set_key_inserts_after_existing_source_section() {
     let content = "[source]\ndescription = \"\"\n";
-    let out = set_key(content, "namespace", "\"mypkg\"");
+    let out = set_key(content, "namespace", "mypkg".into()).unwrap();
 
     assert!(
         out.contains("namespace = \"mypkg\""),
@@ -307,7 +323,7 @@ fn patch_source_meta_touches_only_the_source_table() {
     let content = "[source]\ndescription = \"d\"\nnamespace = \"old\"\n\n\
                        [[discover.sources]]\nsource = \"a/b\"\nnamespace = \"keep\"\n\
                        flat-skills = false\n";
-    let out = patch_source_meta(Some(content), true, Some("new"));
+    let out = patch_source_meta(Some(content), true, Some("new")).unwrap();
     let doc: toml::Value = toml::from_str(&out).expect(&out);
     assert_eq!(doc["source"]["namespace"].as_str(), Some("new"), "{out}");
     assert_eq!(doc["source"]["flat-skills"].as_bool(), Some(true), "{out}");
@@ -321,7 +337,7 @@ fn patch_source_meta_finds_a_source_header_with_a_comment() {
     // spec: INIT-12 -- `[source]  # note` is the `[source]` header; no
     // second table is appended.
     let content = "[source]  # metadata\ndescription = \"d\"\n";
-    let out = patch_source_meta(Some(content), false, Some("ns"));
+    let out = patch_source_meta(Some(content), false, Some("ns")).unwrap();
     let doc: toml::Value = toml::from_str(&out).expect(&out);
     assert_eq!(doc["source"]["namespace"].as_str(), Some("ns"), "{out}");
     assert_eq!(doc["source"]["description"].as_str(), Some("d"), "{out}");
@@ -479,7 +495,7 @@ fn patch_source_meta_sets_only_the_source_keys() {
         let before: toml::Table = toml::from_str(&input).unwrap_or_else(|e| panic!("{input}\n{e}"));
         let flat = g.one_in(2);
         let ns = g.one_in(4).then(|| g.any_string(0, 8));
-        let out = patch_source_meta(Some(&input), flat, ns.as_deref());
+        let out = patch_source_meta(Some(&input), flat, ns.as_deref()).unwrap();
         let after: toml::Table = toml::from_str(&out)
             .unwrap_or_else(|e| panic!("patched output must parse:\n{input}\n---\n{out}\n{e}"));
 
@@ -499,14 +515,19 @@ fn patch_source_meta_sets_only_the_source_keys() {
             want = before;
         }
         assert_eq!(after, want, "\n{input}\n---\n{out}");
-        let comments = code_lines(&input)
-            .into_iter()
-            .filter(|&(l, code)| code && l.trim_start().starts_with('#'));
-        for (line, _) in comments {
-            assert!(
-                out.lines().any(|o| o == line),
-                "comment {line:?} kept:\n{out}"
-            );
+        // Every line stays, in order, but those of a value that was replaced.
+        let mut rest = out.lines();
+        let replaced = |l: &str| {
+            let l = l.trim_start();
+            (flat && l.starts_with("flat-skills")) || (ns.is_some() && l.starts_with("namespace"))
+        };
+        if !input.contains("\"\"\"") && !input.contains("'''") {
+            for line in input.lines().filter(|l| !replaced(l)) {
+                assert!(
+                    rest.any(|o| o == line),
+                    "{line:?} kept:\n{input}\n---\n{out}"
+                );
+            }
         }
     });
 }
