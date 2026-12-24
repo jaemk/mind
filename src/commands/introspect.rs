@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
+use crate::install::LinkState;
 use crate::kind::ItemKind;
 use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
@@ -492,19 +493,33 @@ fn check_store_copy(paths: &Paths, it: &InstalledItem, offered: &Offered, found:
     );
 }
 
-/// Report the item's recorded symlinks that are gone from disk. With `--fix`,
-/// re-link from the store copy and report only what cannot be repaired (e.g. the
-/// store copy itself is gone).
+/// Report the item's recorded symlinks that are gone from disk or lead nowhere.
+/// With `--fix`, re-link from the store copy and report only what cannot be
+/// repaired (e.g. the store copy itself is gone). A path that now holds
+/// something of the user's is reported, and never touched.
+// spec: LIFE-70
 fn check_missing_links(
     paths: &Paths,
     it: &mut InstalledItem,
     fix: bool,
     found: &mut Findings,
 ) -> Result<()> {
+    let state = |link: &str| install::link_state(paths, Path::new(link));
+    for link in it.links.iter().filter(|l| state(l) == LinkState::Replaced) {
+        found.issue(
+            "replaced-link",
+            it.key(),
+            format!(
+                "{}: {link} is not the link mind made there, so the item is not linked; \
+                 move it away, then run `mind introspect --fix`",
+                it.key().as_str()
+            ),
+        );
+    }
     let missing: Vec<String> = it
         .links
         .iter()
-        .filter(|link| std::fs::symlink_metadata(link).is_err())
+        .filter(|link| matches!(state(link), LinkState::Missing | LinkState::Dangling))
         .cloned()
         .collect();
     if missing.is_empty() {
@@ -524,13 +539,16 @@ fn check_missing_links(
         "; run `mind introspect --fix`"
     };
     for link in &missing {
-        if std::fs::symlink_metadata(link).is_err() {
-            found.issue(
-                "missing-link",
-                it.key(),
-                format!("{}: symlink missing at {link}{remedy}", it.key().as_str()),
-            );
-        }
+        let what = match state(link) {
+            LinkState::Missing => format!("symlink missing at {link}"),
+            LinkState::Dangling => format!("symlink at {link} points to a path that is gone"),
+            LinkState::Linked | LinkState::Replaced => continue,
+        };
+        found.issue(
+            "missing-link",
+            it.key(),
+            format!("{}: {what}{remedy}", it.key().as_str()),
+        );
     }
     Ok(())
 }

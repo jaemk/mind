@@ -40,6 +40,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `hooks list` and `hooks run` fail with the file's error when a source's `mind.toml` cannot be read. They reported that it declares no hooks.
 - `recall` no longer says the items of a local source whose directory is gone were removed upstream. It told you to run `mind prune`, which keeps them.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
+- `forget`, `unmeld`, `prune`, and an `upgrade` that renames an item no longer delete a file or directory of yours that took the place of the item's link. They leave it, with a warning. `introspect` reports it (`replaced-link`). It said all was good.
+- `introspect` reports the links that dangle after the mind home was moved to another directory, and `--fix` makes them again. It said all was good.
 - `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
 - `introspect` no longer reports those links as missing from the lobe.
 - `introspect` no longer says a melded local directory that is not a git repository has no clone. A deleted clone or directory is one issue, not two.

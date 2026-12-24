@@ -93,16 +93,27 @@ pub(super) fn link_roots(paths: &Paths) -> Result<Vec<PathBuf>> {
 }
 
 /// Whether the recorded link `p` may be removed (LIFE-44); warns when not.
-/// Under one of `roots`, it may. Outside them (a lobe removed from config
-/// after install leaves mind's own links behind), only an absolute path with
-/// no `..` that is absent or still a symlink into a store: anything else there
-/// is not mind's to delete, whatever the manifest records.
+/// Under one of `roots`, it may unless something of the user's took its place
+/// (LIFE-69). Outside them (a lobe removed from config after install leaves
+/// mind's own links behind), only an absolute path with no `..` that is absent
+/// or still a symlink into a store: anything else there is not mind's to
+/// delete, whatever the manifest records.
 pub(super) fn link_removable(paths: &Paths, p: &Path, roots: &[PathBuf]) -> bool {
     let root_refs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
-    if is_confined_under_any(&canonicalize_link_parent(p), &root_refs)
-        || (p.is_absolute()
-            && !p.components().any(|c| c == std::path::Component::ParentDir)
-            && (!path_present(p) || is_store_link(paths, p)))
+    if is_confined_under_any(&canonicalize_link_parent(p), &root_refs) {
+        // spec: LIFE-69
+        if link_state(paths, p) != LinkState::Replaced {
+            return true;
+        }
+        eprintln!(
+            "mind: warning: left '{}' in place -- it is not the link mind made there",
+            crate::sanitize::display_path(p)
+        );
+        return false;
+    }
+    if p.is_absolute()
+        && !p.components().any(|c| c == std::path::Component::ParentDir)
+        && (!path_present(p) || is_store_link(paths, p))
     {
         return true;
     }
@@ -229,6 +240,45 @@ pub(crate) fn is_store_link(paths: &Paths, path: &Path) -> bool {
     })
 }
 
+/// What is at the path of a link `mind` recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkState {
+    Missing,
+    /// A symlink into a store, whether or not the store copy is there.
+    Linked,
+    /// Another symlink, to a path that is gone: e.g. into the store of a mind
+    /// home that has moved.
+    Dangling,
+    /// A file, a directory, or a symlink to something that is not in a store.
+    Replaced,
+}
+
+// spec: LIFE-69 LIFE-70
+pub fn link_state(paths: &Paths, link: &Path) -> LinkState {
+    let Ok(meta) = std::fs::symlink_metadata(link) else {
+        return LinkState::Missing;
+    };
+    if !meta.file_type().is_symlink() {
+        return LinkState::Replaced;
+    }
+    if is_store_link(paths, link) {
+        return LinkState::Linked;
+    }
+    match link.canonicalize() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LinkState::Dangling,
+        // The home may be spelled another way now than when the link was made.
+        Ok(target)
+            if paths
+                .store_roots()
+                .iter()
+                .any(|r| target.starts_with(canonical_or_same(r))) =>
+        {
+            LinkState::Linked
+        }
+        _ => LinkState::Replaced,
+    }
+}
+
 /// Whether anything (a dangling symlink included) is at `path`.
 pub(super) fn path_present(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
@@ -300,7 +350,7 @@ pub(super) fn is_confined_under_any(path: &Path, roots: &[&Path]) -> bool {
     roots.iter().any(|root| is_confined_under(path, root))
 }
 
-/// Recreate any missing links for an installed item, pointing at its existing
+/// Recreate any missing or dangling links for an installed item, pointing at its existing
 /// store copy. Returns the number of links repaired. Used by `introspect --fix`.
 /// If the store copy itself is gone there is nothing to link to, so it repairs
 /// nothing (that is drift for `upgrade`/`learn` to resolve, not a re-link).
@@ -320,7 +370,11 @@ pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<usize> {
     let mut fixed = 0;
     for link_str in &item.links {
         let link = Path::new(link_str);
-        if std::fs::symlink_metadata(link).is_err() && !trusted.contains(link) {
+        let lost = matches!(
+            link_state(paths, link),
+            LinkState::Missing | LinkState::Dangling
+        );
+        if lost && !trusted.contains(link) {
             eprintln!(
                 "mind: warning: not recreating '{}' -- path is outside every known lobe",
                 crate::sanitize::display_path(link)
@@ -336,7 +390,7 @@ pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<usize> {
         if !reachable {
             continue;
         }
-        if std::fs::symlink_metadata(link).is_err() {
+        if lost {
             match ensure_link(&store, link) {
                 Ok(()) => fixed += 1,
                 // spec: LOBE-6 -- left missing (and reported so) with a note.

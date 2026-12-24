@@ -282,10 +282,22 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   other symlink there is skipped with the same warning. An in-place `upgrade`
   removing the old links the new copy no longer owns applies the same check
   (HARN-28 names the ones it keeps).
+- `LIFE-69` Uninstall leaves a recorded link path alone, with a stderr warning
+  naming it, when something else took the link's place: a file, a directory, or a
+  symlink to something outside every store. It is the user's. The rest of the item
+  is removed. This holds for each verb that uninstalls (`forget`, `prune`,
+  `unmeld`, a renaming `upgrade`). A symlink whose target is gone is removed: one
+  into the store of a mind home that has moved is `mind`'s own. So is one that
+  reaches a store through another spelling of its home.
 
 ## Drift (introspect)
 
 - `LIFE-30` A recorded link that is missing on disk is reported.
+- `LIFE-70` A recorded link path that holds something else (LIFE-69) is reported
+  as a `replaced-link` issue, with or without `--fix`, which does not touch it. A
+  symlink there that is not into a known store and whose target is gone counts as a
+  missing link: it is a `missing-link` issue, and `--fix` makes it again. That
+  repairs the links after the mind home is moved to another directory.
 - `LIFE-31` An installed item whose stable identity no longer matches any catalog
   item is reported as no longer present upstream.
 - `LIFE-32` An installed item whose catalog match now has a different effective
