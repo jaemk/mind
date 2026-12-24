@@ -164,7 +164,10 @@ A *curator* is a registered source that declares `[discover].sources` in its
     `install`/`repin`/`upgrade` change that one failure would have produced;
     every other entry and curator in the run is still planned normally.
   - Every such failure appears in the `skipped` array (CUR-13) and, in text
-    mode, as a `warning:` line naming the source and the error.
+    mode, as a `warning:` line naming the source and the error. A source that
+    cannot be read is reported once: the checks that would scan its items are
+    not run, so they do not report the same error again. A re-pin of it is
+    still planned, since that can be what repairs it.
 - `CUR-16` `adopt` covers a registered source that is unowned
   (`curated_by` absent, STO-82) and that a curator's entry or marketplace
   membership currently names. It is reported like any other change but is
@@ -276,6 +279,9 @@ A *curator* is a registered source that declares `[discover].sources` in its
   `applied`, and `skipped` are always present, each as `[]` when there is
   nothing to report, never omitted: a caller can always index all three keys
   without first checking they exist.
+- `CUR-22` In text mode, a run with an empty plan says the curated sources are up
+  to date only when nothing was skipped (CUR-15). Otherwise it says there are no
+  changes in what could be checked.
 - `CUR-14` `curate` exits 0 whenever it produced a plan, pending changes
   included, matching `evolve --check` (CLI-141): pending curation is a state to
   report, not a failure. Only a genuine error (an unreadable registry, a failed

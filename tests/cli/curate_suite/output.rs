@@ -342,3 +342,67 @@ fn register_detail_names_the_resolved_url_or_path() {
         text_plan.stdout
     );
 }
+
+#[test]
+fn an_unreadable_curator_is_reported_with_its_error() {
+    // spec: CUR-15 CUR-22
+    let env = Env::new();
+    let (_lib, curator) = lib_and_curator(&env, ", install = true");
+    let m = env.mind(&["meld", &curator.spec(), "--yes"]);
+    assert!(m.success, "{} {}", m.stdout, m.stderr);
+    let clean = env.mind(&["curate"]);
+    assert!(
+        clean.stdout.contains("curated sources are up to date"),
+        "{} {}",
+        clean.stdout,
+        clean.stderr
+    );
+
+    curator.write_and_commit("mind.toml", "[discover\n");
+    let r = env.mind(&["curate"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains(&format!(
+            "warning: could not read what it curates for {}",
+            env.ident("curator")
+        )) && r.stderr.contains("mind.toml"),
+        "{}",
+        r.stderr
+    );
+    assert!(!r.stdout.contains("up to date"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("no changes in what could be checked"),
+        "{}",
+        r.stdout
+    );
+
+    std::fs::rename(&curator.path, env.base.join("curator-moved")).unwrap();
+    let r = env.mind(&["curate", "--no-sync"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("could not read what it curates") && r.stderr.contains(&curator.spec()),
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
+fn an_unreadable_curated_source_is_reported_once() {
+    // spec: CUR-15
+    let env = Env::new();
+    let (lib, curator) = lib_and_curator(&env, ", install = true");
+    let m = env.mind(&["meld", &curator.spec(), "--yes"]);
+    assert!(m.success, "{} {}", m.stdout, m.stderr);
+
+    lib.write_and_commit("mind.toml", "[discover\n");
+    let r = env.mind(&["curate"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(r.stderr.matches("warning:").count(), 1, "{}", r.stderr);
+    let r = env.mind(&["curate", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("json");
+    assert_eq!(
+        doc["skipped"],
+        serde_json::json!([{"source": env.ident("lib"), "reason": "curator_unreadable"}]),
+        "{doc}"
+    );
+}

@@ -183,7 +183,12 @@ pub fn run(paths: &Paths, flags: CurateFlags) -> Result<()> {
                 profile_leftovers: Vec::new(),
             });
         }
-        println!("{} curated sources are up to date", out.ok());
+        // spec: CUR-22
+        if skipped.is_empty() {
+            println!("{} curated sources are up to date", out.ok());
+        } else {
+            println!("{} no changes in what could be checked", out.warn());
+        }
         report_skipped(&skipped);
         return Ok(());
     }
