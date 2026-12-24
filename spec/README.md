@@ -225,6 +225,9 @@ and verified.
 | Item content read as text (expansion, reference scans, `review`, preview) is capped at 16 MiB per file | done | DSC-125 |
 | Managed-policy allowlist matching derives the base identity structurally from the source's fields, never by scanning an identity string for a `#`/`@` marker | done | POL-68 |
 | Managed-policy `allow`/`lock` matching is always performed on the base `host/owner/repo` identity, never on an extended instance identity carrying an item-link `#path` and/or consumer `@alias` suffix | done | POL-67 |
+| A repo spec may leave out `https://` (`github.com/owner/repo`), and its SSH form takes any login name | done | CLI-297 |
+| A remote repo whose host is `local`, the identity of a repo on disk, is refused | done | CLI-298 |
+| Marketplace entries in a repo's subdirectory (`git-subdir`), under `metadata.pluginRoot`, or from a package registry (skipped); entries found by `sync` keep their pin and metadata | done | MKT-19..22 |
 | `ssh://user@host/owner/repo` parses: the identity host strips a userinfo prefix (split on the last `@`), the full authority is preserved in the clone url for the ssh scheme; userinfo is refused for `http`/`https` so a credential is never persisted into `sources.json` or emitted by `dump` | done | STO-67 |
 | `Registry::load` revalidates identity parts, the identity alias, and pin values, dropping an offending entry with a warning rather than failing | done | STO-68 |
 | Clone-path confinement: a destructive or clone operation refuses a resolved clone path that escapes the sources dir | done | STO-69 |

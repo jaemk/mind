@@ -12,7 +12,8 @@ pub struct MeldArgs {
     /// - Local path:   `/path/to/repo`, `./repo`, `~/repo`, `.`, or
     ///   `file:///path/to/repo`
     ///
-    /// - GitHub HTTPS: `owner/repo`  or  `https://github.com/owner/repo`
+    /// - GitHub HTTPS: `owner/repo`  or  `https://github.com/owner/repo`, with
+    ///   or without the `https://`
     ///
     /// - GitHub SSH:   `git@github.com:owner/repo`
     ///

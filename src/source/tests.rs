@@ -414,6 +414,77 @@ fn ssh_url_without_userinfo_still_parses() {
 
 // spec: STO-67
 #[test]
+fn every_ssh_scheme_takes_a_userinfo_and_is_stored_lowercase() {
+    for scheme in ["ssh", "git+ssh", "ssh+git", "SSH"] {
+        let s = parse_spec(&format!("{scheme}://git@host/o/r")).unwrap();
+        assert_eq!(s.name, "host/o/r");
+        assert_eq!(
+            s.url,
+            format!("{}://git@host/o/r", scheme.to_ascii_lowercase())
+        );
+    }
+}
+
+// spec: CLI-297
+#[test]
+fn a_url_without_its_scheme_is_https() {
+    let s = parse_spec("github.com/owner/repo").unwrap();
+    assert_eq!(s.name, "github.com/owner/repo");
+    assert_eq!(s.url, "https://github.com/owner/repo");
+    let s = parse_spec("git.corp.example:8443/team/repo.git").unwrap();
+    assert_eq!(s.url, "https://git.corp.example:8443/team/repo");
+    let s = parse_spec("github.com/o/r/tree/main/skills/foo").unwrap();
+    assert_eq!(s.name, "github.com/o/r#skills/foo");
+    // Two parts stay an owner and a repo, and a dotless first part is no host.
+    assert_eq!(parse_spec("a.b/c").unwrap().url, "https://github.com/a.b/c");
+    for spec in ["owner/repo/extra", "github:github.com/o/r", ".x/o/r"] {
+        assert!(
+            matches!(parse_spec(spec), Err(MindError::InvalidRepoSpec { .. })),
+            "{spec}"
+        );
+    }
+}
+
+// spec: CLI-297
+#[test]
+fn the_ssh_form_takes_any_login_name() {
+    let s = parse_spec("org-12@github.com:acme/agents.git").unwrap();
+    assert_eq!(s.name, "github.com/acme/agents");
+    assert_eq!(s.url, "org-12@github.com:acme/agents.git");
+    // ssh would read a login that starts with `-` as an option.
+    assert!(split_scp_form("-x@host:o/r").is_none());
+    // An `@` in an owner without a `:` is still an owner.
+    assert_eq!(parse_spec("a@b/c").unwrap().owner, "a@b");
+}
+
+// spec: CLI-298
+#[test]
+fn a_remote_host_named_local_is_refused() {
+    for spec in [
+        "https://local/o/r",
+        "ssh://git@local/o/r",
+        "git@local:o/r",
+        "https://local/o/r/tree/main/skills/x",
+    ] {
+        match parse_spec(spec) {
+            Err(MindError::UnsafeRepoSpec { part: "host", .. }) => {}
+            other => panic!("{spec}: {other:?}"),
+        }
+    }
+    assert!(parse_spec("https://local.example/o/r").is_ok());
+}
+
+// spec: CLI-19
+#[test]
+fn the_ssh_url_drops_an_https_port() {
+    let url = |spec: &str| parse_spec(spec).unwrap().ssh_url();
+    assert_eq!(url("https://git.corp:8443/o/r"), "git@git.corp:o/r");
+    assert_eq!(url("https://[::1]:8443/o/r"), "git@[::1]:o/r");
+    assert_eq!(url("https://[::1]/o/r"), "git@[::1]:o/r");
+}
+
+// spec: STO-67
+#[test]
 fn https_url_with_userinfo_is_refused() {
     let err = parse_spec("https://token@host/o/r").unwrap_err();
     match err {
@@ -725,7 +796,7 @@ fn insecure_scheme_names_only_cleartext_transports() {
             .map(str::to_string)
     };
     assert_eq!(scheme("http://example.com/o/r").as_deref(), Some("http"));
-    assert_eq!(scheme("HTTP://example.com/o/r").as_deref(), Some("HTTP"));
+    assert_eq!(scheme("HTTP://example.com/o/r").as_deref(), Some("http"));
     assert_eq!(scheme("git://example.com/o/r").as_deref(), Some("git"));
     for safe in [
         "https://example.com/o/r",
@@ -2691,6 +2762,9 @@ fn parse_spec_quiet_agrees_with_parse_spec_across_the_whole_grammar() {
         // SSH scp-like form.
         "git@github.com:owner/repo",
         "git@github.com:owner/repo.git",
+        "deploy@git.example.com:owner/repo",
+        // A URL without its scheme.
+        "github.com/owner/repo",
         // Local path forms.
         "/abs/path/repo",
         "/abs/path/repo/",

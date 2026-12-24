@@ -90,7 +90,8 @@ reuses that machinery: each listed plugin becomes a sub-source.
 - An **external plugin** is a nested git source, melded and registered like any
   `[discover].sources` entry, tracking its own upstream commit. Like other nested
   sources it is registered and left available; `meld --recursive` extends install
-  to the whole chain.
+  to the whole chain. A `git-subdir` source is scanned at its `path` only.
+- A plugin from a package registry (`"source": "npm"`) is skipped with a warning.
 
 Each entry's `name` namespaces that plugin's items, and an entry may carry a
 `version` read as metadata. Where a marketplace entry and an in-repo `plugin.json`

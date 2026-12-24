@@ -8,7 +8,8 @@ use super::*;
 /// - `owner/repo`                       -> github.com
 /// - `github:owner/repo`                -> github.com
 /// - `https://github.com/owner/repo`    -> as given
-/// - `git@github.com:owner/repo.git`    -> ssh form
+/// - `github.com/owner/repo`            -> https, as a browser shows it
+/// - `git@github.com:owner/repo.git`    -> ssh form, under any user name
 ///
 /// Prints the CLI-215 shadowing-directory note when the bare `owner/repo` form
 /// also names a directory here. A caller that has ALREADY decided which reading
@@ -91,11 +92,14 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
         return make_source(spec, "local", owner, repo, abs_path.clone());
     }
 
-    // SSH form: git@host:owner/repo(.git)
-    if let Some(rest) = spec.strip_prefix("git@") {
-        let (host, path) = rest.split_once(':').ok_or_else(invalid)?;
+    // SSH form: user@host:owner/repo(.git)
+    if let Some((host, path)) = split_scp_form(spec) {
         let (owner, repo) = split_owner_repo(path).ok_or_else(invalid)?;
+        refuse_local_host(spec, host)?;
         return make_source(spec, host, &owner, &repo, spec.to_string());
+    }
+    if spec.starts_with("git@") {
+        return Err(invalid());
     }
 
     // URL form: scheme://authority/owner/repo(.git)
@@ -110,6 +114,8 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
                 scheme: scheme.to_string(),
             });
         }
+        // git looks a scheme up as written, and only knows the lowercase ones.
+        let scheme = &scheme.to_ascii_lowercase();
         let (authority, path) = rest.split_once('/').ok_or_else(invalid)?;
         // spec: STO-67 -- an `ssh://` authority may carry a userinfo prefix
         // (`user@host`, e.g. `ssh://git@github.com/...`). Split on the LAST
@@ -123,7 +129,7 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
             None => (None, authority),
         };
         if let Some(info) = userinfo {
-            if scheme != "ssh" {
+            if !["ssh", "git+ssh", "ssh+git"].contains(&scheme.as_str()) {
                 return Err(MindError::UnsafeRepoSpec {
                     spec: spec.to_string(),
                     part: "host",
@@ -141,6 +147,7 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
                 });
             }
         }
+        refuse_local_host(spec, host)?;
         // Item link (LNK-1): a deep URL with a tree/blob segment naming one
         // skill inside the repo. Checked before the plain owner/repo shape,
         // which rejects any extra path segments.
@@ -154,6 +161,14 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
 
     // github: prefix shorthand
     let bare = spec.strip_prefix("github:").unwrap_or(spec);
+    // spec: CLI-297 -- `host/owner/repo` as a browser's address bar or `recall
+    // --sources` shows it: the https URL without its scheme.
+    if bare == spec && is_schemeless_url(spec) {
+        if note {
+            note_local_dir_shadow(spec);
+        }
+        return parse_spec_inner(&format!("https://{spec}"), note);
+    }
     let (owner, repo) = split_owner_repo(bare).ok_or_else(invalid)?;
     // spec: CLI-215 -- warn BEFORE any clone when this owner/repo-shaped spec
     // also names an existing directory relative to the cwd. A two-segment
@@ -162,8 +177,16 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
     // surprise network clone. This does not change which reading `parse_spec`
     // takes here (still the remote spec, always) -- it only names the
     // ambiguity and the `./` form that means the directory instead.
-    if note
-        && let Ok(cwd) = std::env::current_dir()
+    if note {
+        note_local_dir_shadow(bare);
+    }
+    let url = format!("https://github.com/{owner}/{}", url_repo(&repo));
+    make_source(spec, "github.com", &owner, &repo, url)
+}
+
+/// Print the CLI-215 note when the remote spec `bare` is also a directory here.
+fn note_local_dir_shadow(bare: &str) {
+    if let Ok(cwd) = std::env::current_dir()
         && local_dir_shadow(&cwd, bare)
     {
         eprintln!(
@@ -171,8 +194,51 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
              of a remote repo, use './{bare}'"
         );
     }
-    let url = format!("https://github.com/{owner}/{}", url_repo(&repo));
-    make_source(spec, "github.com", &owner, &repo, url)
+}
+
+/// Split git's scp-like form `user@host:path` into `(host, path)`. The user is
+/// any login name (`git`, `org-123`), so a self-hosted server that does not use
+/// `git` works too; it cannot start with `-`, which ssh would read as an option.
+// spec: CLI-297
+pub(crate) fn split_scp_form(spec: &str) -> Option<(&str, &str)> {
+    let (user, rest) = spec.split_once('@')?;
+    let login = !user.is_empty()
+        && !user.starts_with('-')
+        && user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'));
+    if !login {
+        return None;
+    }
+    rest.split_once(':')
+}
+
+/// Whether `spec` is a forge URL without its scheme: a dotted hostname, then at
+/// least an owner and a repo (`github.com/owner/repo`, or a deeper item link).
+// spec: CLI-297
+fn is_schemeless_url(spec: &str) -> bool {
+    let Some((host, path)) = spec.split_once('/') else {
+        return false;
+    };
+    host.contains('.')
+        && !host.starts_with('.')
+        && is_network_host(host)
+        && path.trim_matches('/').contains('/')
+}
+
+/// Refuse the hostname `local`: `local/<owner>/<repo>` is the identity of a
+/// repo on disk, so a remote one would be taken for it.
+// spec: CLI-298
+fn refuse_local_host(spec: &str, host: &str) -> Result<()> {
+    if host != "local" {
+        return Ok(());
+    }
+    Err(MindError::UnsafeRepoSpec {
+        spec: spec.to_string(),
+        part: "host",
+        value: host.to_string(),
+        reason: "is the name mind uses for repos on disk",
+    })
 }
 
 /// Resolve a local-path repo spec to an absolute path before it is persisted
