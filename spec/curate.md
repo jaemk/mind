@@ -105,8 +105,11 @@ A *curator* is a registered source that declares `[discover].sources` in its
   from the registered instance's identity alias (STO-58). It is reported and
   never applied: the alias is part of the instance's identity, so adopting a new
   one registers a different instance rather than renaming this one. The report
-  names the two-step `mind unmeld <identity> && mind meld <url> --namespace <ns>`
-  that adopts it, the same shape LNK-18's remedy uses.
+  names the two-step `mind unmeld <identity> --yes && mind curate` that adopts
+  it: `curate` registers the entry again (CUR-3), so its pin, install directive,
+  and curator (STO-82) still apply, which a `meld` of its URL would lose. When
+  the curator still lists the registered instance's namespace too, the entry is
+  not a change but a second instance, and is planned as `register`.
 
 ## Applying
 
@@ -165,6 +168,9 @@ A *curator* is a registered source that declares `[discover].sources` in its
     fails (a renamed upstream file, an oversized manifest), skips only the
     `install`/`repin`/`upgrade` change that one failure would have produced;
     every other entry and curator in the run is still planned normally.
+  - An `install-items` ref that names no item the source offers (DSC-63) is
+    skipped with reason `install_item_not_offered`, when the entry is registered
+    and on each later run. The entry's other items install.
   - Every such failure appears in the `skipped` array (CUR-13) and, in text
     mode, as a `warning:` line naming the source and the error. A source that
     cannot be read is reported once: the checks that would scan its items are
