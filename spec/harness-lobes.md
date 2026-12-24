@@ -333,9 +333,10 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   "unconfigured-lobe"` and `target` = the directory.
 - `HARN-30` `config lobes remove <path> --unlink` (conflicts with `--snapshot`)
   also removes each recorded link under the lobe, on disk and from the manifest,
-  and prints how many. It removes only symlinks into a store: at a path that holds
-  anything else, only the record goes. A link in another configured lobe inside
-  this one is left alone. `<path>` may also be a directory that is no longer
+  and prints how many. It removes only links `mind` made (LIFE-69): at a path that
+  holds anything else, only the record goes. A link in another lobe inside this one
+  (configured, or named by the managed policy) is left alone. When the policy names
+  `<path>` itself (POL-41), a note says that items still link into it. `<path>` may also be a directory that is no longer
   configured and still holds recorded links, other than those of a lobe inside
   it (the default one and a source's own `lobe` included); with none, it is
   `UnknownLobe` (CLI-113). A link that cannot be removed stays recorded, with the LOBE-6 note.
@@ -349,7 +350,8 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   reverse), its links are still `mind`'s: `recall`, `probe`, and `forget
   --unmanaged` do not take them for unmanaged items (UNM-1), `introspect` does not
   report them missing from the lobe (HARN-8), and `config lobes remove` with
-  `--unlink` or `--snapshot` finds them. When two lobes reach one entry (their
+  `--unlink` or `--snapshot` finds them, and acts once on an entry recorded under
+  two spellings. When two lobes reach one entry (their
   `skills` directories are one directory), removing one of them drops its record
   and leaves the entry to the other.
 - `HARN-33` A snapshot (HARN-12) checks every target before it copies, and makes

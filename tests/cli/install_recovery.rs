@@ -349,8 +349,9 @@ fn forget_over_a_repointed_link(target_exists: bool) {
         let src = sb.source("src", "alpha", "v1");
         sb.ok(&["--yes", "meld", src.to_str().unwrap()]);
         // The user points the recorded link somewhere of their own. It is
-        // theirs and stays, unless it leads nowhere.
-        let elsewhere = sb.base.join("elsewhere");
+        // theirs and stays. One to the item's copy in a mind home that is gone
+        // is `mind`'s, and goes.
+        let elsewhere = sb.base.join("old-home/store/skill/alpha");
         if target_exists {
             fs::create_dir_all(&elsewhere).unwrap();
         }

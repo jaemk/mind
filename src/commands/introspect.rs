@@ -515,7 +515,8 @@ fn check_missing_links(
     fix: bool,
     found: &mut Findings,
 ) -> Result<()> {
-    let state = |link: &str| install::link_state(paths, Path::new(link));
+    let it = &*it;
+    let state = |link: &str| install::link_state(paths, it, Path::new(link));
     for link in it.links.iter().filter(|l| state(l) == LinkState::Replaced) {
         found.issue(
             "replaced-link",
@@ -642,6 +643,7 @@ fn check_leftover_links(
         .into_iter()
         .filter(|h| h.join("manifest.json").is_file())
         .map(|h| crate::paths::normalize_home(&h).join("store"))
+        .flat_map(|store| [install::canonical_or_same(&store), store])
         .collect();
     let recorded: HashSet<PathBuf> = manifest
         .items
@@ -666,7 +668,11 @@ fn check_leftover_links(
                 let Ok(target) = std::fs::read_link(&link) else {
                     continue;
                 };
-                let into_store = homes.iter().any(|h| target.starts_with(h));
+                // The link may spell its home another way.
+                let real = install::canonicalize_link_parent(&target);
+                let into_store = homes
+                    .iter()
+                    .any(|h| target.starts_with(h) || real.starts_with(h));
                 if !into_store
                     || target.symlink_metadata().is_ok()
                     || recorded.contains(&install::canonicalize_link_parent(&link))

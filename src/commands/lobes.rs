@@ -132,7 +132,9 @@ pub fn lobe_add_resolved(
             };
             let dst = lobe.path.join(&link_rel);
             // spec: HARN-34 -- mind's own link is not a collision to force.
-            if install::names_one_of(&dst, &item.links) && install::is_store_link(paths, &dst) {
+            if install::names_one_of(&dst, &item.links)
+                && install::link_state(paths, item, &dst).is_minds()
+            {
                 return Err(MindError::LobeAlreadyLinked { path: path_str });
             }
             // Collision check (mirrors LIFE-41), for every item before any copy.
@@ -331,7 +333,8 @@ struct Leaving {
 
 impl Leaving {
     /// `configured` are the lobes left in the config. The others in effect stay
-    /// too (the default one, a source's own), unless they are this directory.
+    /// too (the default one, the managed policy's, a source's own), unless they
+    /// are this directory.
     fn of(
         paths: &Paths,
         manifest: &Manifest,
@@ -342,6 +345,8 @@ impl Leaving {
         if configured.is_empty() {
             others.push(paths.default_lobe_path()?);
         }
+        let policy = paths.policy_lobes()?.map(|p| p.homes).unwrap_or_default();
+        others.extend(policy.into_iter().map(|l| l.path));
         others.extend(
             manifest
                 .items
@@ -387,12 +392,19 @@ impl Leaving {
 
     /// Take this lobe's links off `item`'s record. Returns the ones to act on:
     /// an entry another recorded link also names (two lobes sharing one
-    /// `skills` directory) is still in use, so only its record goes.
+    /// `skills` directory) is still in use, so only its record goes. One
+    /// recorded under two spellings is returned once.
+    // spec: HARN-32
     fn take(&self, item: &mut crate::manifest::InstalledItem) -> Vec<String> {
         let links = std::mem::take(&mut item.links);
         let (mut leaving, kept): (Vec<String>, Vec<String>) =
             links.into_iter().partition(|l| self.holds(Path::new(l)));
-        leaving.retain(|l| !install::names_one_of(Path::new(l), &kept));
+        let mut seen = HashSet::new();
+        leaving.retain(|l| {
+            let link = Path::new(l);
+            !install::names_one_of(link, &kept)
+                && seen.insert(install::canonicalize_link_parent(link))
+        });
         item.links = kept;
         leaving
     }
@@ -407,7 +419,7 @@ fn unlink_lobe(paths: &Paths, manifest: &mut Manifest, leaving: &Leaving) -> Res
         for recorded in leaving.take(item) {
             let link = Path::new(&recorded);
             // Anything else at the path is not mind's: only the record goes.
-            if !install::is_store_link(paths, link) {
+            if !install::link_state(paths, item, link).is_minds() {
                 continue;
             }
             let home = paths.home_of_item_store(&item.store);
@@ -435,7 +447,7 @@ fn freeze_lobe(paths: &Paths, manifest: &mut Manifest, leaving: &Leaving) -> Res
         for recorded in leaving.take(item) {
             let link = PathBuf::from(recorded);
             // Anything there but mind's link is the user's and is left alone.
-            if link.symlink_metadata().is_err() || install::is_store_link(paths, &link) {
+            if install::link_state(paths, item, &link) != install::LinkState::Replaced {
                 copies.push((store.clone(), link));
             }
         }
@@ -494,6 +506,11 @@ pub fn lobe_remove(paths: &Paths, path: &str, links: LobeLinks) -> Result<()> {
     // spec: HARN-27
     let lobe_path = crate::paths::absolute_home(path)?;
     let known = configured_lobes(&cfg)?.contains(&lobe_path);
+    let policy = paths.policy_lobes()?.map(|p| p.homes).unwrap_or_default();
+    let real = install::canonical_or_same(&lobe_path);
+    let policy_keeps = policy
+        .iter()
+        .any(|l| install::canonical_or_same(&l.path) == real);
     // `configured_lobes` resolved every entry above.
     cfg.lobes
         .retain(|e| crate::paths::absolute_home(e.path()).is_ok_and(|p| p != lobe_path));
@@ -530,6 +547,11 @@ pub fn lobe_remove(paths: &Paths, path: &str, links: LobeLinks) -> Result<()> {
 
     paths.settings().save_config(&cfg)?;
     // spec: CLI-113
+    if policy_keeps {
+        crate::render::note(
+            "note: the managed policy names this lobe, so items still link into it",
+        );
+    }
     if cfg.lobes.is_empty() {
         crate::render::note(format!(
             "note: no lobe is configured now, so items link into the default one, {}",

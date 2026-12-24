@@ -122,6 +122,78 @@ fn a_relative_home_and_lobe_install_working_links() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// A home written with `..` installs and forgets as its plain spelling does,
+/// and either spelling reads what the other installed.
+// spec: STO-98
+#[test]
+fn a_home_reached_through_a_parent_directory_forgets_its_items() {
+    let (root, work, source) = setup("parent-home");
+    let root = root.canonicalize().unwrap();
+    let dotted = [("MIND_HOME", "../state"), ("MIND_DEFAULT_LOBE", "../lobe")];
+    let state = root.join("state").display().to_string();
+    let lobe = root.join("lobe").display().to_string();
+    let plain = [("MIND_HOME", &*state), ("MIND_DEFAULT_LOBE", &*lobe)];
+    let store = root.join("state/store/skill/one");
+    let link = root.join("lobe/skills/one");
+
+    for (install, remove) in [(&dotted, &dotted), (&dotted, &plain), (&plain, &dotted)] {
+        succeeds(mind(&root, &work, install, &["meld", &source, "--yes"]));
+        assert!(link.join("SKILL.md").is_file());
+        let out = succeeds(mind(&root, &work, remove, &["introspect"]));
+        assert!(out.contains("all good"), "{out}");
+        succeeds(mind(&root, &work, remove, &["forget", "one", "--yes"]));
+        assert!(!store.exists(), "the store copy is left");
+        assert!(link.symlink_metadata().is_err(), "the link is left");
+        succeeds(mind(&root, &work, remove, &["unmeld", "source", "--yes"]));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A link whose target spells the home with `..`, as older versions made it,
+/// is still `mind`'s own: a reinstall replaces it.
+// spec: STO-98
+#[test]
+fn a_link_spelled_through_a_parent_directory_is_replaced() {
+    let (root, work, source) = setup("parent-home-link");
+    let root = root.canonicalize().unwrap();
+    let envs = [("MIND_HOME", "../state"), ("MIND_DEFAULT_LOBE", "../lobe")];
+    succeeds(mind(&root, &work, &envs, &["meld", &source, "--yes"]));
+    let store = root.join("state/store/skill/one");
+    let link = root.join("lobe/skills/one");
+    std::fs::remove_file(&link).unwrap();
+    let target = work.join("../state/store/skill/one");
+    std::os::unix::fs::symlink(target, &link).unwrap();
+
+    write(&Path::new(&source).join("skills/one/SKILL.md"), "# two\n");
+    git(Path::new(&source), &["commit", "-qam", "change"]);
+    succeeds(mind(&root, &work, &envs, &["upgrade", "--yes"]));
+    assert_eq!(std::fs::read_link(&link).unwrap(), store);
+    let text = std::fs::read_to_string(link.join("SKILL.md")).unwrap();
+    assert!(text.contains("# two"), "{text}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// `..` after a symlink leads to the parent of the directory the link names,
+/// as it does for every other program.
+// spec: STO-98
+#[test]
+fn a_parent_of_a_symlinked_directory_is_the_real_one() {
+    let (root, work, source) = setup("parent-home-symlink");
+    std::fs::create_dir_all(root.join("far/inner")).unwrap();
+    std::os::unix::fs::symlink(root.join("far/inner"), work.join("near")).unwrap();
+    let envs = [
+        ("MIND_HOME", "near/../state"),
+        ("MIND_DEFAULT_LOBE", "near/../lobe"),
+    ];
+    succeeds(mind(&root, &work, &envs, &["meld", &source, "--yes"]));
+    assert!(root.join("far/state/manifest.json").is_file());
+    assert!(root.join("far/lobe/skills/one/SKILL.md").is_file());
+    assert!(!work.join("state").exists());
+    succeeds(mind(&root, &work, &envs, &["forget", "one", "--yes"]));
+    assert!(!root.join("far/state/store/skill/one").exists());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// A blank variable, as `MIND_HOME= mind ...` or an empty line in an env file
 /// sets it, is unset: nothing is written to the working directory.
 // spec: STO-98
