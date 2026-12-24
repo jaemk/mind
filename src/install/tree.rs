@@ -126,7 +126,7 @@ pub(crate) fn remove_path(path: &Path) -> Result<()> {
 ///
 /// Uses `symlink_metadata` (no-follow) to determine whether each entry is a
 /// directory, a regular file, or a symlink. A symlink anywhere in the tree is
-/// rejected with an `Io` error carrying the offending path, so a crafted source
+/// rejected with an `ItemSymlink` error naming it, so a crafted source
 /// cannot exfiltrate secrets or cause unbounded recursion via a directory cycle.
 ///
 /// `pub(crate)` so `link-project --snapshot`'s frozen copy reuses the same
@@ -163,13 +163,9 @@ pub(super) fn copy_recursive_at(
     }
     let meta = std::fs::symlink_metadata(src).map_err(|e| MindError::io(src, e))?;
     if meta.file_type().is_symlink() {
-        return Err(MindError::io(
-            src,
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "source item trees must not contain symlinks",
-            ),
-        ));
+        return Err(MindError::ItemSymlink {
+            path: src.to_path_buf(),
+        });
     }
     if meta.is_dir() {
         mkdir_p(dst)?;
@@ -205,6 +201,56 @@ pub(super) fn copy_recursive_at(
             mkdir_p(parent)?;
         }
         copy_regular_file(src, dst)?;
+    }
+    Ok(())
+}
+
+/// Every symlink [`copy_recursive_ignoring`] would refuse in the item tree at
+/// `root`, sorted: `root` itself when it is one, else those under it that
+/// `ignore` does not exclude.
+// spec: LIFE-68
+pub(crate) fn symlinks_in(
+    root: &Path,
+    ignore: &crate::ignore::IgnoreSet,
+) -> Result<Vec<std::path::PathBuf>> {
+    let mut found = Vec::new();
+    let mut pending = vec![(root.to_path_buf(), 0usize)];
+    while let Some((path, depth)) = pending.pop() {
+        if depth > MAX_ITEM_TREE_DEPTH {
+            return Err(depth_exceeded(&path));
+        }
+        let meta = std::fs::symlink_metadata(&path).map_err(|e| MindError::io(&path, e))?;
+        // spec: IGN-10
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        if depth > 0 && ignore.is_ignored(rel, meta.is_dir()) {
+            continue;
+        }
+        if meta.file_type().is_symlink() {
+            found.push(path);
+        } else if meta.is_dir() {
+            for entry in std::fs::read_dir(&path).map_err(|e| MindError::io(&path, e))? {
+                let entry = entry.map_err(|e| MindError::io(&path, e))?;
+                pending.push((entry.path(), depth + 1));
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// Refuse a batch in which an item contains a symlink. Runs before anything is
+/// installed, so the items ahead of it are not left installed without the rest.
+// spec: LIFE-68
+pub(crate) fn refuse_item_symlinks<'a>(
+    batch: impl IntoIterator<Item = &'a CatalogItem>,
+) -> Result<()> {
+    for item in batch {
+        if let Some(path) = symlinks_in(&item.path, &item.ignore_set()?)?
+            .into_iter()
+            .next()
+        {
+            return Err(MindError::ItemSymlink { path });
+        }
     }
     Ok(())
 }

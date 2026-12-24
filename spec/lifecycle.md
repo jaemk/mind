@@ -53,10 +53,15 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   match.
 - `LIFE-42` A melded source's item file tree must not contain symlinks. During
   staging, `copy_recursive` uses `symlink_metadata` (which does not follow
-  symlinks) and rejects any entry that is a symlink with a clear `Io` error
-  carrying the offending path. This prevents a crafted source from exfiltrating
+  symlinks) and rejects any entry that is a symlink with an `ItemSymlink` error
+  naming it. This prevents a crafted source from exfiltrating
   files outside the item tree or causing unbounded recursion via a symlink to an
   ancestor directory.
+- `LIFE-68` `learn` (and the installs `meld`, `sync`, and `curate` make through
+  it) and `upgrade` look for symlinks in every item of the batch, ignored entries
+  aside (IGN-10), before changing anything. One refuses the whole batch with
+  LIFE-42's error, so no item is installed ahead of the one that would fail.
+  `learn --dry-run` and `upgrade --dry-run` refuse too.
 - `LIFE-52` The recursive item-tree walks (`copy_recursive` and
   `collect_files` in `install.rs`, and the `hash_path` walk in `hash.rs`,
   LIFE-34) are depth-capped at 128 nested directories, far above any real

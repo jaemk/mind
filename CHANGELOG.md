@@ -39,6 +39,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `review --fix` leaves an item's own name in its text alone, as `init-source --template` does. It rewrote headings and ordinary words (`# review`, "house style" in a rule named `style`) to `{{ns:}}` tokens.
 - `hooks list` and `hooks run` fail with the file's error when a source's `mind.toml` cannot be read. They reported that it declares no hooks.
 - `recall` no longer says the items of a local source whose directory is gone were removed upstream. It told you to run `mind prune`, which keeps them.
+- `meld`, `learn`, and `upgrade` refuse a symlink inside an item before installing anything, with one error (kind `item-symlink`, was `io`). They installed the items ahead of it and then stopped. `review` reports it as a hard finding; it called the source publishable.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
 - `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
 - `introspect` no longer reports those links as missing from the lobe.

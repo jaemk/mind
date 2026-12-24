@@ -189,6 +189,7 @@ pub(super) fn run_checks(
     }
     no_items_finding(&scan, &mut f);
     description_findings(&items, &mut f);
+    symlink_findings(&scan, &mut f);
     custom_link_findings(&items, &mut f);
     item_hook_findings(&items, &mut f);
     command_content_findings(&items, &mut f);

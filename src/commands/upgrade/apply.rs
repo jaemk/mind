@@ -90,6 +90,8 @@ pub(super) fn apply_upgrade(
     validate_upgrade_collisions(&pending, &manifest)?;
     // spec: LIFE-67
     refuse_link_conflicts(paths, &manifest, pending.iter().map(|up| &up.cat), true)?;
+    // spec: LIFE-68
+    crate::install::refuse_item_symlinks(pending.iter().map(|up| &up.cat))?;
 
     if !yes && out.json {
         return Err(confirmation_required(multi_source_note.as_deref()));

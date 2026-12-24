@@ -31,6 +31,8 @@ Findings are hard (non-zero exit) or advisory (exit 0):
 - an unresolved `{{ns:}}`, `{{self}}`, `{{tools:}}`, `{{resources:}}`, or
   `{{path:}}` reference
 - an `expand:` entry naming a file the item does not ship
+- a symlink inside an item (`item-symlink`): put the file itself there, or
+  exclude it with [`ignore`](mind-toml.md)
 - an invalid install profile, a profile cycle, or a profile member naming no
   item
 

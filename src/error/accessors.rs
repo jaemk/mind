@@ -119,6 +119,7 @@ impl MindError {
             MindError::MindTomlTooNew { .. } => "mind-toml-too-new",
             MindError::RemovedKey { .. } => "mind-toml-removed-key",
             MindError::LinkOccupied { .. } => "link-occupied",
+            MindError::ItemSymlink { .. } => "item-symlink",
             MindError::BadReference { .. } => "bad-reference",
             MindError::Git { .. } => "git",
             MindError::CuratorAllNestedFailed { .. } => "curator-all-nested-failed",

@@ -465,6 +465,13 @@ pub enum MindError {
     )]
     LinkOccupied { path: String },
 
+    /// A symlink in an item's tree (LIFE-42), or an item that is one.
+    #[error(
+        "an item must not contain symlinks, and '{}' is one; put the file itself there, or exclude it with `ignore` in the source's mind.toml",
+        shown_path(path)
+    )]
+    ItemSymlink { path: PathBuf },
+
     #[error("{item}: reference {referent} {reason} in source '{in_source}'")]
     BadReference {
         item: String,
