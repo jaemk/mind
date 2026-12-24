@@ -131,6 +131,10 @@ pub fn lobe_add_resolved(
                 continue;
             };
             let dst = lobe.path.join(&link_rel);
+            // spec: HARN-34 -- mind's own link is not a collision to force.
+            if install::names_one_of(&dst, &item.links) && install::is_store_link(paths, &dst) {
+                return Err(MindError::LobeAlreadyLinked { path: path_str });
+            }
             // Collision check (mirrors LIFE-41), for every item before any copy.
             if !force && std::fs::symlink_metadata(&dst).is_ok() {
                 return Err(MindError::LinkOccupied {
@@ -235,9 +239,10 @@ pub fn lobe_add_resolved(
     if is_project_scope {
         let skills_dir = lobe.path.join("skills");
         println!(
-            "note: {}/  contains symlinks into ~/.mind/store; \
+            "note: {}/ contains symlinks into {}; \
              add it to .gitignore so the symlinks are not committed",
-            skills_dir.display()
+            skills_dir.display(),
+            paths.mind_home.join("store").display()
         );
     }
     backfill_new_lobes(paths, std::slice::from_ref(&lobe), force)?;
@@ -483,10 +488,10 @@ pub fn lobe_remove(paths: &Paths, path: &str, links: LobeLinks) -> Result<()> {
     } else {
         let mut manifest = Manifest::load(paths)?;
         let leaving = Leaving::of(paths, &manifest, lobe_path, configured_lobes(&cfg)?)?;
-        // spec: HARN-30 -- a lobe removed earlier can still hold links.
+        // spec: HARN-30 HARN-34 -- a lobe removed earlier can still hold links.
         let mut recorded = manifest.items.values().flat_map(|it| &it.links);
         let holds_links = recorded.any(|l| leaving.holds(Path::new(l)));
-        if !known && (links == LobeLinks::Freeze || !holds_links) {
+        if !known && !holds_links {
             return Err(unknown());
         }
         let (n, done) = if links == LobeLinks::Remove {

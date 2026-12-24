@@ -142,7 +142,8 @@ mind config lobes remove ./.devin --snapshot           # replace links with copi
 
 Links left in place keep following upgrades until the item is renamed or
 forgotten, but nothing new is linked there. `mind introspect` notes such a
-directory and the commands that add it back or remove its links.
+directory and the commands that add it back or remove its links. `--unlink` and
+`--snapshot` also work on it later.
 
 ## Frontmatter is not translated
 

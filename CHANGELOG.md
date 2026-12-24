@@ -38,6 +38,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository is refused (`bare-repository`). It was registered with no items.
 - `config lobes remove --snapshot` leaves the links in a lobe inside the removed one, and in a directory it shares with another lobe.
 - `--snapshot` on `config lobes add`, `config lobes remove`, and `link-project` changes nothing when a target is occupied or a copy fails. It stopped partway.
+- `--snapshot` on `config lobes add` and `link-project` into a lobe `mind` already links into names the command that replaces the links with copies (`config lobes remove <path> --snapshot`), which now also works on a lobe removed from the config earlier. It said the links were not `mind`'s, and `--force` replaced them while leaving them recorded.
+- `introspect` reports a deleted link once, not twice, and a lobe whose project is gone as one issue instead of one more per item.
 
 ## [0.57.0] - 2026-12-22
 

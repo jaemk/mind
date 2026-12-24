@@ -129,6 +129,51 @@ fn lobe_remove_snapshot_converts_symlinks_to_real_files() {
     );
 }
 
+// HARN-34: a snapshot into a lobe `mind` already links into is refused, forced
+// or not, with the command that replaces the links. That command also works on
+// a lobe that is no longer configured.
+#[test]
+fn a_snapshot_into_a_linked_lobe_names_the_command_that_replaces_the_links() {
+    // spec: HARN-34
+    let sb = Sandbox::new();
+    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(sb.mind(&["learn", "review"]).success, "learn skill");
+    let proj = sb.base.join("linked proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    let proj_str = proj.to_string_lossy().into_owned();
+    assert!(sb.mind(&["link-project", &proj_str]).success);
+    let lobe = proj.join(".devin").to_string_lossy().into_owned();
+    let link = proj.join(".devin/skills/review");
+    let is_link = |p: &Path| p.symlink_metadata().unwrap().file_type().is_symlink();
+
+    for configured in [true, false] {
+        if !configured {
+            assert!(sb.mind(&["config", "lobes", "remove", &lobe]).success);
+        }
+        for args in [
+            &["link-project", &proj_str, "--snapshot"][..],
+            &["link-project", &proj_str, "--snapshot", "--force"],
+            &["config", "lobes", "add", &lobe, "--snapshot"],
+        ] {
+            let r = sb.mind(args);
+            assert!(!r.success, "{args:?}: {}", r.stdout);
+            assert!(
+                r.stderr
+                    .contains(&format!("`mind config lobes remove '{lobe}' --snapshot`")),
+                "{args:?}: {}",
+                r.stderr
+            );
+            assert!(is_link(&link), "{args:?} must change nothing");
+        }
+    }
+
+    let r = sb.mind(&["config", "lobes", "remove", &lobe, "--snapshot"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(!is_link(&link) && link.join("SKILL.md").is_file());
+    let r = sb.mind(&["config", "lobes", "remove", &lobe, "--snapshot"]);
+    assert!(!r.success, "no links left there: {}", r.stdout);
+}
+
 // HARN-13: `introspect` reports a `vanished-lobe` finding when a configured lobe's
 // parent dir no longer exists, but does NOT auto-fix it.
 #[test]
@@ -173,6 +218,8 @@ fn introspect_reports_vanished_lobe() {
         "introspect must report vanished-lobe finding: {}",
         r.stdout
     );
+    // The links went with it: they are not findings of their own.
+    assert_eq!(issues.len(), 1, "{}", r.stdout);
     let vanished = issues
         .iter()
         .find(|i| i["kind"].as_str() == Some("vanished-lobe"))

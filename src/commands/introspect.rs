@@ -194,16 +194,17 @@ fn check_vanished_lobes(
                 entry.path()
             ),
         );
-        if fix {
-            // Strip manifest links confined under this lobe.
-            for item in manifest.items.values_mut() {
-                let before = item.links.len();
-                item.links
-                    .retain(|l| !std::path::Path::new(l).starts_with(&lobe));
-                if item.links.len() != before {
-                    found.manifest_dirty = true;
-                }
+        // The links under it went with it: they are not findings of their own,
+        // and under `--fix` their records go.
+        for item in manifest.items.values_mut() {
+            let before = item.links.len();
+            item.links
+                .retain(|l| !std::path::Path::new(l).starts_with(&lobe));
+            if fix && item.links.len() != before {
+                found.manifest_dirty = true;
             }
+        }
+        if fix {
             pruned.insert(entry.path().to_string());
         }
     }
@@ -516,12 +517,18 @@ fn check_missing_links(
             it.key().as_str()
         ));
     }
+    // `--fix` cannot restore a link whose store copy is gone (CLI-271).
+    let remedy = if fix || paths.store_copy_missing(it) {
+        ""
+    } else {
+        "; run `mind introspect --fix`"
+    };
     for link in &missing {
         if std::fs::symlink_metadata(link).is_err() {
             found.issue(
                 "missing-link",
                 it.key(),
-                format!("{}: symlink missing at {link}", it.key().as_str()),
+                format!("{}: symlink missing at {link}{remedy}", it.key().as_str()),
             );
         }
     }
@@ -529,9 +536,8 @@ fn check_missing_links(
 }
 
 /// Check that the item is linked into every live lobe that admits its kind
-/// (HARN-8). A link in the manifest but not on disk is `check_missing_links`'
-/// finding; this also covers a lobe added after the item was installed, whose
-/// link is in neither.
+/// (HARN-8), as one added after the item was installed is not. A recorded link
+/// that is gone from disk is `check_missing_links`' finding.
 fn check_lobe_links(
     paths: &Paths,
     it: &mut InstalledItem,
@@ -549,9 +555,7 @@ fn check_lobe_links(
             continue;
         }
         let expected = lobe.path.join(&rel);
-        let in_manifest = install::names_one_of(&expected, &it.links);
-        let on_disk = std::fs::symlink_metadata(&expected).is_ok();
-        if in_manifest && on_disk {
+        if install::names_one_of(&expected, &it.links) {
             continue;
         }
         if !fix {
