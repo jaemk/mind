@@ -371,6 +371,214 @@ fn the_commands_doc_lists_every_visible_verb() {
     }
 }
 
+/// Every markdown page a reader copies commands from: the book and the README.
+fn doc_pages() -> Vec<(String, String)> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = vec![root.join("README.md")];
+    let entries = std::fs::read_dir(root.join("docs/src")).expect("read docs/src");
+    files.extend(entries.map(|e| e.unwrap().path()));
+    files.retain(|f| f.extension().is_some_and(|e| e == "md"));
+    files.sort();
+    assert!(files.len() > 10, "found the docs: {files:?}");
+    let name = |f: &std::path::Path| f.strip_prefix(root).unwrap().display().to_string();
+    let read = |f: &std::path::Path| std::fs::read_to_string(f).unwrap();
+    files.iter().map(|f| (name(f), read(f))).collect()
+}
+
+/// The fenced code blocks of a page, each with its language and its line.
+fn code_blocks(text: &str) -> Vec<(String, usize, String)> {
+    use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+    let mut blocks: Vec<(String, usize, String)> = Vec::new();
+    let mut open = false;
+    for (event, range) in Parser::new(text).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) => {
+                let line = text[..range.start].lines().count() + 1;
+                blocks.push((lang.to_string(), line, String::new()));
+                open = true;
+            }
+            Event::End(TagEnd::CodeBlock) => open = false,
+            Event::Text(t) if open => blocks.last_mut().unwrap().2.push_str(&t),
+            _ => {}
+        }
+    }
+    blocks
+}
+
+/// The words of a shell line up to a comment, a pipe, or another operator.
+fn shell_words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => word.get_or_insert_default().push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            (None, '\\') => word.get_or_insert_default().extend(chars.next()),
+            (None, '#') if word.is_none() => break,
+            // `<name>` is a placeholder, not a redirect.
+            (None, '|' | ';' | '&' | '>' | ')')
+                if !word.as_ref().is_some_and(|w| w.starts_with('<')) =>
+            {
+                break;
+            }
+            (None, c) if c.is_whitespace() => words.extend(word.take()),
+            (None, c) => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+/// Every `mind` command in a shell block of the docs parses, so a renamed flag
+/// or verb cannot stay behind in an example.
+#[test]
+fn every_command_in_the_docs_parses() {
+    let mut seen = 0;
+    let mut bad = Vec::new();
+    for (page, text) in doc_pages() {
+        for (lang, line, block) in code_blocks(&text) {
+            if !matches!(lang.as_str(), "" | "sh" | "bash" | "console" | "shell") {
+                continue;
+            }
+            for command in block.replace("\\\n", " ").lines() {
+                let command = command.trim().trim_start_matches("$ ");
+                // The reference page's usage lines are checked below.
+                let usage = page.ends_with("commands.md") && command.contains(['[', '|']);
+                if !command.starts_with("mind ") || usage {
+                    continue;
+                }
+                seen += 1;
+                use clap::error::ErrorKind::{DisplayHelp, DisplayVersion};
+                match Cli::try_parse_from(shell_words(command)) {
+                    Err(e) if !matches!(e.kind(), DisplayHelp | DisplayVersion) => {
+                        bad.push(format!("{page}:{line}: {command}\n{e}"));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(seen > 100, "found the commands: {seen}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// The `--flag` names in `text`.
+fn long_flags(text: &str) -> std::collections::BTreeSet<String> {
+    let words = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+    let flags = words.filter_map(|w| w.strip_prefix("--"));
+    flags
+        .filter(|f| f.starts_with(|c: char| c.is_ascii_lowercase()))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The visible flags of `cmd` and its subcommands, aliases included in the
+/// second set, global ones only there.
+fn flags_of(cmd: &clap::Command) -> [std::collections::BTreeSet<String>; 2] {
+    let [mut listed, mut known] = <[std::collections::BTreeSet<String>; 2]>::default();
+    for arg in cmd.get_arguments().filter(|a| !a.is_hide_set()) {
+        let long = arg.get_long().map(str::to_string);
+        if !arg.is_global_set() && !matches!(arg.get_id().as_str(), "help" | "version") {
+            listed.extend(long.clone());
+        }
+        known.extend(long);
+        let aliases = arg.get_visible_aliases().unwrap_or_default();
+        known.extend(aliases.iter().map(|a| a.to_string()));
+    }
+    for sub in cmd.get_subcommands().filter(|s| !s.is_hide_set()) {
+        let [l, k] = flags_of(sub);
+        listed.extend(l);
+        known.extend(k);
+    }
+    [listed, known]
+}
+
+/// The reference page's section on each verb names every flag the verb has, and
+/// its usage lines and flag tables name no other.
+#[test]
+fn the_commands_doc_lists_every_visible_flag() {
+    let pages = doc_pages();
+    let (_, text) = pages
+        .iter()
+        .find(|(p, _)| p.ends_with("commands.md"))
+        .unwrap();
+    let cmd = Cli::command();
+    let [_, global] = flags_of(&cmd.clone().mut_subcommands(|s| s.hide(true)));
+    let mut bad = Vec::new();
+    for sub in cmd.get_subcommands().filter(|s| !s.is_hide_set()) {
+        let verb = sub.get_name();
+        let section = text.split("\n## ").find(|s| {
+            let heading = s.lines().next().unwrap_or_default();
+            heading.split(" and ").any(|h| h == verb)
+        });
+        let Some(section) = section else {
+            bad.push(format!("no section for {verb}"));
+            continue;
+        };
+        let [listed, known] = flags_of(sub);
+        let named = long_flags(section);
+        bad.extend(
+            listed
+                .difference(&named)
+                .map(|f| format!("{verb}: --{f} is missing")),
+        );
+        for line in section.lines() {
+            let line = match line.strip_prefix("| `") {
+                Some(row) => row.split(" | ").next().unwrap_or_default(),
+                None if line.starts_with("mind ") => line,
+                None => continue,
+            };
+            for flag in long_flags(line) {
+                if !known.contains(&flag) && !global.contains(&flag) {
+                    bad.push(format!("{verb}: has no --{flag}"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "docs/src/commands.md:\n{}", bad.join("\n"));
+}
+
+/// Every TOML block in the docs is a file `mind` reads: a `mind.toml` (of a
+/// source or of an item), a `config.toml`, or a policy.
+#[test]
+fn every_toml_example_in_the_docs_loads() {
+    use crate::discovery::mindfile::{ItemToml, MindToml};
+    let dir = std::env::temp_dir().join(format!("mind-doc-toml-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("mind.toml");
+    let mut seen = 0;
+    let mut bad = Vec::new();
+    for (page, text) in doc_pages() {
+        for (lang, line, block) in code_blocks(&text) {
+            if lang != "toml" {
+                continue;
+            }
+            seen += 1;
+            std::fs::write(&file, &block).unwrap();
+            let source = MindToml::load(&dir).err();
+            let item = ItemToml::load(&dir).err();
+            let policy = crate::policy::load_file(&file).err();
+            let config = toml::from_str::<crate::config::Config>(&block).err();
+            if let (Some(source), Some(_), Some(policy), Some(config)) =
+                (source, item, policy, config)
+            {
+                bad.push(format!(
+                    "{page}:{line}:\n{block}\nmind.toml: {source}\npolicy: {policy}\nconfig: {config}"
+                ));
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(seen > 30, "found the examples: {seen}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 #[test]
 fn lockless_commands_take_no_lock() {
     // completions and man touch no persisted state, so they skip the lock

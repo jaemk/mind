@@ -469,7 +469,7 @@ reports. `--json` prints the detected lobes and whether they were added. See
 ## link-project
 
 ```
-mind link-project [DIR] [--preset NAME] [--subdir REL] [--snapshot] [-f]
+mind link-project [DIR] [--preset NAME] [--subdir REL] [--snapshot] [--force]
 ```
 
 Shorthand for `config lobes add DIR --preset devin`, with `DIR` defaulting to
@@ -480,7 +480,7 @@ every workspace. See [Project lobes](lobes.md#project-lobes).
 ## absorb
 
 ```
-mind absorb <ITEM> [--to PATH] [-f]
+mind absorb <ITEM> [--to PATH] [--force]
 ```
 
 Move one unmanaged item into a git repo you own, commit it, and install it as a
@@ -501,21 +501,23 @@ version-pinned source's range (`pin-version`) instead of its commit. See
 ## review
 
 ```
-mind review [TARGET] [-N PREFIX] [--fix]
+mind review [TARGET] [--namespace PREFIX] [--fix]
 mind review --policy <PATH>
 ```
 
 Validate a source (a path, a melded source, or a repo to shallow-clone; default
-`.`) or a managed policy file. Exits 1 on a hard finding. See
+`.`) or a managed policy file. `-N`, `--namespace` checks the source as if melded
+under that prefix. Exits 1 on a hard finding. See
 [Validate before publishing](validate.md).
 
 ## init-source
 
 ```
-mind init-source [PATH] [--template] [--marketplace] [--flat-skills] [-N NAME]
+mind init-source [PATH] [--template] [--marketplace] [--flat-skills] [--namespace NAME]
 ```
 
-Scaffold a `mind.toml` and report the references between items. See
+Scaffold a `mind.toml` and report the references between items. `-N`,
+`--namespace` sets the prefix it declares. See
 [Validate before publishing](validate.md#init-source).
 
 ## evolve
