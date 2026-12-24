@@ -481,6 +481,39 @@ fn atomic_write_uses_same_directory_for_temp() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
+#[test]
+fn atomic_write_goes_through_a_symlink_and_keeps_the_mode() {
+    // spec: STO-100
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("mind-paths-link-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(dir.join("dotfiles")).unwrap();
+    let real = dir.join("dotfiles").join("config.toml");
+    std::fs::write(&real, b"old").unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let link = dir.join("config.toml");
+    symlink("dotfiles/config.toml", &link).unwrap();
+
+    Paths::atomic_write(&link, b"new").unwrap();
+    assert!(link.is_symlink(), "the link survives");
+    assert_eq!(std::fs::read(&real).unwrap(), b"new");
+    let mode = std::fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "the mode is kept");
+
+    // A link to a file that does not exist yet creates it.
+    let dangling = dir.join("sources.json");
+    symlink("dotfiles/sources.json", &dangling).unwrap();
+    Paths::atomic_write(&dangling, b"[]").unwrap();
+    assert!(dangling.is_symlink());
+    assert_eq!(
+        std::fs::read(dir.join("dotfiles/sources.json")).unwrap(),
+        b"[]"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ---- managed-policy lobe tests -----------------------------------------
 
 /// Write a policy.toml, build a Paths pointing at a temp dir, and set

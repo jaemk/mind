@@ -562,6 +562,42 @@ fn an_unlisted_home_is_refused() {
     assert_eq!(v["error"]["kind"], "home-not-allowed", "{v}");
 }
 
+/// A `mind-home` in a `mind.toml` that is a relative path names a different
+/// home from each directory, so it is refused.
+#[test]
+fn a_relative_declared_home_is_refused() {
+    // spec: HOME-5 HOME-10
+    let sb = Sandbox::new(Some("[source]\nmind-home = \"homes/mine\"\n"));
+    let r = sb.mind(&["--yes", "meld", &sb.spec()]);
+    assert_eq!(r.code, Some(1), "{}\n{}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("mind home 'homes/mine'")
+            && r.stderr
+                .contains("not an absolute path or one starting with ~"),
+        "{}",
+        r.stderr
+    );
+    assert!(sb.sources_in(&sb.default_home).is_empty());
+
+    let nested = Sandbox::new(None);
+    let curator = Sandbox::new(Some(&format!(
+        "[[discover.sources]]\nsource = {:?}\ninstall = true\nmind-home = \"homes/mine\"\n",
+        nested.spec()
+    )));
+    let r = curator.mind(&["--yes", "meld", &curator.spec()]);
+    assert!(r.ok(), "{}\n{}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("not an absolute path"),
+        "{}\n{}",
+        r.stdout,
+        r.stderr
+    );
+    assert_eq!(
+        curator.sources_in(&curator.default_home),
+        [curator.identity()]
+    );
+}
+
 /// A curated source with no `mind-home` of its own goes into its curator's
 /// home.
 #[test]

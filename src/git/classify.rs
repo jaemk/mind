@@ -66,7 +66,7 @@ pub fn is_auth_failure(err: &MindError) -> bool {
     };
     const PATTERNS: &[&str] = &[
         "authentication failed",
-        "permission denied (publickey)",
+        "too many authentication failures",
         "could not read username",
         "could not read password",
         "the requested url returned error: 401",
@@ -76,7 +76,26 @@ pub fn is_auth_failure(err: &MindError) -> bool {
         "http basic: access denied",
         "fatal: unable to authenticate",
     ];
-    PATTERNS.iter().any(|p| stderr.contains(p))
+    PATTERNS.iter().any(|p| stderr.contains(p)) || is_ssh_denial(&stderr)
+}
+
+/// Whether lowercase `stderr` holds ssh's `permission denied (<methods>)`. The
+/// parentheses list every method the server offers, e.g.
+/// `(publickey,password)`, so any known one counts.
+fn is_ssh_denial(stderr: &str) -> bool {
+    const METHODS: &[&str] = &[
+        "publickey",
+        "password",
+        "keyboard-interactive",
+        "hostbased",
+        "gssapi-with-mic",
+        "gssapi-keyex",
+    ];
+    stderr
+        .split("permission denied (")
+        .skip(1)
+        .filter_map(|rest| rest.split_once(')'))
+        .any(|(list, _)| list.split(',').any(|m| METHODS.contains(&m.trim())))
 }
 
 /// Detect whether a [`MindError`] is a proxy interception from a git subprocess.

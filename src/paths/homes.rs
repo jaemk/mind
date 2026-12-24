@@ -157,10 +157,26 @@ impl Paths {
         homes
     }
 
-    /// Resolve a requested mind home (`meld --home`, a `[source] mind-home`)
-    /// (HOME-4, HOME-17). `None` when it is the default home, `Some(home)`
-    /// for an extra home or, with no extra homes set by the user, any other
-    /// free directory (HOME-17); an error naming the reason otherwise.
+    /// [`Self::allowed_home`] for a `mind-home` written in a `mind.toml`, which
+    /// must be absolute or start with `~`: a relative one would name another
+    /// home from each directory `mind` runs in.
+    // spec: HOME-5 HOME-10
+    pub fn declared_home(&self, declared: &str, origin: &str) -> Result<Option<PathBuf>> {
+        if !crate::commands::expand_tilde(declared.trim()).is_absolute() {
+            return Err(MindError::HomeNotAllowed {
+                home: declared.to_string(),
+                origin: origin.to_string(),
+                why: "it is not an absolute path or one starting with ~".to_string(),
+            });
+        }
+        self.allowed_home(declared, origin)
+    }
+
+    /// Resolve a requested mind home (`meld --home`, or through
+    /// [`Self::declared_home`] a `mind-home`) (HOME-4, HOME-17). `None` when it
+    /// is the default home, `Some(home)` for an extra home or, with no extra
+    /// homes set by the user, any other free directory (HOME-17); an error
+    /// naming the reason otherwise.
     // spec: HOME-4 HOME-5 HOME-17
     pub fn allowed_home(&self, requested: &str, origin: &str) -> Result<Option<PathBuf>> {
         let refuse = |home: String, why: String| MindError::HomeNotAllowed {
@@ -168,13 +184,10 @@ impl Paths {
             origin: origin.to_string(),
             why,
         };
-        let home = normalize_home(&crate::commands::expand_tilde(requested.trim()));
-        if requested.trim().is_empty() || !home.is_absolute() {
-            return Err(refuse(
-                requested.to_string(),
-                "it is not an absolute path or one starting with ~".to_string(),
-            ));
+        if requested.trim().is_empty() {
+            return Err(refuse(requested.to_string(), "it is empty".to_string()));
         }
+        let home = normalize_home(&crate::commands::expand_tilde(requested.trim()));
         if home == normalize_home(&self.mind_home) {
             return Ok(None);
         }

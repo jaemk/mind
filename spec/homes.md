@@ -54,7 +54,8 @@ as one set.
   expansion and making it absolute, HOME-17); any other value is refused
   before anything is cloned (`home-not-allowed`, exit 1), naming the reason.
 - `HOME-5` Without `--home`, a source's `[source] mind-home = "<dir>"` in its
-  `mind.toml` chooses its home. It must be an allowed home (HOME-17);
+  `mind.toml` chooses its home. It must be an absolute path or one starting
+  with `~` (as must a curator entry's, HOME-10), and an allowed home (HOME-17);
   otherwise the meld is refused (`home-not-allowed`) and the clone removed.
   `--home` outranks it.
   The first clone, made before the `mind.toml` can be read, goes into the home

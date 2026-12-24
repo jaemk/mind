@@ -239,7 +239,7 @@ fn auto_update_hold_reason(
             .ok()
             .flatten()
             .and_then(|m| m.source.mind_home)
-        && let Ok(target) = paths.allowed_home(&declared, "the `mind-home`")
+        && let Ok(target) = paths.declared_home(&declared, "the `mind-home`")
     {
         use crate::paths::normalize_home;
         let to = normalize_home(target.as_deref().unwrap_or(&paths.mind_home));

@@ -129,6 +129,7 @@ pub(crate) fn meld_with_profiles(
     // CLI-19: prefer SSH for remotes when the user's config asks for it.
     let prefer_ssh = paths.settings().config()?.ssh;
     let mut registry = Registry::load(paths)?;
+    let registered: HashSet<String> = registry.sources.iter().map(|s| s.name.clone()).collect();
     let mut visited = HashSet::new();
     // spec: STO-58 -- the reported identity includes the consumer alias, so the
     // deferred JSON install and the caller's post-meld steps target this instance.
@@ -144,7 +145,7 @@ pub(crate) fn meld_with_profiles(
     let mut meld_skipped: Vec<SkippedEntry> = Vec::new();
     // A top-level meld has no curator or curator configuration, and does not
     // yet thread --yes (non-TTY always fires NS-45).
-    let added = meld_recursive(
+    let melded = meld_recursive(
         &mut MeldState {
             paths,
             registry: &mut registry,
@@ -167,7 +168,20 @@ pub(crate) fn meld_with_profiles(
             full_history, // spec: DSC-121 -- the named source only, not what it curates
             ..MeldRequest::new(repo, profiles)
         },
-    )?;
+    );
+    let added = match melded {
+        Ok(added) => added,
+        Err(e) => {
+            // spec: CLI-296 -- a failed walk registers none of the sources it
+            // had already cloned.
+            for source in registry.sources {
+                if !registered.contains(&source.name) {
+                    remove_clone(paths, source);
+                }
+            }
+            return Err(e);
+        }
+    };
     registry.save(paths)?;
     // JSON emission is deferred to the dispatcher (main.rs) so the install
     // outcome can be folded into ONE object (CLI-156). Human output is still
@@ -423,7 +437,8 @@ fn meld_with_direct_sources(
     else {
         return Ok(0);
     };
-    let is_authoritative = scan_and_report(
+    let refused = acquired.source.clone();
+    let prepared = scan_and_report(
         st,
         &mut acquired,
         Overrides {
@@ -433,17 +448,24 @@ fn meld_with_direct_sources(
             top_level,
             yes,
         },
-    )?;
-    if !run_hooks_and_record_origin(
-        &mut acquired,
-        profiles,
-        install_hook,
-        accept,
-        top_level,
-        is_authoritative,
-    )? {
-        return Ok(0);
+    )
+    .and_then(|is_authoritative| {
+        let proceed = run_hooks_and_record_origin(
+            &mut acquired,
+            profiles,
+            install_hook,
+            accept,
+            top_level,
+            is_authoritative,
+        )?;
+        Ok(proceed.then_some(is_authoritative))
+    });
+    if !matches!(prepared, Ok(Some(_))) {
+        remove_clone(st.paths, refused);
     }
+    let Some(is_authoritative) = prepared? else {
+        return Ok(0);
+    };
     register_and_walk(st, acquired, direct_sources, top_level, is_authoritative)
 }
 

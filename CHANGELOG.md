@@ -21,6 +21,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A repo with a plain file named `tools`, `rules`, `agents`, `commands`, `workflows`, or `skills` can be melded. It failed with `Not a directory`.
 - A `[discover]` glob offers only what an item of its kind is made of. `skills/*` installed the whole `skills` directory as one skill, listed once per match, `agents/*` a subdirectory as an agent, and `tools/*` a `README.md` as a tool. Two matches of the same kind and name are an error; one of the two was installed.
+- A changed `config.toml` that is a symlink, e.g. into a dotfiles checkout, stays one, and keeps its file mode. It was replaced with a regular file.
+- An SSH login refused by a server that also takes other methods (`Permission denied (publickey,password)`) counts as an authentication failure. It got no hint, `on-auth-failure` did not apply, and a passphrase or password was not asked for while progress was shown.
+- A `mind-home` in a `mind.toml` that is a relative path is refused. It named a directory under wherever `mind` ran, so `upgrade` run from elsewhere moved the source.
+- A `meld` that fails, e.g. on a `mind.toml` that does not parse, removes what it cloned.
+- The warning for a curated source skipped because its `mind.toml` does not parse or the managed policy refuses it gives that reason. It said the clone failed.
+- `auto-update run --if-stale` runs when the last run is recorded in the future, e.g. under a wrong clock. It skipped every run until then.
 - A blank `bin` in a `TOOL.md` or `[[items]]` entry falls back to the file named after the tool, as a missing one does.
 - A managed policy file that cannot be reached (its directory is not searchable, or it is a symlink that leads nowhere) is an error on every command. It was ignored, without a message.
 - `init-source --namespace` and `--flat-skills` edit a `[source]` table in any form TOML allows. With a quoted key, `source.namespace = ...`, or an inline table they wrote a `mind.toml` that does not parse. A `--namespace` that is not a valid namespace is refused. It was written, and `mind` then refused the source.
