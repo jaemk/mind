@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-24
+
 ### Added
 
 - `config lobes remove --unlink` removes the links `mind` made in the lobe, including one removed from the config earlier.
@@ -20,16 +22,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `introspect` notes each directory that holds installed items' links and is not a configured lobe, with the commands that link there again or remove the links (`unconfigured-lobe` in the `--json` `notes`).
 - A `[discover]` kind written as a plain list (`skills = ["packages/*/SKILL.md"]`) is refused with the form to write, `{ include = [...] }`.
 - `config lobes remove` of the last configured lobe notes that items now link into the default one, and of a lobe the managed policy also names, that they still link into it.
-- Update dependencies.
 - Under a managed policy with `[lobes]`, `config lobes list` and `config show` print the policy's lobes, and only those when they are locked. They printed the ones in `config.toml`, which a lock ignores. `--json` adds `policy_lobes` and `lobes_locked`. The TUI's lobes window lists them too, and takes no change under a lock.
 - The error of an item's hook that failed or was interrupted names the item, not only its source.
 - `auto-update run` says when no source is allowed to auto-update, instead of that everything is up to date.
 - The error for a source name that matches nothing suggests the same repo melded under a namespace (`did you mean 'github.com/owner/agents@jk'?`).
 - `recall` and `probe` say when `--source` or `--kind` matches nothing. `recall` printed nothing, and `probe` said "no items match ''". `recall --tree` notes that it ignores both.
 - `introspect`, and `upgrade` when it cannot fetch a source, keep the line breaks of the error they report.
+- Update dependencies.
 
 ### Fixed
 
+- `forget`, `unmeld`, `prune`, and an `upgrade` that renames an item no longer delete a file or directory of yours that took the place of the item's link. They leave it, with a warning. `introspect` reports it (`replaced-link`). It said all was good.
 - `mind` run from a git hook (e.g. `post-merge`) no longer writes to the repository the hook belongs to. Git passes `GIT_DIR` and `GIT_INDEX_FILE` to its hooks, and `meld`, `sync`, and `upgrade` ran their git commands on that repository, damaging its index.
 - `forget`, `unmeld`, and `prune` remove the store copy when `MIND_HOME` is written with `..` (e.g. `../state`). They left it behind with a warning.
 - `upgrade` and `learn` replace a link `mind` made while `MIND_HOME` named the same directory another way (e.g. through a symlink). They refused it as not managed by `mind`.
@@ -52,7 +55,6 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `recall` no longer says the items of a local source whose directory is gone were removed upstream. It told you to run `mind prune`, which keeps them.
 - `meld`, `learn`, and `upgrade` refuse a symlink inside an item before installing anything, with one error (kind `item-symlink`, was `io`). They installed the items ahead of it and then stopped. `review` reports it as a hard finding; it called the source publishable.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
-- `forget`, `unmeld`, `prune`, and an `upgrade` that renames an item no longer delete a file or directory of yours that took the place of the item's link. They leave it, with a warning. `introspect` reports it (`replaced-link`). It said all was good.
 - The error for a file in the way of an item's link suggests `--force` only for a command that has it. `upgrade` and `introspect --fix` do not.
 - `introspect` reports the links that dangle after the mind home was moved to another directory, and `--fix` makes them again. It said all was good.
 - `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
@@ -64,7 +66,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `review` reports every token that does not resolve, not the first in each file, and names the file when it is not the item's `SKILL.md` or `TOOL.md`. So does the error of an install that such a token stops.
 - `absorb` of an item `mind` installed says that it is managed already (kind `absorb-managed`). It said the item is not installed.
 - `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository without a pin is refused (`bare-repository`). It was registered with no items.
-- `curate` re-pins a curated item link when the curator changes the ref in its URL. It reported everything as up to date.
+- `curate` re-pins a curated item link that is not on the ref in the curator's URL, whether the curator changed the ref or you re-pinned the link. It reported everything as up to date.
 - `meld` takes the name of a melded source, as `recall` shows it (`meld github.com/owner/repo --pin tag=v1.2.0`). The version pin command `recall` suggests for a source on a release tag uses it, and always failed.
 - The commands `meld` prints for applying a curated source's `add-roots` yourself work. They named a source that was melded already, where the flag is ignored.
 - `dump` of a source installed through its `default` profile alone reproduces it. It wrote `profiles = []`, which installs nothing.
@@ -2850,7 +2852,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovery, frontmatter descriptions, transactional install/upgrade/uninstall
   with a file registry, and a tag-driven release pipeline with a Homebrew tap.
 
-[Unreleased]: https://github.com/jaemk/mind/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/jaemk/mind/compare/v0.58.0...HEAD
+[0.58.0]: https://github.com/jaemk/mind/compare/v0.57.0...v0.58.0
 [0.57.0]: https://github.com/jaemk/mind/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/jaemk/mind/compare/v0.55.3...v0.56.0
 [0.55.3]: https://github.com/jaemk/mind/compare/v0.55.2...v0.55.3
