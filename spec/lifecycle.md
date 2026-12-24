@@ -382,6 +382,14 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   longer owns, and of a store copy left in the home its source moved from
   (HOME-8), is recorded the same way. A failed command rolls back everything
   since the last manifest save.
+- `LIFE-72` Before the commit decision, the contents of every store copy the
+  transaction put in place are synced too: each regular file, then the
+  directories that name them, so a power cut after a command reported an item
+  as installed does not leave it with empty or missing files. What a build or
+  install hook wrote in the store copy is included. A symlink is not followed,
+  and a file or directory the user cannot read is passed over. A sync that fails stops the
+  command before its commit decision, and the next command rolls the changes
+  back (LIFE-61).
 - `LIFE-60` A manifest save inside a transaction is its commit point: every
   changed home's manifest is recorded in the journal, then the commit decision,
   then each manifest is published and the trash is emptied. Before the

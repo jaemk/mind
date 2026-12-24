@@ -217,6 +217,140 @@ pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
     File::open(parent)?.sync_all()
 }
 
+/// Add the regular files and the directories of the tree at `root` (a file, a
+/// directory, or nothing). Symlinks are not followed: the directory that holds
+/// one keeps it. What this user cannot read (a hook can leave it so) is passed
+/// over, as it was before installs synced their files.
+pub(super) fn collect_tree(
+    root: &Path,
+    files: &mut BTreeSet<PathBuf>,
+    dirs: &mut BTreeSet<PathBuf>,
+) -> io::Result<()> {
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(path) = pending.pop() {
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e) if gone_or_locked(&e) => continue,
+            Err(e) => return Err(e),
+        };
+        if meta.is_file() {
+            files.insert(path);
+        } else if meta.is_dir() {
+            let entries = match fs::read_dir(&path) {
+                Ok(entries) => entries,
+                Err(e) if gone_or_locked(&e) => continue,
+                Err(e) => return Err(e),
+            };
+            for entry in entries {
+                pending.push(entry?.path());
+            }
+            dirs.insert(path);
+        }
+    }
+    Ok(())
+}
+
+/// A later step moved it on, or this user cannot read it.
+fn gone_or_locked(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+    )
+}
+
+/// The most files synced at once. A sync mostly waits for the disk, and the
+/// filesystem writes out the ones that wait together in one go.
+const MAX_PARALLEL_SYNCS: usize = 32;
+
+/// Sync `files`, several at once. The caller syncs their directories
+/// afterwards. After a failure no further file is started.
+pub(super) fn sync_files(files: &[PathBuf]) -> io::Result<()> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = Mutex::new(None);
+    let work = || {
+        while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+            if let Err(e) = sync_file(file) {
+                next.store(files.len(), Ordering::Relaxed);
+                let mut failed = failed
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                failed.get_or_insert(e);
+            }
+        }
+    };
+    std::thread::scope(|scope| {
+        // This thread takes part, so a thread that cannot be started costs
+        // only time.
+        for _ in 1..files.len().min(MAX_PARALLEL_SYNCS) {
+            if std::thread::Builder::new()
+                .spawn_scoped(scope, work)
+                .is_err()
+            {
+                break;
+            }
+        }
+        work();
+    });
+    if let Some(e) = failed
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        return Err(e);
+    }
+    #[cfg(test)]
+    files.iter().for_each(|file| note_synced(file));
+    Ok(())
+}
+
+/// Hand one file's contents to the disk.
+fn sync_file(path: &Path) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(e) if gone_or_locked(&e) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    // On macOS `sync_all` also makes the drive write out its whole cache, which
+    // is slow. The sync of the directories does that once for every file.
+    #[cfg(target_vendor = "apple")]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the descriptor is open for the duration of the call.
+        if unsafe { libc::fsync(file.as_raw_fd()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    file.sync_all()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What this thread synced for a commit, in order.
+    static SYNCED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Must hold at each of those syncs.
+    pub(super) static SYNC_CHECK: std::cell::RefCell<Option<Box<dyn Fn() -> bool>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn note_synced(path: &Path) {
+    SYNC_CHECK.with(|c| assert!(c.borrow().as_ref().is_none_or(|check| check())));
+    SYNCED.with(|s| s.borrow_mut().push(path.to_path_buf()));
+}
+
+#[cfg(test)]
+pub(super) fn take_synced() -> Vec<PathBuf> {
+    SYNCED.with(|s| std::mem::take(&mut *s.borrow_mut()))
+}
+
 /// Check lexical containment only. Recovery additionally checks each path's
 /// operation type and symlink ancestors ([`ancestors_confined`]).
 pub(crate) fn lexically_contained(path: &Path, root: &Path) -> bool {
