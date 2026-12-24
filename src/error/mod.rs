@@ -459,11 +459,13 @@ pub enum MindError {
         msg: String,
     },
 
+    /// `forceable`: the command takes `--force`, which replaces what is there.
     #[error(
-        "'{}' already exists and is not managed by mind; remove it (or `mind forget` the item) before installing, or re-run with `--force` to overwrite",
-        crate::sanitize::strip_ansi(path)
+        "'{}' already exists and is not managed by mind; move it away{}",
+        crate::sanitize::strip_ansi(path),
+        if *forceable { ", or re-run with `--force` to overwrite it" } else { " and run the command again" }
     )]
-    LinkOccupied { path: String },
+    LinkOccupied { path: String, forceable: bool },
 
     #[error("{item}: reference {referent} {reason} in source '{in_source}'")]
     BadReference {

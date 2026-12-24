@@ -3274,6 +3274,7 @@ fn a_link_conflict_offers_a_forced_retry_of_an_install() {
     // re-arms the same install as Forced behind a fresh confirm.
     let occupied = crate::error::MindError::LinkOccupied {
         path: "/home/u/.claude/skills/b".to_string(),
+        forceable: true,
     };
     let learn = ActionKind::Learn {
         item_key: "skill:b".to_string(),

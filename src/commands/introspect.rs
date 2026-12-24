@@ -609,7 +609,7 @@ fn check_lobe_links(
             found.issue(
                 "missing-lobe-link",
                 it.key(),
-                format!("{}: {e}", p.display()),
+                format!("{}: {}", p.display(), e.without_force()),
             );
         }
     }

@@ -445,7 +445,8 @@ impl Pass<'_> {
                 accept: self.accept,
                 is_update,
             },
-        )?;
+        )
+        .map_err(MindError::without_force)?;
         // spec: LNK-19 -- carry the LNK-18 drop record across the upgrade too,
         // so it reflects the version now on disk (an upstream edit may have
         // added or removed such an entry).

@@ -139,6 +139,7 @@ pub fn lobe_add_resolved(
             if !force && std::fs::symlink_metadata(&dst).is_ok() {
                 return Err(MindError::LinkOccupied {
                     path: dst.to_string_lossy().into_owned(),
+                    forceable: true,
                 });
             }
             copies.push((paths.mind_home.join(&item.store), dst));

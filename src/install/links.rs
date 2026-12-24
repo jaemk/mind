@@ -536,6 +536,7 @@ pub(super) fn ensure_unoccupied(store_roots: &[PathBuf], link: &Path) -> Result<
             } else {
                 Err(MindError::LinkOccupied {
                     path: link.display().to_string(),
+                    forceable: true,
                 })
             }
         }

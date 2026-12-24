@@ -428,7 +428,7 @@ fn install_closure(
         // yes, retry forced, and on an `a` also stop asking (CLI-247).
         // `install` aborts before touching anything on a clobber, so the
         // retry is safe.
-        if let Err(MindError::LinkOccupied { path }) = &result
+        if let Err(MindError::LinkOccupied { path, .. }) = &result
             && !force
             && clobber == Clobber::Prompt
             && crate::hook::is_tty()
@@ -452,7 +452,10 @@ fn install_closure(
                     },
                 )
             } else {
-                Err(MindError::LinkOccupied { path })
+                Err(MindError::LinkOccupied {
+                    path,
+                    forceable: true,
+                })
             };
         }
         match result {

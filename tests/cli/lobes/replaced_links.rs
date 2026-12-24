@@ -72,6 +72,40 @@ fn a_renaming_upgrade_keeps_what_replaced_the_link() {
 }
 
 #[test]
+fn an_occupied_link_error_names_force_only_where_it_exists() {
+    // spec: LIFE-41
+    let sb = setup_replaced();
+    write(
+        &sb.source.join("skills/review/SKILL.md"),
+        "---\nname: review\n---\nchanged\n",
+    );
+    git(&sb.source, &["commit", "-qam", "change"]);
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stderr.contains("is not managed by mind"), "{}", r.stderr);
+    assert!(!r.stderr.contains("--force"), "{}", r.stderr);
+
+    // `introspect --fix` has no `--force` either: a new lobe with a file in
+    // the way.
+    let lobe = sb.base.join("second");
+    write(&lobe.join("rules/style.md"), "my own\n");
+    sb.write_config(&format!(
+        "lobes = [\"{}\", \"{}\"]\n",
+        sb.claude_home.display(),
+        lobe.display()
+    ));
+    let found = issues(&sb, &["introspect", "--fix", "--json"]);
+    let occupied = found.iter().find(|(kind, _)| kind == "missing-lobe-link");
+    let (_, message) = occupied.unwrap_or_else(|| panic!("{found:?}"));
+    assert!(message.contains("is not managed by mind"), "{message}");
+    assert!(!message.contains("--force"), "{message}");
+
+    assert!(sb.mind(&["forget", "review", "--yes"]).success);
+    let r = sb.mind(&["learn", "review", "--yes"]);
+    assert!(r.stderr.contains("`--force`"), "{}", r.stderr);
+}
+
+#[test]
 fn forget_keeps_a_symlink_to_the_users_own_directory() {
     // spec: LIFE-69
     let sb = setup_replaced();

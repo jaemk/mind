@@ -36,7 +36,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   free to write. This keeps `learn` from silently deleting a user's file at the
   link path. The guard is overridable per install with force (`learn --force`,
   CLI-35): when forced, the check is skipped and the conflicting target is
-  replaced.
+  replaced. The error suggests `--force` except from `upgrade` and `introspect
+  --fix`, which do not take it.
 - `LIFE-67` A link belongs to one item. Before `learn` (and the installs `meld`,
   `sync`, and `curate` make through it) or `upgrade` changes anything, each
   item's planned links are compared with the links the manifest records for

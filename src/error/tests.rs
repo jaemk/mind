@@ -643,6 +643,7 @@ fn source_derived_paths_and_messages_are_stripped_in_the_error_itself() {
         },
         MindError::LinkOccupied {
             path: "/c/skills/x\u{1b}[2J".into(),
+            forceable: true,
         },
         MindError::ExpandsIgnoredFile {
             item: "skill:x\u{1b}".into(),
@@ -776,6 +777,7 @@ fn link_occupied_includes_force_hint() {
     // spec: LIFE-41 -- the `--force` remedy must be surfaced in the error.
     let e = MindError::LinkOccupied {
         path: "/home/user/.claude/skills/foo".into(),
+        forceable: true,
     }
     .to_string();
     assert!(
