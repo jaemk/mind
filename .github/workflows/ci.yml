@@ -22,7 +22,7 @@ jobs:
       # exactly the toolchain cargo will then select. Keep the two in step.
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.1"
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       # `make ci` = fmt-check + clippy (-D warnings) + tests, including the
@@ -40,7 +40,7 @@ jobs:
       # exactly the toolchain cargo will then select. Keep the two in step.
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.1"
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: make ci
@@ -55,11 +55,8 @@ jobs:
   # would run on that toolchain and the MSRV check would silently pass without
   # ever compiling against the minimum. The env var outranks the file.
   #
-  # NOTE: the declared floor currently EQUALS the dev pin (both 1.98), so this
-  # job compiles with the same toolchain as `check` and gates nothing today. It
-  # is kept because it becomes load-bearing again the moment rust-toolchain.toml
-  # moves ahead of `rust-version`, which is exactly when an accidental MSRV
-  # creep would otherwise ship unnoticed.
+  # The dev pin is ahead of the declared floor, so this is the only job that
+  # notices code needing a newer compiler than `rust-version` promises.
   #
   # `--locked` matters: it verifies the committed Cargo.lock, which is the one
   # `cargo publish --locked` ships and the one docs/src/install.md tells users
