@@ -1540,13 +1540,14 @@ fn requires_field_absent_is_empty_vec() {
 fn expand_field_parsed_and_split_from_frontmatter() {
     // spec: NS-57
     // An `expand:` key in SKILL.md is read as a whitespace-split Vec, the
-    // same scalar form `requires:` uses; absent yields an empty Vec.
+    // same scalar form `requires:` uses; absent yields an empty Vec. A leading
+    // `./` names the same file, and is dropped.
     let tmp = TmpDir::new();
     let base = tmp.path();
     let clone = base.join("sources/local/test/repo");
     write_file(
         &clone.join("skills/review/SKILL.md"),
-        "---\ndescription: review\nexpand:  resources/pr.py   bin/run.sh \n---\n# review\n",
+        "---\ndescription: review\nexpand:  resources/pr.py   ./bin/run.sh \n---\n# review\n",
     );
     write_file(
         &clone.join("skills/plain/SKILL.md"),

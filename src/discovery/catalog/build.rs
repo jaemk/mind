@@ -217,9 +217,11 @@ pub(super) fn build_item(
         .unwrap_or_default();
     // NS-57: read the `expand:` frontmatter scalar the same way -- a
     // whitespace-split list of item-relative files to expand tokens in, even
-    // though they are not markdown. Absent or empty -> empty Vec.
+    // though they are not markdown. Absent or empty -> empty Vec. A leading `./`
+    // is dropped here, so every reader compares an entry with an item-relative
+    // path as it is.
     let expand: Vec<String> = frontmatter::field(&meta_text, "expand")
-        .map(|s| s.split_whitespace().map(str::to_owned).collect())
+        .map(|s| s.split_whitespace().map(without_cur_dir).collect())
         .unwrap_or_default();
     // NS-56: a `description:` (or any other non-`name:` frontmatter field) may
     // carry a `{{ns:name}}` token wrapped by `templatize`/`review --fix`. The
@@ -276,4 +278,13 @@ pub(super) fn build_item(
         expand,
         hooks,
     }))
+}
+
+/// `entry` without a leading `./` (or several), which names the same file.
+fn without_cur_dir(entry: &str) -> String {
+    let mut rest = entry;
+    while let Some(next) = rest.strip_prefix("./") {
+        rest = next.trim_start_matches('/');
+    }
+    rest.to_string()
 }

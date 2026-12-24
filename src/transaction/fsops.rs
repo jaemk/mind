@@ -18,7 +18,7 @@ pub(super) fn undo(intent: &Intent) -> io::Result<()> {
                         to.display()
                     )));
                 }
-                fs::rename(to, from)?;
+                crate::paths::rename_tree(to, from)?;
                 sync_parent(from)?;
                 if from.parent() != to.parent() {
                     sync_parent(to)?;
@@ -126,14 +126,24 @@ pub(super) fn is_trash(path: &Path) -> bool {
 }
 
 /// Delete what a settled transaction moved to trash, then the emptied
-/// per-transaction trash directories.
-pub(super) fn empty_trash(intents: &[Intent]) -> io::Result<()> {
+/// per-transaction trash directories. The change is committed, so an entry that
+/// cannot be deleted (a hook run as another user made it) is left with a
+/// warning: keeping the journal for it would fail every later command the same
+/// way.
+// spec: LIFE-74
+pub(super) fn empty_trash(intents: &[Intent]) {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for intent in intents {
         if let Intent::Move { to, .. } = intent
             && is_trash(to)
         {
-            remove_any(to)?;
+            if let Err(e) = remove_any(to) {
+                crate::render::warn(format!(
+                    "could not delete '{}', an old copy that is no longer used: {e}; delete it yourself",
+                    crate::sanitize::display_path(to)
+                ));
+                continue;
+            }
             if let Some(dir) = to.parent()
                 && !dirs.iter().any(|d| d == dir)
             {
@@ -144,14 +154,13 @@ pub(super) fn empty_trash(intents: &[Intent]) -> io::Result<()> {
     for dir in dirs {
         let _ = fs::remove_dir(dir);
     }
-    Ok(())
 }
 
 pub(super) fn remove_any(path: &Path) -> io::Result<()> {
     let result = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
-        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
+        Ok(meta) if meta.is_dir() => crate::paths::remove_tree(path),
         Ok(_) => fs::remove_file(path),
     };
     match result {

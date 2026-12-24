@@ -17,7 +17,7 @@ pub(crate) fn move_path(from: &Path, to: &Path) -> Result<()> {
             },
             None,
         )?;
-        if let Err(e) = fs::rename(&from, &to) {
+        if let Err(e) = crate::paths::rename_tree(&from, &to) {
             // A failed rename changed nothing, so the intent goes too.
             tx.unrecord();
             return Err(MindError::io(&to, e));

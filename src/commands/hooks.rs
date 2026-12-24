@@ -486,7 +486,7 @@ pub(super) fn run_deferred_meld_hooks(paths: &Paths) -> Result<HookOutcome> {
         let source = registry.sources.remove(idx);
         // A linked working tree is the user's own; never remove it (CLI-27).
         if !source.is_linked() {
-            let _ = std::fs::remove_dir_all(&d.clone_dir);
+            let _ = crate::paths::remove_tree(&d.clone_dir);
         }
         registry.save(paths)
     };

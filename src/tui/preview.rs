@@ -43,7 +43,7 @@ pub struct SourcePreview {
 impl Drop for SourcePreview {
     fn drop(&mut self) {
         // Discard the temp clone on decline (TUI-30).
-        let _ = std::fs::remove_dir_all(&self.temp_dir);
+        let _ = crate::paths::remove_tree(&self.temp_dir);
     }
 }
 
@@ -66,7 +66,7 @@ pub fn preview(paths: &Paths, spec: &str) -> Result<SourcePreview> {
             .scratch_dir()?
             .join(preview_temp_name(&source.repo, std::process::id(), nonce));
     if temp_dir.exists() {
-        std::fs::remove_dir_all(&temp_dir)
+        crate::paths::remove_tree(&temp_dir)
             .map_err(|e| crate::error::MindError::io(&temp_dir, e))?;
     }
     crate::paths::mkdir_p(&temp_dir)?;
@@ -76,7 +76,7 @@ pub fn preview(paths: &Paths, spec: &str) -> Result<SourcePreview> {
     if let Err(e) =
         git::clone_shallow_at(&source.url, &temp_dir, &crate::source::Pin::DefaultBranch)
     {
-        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = crate::paths::remove_tree(&temp_dir);
         return Err(e);
     }
 
@@ -84,7 +84,7 @@ pub fn preview(paths: &Paths, spec: &str) -> Result<SourcePreview> {
     let mut items = Vec::new();
     let result = catalog::scan_source_at(&temp_dir, &source, &mut items);
     if let Err(e) = result {
-        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = crate::paths::remove_tree(&temp_dir);
         return Err(e);
     }
 

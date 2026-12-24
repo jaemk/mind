@@ -40,7 +40,7 @@ pub(crate) fn commit_manifests(writes: &[(PathBuf, Vec<u8>)]) -> Result<bool> {
     journal
         .finish_prevalidated_manifests()
         .map_err(|e| MindError::io(&file, e))?;
-    empty_trash(&journal.intents).map_err(|e| MindError::io(&file, e))?;
+    empty_trash(&journal.intents);
     crash_point();
     journal.remove().map_err(|e| MindError::io(&file, e))?;
     crash_point();
@@ -134,7 +134,7 @@ pub(super) fn recover_command_journal(paths: &Paths, file: &Path) -> Result<()> 
             journal
                 .finish_prevalidated_manifests()
                 .map_err(|e| journal_error(&file, e))?;
-            empty_trash(&journal.intents).map_err(|e| journal_error(&file, e))?;
+            empty_trash(&journal.intents);
             crash_point();
         }
         Decision::Preparing => {

@@ -558,7 +558,7 @@ impl Teardown<'_> {
         // it.
         let dir = clone_dir_checked(self.paths, &source)?;
         if !source.is_linked() && dir.exists() {
-            std::fs::remove_dir_all(&dir).map_err(|e| MindError::io(&dir, e))?;
+            crate::paths::remove_tree(&dir).map_err(|e| MindError::io(&dir, e))?;
         }
         self.registry.save(self.paths)
     }

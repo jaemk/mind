@@ -149,13 +149,13 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
         // First pin on a linked local source (or a missing clone dir): clone
         // fresh; the live working tree at `url` is never touched.
         if target.exists() {
-            std::fs::remove_dir_all(&target).map_err(|e| MindError::io(&target, e))?;
+            crate::paths::remove_tree(&target).map_err(|e| MindError::io(&target, e))?;
         }
         if let Some(parent) = target.parent() {
             crate::paths::mkdir_p(parent)?;
         }
         if let Err(e) = git::clone_at(&url, &target, &checkout_pin) {
-            let _ = std::fs::remove_dir_all(&target);
+            let _ = crate::paths::remove_tree(&target);
             return Err(e);
         }
     }

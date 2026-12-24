@@ -844,8 +844,7 @@ fn empty_trash_deletes_trash_entries_and_their_directory_only() {
         mv(trash.join("2")),
         mv(keep.clone()),
         Intent::HookDone,
-    ])
-    .unwrap();
+    ]);
     assert!(!trash.join("1").exists());
     assert!(!trash.join("2").exists());
     assert!(!trash.exists(), "the emptied trash directory is removed");

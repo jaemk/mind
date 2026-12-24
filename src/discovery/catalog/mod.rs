@@ -98,7 +98,7 @@ pub struct CatalogItem {
     /// set (IGN-2) is never accidentally skipped.
     pub ignore: Option<Vec<String>>,
     /// Item-relative file paths opted into token expansion via the frontmatter
-    /// `expand:` key (NS-57). Whitespace-split raw strings as written, e.g.
+    /// `expand:` key (NS-57). Whitespace-split, a leading `./` dropped, e.g.
     /// `["resources/pr.py"]`. At install these non-markdown files are expanded
     /// like markdown, with path tokens rendered absolute (TOOL-20). Empty when
     /// absent.

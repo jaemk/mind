@@ -382,7 +382,7 @@ fn check_out(
         tree.source.pin = checkout_pin.clone();
         let target = empty_clone_target(paths, &tree.source)?;
         if let Err(e) = git::clone_at(&tree.source.url, &target, &checkout_pin) {
-            let _ = std::fs::remove_dir_all(&target);
+            let _ = crate::paths::remove_tree(&target);
             // spec: CLI-177, CLI-178, CLI-180 -- apply the same top-level clone
             // error handling (lead with stderr, auth/proxy hints, strip store
             // path) for the re-clone-at-pin step.
@@ -418,7 +418,7 @@ fn check_out(
             // as the clone above. The source (local) is not a network remote, so
             // the top-level stderr/auth handling does not apply here.
             if let Err(e) = git::clone_at(&tree.source.url, &target, &ref_pin) {
-                let _ = std::fs::remove_dir_all(&target);
+                let _ = crate::paths::remove_tree(&target);
                 return Err(e);
             }
             tree.reload(target)?;
@@ -603,7 +603,7 @@ fn fetch_tree(
     // The default branch first so mind.toml can be read; re-cloned at the
     // resolved pin if needed.
     if dir.exists() {
-        std::fs::remove_dir_all(dir).map_err(|e| MindError::io(dir, e))?;
+        crate::paths::remove_tree(dir).map_err(|e| MindError::io(dir, e))?;
     }
     if let Some(parent) = dir.parent() {
         crate::paths::mkdir_p(parent)?;
@@ -634,7 +634,7 @@ pub(super) fn remove_clone(paths: &Paths, mut source: Source) {
     // A pinned source resolves to its clone, a local one included.
     source.pin = Pin::Ref(String::new());
     if let Ok(dir) = clone_dir_checked(paths, &source) {
-        let _ = std::fs::remove_dir_all(dir);
+        let _ = crate::paths::remove_tree(&dir);
     }
 }
 
@@ -643,7 +643,7 @@ pub(super) fn remove_clone(paths: &Paths, mut source: Source) {
 fn empty_clone_target(paths: &Paths, source: &Source) -> Result<std::path::PathBuf> {
     let target = clone_dir_checked(paths, source)?;
     if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| MindError::io(&target, e))?;
+        crate::paths::remove_tree(&target).map_err(|e| MindError::io(&target, e))?;
     }
     if let Some(parent) = target.parent() {
         crate::paths::mkdir_p(parent)?;
