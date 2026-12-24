@@ -15,6 +15,9 @@ pub(super) struct Curator {
     pub(super) market: Vec<Source>,
 }
 
+/// The sources whose curator list could not be read, each with its error.
+pub(super) type Unreadable = Vec<(String, MindError)>;
+
 /// Every registered curator, paired with what it declares now: its
 /// `[discover].sources` entries (DSC-38) and the sub-sources of its marketplace
 /// catalog, if it ships one (MKT-7).
@@ -25,15 +28,12 @@ pub(super) struct Curator {
 ///
 /// spec: CUR-15 -- a source whose clone is missing, or whose `mind.toml` /
 /// marketplace manifest fails to read, is NOT the same as a source with no
-/// curator list: the former is reported in the second return value rather than
-/// silently read as "curates nothing", which is what would make CUR-7 propose
-/// `unlist` for everything it legitimately registered.
-pub(super) fn curators(
-    paths: &Paths,
-    registry: &Registry,
-) -> Result<(Vec<Curator>, HashSet<String>)> {
+/// curator list: the former is reported in the second return value, with its
+/// error, rather than silently read as "curates nothing", which is what would
+/// make CUR-7 propose `unlist` for everything it legitimately registered.
+pub(super) fn curators(paths: &Paths, registry: &Registry) -> Result<(Vec<Curator>, Unreadable)> {
     let mut out = Vec::new();
-    let mut unreadable = HashSet::new();
+    let mut unreadable = Vec::new();
     for source in &registry.sources {
         // spec: LNK-8 -- an item-link instance curates nothing.
         if source.item_path.is_some() {
@@ -44,14 +44,23 @@ pub(super) fn curators(
             // A registered source's clone should exist; if it does not, we
             // cannot tell "never a curator" from "was one, unreadable now".
             // Treat as the latter so CUR-7 does not sweep what it owns.
-            unreadable.insert(source.name.clone());
+            let path = clone.display().to_string();
+            let e = if source.is_linked() {
+                MindError::LinkedSourceGone {
+                    source_name: source.name.clone(),
+                    path,
+                }
+            } else {
+                MindError::NotADirectory { path }
+            };
+            unreadable.push((source.name.clone(), e));
             continue;
         }
         let entries = match MindToml::load(&clone) {
             Ok(Some(m)) => m.discover.map(|d| d.sources).unwrap_or_default(),
             Ok(None) => Vec::new(),
-            Err(_) => {
-                unreadable.insert(source.name.clone());
+            Err(e) => {
+                unreadable.push((source.name.clone(), e));
                 continue;
             }
         };
@@ -66,8 +75,8 @@ pub(super) fn curators(
                 .filter(|(_, in_repo)| !in_repo)
                 .map(|(spec, _)| spec)
                 .collect(),
-            Err(_) => {
-                unreadable.insert(source.name.clone());
+            Err(e) => {
+                unreadable.push((source.name.clone(), e));
                 continue;
             }
         };
@@ -101,9 +110,11 @@ pub(super) fn build_plan(
         proposed_register: HashSet::new(),
         proposed_adopt: HashSet::new(),
         incomplete: HashSet::new(),
+        unreadable: HashSet::new(),
     };
     let (curators_list, unreadable) = curators(paths, registry)?;
-    for name in &unreadable {
+    for (name, e) in &unreadable {
+        warn_skip(name, "could not read what it curates", e);
         planner
             .skipped
             .push(SkippedEntry::new(name.clone(), "curator_unreadable"));
@@ -113,7 +124,8 @@ pub(super) fn build_plan(
     // with an entry whose `source` value would not parse. A list read only in
     // part is not evidence that anything was dropped from it, so such a curator
     // proposes no `unlist` -- the same reasoning, one entry down.
-    planner.incomplete = unreadable;
+    planner.unreadable = unreadable.into_iter().map(|(name, _)| name).collect();
+    planner.incomplete = planner.unreadable.clone();
     for curator in curators_list {
         planner.plan_curator(curator);
     }
@@ -144,6 +156,9 @@ struct Planner<'a> {
     proposed_adopt: HashSet<(String, String)>,
     /// Curators whose declarations could not be read in full (CUR-15).
     incomplete: HashSet<String>,
+    /// Sources already reported as unreadable, whose items are not scanned
+    /// again to report the same error once more (CUR-15).
+    unreadable: HashSet<String>,
 }
 
 impl Planner<'_> {
@@ -227,8 +242,10 @@ impl Planner<'_> {
         }
         self.curated.push(registered.name.clone());
 
-        let routed = self.plan_profile_installs(curator, registered, &entry);
-        self.plan_declared_installs(curator, registered, &entry, routed);
+        if !self.unreadable.contains(&registered.name) {
+            let routed = self.plan_profile_installs(curator, registered, &entry);
+            self.plan_declared_installs(curator, registered, &entry, routed);
+        }
         self.plan_repin(curator, toml_path, registered, &entry);
     }
 
@@ -582,6 +599,9 @@ impl Planner<'_> {
     /// CUR-6: curated sources whose installed items are out of date.
     fn plan_upgrades(&mut self) {
         for source in dedup(std::mem::take(&mut self.curated)) {
+            if self.unreadable.contains(&source) {
+                continue;
+            }
             match outdated_count(self.paths, self.registry, &self.manifest, &source) {
                 Ok(Some(count)) if count > 0 => {
                     let curator = self

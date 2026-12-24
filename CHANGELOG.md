@@ -23,6 +23,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A relative `MIND_HOME` no longer installs links that lead nowhere, and a blank `MIND_HOME`, `CLAUDE_HOME`, or other directory variable counts as unset instead of naming the current directory. A leading `~` in `MIND_HOME`, `MIND_DEFAULT_LOBE`, and `CLAUDE_HOME` is expanded.
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
 - `forget` no longer skips an item's uninstall hooks and the check for items that depend on it, without a message, when another source's `mind.toml` cannot be read. `forget --profile` removed items still in use then. When the item's own source cannot be read, `forget` warns that the hooks do not run.
+- `curate` prints why a curator or curated source could not be read, once. It listed only `curator_unreadable`, repeated the error for each check, and then said the curated sources are up to date.
 - `hooks list` and `hooks run` fail with the file's error when a source's `mind.toml` cannot be read. They reported that it declares no hooks.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
 - `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
