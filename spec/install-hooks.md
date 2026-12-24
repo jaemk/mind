@@ -410,6 +410,10 @@ that step.
   or required hook. `meld --force` re-offers ALL of the source's install hooks on
   a re-meld, even those already run at the current commit (alongside forcing the
   clobber overwrite, CLI-35).
+- `HOOK-207` The hooks a re-meld re-offers (HOOK-60) include the recorded ones: a
+  consumer's `--install-hook` override runs in place of the declared install
+  hooks, as at the first meld (HOOK-56), and a curated install hook is offered
+  while the curated values apply (HOOK-127).
 - `HOOK-54` Uninstall hooks (`event = "uninstall"`) run at `unmeld`, in the
   source's clone, before the clone and registry entry are removed (so cleanup can
   use the working tree). On every unmeld path, the removal confirmation
@@ -804,6 +808,14 @@ outside the surrounding verb, under the same consent model.
   `build` row, since `hooks run --event build` runs it. It is the
   read-only companion to `hooks run` and the detail view behind the `recall
   --sources` hook marker (HOOK-58).
+- `HOOK-206` The hooks in effect for a source (HOOK-101, HOOK-104) are the ones
+  its clone declares, then the ones a curator supplied, read from the source's
+  record while the curated values apply (HOOK-127). `hooks run` offers a curated
+  hook like a declared one, so a hook skipped at `meld` can be run later. A
+  recorded `--install-hook` override (HOOK-56) is listed as a required hook of
+  each event it covers: install, and update when an update hook is in effect.
+  The hooks it replaces are listed after it with the status `replaced by
+  --install-hook` and, under `--json`, the override's command as `replaced_by`.
 - `HOOK-105` Before applying the `#`-split heuristic (source selector vs.
   `<source>#<item>` item ref), `hooks run`/`hooks list` check whether the whole
   target string, trimmed, exactly matches a registered source's identity. When
@@ -1048,7 +1060,8 @@ installed.
   actually moves. Without the baseline the hook has no record at all, absent
   reads as pending (HOOK-55), and the first `upgrade` after a `meld` runs the
   update hook at the unmoved meld commit, on top of the install hook that just
-  ran. A baseline never overwrites a real run, and `hooks list` reports it as
+  ran. An override (HOOK-56) replaces the update hooks, so it is the one
+  recorded as the baseline then. A baseline never overwrites a real run, and `hooks list` reports it as
   "not pending (recorded at meld <commit>)" rather than as a run. It holds back
   only the automatic pass: an on-demand `mind hooks run <source> --event update`
   (HOOK-126) still considers the hook, since there the user named the target and

@@ -190,13 +190,7 @@ fn resolve_source_hooks(
     clone_dir: &std::path::Path,
     hook_event: HookEvent,
 ) -> Result<(Vec<ResolvedHook>, Vec<String>, Option<String>)> {
-    let toml_path = clone_dir.join("mind.toml");
-    let mindfile = MindToml::load(clone_dir).unwrap_or_default();
-    let resolved = mindfile
-        .as_ref()
-        .map(|m| m.resolved_hooks(&toml_path))
-        .transpose()?
-        .unwrap_or_default();
+    let resolved = crate::commands::hooks::source_hooks(source, clone_dir)?;
     let override_cmd = source.override_command().map(str::to_string);
     let (resolved, replaced) = match (&override_cmd, hook_event) {
         (Some(cmd), HookEvent::Install) => {
@@ -290,7 +284,7 @@ fn offer_source_hook(
             // spec: HOOK-101 HOOK-124 -- record the run-commit for
             // install and update hooks, under this event's key.
             if let Some(rec_event) = recorded_event(hook_event) {
-                record_hook_run(
+                record_install_hook(
                     &mut registry.sources[ctx.idx],
                     &h.run,
                     rec_event,
@@ -328,7 +322,7 @@ fn offer_source_hook(
             // hook is recorded (with ran_at = None) so repeat runs know
             // it was offered.
             if let Some(rec_event) = recorded_event(hook_event) {
-                record_hook_run(&mut registry.sources[ctx.idx], &h.run, rec_event, None);
+                record_install_hook(&mut registry.sources[ctx.idx], &h.run, rec_event, None);
                 progress.dirty = true;
             }
         }
@@ -847,17 +841,23 @@ pub(super) fn run_item_lifecycle_hooks(
             // as `hook_already_ran` filters an already-ran source install hook
             // (HOOK-101). This is what makes a repeat `hooks run` after the hook
             // ran see `existed == 0` and settle to exit 0 instead of
-            // `HooksNotRun`. Filtered-out hooks print nothing, mirroring the
-            // silent `continue` in `run_source_hooks`. `--force` skips this
-            // filter entirely (offering every declared install hook regardless
+            // `HooksNotRun`. `--force` skips this filter entirely (offering every declared install hook regardless
             // of its recorded commit), mirroring `run_source_hooks`'s
             // `!force && hook_already_ran(...)` guard on the source side.
             let current = Some(commit.as_str());
+            let settled: Vec<String> = all_hooks.iter().map(|h| strip_ansi(h.label())).collect();
             let hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = all_hooks
                 .into_iter()
                 .filter(|h| force || !item_hook_already_ran(installed, &h.run, current))
                 .collect();
             if hooks.is_empty() {
+                // spec: HOOK-126
+                crate::render::note(nothing_pending_note(
+                    event_name,
+                    &settled,
+                    &item_hook_target(installed),
+                    current,
+                ));
                 return Ok(());
             }
             // spec: HOOK-108

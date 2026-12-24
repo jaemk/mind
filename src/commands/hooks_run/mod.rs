@@ -6,14 +6,15 @@
 use serde::Serialize;
 
 use crate::cli::HookEventArg;
+use crate::commands::hooks::record_install_hook;
 use crate::discovery::catalog::CatalogItem;
-use crate::discovery::mindfile::{HookEvent, MindToml, ResolvedHook};
+use crate::discovery::mindfile::{HookEvent, ResolvedHook};
 use crate::error::{MindError, Result};
 use crate::hook::log::{HookRecord, Outcome};
 use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
-use crate::source::{Pin, RecordedEvent, RecordedHook, RecordedSourceHook, Registry, Source};
+use crate::source::{Pin, RecordedEvent, RecordedHook, Registry, Source};
 
 use crate::resolve::{
     HookTarget, parse_hook_target, parse_item_ref, select_installed, source_matches_glob,
@@ -87,6 +88,10 @@ struct SourceHookJson {
     /// recorded run state).
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<String>,
+    /// The consumer's `--install-hook` command that runs in this hook's place
+    /// (HOOK-206).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaced_by: Option<String>,
     /// The hook's newest history record (HOOK-168); absent when the history
     /// holds none.
     #[serde(skip_serializing_if = "Option::is_none")]

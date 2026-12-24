@@ -246,9 +246,14 @@ pub(in crate::commands) fn pending_update_hooks(
     source: &crate::source::Source,
     clone_dir: &std::path::Path,
 ) -> PendingUpgradeHooks {
-    let loaded = MindToml::load(clone_dir).ok().flatten();
-    let has_manifest = loaded.as_ref().is_some_and(|m| m.gates_curated_config());
+    let loaded = MindToml::load(clone_dir);
+    let has_manifest = match &loaded {
+        Ok(m) => m.as_ref().is_some_and(|m| m.gates_curated_config()),
+        Err(_) => true,
+    };
     let declared = loaded
+        .ok()
+        .flatten()
         .map(|mf| {
             mf.resolved_hooks(&clone_dir.join("mind.toml"))
                 .unwrap_or_default()

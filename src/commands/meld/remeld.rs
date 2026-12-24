@@ -121,7 +121,9 @@ pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>
 
 fn print_already_melded(source_name: &str, ignored_flags: &[&str]) {
     let out = crate::render::ctx();
-    println!("{} {source_name} is already melded", out.bullet());
+    // spec: DSC-95
+    let shown = strip_ansi(source_name);
+    println!("{} {shown} is already melded", out.bullet());
     // spec: CLI-206 -- a re-meld does not re-clone or re-register, so a
     // discovery flag on this invocation is a silent no-op without this note
     // (mirrors the CLI-203 note pattern for `learn <url> --pin`).
@@ -135,9 +137,9 @@ fn print_already_melded(source_name: &str, ignored_flags: &[&str]) {
     // pasteable `mind unmeld <name>` remedy, so it is shell-quoted before
     // printing (same rule as the `HooksNotRun`/`AmbiguousHookTarget` remedies
     // in error.rs).
-    let quoted_source = crate::sanitize::shell_quote(source_name);
+    let quoted_source = crate::sanitize::shell_quote(&shown);
     println!(
-        "note: {flags} ignored; {source_name} is already melded (re-melding \
+        "note: {flags} ignored; {shown} is already melded (re-melding \
          does not change a source's discovery configuration). To apply \
          {}, run `mind unmeld {quoted_source}` then `mind meld` again with {}.",
         if plural { "them" } else { "it" },
@@ -178,15 +180,19 @@ fn rerun_install_hooks(
     // spec: HOOK-180 HOOK-183 -- as for a fresh meld, an interactive re-meld
     // lists the pending hooks in its plan instead of asking here.
     let defer = defers_meld_hooks(accept);
+    // spec: HOOK-207 -- the hooks in effect are the recorded ones too: the
+    // consumer's override, and what a curator supplied.
+    let install_override = source.override_command().map(str::to_string);
+    let extra_hooks = curated_source_hooks(source, &clone_dir);
     if defer {
         DEFERRED_MELD_HOOKS.with(|d| {
             *d.borrow_mut() = Some(DeferredMeldHooks {
                 source: source_name.to_string(),
                 clone_dir: clone_dir.clone(),
-                install_override: None,
+                install_override: install_override.clone(),
                 accept,
                 force_rerun,
-                extra_hooks: Vec::new(),
+                extra_hooks: extra_hooks.clone(),
                 hook_env: hook_env.clone(),
                 fresh: false,
             })
@@ -198,10 +204,10 @@ fn rerun_install_hooks(
             clone_dir: &clone_dir,
             mindfile: &mindfile,
             toml_path: &toml_path,
-            install_override: None,
+            install_override: install_override.as_deref(),
             accept,
             force_rerun,
-            extra_hooks: Vec::new(),
+            extra_hooks,
             hook_env: &hook_env,
             defer,
         },
