@@ -586,10 +586,17 @@ fn scan_root(clone_root: &Path, source: &Source, out: &mut Vec<CatalogItem>) -> 
     // Detect it here, before `MindToml::load`'s NotFound-as-absent handling or
     // a convention-scan `InvalidRoot` obscure the real cause with a less
     // actionable message.
-    if source.is_linked() && !clone_root.is_dir() {
-        return Err(MindError::LinkedSourceGone {
-            source_name: source.name.clone(),
-            path: clone_root.display().to_string(),
+    if !clone_root.is_dir() {
+        return Err(if source.is_linked() {
+            MindError::LinkedSourceGone {
+                source_name: source.name.clone(),
+                path: clone_root.display().to_string(),
+            }
+        } else {
+            // spec: CLI-210
+            MindError::NoClone {
+                source_name: source.name.clone(),
+            }
         });
     }
     // spec: DSC-112 -- a source melded before a prefix word became reserved

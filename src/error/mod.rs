@@ -884,6 +884,28 @@ pub enum MindError {
     #[error("'{path}' is not a directory")]
     NotADirectory { path: String },
 
+    /// CLI-285: a remote with nothing to check out.
+    #[error(
+        "{} has no commits on its default branch, so there is nothing to meld",
+        crate::sanitize::strip_ansi(url)
+    )]
+    NoCommits { url: String },
+
+    /// CLI-285: a local path that is a bare repository, which `mind` cannot
+    /// read a working tree from.
+    #[error(
+        "'{path}' is a bare git repository, which has no files to read; clone it and meld the \
+         clone"
+    )]
+    BareRepository { path: String },
+
+    /// CLI-210: a cloned source whose clone is not on disk.
+    #[error(
+        "source '{}' has no clone on disk; run `mind sync`",
+        crate::sanitize::strip_ansi(source_name)
+    )]
+    NoClone { source_name: String },
+
     /// CLI-274: a pin was asked of a local directory git cannot clone.
     #[error(
         "'{path}' is not the root of a git repository, so it cannot be pinned; meld it without \

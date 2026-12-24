@@ -161,6 +161,16 @@ pub fn is_repo(dir: &Path) -> bool {
     .is_ok()
 }
 
+/// Whether `dir` is itself a bare repository: git's own files with no working
+/// tree around them. Read from the layout, so no `git` runs.
+// spec: CLI-285
+pub fn is_bare_repo(dir: &Path) -> bool {
+    !dir.join(".git").exists()
+        && dir.join("HEAD").is_file()
+        && dir.join("objects").is_dir()
+        && dir.join("refs").is_dir()
+}
+
 /// Refuse a local `dir` that a pin cannot clone: one outside any repository, or
 /// a subdirectory of one. Any other git failure is returned as it is.
 // spec: CLI-274

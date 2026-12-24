@@ -1323,6 +1323,41 @@ fn complete_clone_stays_complete_across_syncs() {
 }
 
 #[test]
+fn default_branch_sync_follows_the_remote_head() {
+    // spec: CLI-55 -- the remote's current default branch, whether the old one
+    // was renamed or still exists beside it; and DSC-120 still deepens.
+    let base = tmpdir("default-moves");
+    let (remote, sha_a, _b, sha_c) = make_remote(&base);
+    let url = format!("file://{}", remote.display());
+    let dest = base.join("clone");
+    clone_at(&url, &dest, &Pin::DefaultBranch).unwrap();
+    assert_eq!(read_head(&dest), sha_c);
+
+    // A new default beside the old one.
+    git(&remote, &["checkout", "-q", "-b", "next"]);
+    fs::write(remote.join("file.txt"), "version D").unwrap();
+    git(&remote, &["commit", "-aqm", "commit D"]);
+    let sha_d = read_head(&remote);
+    sync_to_pin(&url, &dest, &Pin::DefaultBranch).unwrap();
+    assert_eq!(read_head(&dest), sha_d);
+
+    // The branch the clone was made from is gone.
+    git(&remote, &["branch", "-D", "main"]);
+    git(&remote, &["branch", "-m", "next", "trunk"]);
+    fs::write(remote.join("file.txt"), "version E").unwrap();
+    git(&remote, &["commit", "-aqm", "commit E"]);
+    sync_to_pin(&url, &dest, &Pin::DefaultBranch).unwrap();
+    assert_eq!(read_head(&dest), read_head(&remote));
+    assert!(is_shallow(&url, &dest));
+
+    declare_full_history(&remote);
+    sync_to_pin(&url, &dest, &Pin::DefaultBranch).unwrap();
+    assert!(!is_shallow(&url, &dest));
+    assert!(has_commit(&dest, &sha_a));
+    cleanup(&base);
+}
+
+#[test]
 fn history_full_deepens_the_clone() {
     // spec: DSC-120 -- `[source] history = "full"` in the checked-out tree
     // deepens the clone; a throwaway clone ignores it.

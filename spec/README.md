@@ -68,6 +68,7 @@ and verified.
 | `recall` shows a source's tag, branch, or commit pin next to its commit | done | CLI-278 |
 | A warning that ends with an error keeps the error's line breaks | done | CLI-279 |
 | A clone's remote is `origin` whatever `clone.defaultRemoteName` says | done | CLI-280 |
+| `meld` refuses a remote with no commits and a bare local repository | done | CLI-285 |
 | `mind` run from a git hook leaves the user's repository alone | done | CLI-282 |
 | `dump` names the installed items it leaves out because their source is not melded | done | DUMP-13 |
 | `sync --upgrade` (refresh then upgrade) | done | CLI-53 |

@@ -367,6 +367,11 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   linked source (it only re-reads its HEAD); a deleted working tree is a per-source
   sync error (CLI-54). A pinned local source (any `--pin` or a `[source]`
   directive) is instead cloned as a snapshot at the pin, so pinning still works.
+- `CLI-285` `meld` refuses a repository it could read nothing from, and registers
+  nothing: a remote with no commits on its default branch (`NoCommits`), and a
+  local path that is itself a bare repository (`BareRepository`), which has no
+  working tree to link. A local directory with no commits, or no items yet, is
+  linked as usual.
 - `CLI-274` A pin on a local source, at `meld` or on a re-pin, needs the path to
   be the root of a git repository, since git clones no other directory. A
   directory outside any repository, or a subdirectory of one, fails with
@@ -840,6 +845,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   default, 8. A limit of 1 fetches one source at a time with prompting allowed
   throughout, as `sync` did before CLI-248.
 - `CLI-55` `sync` resolves each source against its recorded pin (STO-18): a
+  source with no pin resets to the tip of the remote's current default branch,
+  which may be another branch than the one it was cloned from (a rename); a
   `follow-branch` source resets to that branch's current tip and updates the
   recorded commit; a `pin-tag` source re-fetches but stays at the pinned tag, so
   its recorded commit moves only if the upstream tag was moved (a moved tag is
@@ -1585,7 +1592,8 @@ only appear at meld or install time. It is read-only and installs nothing.
   items whose links are missing, items no longer present upstream, items whose
   namespace changed, and items whose source content drifted. It reports a clean
   summary when there are no issues. A working tree whose `.git` file points to
-  a valid Git directory counts as present.
+  a valid Git directory counts as present. A linked source (CLI-27) has no clone,
+  so its directory need not be a repository.
 - `CLI-91` `introspect --fix` repairs what it can without changing versions: it
   recreates missing link(s) for installed items from their file registry
   (re-linking the existing store copy). If the store copy itself is gone the link
@@ -1608,6 +1616,9 @@ only appear at meld or install time. It is read-only and installs nothing.
   not abort the run: `introspect` scans each source independently, reports the
   failure as a `source-scan-failed` issue naming the source, and completes with
   the findings computed from the sources that DID scan successfully (CLI-90/92).
+  A missing clone is one issue, `no-clone`, and a linked source whose directory
+  is gone (CLI-212) is one `source-scan-failed`. Any other verb that needs a
+  missing clone fails with `NoClone`, which names `mind sync`.
 - `CLI-271` An installed item whose store copy is gone (deleted by hand, or lost)
   is broken although its links still exist: they dangle. `introspect` reports it
   as a `missing-store` issue, with or without `--fix`. `upgrade` treats it as

@@ -537,6 +537,12 @@ fn fetch_tree(source: &Source, dir: &std::path::Path, top_level: bool) -> Result
                 path: dir.display().to_string(),
             });
         }
+        // spec: CLI-285
+        if git::is_bare_repo(dir) {
+            return Err(MindError::BareRepository {
+                path: crate::sanitize::display_path(dir),
+            });
+        }
         return Ok(());
     }
     // The default branch first so mind.toml can be read; re-cloned at the

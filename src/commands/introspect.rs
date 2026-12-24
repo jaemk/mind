@@ -134,11 +134,14 @@ impl Offered {
         let mut unscanned = HashSet::new();
         for s in &registry.sources {
             if let Err(e) = catalog::scan_source(paths, s, &mut catalog) {
-                found.issue(
-                    "source-scan-failed",
-                    &s.name,
-                    format!("source '{}' could not be scanned: {e}", s.name),
-                );
+                // `check_clones` reports a missing clone.
+                if !matches!(e, MindError::NoClone { .. }) {
+                    found.issue(
+                        "source-scan-failed",
+                        &s.name,
+                        format!("source '{}' could not be scanned: {e}", s.name),
+                    );
+                }
                 unscanned.insert(s.name.clone());
             }
         }
@@ -401,11 +404,17 @@ fn lobe_root(link: &Path, rel: Option<&Path>, kind: ItemKind) -> PathBuf {
     }
 }
 
-/// Report each source with no clone on disk, or never synced.
+/// Report each source with no clone on disk, or never synced. A linked source
+/// (CLI-27) has no clone: its directory need not be a repository, and the scan
+/// reports one that is gone.
+// spec: CLI-90
 fn check_clones(paths: &Paths, registry: &Registry, found: &mut Findings) {
     for s in &registry.sources {
         let dir = s.clone_dir(paths);
         let git_metadata = dir.join(".git");
+        if s.is_linked() && !git_metadata.exists() {
+            continue;
+        }
         // Git worktrees use a .git file pointing to their metadata directory.
         let has_clone = git_metadata.is_dir() || (git_metadata.is_file() && git::is_repo(&dir));
         if !has_clone {
@@ -414,7 +423,7 @@ fn check_clones(paths: &Paths, registry: &Registry, found: &mut Findings) {
                 &s.name,
                 format!("source '{}' has no clone on disk; run `mind sync`", s.name),
             );
-        } else if s.commit.is_none() {
+        } else if s.commit.is_none() && !s.is_linked() {
             found.issue(
                 "never-synced",
                 &s.name,
