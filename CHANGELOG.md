@@ -14,6 +14,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - One source that cannot be scanned (e.g. its `mind.toml` does not parse) no longer makes `recall`, `probe` and its TUI, `learn`, `prune`, or the install step of `meld` fail. They warn and go on with the other sources. `recall` marks the source and still lists its installed items, and `prune` keeps them. Naming the source (`learn owner/repo#item`, `prune owner/repo`) still fails with its error.
+- An item link may name a tag (`learn https://github.com/owner/repo/tree/v1.2.0/skills/foo`), and stays on it. It was refused with "the remote has no branch with this name".
+- `learn` or `meld` of an item link that is already melded, with another ref in the URL, says the ref is ignored and prints the command that moves the link. It said there was nothing to do.
 - `introspect` notes each directory that holds installed items' links and is not a configured lobe, with the commands that link there again or remove the links (`unconfigured-lobe` in the `--json` `notes`).
 - `config lobes remove` of the last configured lobe notes that items now link into the default one.
 - Update dependencies.
@@ -39,6 +41,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `introspect` no longer says a melded local directory that is not a git repository has no clone. A deleted clone or directory is one issue, not two.
 - A source whose clone was deleted is reported as that, with `mind sync` as the fix (error kind `no-clone`), instead of "scan root '.' is not a directory in the clone".
 - `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository is refused (`bare-repository`). It was registered with no items.
+- `curate` re-pins a curated item link when the curator changes the ref in its URL. It reported everything as up to date.
+- `meld` takes the name of a melded source, as `recall` shows it (`meld github.com/owner/repo --pin tag=v1.2.0`). The version pin command `recall` suggests for a source on a release tag uses it, and always failed.
+- The commands `meld` prints for applying a curated source's `add-roots` yourself work. They named a source that was melded already, where the flag is ignored.
+- `dump` of a source installed through its `default` profile alone reproduces it. It wrote `profiles = []`, which installs nothing.
+- `dump` lists the installed items of a profile that the source no longer declares. They were left out, so the reproduction lacked them.
 - `config lobes remove --snapshot` leaves the links in a lobe inside the removed one, and in a directory it shares with another lobe.
 - `--snapshot` on `config lobes add`, `config lobes remove`, and `link-project` changes nothing when a target is occupied or a copy fails. It stopped partway.
 - `--snapshot` on `config lobes add` and `link-project` into a lobe `mind` already links into names the command that replaces the links with copies (`config lobes remove <path> --snapshot`), which now also works on a lobe removed from the config earlier. It said the links were not `mind`'s, and `--force` replaced them while leaving them recorded.

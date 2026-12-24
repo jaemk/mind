@@ -28,6 +28,34 @@ pub fn ls_remote_tags(url: &str) -> Result<Vec<(String, String)>> {
     Ok(tags)
 }
 
+/// The pin a bare ref name means on the remote: its branch when it has one,
+/// else its tag.
+// spec: LNK-3
+pub fn branch_or_tag(url: &str, name: &str) -> Result<Pin> {
+    validate_ref_value(name)?;
+    let branch = format!("refs/heads/{name}");
+    let tag = format!("refs/tags/{name}");
+    let out = run(url, None, &["ls-remote", "--", url, &branch, &tag])?;
+    // A pattern also matches the tail of a longer ref, so compare whole names.
+    let has = |want: &str| {
+        out.lines()
+            .filter_map(|l| l.split_once('\t'))
+            .any(|(_, r)| r == want)
+    };
+    if has(&branch) {
+        Ok(Pin::FollowBranch(name.to_string()))
+    } else if has(&tag) {
+        Ok(Pin::Tag(name.to_string()))
+    } else {
+        Err(no_such_ref(name, "branch or tag"))
+    }
+}
+
+/// The branch checked out at `dir`, or `None` on a detached HEAD.
+pub fn current_branch(url: &str, dir: &Path) -> Option<String> {
+    run(url, Some(dir), &["symbolic-ref", "--short", "-q", "HEAD"]).ok()
+}
+
 /// The text of `mind.toml` at the remote default branch's tip, fetched into
 /// the clone at `dir` without moving its checkout (VER-3). `None` when the tip
 /// has no `mind.toml`. Size-capped like every other metadata read (DSC-91).

@@ -76,7 +76,16 @@ fn recall_suggests_a_version_pin_for_a_release_tag_pin() {
             .find(|l| l.contains(hint))
             .unwrap_or_else(|| panic!("{args:?}: no hint in {}", r.stdout));
         assert!(line.contains(&sb.identity()), "{line}");
-        assert!(line.contains("mind meld"), "{line}");
+        let command = line.split('`').nth(1).expect("a backticked command");
+        let argv = crate::shell_split(command);
+        let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        let r = sb.mind(&args);
+        assert!(r.success, "{command}: {} {}", r.stdout, r.stderr);
+        assert_eq!(sb.pin().0["value"]["range"], "^1.0.0", "{command}");
+        assert!(
+            sb.mind(&["meld", &sb.spec(), "--pin", "tag=v1.0.0", "--yes"])
+                .success
+        );
     }
 
     // A tag that is not a release under the template gets no suggestion.

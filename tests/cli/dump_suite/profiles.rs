@@ -89,9 +89,10 @@ fn dump_of_a_profile_tracked_source_emits_profiles_not_install() {
 }
 
 #[test]
-fn dump_of_a_default_only_tracked_source_emits_empty_profiles() {
-    // spec: PROF-28 -- only `default` enabled -> `profiles = []`, still no
-    // install directive (tracked sources never fall back to install = true).
+fn dump_of_a_default_only_tracked_source_names_the_default_profile() {
+    // spec: PROF-28 -- only `default` enabled -> named, since an empty list
+    // installs nothing (PROF-26); still no install directive (tracked sources
+    // never fall back to install = true).
     let sb = profiled("psrc");
     let m = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
     assert!(m.success, "{} {}", m.stdout, m.stderr);
@@ -99,9 +100,16 @@ fn dump_of_a_default_only_tracked_source_emits_empty_profiles() {
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let entries = dump_entries(&r.stdout);
     assert_eq!(entries.len(), 1, "{}", r.stdout);
-    assert_eq!(str_list(&entries[0], "profiles"), Some(vec![]));
+    assert_eq!(
+        str_list(&entries[0], "profiles"),
+        Some(vec!["default".to_string()])
+    );
     assert!(!entries[0].contains_key("install"), "{}", r.stdout);
     assert!(!entries[0].contains_key("default-profile"), "{}", r.stdout);
+
+    let original = recorded(&sb.mind_home);
+    assert_eq!(original.1, vec!["rule:style".to_string()]);
+    assert_eq!(recorded(&remeld_dump(&sb, "default")), original);
 }
 
 #[test]
@@ -155,6 +163,31 @@ fn dump_lists_only_explicit_items_outside_the_expansion_as_install_items() {
         r.stdout
     );
     assert!(!entries[0].contains_key("install"), "{}", r.stdout);
+}
+
+#[test]
+fn dump_lists_the_items_of_a_profile_the_source_no_longer_declares() {
+    // spec: PROF-28 PROF-24 -- they stay installed until `prune`, and no
+    // emitted profile brings them back.
+    let sb = profiled("psrc");
+    let m = sb.mind(&["meld", &sb.source_spec(), "--profile", "full", "--yes"]);
+    assert!(m.success, "{} {}", m.stdout, m.stderr);
+    sb.write_and_commit("mind.toml", "[profiles]\ndefault = [\"rule:style\"]\n");
+    let u = sb.mind(&["upgrade", "--yes"]);
+    assert!(u.success, "{} {}", u.stdout, u.stderr);
+
+    let original = recorded(&sb.mind_home);
+    assert_eq!(original.0, vec!["default".to_string()]);
+    assert!(original.1.contains(&"skill:review".to_string()));
+    let r = sb.mind(&["dump"]);
+    let entries = dump_entries(&r.stdout);
+    assert_eq!(
+        str_list(&entries[0], "install-items"),
+        Some(vec!["agent:dev".to_string(), "skill:review".to_string()]),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(recorded(&remeld_dump(&sb, "gone")), original);
 }
 
 #[test]

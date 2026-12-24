@@ -869,6 +869,25 @@ fn ls_remote_tags_peels_annotated_tags() {
 }
 
 #[test]
+fn branch_or_tag_prefers_the_branch_and_matches_whole_names() {
+    // spec: LNK-3
+    let base = tmpdir("branch-or-tag");
+    let (remote, _a, _b, _c) = make_remote(&base);
+    git(&remote, &["tag", "stable"]);
+    git(&remote, &["branch", "team/x"]);
+    let url = format!("file://{}", remote.display());
+    let pin = |name: &str| branch_or_tag(&url, name);
+    assert_eq!(pin("main").unwrap(), Pin::FollowBranch("main".into()));
+    assert_eq!(pin("stable").unwrap(), Pin::FollowBranch("stable".into()));
+    assert_eq!(pin("v1.0").unwrap(), Pin::Tag("v1.0".into()));
+    for missing in ["nope", "x", "v1"] {
+        let e = pin(missing).unwrap_err().to_string();
+        assert!(e.contains("no branch or tag with this name"), "{e}");
+    }
+    cleanup(&base);
+}
+
+#[test]
 fn clone_at_default_branch_checks_out_tip() {
     // spec: CLI-18
     let base = tmpdir("default");

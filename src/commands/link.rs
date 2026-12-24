@@ -7,12 +7,12 @@ use crate::install;
 use crate::kind::ItemKind;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
-use crate::source::{Registry, parse_spec, parse_spec_quiet};
+use crate::source::{Pin, Registry, parse_spec, parse_spec_quiet};
 
 use super::homes::move_to_home;
 use super::learn::{InstallFlow, learn, set_lobe};
 use super::meld::{is_melded, meld};
-use super::pin::PinRequest;
+use super::pin::{PinRequest, pin_description, same_link_ref};
 
 /// Every catalog item belonging to `source`, used to validate and expand an
 /// item's reference tokens at install (the `{{ns:}}` names plus the `{{self}}` /
@@ -427,6 +427,36 @@ pub(super) fn require_link_platform(paths: &Paths) -> Result<()> {
     ))
 }
 
+/// Say that a link already melded as `name` stays on its recorded pin when
+/// `url` carries another ref, with the command that moves it.
+// spec: LNK-24
+pub(super) fn note_ignored_link_ref(paths: &Paths, name: &str, url: &str) -> Result<()> {
+    let spec = parse_spec_quiet(url)?;
+    let registry = Registry::load(paths)?;
+    let Some(source) = registry.find(name) else {
+        return Ok(());
+    };
+    if spec.item_path.is_none() || same_link_ref(&source.pin, &spec.pin) {
+        return Ok(());
+    }
+    let (named, form, tag_form) = match &spec.pin {
+        Pin::FollowBranch(r) => (r, "branch=", " (`tag=` in place of `branch=` for a tag)"),
+        Pin::Ref(sha) => (sha, "", ""),
+        _ => return Ok(()),
+    };
+    let quote = |s: &str| crate::sanitize::shell_quote(&strip_ansi(s));
+    println!(
+        "note: the ref '{}' in the URL is ignored; {} is already melded at {}. To move it, run \
+         `mind meld {} --pin {form}{}`{tag_form}",
+        strip_ansi(named),
+        strip_ansi(name),
+        strip_ansi(&pin_description(&source.pin)),
+        quote(name),
+        quote(named),
+    );
+    Ok(())
+}
+
 /// The flags of `learn <url>` that shape the link instance it registers.
 pub struct LinkOpts<'a> {
     /// `--pin`: freeze the link's ref while registering (CLI-200).
@@ -538,6 +568,7 @@ pub fn learn_link(
                     spec.name
                 );
             }
+            note_ignored_link_ref(paths, &spec.name, url)?;
         }
     }
     // spec: LOBE-7 -- `--lobe` names the instance's lobe, as `meld --lobe`.

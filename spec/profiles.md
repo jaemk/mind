@@ -304,11 +304,14 @@ items only the old set wanted are then leftovers, which `prune` removes.
   than failing the run.
 - `PROF-28` `dump` emits each profile-tracked source's enabled profiles as
   `profiles = [...]`, with `default-profile = false` when `default` is not
-  enabled, plus `install-items` (DSC-62) for the source's installed items that
-  are marked explicit and outside the recorded snapshot. A source with only
-  `default` enabled emits `profiles = []`. `dump` reads the recorded state only
-  and never re-expands against the catalog. `--whole-sources` (DUMP-3) is
-  unchanged and emits no profile keys.
+  enabled, plus `install-items` (DSC-62) for the source's installed items
+  outside the recorded snapshot that are marked explicit or were installed only
+  for profiles not enabled now (PROF-24), which no emitted profile would bring
+  back. `default` is left out of the list when another profile is in it (PROF-9
+  adds it), and named when it is the only one: an entry with an empty list keeps
+  the DSC-58/62 path (PROF-26) and would not enable it. `dump` reads the
+  recorded state only and never re-expands against the catalog.
+  `--whole-sources` (DUMP-3) is unchanged and emits no profile keys.
 
 ## Display and review
 

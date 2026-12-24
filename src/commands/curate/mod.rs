@@ -112,7 +112,13 @@ enum Action {
         install_items: Option<Vec<String>>,
     },
     /// Re-pin a curated source to the entry's directive (CUR-5).
-    Repin { source: String, pin: Pin },
+    /// `url` is set when the pin is a link URL's ref, still to be looked up as
+    /// a branch or a tag on that remote (LNK-3).
+    Repin {
+        source: String,
+        pin: Pin,
+        url: Option<String>,
+    },
     /// Upgrade a curated source's out-of-date items (CUR-6).
     Upgrade { source: String },
     /// Uninstall and drop a source no curator lists (CUR-7). `--prune` only.

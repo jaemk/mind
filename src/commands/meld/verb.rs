@@ -74,6 +74,8 @@ struct Target {
     repo: String,
     /// The instance a re-meld or install targets.
     source_ident: String,
+    /// Whether the source was given by its registered name (CLI-289).
+    by_name: bool,
     flow: InstallFlow,
     json: bool,
     /// Whether any profile flag was given.
@@ -140,6 +142,15 @@ pub fn meld_verb(
             .into_owned(),
         Some(r) => r.to_string(),
     };
+    let named = named_instance(paths, &repo)?;
+    let by_name = named.is_some();
+    let repo = match named {
+        Some((spec, alias)) => {
+            args.alias = args.alias.or(alias);
+            spec
+        }
+        None => repo,
+    };
     // spec: CLI-239 -- `--kind` declares a file link's item kind; a bad
     // value, or one passed with a plain repo spec, is refused before the
     // clone.
@@ -168,6 +179,7 @@ pub fn meld_verb(
     let target = Target {
         repo,
         source_ident,
+        by_name,
         flow: InstallFlow {
             yes,
             clobber,
@@ -201,6 +213,29 @@ pub fn meld_verb(
     )?;
     // DSC-56: suggest `mind probe` after melding a curated super-source.
     maybe_probe_hint(paths, &target.source_ident)
+}
+
+/// The repo spec and namespace of the melded source named exactly `name`.
+// spec: CLI-289
+fn named_instance(paths: &Paths, name: &str) -> Result<Option<(String, Option<String>)>> {
+    let registry = Registry::load(paths)?;
+    let Some(source) = registry.find(name) else {
+        return Ok(None);
+    };
+    let spec = match (&source.pin, &source.commit) {
+        _ if source.item_path.is_none() => Some(source.url.clone()),
+        // A link's ref is one URL segment (LNK-3).
+        (Pin::FollowBranch(r) | Pin::Tag(r) | Pin::Ref(r), _) if !r.contains('/') => {
+            crate::commands::dump::link_url(source, r)
+        }
+        (_, Some(commit)) => crate::commands::dump::link_url(source, commit),
+        _ => None,
+    };
+    let alias = source.as_alias.clone();
+    // The spec is only a stand-in for the name, so it must lead back to it.
+    Ok(spec
+        .filter(|s| instance_name(s, alias.as_deref()).is_ok_and(|n| n == name))
+        .map(|s| (s, alias)))
 }
 
 // spec: LOBE-2 LOBE-7 -- a `--lobe` that is not allowed is refused before the
@@ -243,6 +278,7 @@ fn meld_again(
     let Target {
         ref repo,
         ref source_ident,
+        by_name,
         flow,
         profile_flags,
         ..
@@ -288,6 +324,7 @@ fn meld_again(
         flow,
         RemeldOpts {
             alias: args.alias,
+            by_name,
             link_only: args.register_only,
             recursive: args.recursive,
             ignored_flags: &ignored_flags,
@@ -314,6 +351,7 @@ fn meld_new(
         flow,
         json,
         profile_flags,
+        ..
     } = *target;
     // spec: HOOK-142 -- the source's install hooks see the selection.
     let mut meld_profiles = if args.register_only {

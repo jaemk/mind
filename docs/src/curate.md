@@ -45,7 +45,7 @@ It fetches every curator and the sources it manages, then reports one plan:
 |--------|---------|-------------|
 | `register` | the curator lists a source you do not have | registers it, then installs what the entry declares |
 | `install` | the entry declares items or profiles that are not installed | installs them |
-| `repin` | the entry's pin no longer matches the source's recorded pin | re-pins and checks out the new commit |
+| `repin` | the entry's pin, or the ref in its item link URL, no longer matches the source's recorded pin | re-pins and checks out the new commit |
 | `upgrade` | a curated source's installed items are out of date | runs the upgrade for those sources |
 | `unlist` | a source you registered from the list is no longer on it | `--prune` only: uninstalls its items and drops it |
 | `namespace` | the entry declares a different namespace than your instance has | report only; prints the `unmeld` and `meld` that adopt it |
