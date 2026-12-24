@@ -235,6 +235,21 @@ impl CatalogItem {
         ItemKey::new(format!("{}:{}", self.kind.as_str(), self.effective_name()))
     }
 
+    /// Where a finding is: the item, and `file` (under `root`, the directory
+    /// the item's files are laid out in) unless it is the item's main file.
+    /// Sanitized.
+    // spec: CLI-290
+    pub fn locate(&self, root: &Path, file: &Path) -> String {
+        let key = self.display_key();
+        match file.strip_prefix(root) {
+            Ok(rel) if !rel.as_os_str().is_empty() && self.anchor_file() != rel.to_str() => {
+                let rel = crate::sanitize::strip_ansi(&rel.to_string_lossy());
+                format!("{key}: {rel}")
+            }
+            _ => key,
+        }
+    }
+
     /// This item's compiled ignore set (IGN-1/IGN-2): its resolved patterns
     /// plus the built-in VCS directories, which apply whether or not the source
     /// declared anything.

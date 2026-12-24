@@ -1336,6 +1336,11 @@ only appear at meld or install time. It is read-only and installs nothing.
   there either, so it is dead text that cannot break an install, matching how
   Check 9 (CLI-136) and Check 11 (CLI-139) already treat such a file. Every bad
   token is reported, not just the first.
+- `CLI-290` A `review` finding about a token or a path in an item's text names the
+  file, relative to the item, when that is not the item's main file (its
+  `SKILL.md` or `TOOL.md`, or the one file it consists of):
+  `skill:scan: resources/run.py: ...`. So does the `BadReference` that stops an
+  install.
 - `CLI-136` `review` reports, as an advisory `hardcoded-path` finding, an item
   file that hardcodes a mind install path that a path token should replace. It
   recognizes the three install layouts (`.mind/store/<kind>/...`, the agent-home

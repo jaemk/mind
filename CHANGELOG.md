@@ -48,6 +48,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `introspect` no longer reports those links as missing from the lobe.
 - `introspect` no longer says a melded local directory that is not a git repository has no clone. A deleted clone or directory is one issue, not two.
 - A source whose clone was deleted is reported as that, with `mind sync` as the fix (error kind `no-clone`), instead of "scan root '.' is not a directory in the clone".
+- `review` reports every token that does not resolve, not the first in each file, and names the file when it is not the item's `SKILL.md` or `TOOL.md`. So does the error of an install that such a token stops.
+- `absorb` of an item `mind` installed says that it is managed already (kind `absorb-managed`). It said the item is not installed.
 - `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository is refused (`bare-repository`). It was registered with no items.
 - `curate` re-pins a curated item link when the curator changes the ref in its URL. It reported everything as up to date.
 - `meld` takes the name of a melded source, as `recall` shows it (`meld github.com/owner/repo --pin tag=v1.2.0`). The version pin command `recall` suggests for a source on a release tag uses it, and always failed.

@@ -114,6 +114,29 @@ pub fn expand_paths(
     Ok(out)
 }
 
+/// The path tokens in `content` that [`expand_paths`] would refuse, as written,
+/// each once, in document order, with the reason.
+pub fn bad_path_tokens(content: &str, ctx: &PathCtx) -> Vec<(String, crate::error::BadRefReason)> {
+    let mut bad: Vec<(String, crate::error::BadRefReason)> = Vec::new();
+    let mut rest = content;
+    while let Some(pos) = rest.find("{{") {
+        let after = &rest[pos + 2..];
+        let Some(end) = after.find("}}") else { break };
+        rest = match resolve_token(after[..end].trim(), ctx) {
+            Token::Path(_) => &after[end + 2..],
+            Token::Passthrough => after,
+            Token::Bad(reason) => {
+                let token = &rest[pos..pos + 2 + end + 2];
+                if !bad.iter().any(|(t, _)| t == token) {
+                    bad.push((token.to_string(), reason));
+                }
+                &after[end + 2..]
+            }
+        };
+    }
+    bad
+}
+
 /// Resolve one token's trimmed inner text to a store path.
 pub(super) fn resolve_token(inner: &str, ctx: &PathCtx) -> Token {
     if inner == "self" {

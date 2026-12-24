@@ -28,7 +28,8 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   occupied by a managed link, not the user's own file. Every linked kind can
   be absorbed (skills, agents, rules, commands, and workflows, CMD-8); tools
   are never linked into a lobe (TOOL-3) and so are never unmanaged. A glob ref
-  is an error (`InvalidItemRef`); bulk absorb is not offered.
+  is an error (`InvalidItemRef`); bulk absorb is not offered. So is a ref to an
+  item `mind` installed (`AbsorbManaged`), which names the item's source.
 - `ABS-8` After absorb the item is an ordinary managed item: it is recorded in the
   manifest keyed `kind:effective-name` with the destination source as its source
   and its file registry (storage.md), and it participates in `sync`, `upgrade`,

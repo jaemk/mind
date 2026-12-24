@@ -288,4 +288,27 @@ fn abs1_unresolved_ref_is_not_installed() {
     );
 }
 
+/// An item `mind` installed has nothing to absorb; the error says so.
+// spec: ABS-1
+#[test]
+fn abs1_an_installed_item_is_refused_as_managed() {
+    let sb = Sandbox::new();
+    let dest = sb.dest_spec();
+    sb.place_unmanaged_skill("review");
+    let r = sb.mind(&["absorb", "review", "--to", &dest, "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+
+    for name in ["review", "skill:review"] {
+        let r = sb.mind(&["--json", "absorb", name, "--to", &dest, "--yes"]);
+        assert!(!r.success, "{}", r.stdout);
+        let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+        assert_eq!(doc["error"]["kind"], "absorb-managed", "{doc}");
+        let message = doc["error"]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with("skill:review is already managed by mind, installed from '"),
+            "{message}"
+        );
+    }
+}
+
 // ---- UNM-9: an unsafe derived item name is skipped, not surfaced ----------

@@ -187,7 +187,15 @@ pub fn absorb(
     // ABS-1: resolve to a single unmanaged item.
     let manifest = Manifest::load(paths)?;
     let unmanaged_items = crate::unmanaged::scan(paths, &manifest)?;
-    let item = crate::unmanaged::resolve(&unmanaged_items, &parsed)?;
+    let item = crate::unmanaged::resolve(&unmanaged_items, &parsed).map_err(|e| {
+        match crate::resolve::resolve_installed(&manifest.items, &parsed) {
+            Ok(it) if matches!(e, MindError::NotInstalled { .. }) => MindError::AbsorbManaged {
+                item: it.key().display(),
+                in_source: crate::sanitize::strip_ansi(&it.source),
+            },
+            _ => e,
+        }
+    })?;
 
     // ABS-1: tools are never unmanaged, but guard anyway.
     if item.kind == ItemKind::Tool {

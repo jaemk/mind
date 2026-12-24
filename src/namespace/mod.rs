@@ -461,6 +461,24 @@ pub fn expand(
     Ok(out)
 }
 
+/// The names of the `{{ns:}}` tokens in `content` that [`expand`] would refuse,
+/// each once, in document order.
+pub fn bad_names(content: &str, siblings: &HashSet<String>) -> Vec<String> {
+    const OPEN: &str = "{{ns:";
+    let mut bad: Vec<String> = Vec::new();
+    let mut rest = content;
+    while let Some(pos) = rest.find(OPEN) {
+        let after = &rest[pos + OPEN.len()..];
+        let Some(end) = after.find("}}") else { break };
+        let name = after[..end].trim();
+        if !siblings.contains(name) && !bad.iter().any(|b| b == name) {
+            bad.push(name.to_string());
+        }
+        rest = &after[end + 2..];
+    }
+    bad
+}
+
 /// Find every well-formed `{{...}}` span in `content`, in document order, as
 /// `(start, end, inner)`: `start`/`end` are the byte offsets of the whole span
 /// (braces included), `inner` is the text between the braces with surrounding
