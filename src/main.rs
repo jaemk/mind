@@ -1,3 +1,7 @@
+// First: its macros are in scope only for the modules declared after it.
+#[macro_use]
+mod output;
+
 mod auto_update;
 mod cli;
 mod commands;
@@ -860,10 +864,7 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
             whole_sources,
             ranges,
         } => commands::dump::run(paths, output, whole_sources, ranges),
-        Command::Completions { shell } => {
-            commands::completions(shell);
-            Ok(())
-        }
+        Command::Completions { shell } => commands::completions(shell),
         Command::Man => commands::man(),
     }
 }

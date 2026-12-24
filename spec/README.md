@@ -230,6 +230,7 @@ and verified.
 | A linked source whose working tree is gone is reported with an unmeld-or-restore message when named directly, and `meld` on an already-melded instance names it too, instead of reporting a healthy source with 0 items | done | CLI-212 |
 | A source that cannot be scanned does not stop `recall`, `probe`, `learn`, `prune`, or a `meld` from using the others; a command naming it, and `dump`, still error | done | CLI-213, CLI-283 |
 | `recall --json` and `probe --json` report each source that could not be scanned (`error`, `errors`) | done | CLI-284 |
+| Output to a closed pipe is dropped, without a crash or a change stopped partway | done | CLI-287 |
 | `review` treats a target naming an existing directory as a local path unless it first matches a melded source's identity, and notes the reading when it is also a valid owner/repo | done | CLI-214 |
 | `InvalidRepoSpec` names the local-path forms; an owner/repo spec shadowed by an existing directory gets a note before any clone, printed at most once per ambiguous spec even though multiple call sites parse it | done | CLI-215, CLI-216 |
 | Under `--json`, stdout is reserved for the single result document the invoked verb answers with: an advisory note, a progress line, and a nested verb's own output all route to stderr instead of leaking onto stdout ahead of or alongside the result | done | CLI-217 |

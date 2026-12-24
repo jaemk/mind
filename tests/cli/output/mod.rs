@@ -6,6 +6,7 @@ mod aliases;
 mod ascii;
 mod basics;
 mod canonical;
+mod closed_pipe;
 mod help;
 mod hook_json;
 mod hook_status;
