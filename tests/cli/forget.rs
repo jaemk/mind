@@ -378,3 +378,91 @@ fn prune_removes_a_dropped_item_a_remaining_item_still_requires() {
     let r = sb.mind(&["prune", "--accept-hooks"]);
     assert!(r.success, "--accept-hooks: {} {}", r.stdout, r.stderr);
 }
+
+/// A source with the skill `base`, whose uninstall hook touches the returned
+/// marker, and the skill `user`, which requires it. Beside it, a source named
+/// `other` with one skill. Both are melded and installed, and then the
+/// `mind.toml` of each source named in `broken` stops parsing.
+fn two_sources(broken: &[&str]) -> (Sandbox, PathBuf) {
+    let sb = Sandbox::bare("main-src");
+    let marker = sb.base.join("base-uninstalled");
+    let skill = |name: &str, extra: &str| {
+        format!("---\nname: {name}\ndescription: d\n{extra}---\n# {name}\n")
+    };
+    let hook = format!("uninstall: touch {}\n", marker.display());
+    sb.write_and_commit("skills/base/SKILL.md", &skill("base", &hook));
+    sb.write_and_commit(
+        "skills/user/SKILL.md",
+        &skill("user", "requires: skill:base\n"),
+    );
+    let other = sb.base.join("other");
+    write(&other.join("skills/lone/SKILL.md"), &skill("lone", ""));
+    git(&other, &["-c", "init.defaultBranch=main", "init", "-q"]);
+    for source in [&sb.source, &other] {
+        let spec = source.display().to_string();
+        let r = sb.mind(&["meld", &spec, "--yes"]);
+        assert!(r.success, "{} {}", r.stdout, r.stderr);
+    }
+    for name in broken {
+        write(&sb.base.join(name).join("mind.toml"), "broken\n");
+    }
+    (sb, marker)
+}
+
+#[test]
+fn a_broken_source_does_not_switch_off_another_sources_uninstall_hooks() {
+    // spec: HOOK-203
+    let (sb, marker) = two_sources(&["other"]);
+    let args = ["forget", "skill:base", "--yes", "--accept-hooks"];
+
+    let r = sb.mind(&["forget", "skill:base", "--dry-run"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("dependent: skill:user"), "{}", r.stdout);
+    assert!(r.stdout.contains("base-uninstalled"), "{}", r.stdout);
+    assert!(!r.stderr.contains("could not read"), "{}", r.stderr);
+
+    let r = sb.mind(&args);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(marker.exists(), "{} {}", r.stdout, r.stderr);
+    assert!(!r.stderr.contains("could not read"), "{}", r.stderr);
+}
+
+#[test]
+fn a_broken_source_does_not_switch_off_the_dependents_check() {
+    // spec: HOOK-203 DEP-60
+    let (sb, _) = two_sources(&["other"]);
+    let r = sb.mind(&["forget", "skill:base"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stdout.contains("skill:user"), "{}", r.stdout);
+    assert!(r.stderr.contains("1 dependent(s)"), "{}", r.stderr);
+    assert!(installed_keys(&sb).contains(&"skill:base".to_string()));
+}
+
+#[test]
+fn forget_warns_when_it_cannot_read_the_uninstall_hooks() {
+    // spec: HOOK-203
+    let (sb, marker) = two_sources(&["main-src"]);
+    let warning = "main-src's items, so uninstall hooks they declare do not run";
+    for args in [
+        &["forget", "skill:base", "--dry-run"][..],
+        &["forget", "skill:base", "--dry-run", "--json"][..],
+        &["forget", "skill:base", "--yes", "--accept-hooks"][..],
+    ] {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+        let all = format!("{}{}", r.stdout, r.stderr);
+        assert_eq!(all.matches(warning).count(), 1, "{args:?}: {all}");
+        // spec: CLI-279
+        assert!(all.contains("\n1 | broken\n"), "{args:?}: {all}");
+        if args.contains(&"--json") {
+            assert!(!r.stdout.contains(warning), "{}", r.stdout);
+        }
+    }
+    assert!(!marker.exists());
+    assert!(!installed_keys(&sb).contains(&"skill:base".to_string()));
+
+    // An item of the source that reads gets no warning.
+    let r = sb.mind(&["forget", "skill:lone", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!r.stderr.contains("could not read"), "{}", r.stderr);
+}

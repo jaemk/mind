@@ -287,7 +287,8 @@ pub(super) fn resolve_profile_disable(
 
     // spec: DEP-60 -- an item another installed item (not itself being
     // removed) depends on is kept and named.
-    let catalog = catalog::scan(paths, registry).unwrap_or_default();
+    // spec: HOOK-203 -- `source` itself was scanned above.
+    let (catalog, _) = catalog::scan_readable(paths, registry);
     let graph = crate::deps::installed_graph(
         &catalog,
         |it| {

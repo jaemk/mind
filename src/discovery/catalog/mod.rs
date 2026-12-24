@@ -397,6 +397,34 @@ pub fn scan(paths: &Paths, registry: &Registry) -> Result<Vec<CatalogItem>> {
     Ok(items)
 }
 
+/// [`scan`] for a removal, which goes on without a source it cannot scan: the
+/// items of the others, and the name and error of each that failed.
+// spec: HOOK-203
+pub fn scan_readable(
+    paths: &Paths,
+    registry: &Registry,
+) -> (Vec<CatalogItem>, Vec<(String, MindError)>) {
+    let _step = crate::progress::step_if_idle(|| "scanning melded sources".to_string());
+    let mut items = Vec::new();
+    let mut unread = Vec::new();
+    for source in &registry.sources {
+        match scan_one(paths, source) {
+            Ok(found) => items.extend(found),
+            Err(e) => unread.push((source.name.clone(), e)),
+        }
+    }
+    (items, unread)
+}
+
+/// Fail when `source`'s `mind.toml` cannot be read, with the error a scan of it
+/// gives. A source that ships none passes.
+// spec: HOOK-204
+pub fn check_mindfile(paths: &Paths, source: &Source) -> Result<()> {
+    MindToml::load(&source.clone_dir(paths))
+        .map(drop)
+        .map_err(|e| melded_load_error(source, e))
+}
+
 /// One source's catalog, every failure an error and nothing printed: for a
 /// caller that skips a source it cannot scan without speaking for it.
 pub fn scan_one_strict(paths: &Paths, source: &Source) -> Result<Vec<CatalogItem>> {

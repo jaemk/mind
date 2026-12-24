@@ -118,7 +118,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
         let mut items_json: Vec<ItemHooksJson> = Vec::new();
         if !source_items.is_empty() {
             let mut catalog_items = Vec::new();
-            let _ = crate::discovery::catalog::scan_source(paths, source, &mut catalog_items);
+            crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
 
             for installed in source_items {
                 let item_hooks = catalog_items
@@ -212,7 +212,7 @@ pub(super) fn list_item_hooks(
         let source = registry.sources.iter().find(|s| s.name == installed.source);
         let hooks = if let Some(src) = source {
             let mut catalog_items = Vec::new();
-            let _ = crate::discovery::catalog::scan_source(paths, src, &mut catalog_items);
+            crate::discovery::catalog::scan_source(paths, src, &mut catalog_items)?;
             catalog_items
                 .iter()
                 .find(|c| c.kind == installed.kind && c.name == installed.bare_name)

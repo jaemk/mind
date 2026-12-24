@@ -821,6 +821,31 @@ fn forget_profile_uses_the_glob_gate() {
 }
 
 #[test]
+fn forget_profile_keeps_a_needed_item_while_another_source_is_broken() {
+    // spec: HOOK-203 PROF-25 DEP-60
+    let sb = Sandbox::new("src");
+    sb.ok(&["meld", &sb.spec(), "--profile", "full", "--yes"]);
+    sb.ok(&["learn", "skill:deploy"]);
+    let other = sb.base.join("other");
+    write_file(
+        &other.join("skills/lone/SKILL.md"),
+        "---\nname: lone\ndescription: d\n---\n# lone\n",
+    );
+    git(&other, &["init", "-q"]);
+    sb.ok(&["meld", &other.to_string_lossy(), "--yes"]);
+    write_file(&other.join("mind.toml"), "broken\n");
+
+    let r = sb.ok(&["forget", &sb.identity(), "--profile", "full", "--yes"]);
+    assert!(
+        r.stdout
+            .contains("kept skill:helper (needed by skill:deploy)"),
+        "{}",
+        r.all()
+    );
+    assert!(sb.installed().contains(&"skill:helper".to_string()));
+}
+
+#[test]
 fn forget_profile_keeps_explicit_items_and_their_dependencies() {
     // spec: PROF-25 DEP-60 PROF-20 -- skill:deploy was learned by name, so it
     // stays; skill:helper is only for `full` but deploy depends on it, so it

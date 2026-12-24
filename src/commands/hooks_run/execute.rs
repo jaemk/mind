@@ -117,6 +117,21 @@ pub(super) fn refuse_locked_out(paths: &Paths, target: &HookTarget) -> Result<()
     Ok(())
 }
 
+/// Refuse, before any hook runs, a source target that includes a source whose
+/// `mind.toml` cannot be read: its hooks are unknown, not absent. An item
+/// target scans its source, which reports the same error.
+// spec: HOOK-204
+pub(super) fn refuse_unreadable(paths: &Paths, target: &HookTarget) -> Result<()> {
+    if let HookTarget::Source(selector) = target {
+        for source in &Registry::load(paths)?.sources {
+            if source_matches_glob(&source.name, selector) {
+                crate::discovery::catalog::check_mindfile(paths, source)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Source-level hook runner (HOOK-101)
 // ---------------------------------------------------------------------------

@@ -225,6 +225,34 @@ fn preview_unmanaged(items: &[&crate::unmanaged::UnmanagedItem]) -> Result<()> {
     Ok(())
 }
 
+/// Warn about each source in `unread` that one of `keys` came from: the
+/// removal runs without its items' uninstall hooks. A directory that is gone
+/// has nothing to run them in and gets no warning.
+// spec: HOOK-203
+fn warn_unread_items(
+    paths: &Paths,
+    registry: &Registry,
+    manifest: &Manifest,
+    keys: &[String],
+    unread: &[(String, MindError)],
+) {
+    for (name, err) in unread {
+        let concerned = keys.iter().any(|k| manifest.items[k].source == *name)
+            && registry
+                .find(name)
+                .is_some_and(|s| s.clone_dir(paths).is_dir());
+        if concerned {
+            crate::render::warn(format!(
+                "could not read {}'s items, so uninstall hooks they declare do not run, and \
+                 dependents are not listed: {}",
+                strip_ansi(name),
+                // spec: CLI-279
+                crate::sanitize::strip_ansi_lines(err.to_string().trim_end())
+            ));
+        }
+    }
+}
+
 // spec: CLI-264 -- use the same selected keys and catalog as the removal,
 // but only render the plan; neither hooks nor deletion are invoked.
 pub(super) fn preview_removals(
@@ -236,9 +264,9 @@ pub(super) fn preview_removals(
     profile: Option<ProfilePreview>,
 ) -> Result<()> {
     let registry = Registry::load(paths)?;
-    let scan = catalog::scan(paths, &registry);
-    let catalog_complete = scan.is_ok();
-    let catalog = scan.unwrap_or_default();
+    let (catalog, unread) = catalog::scan_readable(paths, &registry);
+    let catalog_complete = unread.is_empty();
+    warn_unread_items(paths, &registry, manifest, &keys, &unread);
     let graph = crate::deps::installed_graph(
         &catalog,
         |it| {
@@ -545,6 +573,15 @@ fn forget_keys(
         force,
         accept,
     } = removal;
+    // HOOK-82/86: an item's uninstall hooks (when declared) run before its files
+    // are removed, in declaration order. They are read from the live source
+    // catalog (nothing is recorded for them, HOOK-84); a source no longer
+    // registered or an item gone from its catalog yields no hook, and removal
+    // proceeds.
+    let registry = Registry::load(paths)?;
+    let (catalog, unread) = catalog::scan_readable(paths, &registry);
+    warn_unread_items(paths, &registry, manifest, &keys, &unread);
+
     // CLI-42: removing more than one item (typically a glob that matched more
     // broadly than intended) lists the matches and confirms first. `--yes` skips;
     // a non-TTY run without `--yes` refuses rather than removing silently.
@@ -572,14 +609,6 @@ fn forget_keys(
             return Ok(());
         }
     }
-
-    // HOOK-82/86: an item's uninstall hooks (when declared) run before its files
-    // are removed, in declaration order. They are read from the live source
-    // catalog (nothing is recorded for them, HOOK-84); a source no longer
-    // registered or an item gone from its catalog yields no hook, and removal
-    // proceeds.
-    let registry = Registry::load(paths)?;
-    let catalog = catalog::scan(paths, &registry).unwrap_or_default();
 
     // DEP-60: for a single-item forget, warn about installed items that depend on
     // the item being removed. The check only applies to the single-item path
