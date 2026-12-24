@@ -442,3 +442,25 @@ pub(super) fn status_suffix(status: Option<ExitStatus>) -> String {
         None => String::new(),
     }
 }
+
+/// Whose hook it is: a source's, or an item's with the source it is from.
+// spec: HOOK-205
+pub(crate) fn hook_owner(source: &str, item: Option<&str>) -> String {
+    let source = crate::sanitize::strip_ansi(source);
+    match item {
+        Some(item) => format!("{} from '{source}'", crate::sanitize::strip_ansi(item)),
+        None => format!("source '{source}'"),
+    }
+}
+
+/// Name a hook by its event, its label, and its owner. The label is what the
+/// hook's frame is headed with: the author's `[[hooks]].name` or, absent one,
+/// the command itself (HOOK-51). It equals the event for an item's lifecycle
+/// hook, and is then left out.
+pub(crate) fn hook_title(event: &str, label: &str, owner: &str) -> String {
+    if event == label {
+        format!("{event} hook for {owner}")
+    } else {
+        format!("{event} hook '{label}' for {owner}")
+    }
+}

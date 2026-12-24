@@ -1630,8 +1630,9 @@ only appear at meld or install time. It is read-only and installs nothing.
   commit, or a release and its range (VER-90). A source that follows the default
   branch shows only the commit.
 - `CLI-279` A warning that ends with an error (a source `upgrade` could not
-  check, a source left in its mind home, a breaking release that could not be
-  taken, hooks `unmeld` could not read) keeps the error's line breaks, each line
+  check or fetch, a source left in its mind home, a breaking release that could not
+  be taken, hooks `unmeld` could not read), and an `introspect` finding that does
+  (`source-scan-failed`, `profiles-not-expanded`), keeps the error's line breaks, each line
   sanitized (CLI-186), so a TOML error's caret stays under the text it points at.
   A remedy after it is on its own line.
 - `CLI-280` A clone's remote is named `origin` whatever the user's

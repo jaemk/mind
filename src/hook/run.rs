@@ -1,6 +1,7 @@
 //! Running a hook and teeing its output.
 
 use super::*;
+use crate::error::{hook_owner, hook_title};
 
 /// Run `command` via the shell (`sh -c <command>`) in `clone_dir` (HOOK-30).
 /// Stdout and stderr are INHERITED, so the hook's output reaches the terminal
@@ -57,7 +58,8 @@ pub fn run_hook(
 ) -> Result<()> {
     // spec: LIFE-62 -- the transaction notes the hook, so an interruption
     // while it runs is reported: its effects are outside the journal.
-    crate::transaction::hook_started(&format!("{identity} {event}: {label}"), clone_dir);
+    let owner = hook_owner(identity, site.item);
+    crate::transaction::hook_started(&hook_title(event, label, &owner), clone_dir);
     let result = crate::progress::suspend(|| {
         run_hook_framed(command, clone_dir, identity, event, label, env, site)
     });
@@ -79,6 +81,7 @@ pub(super) fn run_hook_framed(
 
     let label = crate::sanitize::strip_ansi(label);
     let command_clean = crate::sanitize::strip_ansi(command);
+    let owner = hook_owner(identity, site.item);
     let mut record = crate::hook::log::base(identity, site, event, &label, command, Outcome::Ok);
     let log = crate::hook::log::open_log(identity, site, event, &label, command);
     record.log = log.as_ref().map(|l| l.path.display().to_string());
@@ -138,7 +141,7 @@ pub(super) fn run_hook_framed(
             return Err(MindError::HookFailed {
                 event,
                 label: label.clone(),
-                identity: identity.to_string(),
+                owner,
                 command: command_clean.clone(),
                 status: None,
                 reason: e.to_string(),
@@ -179,7 +182,7 @@ pub(super) fn run_hook_framed(
         return Err(MindError::HookInterrupted {
             event,
             label,
-            identity: identity.to_string(),
+            owner,
         });
     }
     if status.success() {
@@ -194,7 +197,7 @@ pub(super) fn run_hook_framed(
         Err(MindError::HookFailed {
             event,
             label,
-            identity: identity.to_string(),
+            owner,
             command: command_clean,
             status: Some(status),
             reason: String::new(),

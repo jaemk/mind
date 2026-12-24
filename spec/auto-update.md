@@ -125,7 +125,8 @@ mind auto-update run                    # what the trigger runs; also usable fro
 - `AUP-21` A run prints each source it moved, held, or failed
   (`auto-update: moved acme/skills 1.4.2 -> 1.5.0`), each item it pruned
   because the source declares `prune` (LIFE-57, `auto-update: pruned
-  skill:old`), failures on stderr, or that everything is up to date. The
+  skill:old`), failures on stderr, or that everything is up to date. With no
+  source at a level that is not `off`, it says that instead. The
   summary below counts the pruned items (`1 item pruned (see
   auto-update.log)`). It also appends those lines to
   `~/.mind/auto-update.log` and keeps the report in `~/.mind/auto-update.json`

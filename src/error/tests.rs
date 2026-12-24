@@ -296,7 +296,7 @@ fn hook_failed_displays_identity_and_command() {
     let e = MindError::HookFailed {
         event: "install",
         label: "install".into(),
-        identity: "github.com/acme/tools".into(),
+        owner: "source 'github.com/acme/tools'".into(),
         command: "make install".into(),
         status: None,
         reason: "boom".into(),
@@ -316,7 +316,7 @@ fn hook_failed_displays_its_own_event_not_hardcoded_install() {
     let e = MindError::HookFailed {
         event: "uninstall",
         label: "uninstall".into(),
-        identity: "github.com/acme/tools".into(),
+        owner: "source 'github.com/acme/tools'".into(),
         command: "make uninstall".into(),
         status: None,
         reason: String::new(),
@@ -347,7 +347,7 @@ fn hook_failed_names_both_event_and_label_when_they_differ() {
     let e = MindError::HookFailed {
         event: "install",
         label: "exit 1".into(),
-        identity: "github.com/acme/tools".into(),
+        owner: "source 'github.com/acme/tools'".into(),
         command: "exit 1".into(),
         status: None,
         reason: String::new(),
@@ -368,7 +368,7 @@ fn hook_failed_silent_exit_renders_no_output() {
     let e = MindError::HookFailed {
         event: "install",
         label: "install".into(),
-        identity: "github.com/acme/tools".into(),
+        owner: "source 'github.com/acme/tools'".into(),
         command: "exit 1".into(),
         status: None,
         reason: String::new(),
@@ -393,7 +393,7 @@ fn hook_failed_with_stderr_renders_stderr_not_no_output() {
     let e = MindError::HookFailed {
         event: "install",
         label: "install".into(),
-        identity: "github.com/acme/tools".into(),
+        owner: "source 'github.com/acme/tools'".into(),
         command: "make install".into(),
         status: None,
         reason: "some diagnostic".into(),
@@ -420,7 +420,7 @@ fn hook_failed_with_streamed_points_at_the_frame_not_no_output() {
     let e = MindError::HookFailed {
         event: "install",
         label: "install".into(),
-        identity: "github.com/acme/tools".into(),
+        owner: "source 'github.com/acme/tools'".into(),
         command: "make install".into(),
         status: None,
         reason: String::new(),
@@ -545,7 +545,7 @@ fn hook_failed_streamed_priority_over_stderr_content() {
     let e = MindError::HookFailed {
         event: "install",
         label: "install".into(),
-        identity: "github.com/acme/tools".into(),
+        owner: "source 'github.com/acme/tools'".into(),
         command: "make install".into(),
         status: None,
         reason: "some content".into(),
@@ -1076,7 +1076,7 @@ fn kind_slugs_are_stable() {
         MindError::HookInterrupted {
             event: "install",
             label: "setup".into(),
-            identity: "s".into(),
+            owner: "source 's'".into(),
         }
         .kind(),
         "hook-interrupted"

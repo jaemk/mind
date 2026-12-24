@@ -1113,7 +1113,7 @@ fn run_hook_nonzero_exit_returns_hook_failed() {
             ref e @ MindError::HookFailed {
                 event,
                 ref label,
-                ref identity,
+                ref owner,
                 ref command,
                 status,
                 reason: ref stderr,
@@ -1122,7 +1122,7 @@ fn run_hook_nonzero_exit_returns_hook_failed() {
         ) => {
             assert_eq!(event, "install", "wrong event");
             assert_eq!(label, "test-label", "wrong label");
-            assert_eq!(identity, "github.com/test/repo", "wrong identity");
+            assert_eq!(owner, "source 'github.com/test/repo'", "wrong owner");
             assert_eq!(command, "exit 3", "wrong command");
             assert!(
                 status.is_some(),
@@ -1265,11 +1265,11 @@ fn run_hook_identity_and_command_propagate_to_error() {
     );
     match result {
         Err(MindError::HookFailed {
-            ref identity,
+            ref owner,
             ref command,
             ..
         }) => {
-            assert_eq!(identity, "github.com/acme/special");
+            assert_eq!(owner, "source 'github.com/acme/special'");
             assert_eq!(command, "false");
         }
         other => panic!("expected HookFailed, got: {other:?}"),

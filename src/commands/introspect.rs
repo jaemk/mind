@@ -11,7 +11,7 @@ use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
 use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
-use crate::sanitize::strip_ansi;
+use crate::sanitize::{strip_ansi, strip_ansi_lines};
 use crate::source::Registry;
 use crate::{git, install};
 
@@ -746,7 +746,13 @@ fn report(
     // checks' build sites.
     for issue in issues.iter_mut().chain(notes.iter_mut()) {
         issue.target = strip_ansi(&issue.target);
-        issue.message = strip_ansi(&issue.message);
+        // spec: CLI-279 -- these end with an error, whose line breaks are kept.
+        issue.message = match issue.kind {
+            "source-scan-failed" | "profiles-not-expanded" => {
+                strip_ansi_lines(issue.message.trim_end())
+            }
+            _ => strip_ansi(&issue.message),
+        };
     }
     for note in &mut repaired {
         *note = strip_ansi(note);

@@ -349,6 +349,10 @@ can point at a saved copy of the hook's output.
   once, killed by the signal, with no record written; the hook is left to
   exit on its own. When `mind`'s SIGINT is already ignored (a background
   job), it is left that way and the hook inherits it.
+- `HOOK-205` The error of a hook that failed or was interrupted, and the recovery
+  notice of one that had started (LIFE-62), name the hook's event, its label when
+  that is not the event, and whose it is: `source '<source>'`, or for an item's
+  hook `<kind>:<name> from '<source>'`.
 - `HOOK-172` A hook that fails, is aborted, or is interrupted stops the run
   even where `mind` otherwise skips a failing entry and carries on: a nested
   or marketplace source whose own install hook fails during `meld` or `sync`
