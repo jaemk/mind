@@ -192,6 +192,23 @@ impl Registry {
         self.sources.iter().find(|s| s.name == name)
     }
 
+    /// The error for a `selector` that matches no source. It suggests the
+    /// sources whose repo it matches, melded under a namespace or as an item
+    /// link: `agents` for `github.com/owner/agents@jk`.
+    // spec: CLI-291
+    pub fn not_found(&self, selector: &str) -> MindError {
+        MindError::SourceNotFound {
+            name: selector.to_string(),
+            near: self
+                .sources
+                .iter()
+                .filter(|s| crate::resolve::source_matches_glob(&s.base_identity(), selector))
+                .map(|s| crate::sanitize::strip_ansi(&s.name))
+                .take(3)
+                .collect(),
+        }
+    }
+
     /// Whether `home`'s own `sources.json` lists `name`, whether or not `load`
     /// used that entry (HOME-3: a shadowed copy is kept in its file).
     pub fn home_lists(home: &Path, name: &str) -> bool {

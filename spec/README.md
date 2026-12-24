@@ -96,6 +96,7 @@ and verified.
 | `review` findings and a refused install name the item's file with the bad token or path | done | CLI-290 |
 | `review` finding messages are sanitized (`strip_ansi`) at construction, so both the text and `--json` output inherit it | done | CLI-224 |
 | `review`/`init-source` flag helper scripts duplicated across items (`duplicate-tooling`) | done | CLI-144, INIT-7 |
+| An unknown source error suggests the repo's other instances; an empty `probe` or `recall` listing says why | done | CLI-291, CLI-292 |
 | `evolve` verb: in-place upgrade of the `mind` binary | done | CLI-140, CLI-141, CLI-142, CLI-143 |
 | Managed policy (enterprise): trusted-source allowlist, require-pinned, auto-meld, lobe lock; `mind review --policy` | done | [policy.md](policy.md) |
 | Install hooks: `[[hooks]]` / `meld --install-hook`, safety prompt, `--accept-hooks` | done | [install-hooks.md](install-hooks.md) |

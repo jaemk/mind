@@ -98,9 +98,7 @@ pub(super) fn select_sources(registry: &Registry, sel: &str) -> Result<Vec<Strin
         .map(|s| s.name.clone())
         .collect();
     if names.is_empty() {
-        return Err(MindError::SourceNotFound {
-            name: sel.to_string(),
-        });
+        return Err(registry.not_found(sel));
     }
     Ok(names)
 }

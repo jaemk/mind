@@ -51,12 +51,15 @@ fn a_captured_action_that_never_prompted_is_not_rerun() {
     let err = execute_or_rerun(
         sync_action(),
         |_| -> crate::error::Result<&str> {
-            Err(crate::error::MindError::SourceNotFound { name: "x".into() })
+            Err(crate::error::MindError::SourceNotFound {
+                name: "x".into(),
+                near: Vec::new(),
+            })
         },
         |_| panic!("no rerun after an error that was not a refused prompt"),
     );
     assert!(
-        matches!(err, Err(crate::error::MindError::SourceNotFound { ref name }) if name == "x"),
+        matches!(err, Err(crate::error::MindError::SourceNotFound { ref name, .. }) if name == "x"),
         "the original error is returned without a rerun"
     );
 }

@@ -312,6 +312,20 @@ pub(super) fn not_installed_message(name: &str) -> String {
     }
 }
 
+/// The [`MindError::SourceNotFound`] message.
+// spec: CLI-291
+pub(super) fn source_not_found_message(name: &str, near: &[String]) -> String {
+    let list = "`mind recall --sources`";
+    if near.is_empty() {
+        return format!("no melded source matches '{name}'; run {list} to list melded sources");
+    }
+    let near: Vec<String> = near.iter().map(|n| format!("'{n}'")).collect();
+    format!(
+        "no melded source matches '{name}'; did you mean {}? {list} lists melded sources",
+        near.join(" or ")
+    )
+}
+
 /// The [`MindError::InvalidRoot`] message (DSC-95). Both `source_name` and
 /// `root` are source-controlled and reach `main.rs`'s `eprintln!("error:
 /// {err}")` verbatim, so each is routed through [`crate::sanitize::strip_ansi`]

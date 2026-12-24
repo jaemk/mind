@@ -436,6 +436,23 @@ pub(super) fn short(s: &str) -> String {
     }
 }
 
+/// What a listing says when it has nothing to list.
+// spec: CLI-292
+pub(super) fn nothing_listed(query: &str, filtered: bool) -> String {
+    match (query, filtered) {
+        ("", false) => "the melded sources offer no items".to_string(),
+        ("", true) => "no items match the filters".to_string(),
+        (q, false) => format!("no items match '{q}'"),
+        (q, true) => format!("no items match '{q}' and the filters"),
+    }
+}
+
+/// Note on stderr that a `--source` filter matches no source.
+// spec: CLI-292
+pub(super) fn note_unknown_source(registry: &crate::source::Registry, selector: &str) {
+    eprintln!("note: {}", registry.not_found(selector));
+}
+
 /// One-line summary for list views: first sentence or `max` chars, whichever is
 /// shorter. The full text stays available via `recall <item>`.
 pub(super) fn summary(desc: Option<&str>, max: usize) -> String {

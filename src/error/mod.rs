@@ -321,10 +321,10 @@ pub enum MindError {
     /// covers both readings without lying about either: an exact name that is
     /// melded trivially "matches" itself, and a selector that matched nothing
     /// is described accurately.
-    #[error(
-        "no melded source matches '{name}'; run `mind recall --sources` to list melded sources"
-    )]
-    SourceNotFound { name: String },
+    /// [`crate::source::Registry::not_found`] builds one for a selector, with
+    /// `near`, the names (sanitized) of the selected repo's other instances.
+    #[error("{}", source_not_found_message(name, near))]
+    SourceNotFound { name: String, near: Vec<String> },
 
     /// CUR-16: `curate --adopt <identity>` given an identity that is not, right
     /// now, an unowned source exactly one registered curator lists and whose
