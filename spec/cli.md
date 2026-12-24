@@ -994,6 +994,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   items carry no `orphaned` flag. `probe --json` and `recall --tree --json` have
   no entry per source, so they carry a top-level `errors` array whose objects add
   `source`. Neither member is present when every source was scanned.
+- `CLI-287` A stdout or stderr whose reader is gone (`mind recall | head -1`)
+  does not end a command. What the pipe does not take is dropped, a change is
+  carried through, and the exit code is the one the command would have had.
 
 ## hooks
 

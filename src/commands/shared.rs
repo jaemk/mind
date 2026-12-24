@@ -26,10 +26,13 @@ pub(crate) fn expand_tilde(path: &str) -> std::path::PathBuf {
 }
 
 /// `mind completions <shell>` — write a shell completion script to stdout.
-pub fn completions(shell: clap_complete::Shell) {
+pub fn completions(shell: clap_complete::Shell) -> Result<()> {
     use clap::CommandFactory;
     let mut cmd = crate::cli::Cli::command();
-    clap_complete::generate(shell, &mut cmd, "mind", &mut std::io::stdout());
+    // `generate` panics when it cannot write, so it writes to memory.
+    let mut out = Vec::new();
+    clap_complete::generate(shell, &mut cmd, "mind", &mut out);
+    crate::output::document(&out)
 }
 
 /// `mind man` — write the roff man pages to stdout: the top-level page, then
@@ -54,9 +57,7 @@ pub fn man() -> Result<()> {
             .render(&mut out)
             .map_err(|e| MindError::io("<man>", e))?;
     }
-    std::io::stdout()
-        .write_all(&out)
-        .map_err(|e| MindError::io("<stdout>", e))
+    crate::output::document(&out)
 }
 
 // --- helpers ---------------------------------------------------------------

@@ -5,7 +5,6 @@
 //! install selection.
 
 use std::collections::{BTreeSet, HashMap};
-use std::io::Write;
 use std::path::PathBuf;
 
 use serde::Serialize;
@@ -165,14 +164,8 @@ pub fn run(
     })?;
 
     match output {
-        None => {
-            // spec: DUMP-1 — stdout by default
-            let stdout = std::io::stdout();
-            let mut out = stdout.lock();
-            out.write_all(text.as_bytes())
-                .and_then(|_| out.flush())
-                .map_err(|e| MindError::io("<stdout>", e))
-        }
+        // spec: DUMP-1 — stdout by default
+        None => crate::output::document(text.as_bytes()),
         Some(path) => {
             // spec: DUMP-1 — --output <path>
             std::fs::write(&path, &text).map_err(|e| MindError::io(&path, e))

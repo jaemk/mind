@@ -103,6 +103,7 @@ CLI surface and output:
 - `src/main.rs` - entrypoint: parse, acquire the lock, dispatch (`match cli.command`) to `commands`, map errors to exit codes.
 - `src/verb.rs` - per-verb classification `main` reads before dispatch: lock mode, `--json` stdout reservation, dry run, hook verb name, items hooks settle scope. Classify a new verb here.
 - `src/json_stdout.rs` - the `--json` stdout reservation: one recorded result document, or the error envelope instead (CLI-217).
+- `src/output.rs` - the crate's `print!`/`println!`/`eprint!`/`eprintln!`, which drop what a closed pipe does not take (CLI-287).
 - `src/render.rs` - output context: color, Unicode glyphs, and the `--json` emitter.
 - `src/sanitize.rs` - ANSI/control/bidi stripping for source-derived strings (shared by CLI and TUI), and `shell_quote` for pasteable remedies.
 - `src/tui/` - the interactive `probe` TUI (`app`, `event`, `render`, `tree`, `preview`, ...).

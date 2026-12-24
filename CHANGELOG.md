@@ -25,6 +25,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `sync` and `upgrade` follow a source's default branch when its repository renames it or picks another. They failed with git's "couldn't find remote ref", or stayed on the old branch.
 - A relative `MIND_HOME` no longer installs links that lead nowhere, and a blank `MIND_HOME`, `CLAUDE_HOME`, or other directory variable counts as unset instead of naming the current directory. A leading `~` in `MIND_HOME`, `MIND_DEFAULT_LOBE`, and `CLAUDE_HOME` is expanded.
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
+- Piping output to a command that stops reading (`mind completions bash | head -1`, `mind learn review | true`) no longer crashes `mind` before it finishes.
 - `forget` no longer skips an item's uninstall hooks and the check for items that depend on it, without a message, when another source's `mind.toml` cannot be read. `forget --profile` removed items still in use then. When the item's own source cannot be read, `forget` warns that the hooks do not run.
 - `curate` prints why a curator or curated source could not be read, once. It listed only `curator_unreadable`, repeated the error for each check, and then said the curated sources are up to date.
 - `hooks list` and `hooks run` fail with the file's error when a source's `mind.toml` cannot be read. They reported that it declares no hooks.
