@@ -82,35 +82,35 @@ pub fn expand_paths(
     ctx: &PathCtx,
 ) -> Result<String, (String, crate::error::BadRefReason)> {
     let mut out = String::with_capacity(content.len());
-    let mut rest = content;
-    while let Some(pos) = rest.find("{{") {
-        out.push_str(&rest[..pos]);
-        let after = &rest[pos + 2..];
-        let Some(end) = after.find("}}") else {
+    let mut closes = NextClose::new(content);
+    let mut at = 0;
+    while let Some(pos) = content[at..].find("{{") {
+        let open = at + pos;
+        out.push_str(&content[at..open]);
+        let Some(close) = closes.after(open + 2) else {
             // Unterminated token: leave the rest verbatim.
-            out.push_str(&rest[pos..]);
+            out.push_str(&content[open..]);
             return Ok(out);
         };
-        let inner = after[..end].trim();
-        match resolve_token(inner, ctx) {
+        match resolve_token(&content[open + 2..close], ctx) {
             Token::Path(p) => {
                 out.push_str(&p);
-                rest = &after[end + 2..];
+                at = close + 2;
             }
             Token::Bad(reason) => {
                 // Report the token exactly as written, including the braces, with
                 // the specific reason it failed (TOOL-17).
-                return Err((rest[pos..pos + 2 + end + 2].to_string(), reason));
+                return Err((content[open..close + 2].to_string(), reason));
             }
             Token::Passthrough => {
                 // Leave the `{{` verbatim and resume scanning just after it, so a
                 // following `{{ns:}}` or another path token is still seen.
                 out.push_str("{{");
-                rest = after;
+                at = open + 2;
             }
         }
     }
-    out.push_str(rest);
+    out.push_str(&content[at..]);
     Ok(out)
 }
 
@@ -118,28 +118,45 @@ pub fn expand_paths(
 /// each once, in document order, with the reason.
 pub fn bad_path_tokens(content: &str, ctx: &PathCtx) -> Vec<(String, crate::error::BadRefReason)> {
     let mut bad: Vec<(String, crate::error::BadRefReason)> = Vec::new();
-    let mut rest = content;
-    while let Some(pos) = rest.find("{{") {
-        let after = &rest[pos + 2..];
-        let Some(end) = after.find("}}") else { break };
-        rest = match resolve_token(after[..end].trim(), ctx) {
-            Token::Path(_) => &after[end + 2..],
-            Token::Passthrough => after,
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut closes = NextClose::new(content);
+    let mut at = 0;
+    while let Some(pos) = content[at..].find("{{") {
+        let open = at + pos;
+        let Some(close) = closes.after(open + 2) else {
+            break;
+        };
+        at = match resolve_token(&content[open + 2..close], ctx) {
+            Token::Path(_) => close + 2,
+            Token::Passthrough => open + 2,
             Token::Bad(reason) => {
-                let token = &rest[pos..pos + 2 + end + 2];
-                if !bad.iter().any(|(t, _)| t == token) {
+                let token = &content[open..close + 2];
+                if seen.insert(token) {
                     bad.push((token.to_string(), reason));
                 }
-                &after[end + 2..]
+                close + 2
             }
         };
     }
     bad
 }
 
-/// Resolve one token's trimmed inner text to a store path.
+/// Whether a token's inner text, its leading whitespace taken off, is `self`.
+///
+/// The trailing whitespace is looked at only once `self` matched. Trimming it
+/// first would walk back over the same run from every unrecognized `{{` that
+/// shares the closing `}}` (NS-76).
+pub(super) fn is_self(inner: &str) -> bool {
+    inner
+        .strip_prefix("self")
+        .is_some_and(|rest| rest.trim_start().is_empty())
+}
+
+/// Resolve one token's inner text to a store path. Whitespace around it is
+/// ignored.
 pub(super) fn resolve_token(inner: &str, ctx: &PathCtx) -> Token {
-    if inner == "self" {
+    let inner = inner.trim_start();
+    if is_self(inner) {
         return Token::Path(ctx.store_path(ctx.self_kind, ctx.self_name));
     }
     if let Some(name) = inner.strip_prefix("tools:") {
@@ -400,11 +417,20 @@ pub(super) fn classify_path(canonical: &str, ctx: &PathCtx) -> (HardcodedKind, O
 /// skipped.
 pub(super) fn scan_hardcoded(content: &str, ctx: &PathCtx) -> Vec<(usize, usize, HardcodedPath)> {
     let mut out = Vec::new();
+    // Where each marker next occurs, searched for again only once the scan has
+    // passed it: a marker the text lacks is looked for once (NS-76).
+    let mut next: [Option<usize>; HOME_MARKERS.len()] = HOME_MARKERS.map(|m| content.find(m));
     let mut i = 0;
     while i < content.len() {
-        let Some((start, marker)) = HOME_MARKERS
+        for (at, m) in next.iter_mut().zip(HOME_MARKERS) {
+            if at.is_some_and(|p| p < i) {
+                *at = content[i..].find(m).map(|off| i + off);
+            }
+        }
+        let Some((start, marker)) = next
             .iter()
-            .filter_map(|m| content[i..].find(m).map(|off| (i + off, *m)))
+            .zip(HOME_MARKERS)
+            .filter_map(|(at, m)| at.map(|pos| (pos, m)))
             .min_by_key(|(pos, _)| *pos)
         else {
             break;

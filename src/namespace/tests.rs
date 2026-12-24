@@ -1384,7 +1384,7 @@ fn occurrences(content: &str, name: &str) -> Vec<usize> {
         let end = start + name.len();
         let before = content[..start].chars().next_back();
         let after = content[end..].chars().next();
-        if !before.is_some_and(is_word) && !after.is_some_and(is_word) {
+        if !before.is_some_and(is_word_char) && !after.is_some_and(is_word_char) {
             out.push(start);
         }
         from = end;
@@ -4040,6 +4040,37 @@ fn templatize_leaves_an_html_tag_alone() {
         contexts("See <a href=\"{{ns:dev}}\">x</a>.\n"),
         vec![("dev".into(), NsContext::Path)]
     );
+}
+
+/// Each input made one of the scanners search the rest of the file again from
+/// every position, which takes hours at this size.
+#[test]
+fn token_and_path_scans_stay_linear_on_hostile_text() {
+    // spec: NS-76
+    const N: usize = 300_000;
+    let none = None;
+    let c = ctx(Path::new("/m/store"), &none, ItemKind::Skill, "self", &[]);
+
+    // Unrecognized openers that all share one distant close, with and without
+    // a run of whitespace before it.
+    for tail in ["}}".to_string(), format!("{}}}}}", " ".repeat(N))] {
+        let text = format!("{}{tail}", "{{".repeat(N));
+        assert_eq!(expand_paths(&text, &c).unwrap(), text);
+        assert!(bad_path_tokens(&text, &c).is_empty());
+        assert!(sibling_reference_tokens(&text).is_empty());
+    }
+
+    // Distinct tokens, none of them a sibling.
+    let ns: String = (0..N).map(|i| format!("{{{{ns:x{i}}}}}")).collect();
+    assert_eq!(referenced_names(&ns).len(), N);
+    assert_eq!(bad_names(&ns, &sibs(&[])).len(), N);
+    assert_eq!(sibling_reference_tokens(&ns).len(), N);
+    let paths: String = (0..N).map(|i| format!("{{{{path:x{i}}}}}")).collect();
+    assert_eq!(bad_path_tokens(&paths, &c).len(), N);
+
+    // Many of one home spelling and none of the others.
+    let homes = "~/x ".repeat(N);
+    assert!(detect_hardcoded_paths(&homes, &c).is_empty());
 }
 
 // ---- properties ---------------------------------------------------------

@@ -21,6 +21,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- An item file with very many `{{` and no closing `}}` no longer takes hours to scan. The time grew with the square of the file's size, and `mind` held its lock meanwhile.
 - One marketplace plugin that comes from npm no longer makes the whole marketplace fail to meld. It is skipped with a warning.
 - A plugin that `sync` finds newly listed in a marketplace is registered at the commit, tag, or branch the marketplace pins, with its version and description. It followed the plugin's default branch.
 - `ssh = true` works for a repo whose https URL has a port. The port ended up in the SSH path.

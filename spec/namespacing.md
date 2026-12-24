@@ -123,6 +123,10 @@ The rest of this document states these rules normatively.
   or item name carrying one would display identically to the name without it
   while keying a distinct identity. `strip_ansi` drops the same set, so a
   display string loses ZWJ emoji joins.
+- `NS-76` Reading a file's tokens and hardcoded install paths takes time linear
+  in the file's size, whatever the file holds. A source controls that text, and
+  `mind` reads it while it scans a catalog, so a crafted file must not be able to
+  stall a command.
 - `NS-74` A kind-qualified item ref with no source selector (`workflow:review`)
   has two readings: the item `review` of that kind, and the item whose
   effective name is literally `<kind>:<name>` (a legacy prefix equal to a kind

@@ -465,18 +465,42 @@ pub fn expand(
 /// each once, in document order.
 pub fn bad_names(content: &str, siblings: &HashSet<String>) -> Vec<String> {
     const OPEN: &str = "{{ns:";
+    let mut seen: HashSet<&str> = HashSet::new();
     let mut bad: Vec<String> = Vec::new();
     let mut rest = content;
     while let Some(pos) = rest.find(OPEN) {
         let after = &rest[pos + OPEN.len()..];
         let Some(end) = after.find("}}") else { break };
         let name = after[..end].trim();
-        if !siblings.contains(name) && !bad.iter().any(|b| b == name) {
+        if !siblings.contains(name) && seen.insert(name) {
             bad.push(name.to_string());
         }
         rest = &after[end + 2..];
     }
     bad
+}
+
+/// The next `}}` at or after an offset that only moves forward, searched for
+/// once. The scanners that resume just past a `{{` they do not recognize would
+/// otherwise search to the same distant `}}` again from every `{{` before it,
+/// which a file of nothing but `{` turns into a hang (NS-76).
+struct NextClose<'a> {
+    content: &'a str,
+    at: Option<usize>,
+}
+
+impl<'a> NextClose<'a> {
+    fn new(content: &'a str) -> Self {
+        Self { content, at: None }
+    }
+
+    /// The byte offset of the first `}}` at or after `from`.
+    fn after(&mut self, from: usize) -> Option<usize> {
+        if self.at.is_none_or(|at| at < from) {
+            self.at = self.content[from..].find("}}").map(|i| from + i);
+        }
+        self.at
+    }
 }
 
 /// Find every well-formed `{{...}}` span in `content`, in document order, as
@@ -585,6 +609,7 @@ pub fn bare_tool_refs(content: &str, siblings: &[PathSibling]) -> Vec<String> {
 /// intra-source dependency edges (DEP-1). Called by [`crate::deps::resolve`].
 pub fn referenced_names(content: &str) -> Vec<String> {
     const OPEN: &str = "{{ns:";
+    let mut seen: HashSet<&str> = HashSet::new();
     let mut names: Vec<String> = Vec::new();
     let mut rest = content;
     while let Some(pos) = rest.find(OPEN) {
@@ -594,7 +619,7 @@ pub fn referenced_names(content: &str) -> Vec<String> {
             break;
         };
         let name = after[..end].trim();
-        if !name.is_empty() && !names.iter().any(|n| n == name) {
+        if !name.is_empty() && seen.insert(name) {
             names.push(name.to_string());
         }
         rest = &after[end + 2..];
@@ -639,22 +664,24 @@ pub struct SiblingRef {
 /// step rather than letting it fall through to a blunter error.
 pub fn sibling_reference_tokens(content: &str) -> Vec<SiblingRef> {
     let mut out: Vec<SiblingRef> = Vec::new();
-    let mut rest = content;
-    while let Some(pos) = rest.find("{{") {
-        let after = &rest[pos + 2..];
-        let Some(end) = after.find("}}") else {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut closes = NextClose::new(content);
+    let mut at = 0;
+    while let Some(pos) = content[at..].find("{{") {
+        let open = at + pos;
+        let Some(close) = closes.after(open + 2) else {
             // Unterminated token: stop, exactly like both expanders do.
             break;
         };
-        // `raw` is the span between the braces, untrimmed; `inner` is its trimmed
-        // form. The `ns:` prefix test uses `raw` (matching `expand`'s literal
+        // `raw` is the span between the braces, untrimmed; `inner` is it without
+        // its leading whitespace (see `is_self` for why not the trailing). The `ns:` prefix test uses `raw` (matching `expand`'s literal
         // `{{ns:` scan, which tolerates no whitespace before `ns:`); the other
         // arms use `inner` (matching `expand_paths`, which trims the whole span
         // first).
-        let raw = &after[..end];
-        let inner = raw.trim();
-        let token = rest[pos..pos + 2 + end + 2].to_string();
-        let parsed: Option<(String, Option<crate::kind::ItemKind>)> = if inner == "self" {
+        let raw = &content[open + 2..close];
+        let inner = raw.trim_start();
+        let token = &content[open..close + 2];
+        let parsed: Option<(String, Option<crate::kind::ItemKind>)> = if is_self(inner) {
             None
         } else if let Some(name) = raw.strip_prefix("ns:") {
             Some((name.trim().to_string(), None))
@@ -688,15 +715,16 @@ pub fn sibling_reference_tokens(content: &str) -> Vec<SiblingRef> {
         };
         match parsed {
             Some((name, kind)) => {
-                if !out.iter().any(|r| r.token == token) {
+                if seen.insert(token) {
+                    let token = token.to_string();
                     out.push(SiblingRef { token, name, kind });
                 }
-                rest = &after[end + 2..];
+                at = close + 2;
             }
             // Not a reference: resume just past the `{{`, not past the span, so
             // a token opening inside it is still seen -- the same passthrough
             // rule `expand_paths` follows.
-            None => rest = after,
+            None => at = open + 2,
         }
     }
     out
@@ -788,16 +816,12 @@ fn whole_word_present(haystack: &str, needle: &str) -> bool {
         let idx = start + i;
         let before = haystack[..idx].chars().next_back();
         let after = haystack[idx + needle.len()..].chars().next();
-        if !before.is_some_and(is_word) && !after.is_some_and(is_word) {
+        if !before.is_some_and(is_word_char) && !after.is_some_and(is_word_char) {
             return true;
         }
         start = idx + needle.len();
     }
     false
-}
-
-fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '-'
 }
 
 #[cfg(test)]
