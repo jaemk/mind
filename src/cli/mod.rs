@@ -1058,10 +1058,9 @@ EXAMPLES:
     ///
     /// If none of these is set and the run is interactive, `absorb` prompts for
     /// a destination and offers `~/.mind/personal` as the built-in default,
-    /// creating and `git init`-ing it on demand. Passing `--yes` with no configured
-    /// destination automatically uses (and persists) `~/.mind/personal` without
-    /// prompting. In a non-interactive (non-TTY) run with no destination configured,
-    /// `absorb` refuses with an error.
+    /// creating and `git init`-ing it on demand. There, `--yes` uses (and saves)
+    /// `~/.mind/personal` without prompting. A run without a terminal, or with
+    /// `--json`, refuses when no destination is configured, `--yes` or not.
     Absorb {
         /// The unmanaged item ref: `name`, `skill:name`, `agent:name`,
         /// `rule:name`, `command:name`, or `workflow:name`. A kind prefix disambiguates when the same name exists

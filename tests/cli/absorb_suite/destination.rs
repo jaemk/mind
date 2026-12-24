@@ -109,12 +109,103 @@ fn abs2_config_absorb_to_is_used_as_fallback() {
     );
 }
 
-// ---- ABS-3: non-TTY, none set => ConfirmationRequired ----------------------
+// ---- ABS-15: a relative destination ----------------------------------------
 
-/// A non-TTY run with no destination configured fails with ConfirmationRequired.
+/// A bare relative path is a directory under the working directory, from the
+/// flag and from the variable.
+// spec: ABS-15 ABS-2
+#[test]
+fn abs15_a_bare_relative_destination_is_a_directory() {
+    let sb = Sandbox::new();
+    sb.place_unmanaged_skill("review");
+    sb.place_unmanaged_rule("style");
+    let mind = |args: &[&str], env: Option<&str>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_mind"));
+        cmd.args(args)
+            .current_dir(&sb.base)
+            .env("MIND_HOME", &sb.mind_home)
+            .env("CLAUDE_HOME", &sb.claude_home)
+            .env_remove("MIND_ABSORB_TO")
+            .stdin(Stdio::null());
+        if let Some(to) = env {
+            cmd.env("MIND_ABSORB_TO", to);
+        }
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {} {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    mind(
+        &["absorb", "skill:review", "--to", "personal", "--yes"],
+        None,
+    );
+    mind(&["absorb", "rule:style", "--yes"], Some("personal"));
+    assert!(sb.dest.join("skills/review/SKILL.md").is_file());
+    assert!(sb.dest.join("rules/style.md").is_file());
+    assert!(is_symlink(&sb.claude_home.join("skills/review")));
+    assert!(is_symlink(&sb.claude_home.join("rules/style.md")));
+}
+
+// ---- ABS-16: the recorded commit -------------------------------------------
+
+/// An item absorbed into a directory that is already a source is recorded at
+/// the commit that added it, like the first one.
+// spec: ABS-16
+#[test]
+fn abs16_a_second_absorb_records_its_own_commit() {
+    let sb = Sandbox::new();
+    sb.place_unmanaged_skill("review");
+    sb.place_unmanaged_rule("style");
+    let dest = sb.dest_spec();
+    for item in ["skill:review", "rule:style"] {
+        let r = sb.mind(&["absorb", item, "--to", &dest, "--yes"]);
+        assert!(r.success, "{} {}", r.stdout, r.stderr);
+        let head = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&sb.dest)
+            .output()
+            .unwrap();
+        let head = String::from_utf8(head.stdout).unwrap();
+        let manifest = std::fs::read_to_string(sb.mind_home.join("manifest.json")).unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        assert_eq!(manifest["items"][item]["commit"], head.trim(), "{item}");
+        let sources = std::fs::read_to_string(sb.mind_home.join("sources.json")).unwrap();
+        assert!(sources.contains(head.trim()), "{item}: {sources}");
+    }
+}
+
+// ---- ABS-3: non-TTY, none set => NoAbsorbDestination -----------------------
+
+/// `--yes` does not stand in for a destination, and the error says what does.
 // spec: ABS-3
 #[test]
-fn abs3_non_tty_no_dest_is_confirmation_required() {
+fn abs3_yes_and_json_without_a_destination_name_the_ways_to_set_one() {
+    let sb = Sandbox::new();
+    sb.place_unmanaged_skill("review");
+    let r = sb.mind(&["absorb", "skill:review", "--yes"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    for way in ["--to", "absorb-to", "MIND_ABSORB_TO"] {
+        assert!(r.stderr.contains(way), "{way}: {}", r.stderr);
+    }
+    assert!(!r.stderr.contains("--yes"), "{}", r.stderr);
+    let r = sb.mind(&["absorb", "skill:review", "--yes", "--json"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        format!("{}{}", r.stdout, r.stderr).contains("\"no-absorb-destination\""),
+        "{} {}",
+        r.stdout,
+        r.stderr
+    );
+    assert!(!sb.mind_home.join("personal").exists());
+}
+
+/// A non-TTY run with no destination configured fails and changes nothing.
+// spec: ABS-3
+#[test]
+fn abs3_non_tty_no_dest_is_refused() {
     let sb = Sandbox::new();
     sb.place_unmanaged_skill("review");
     // No --to, no MIND_ABSORB_TO, no config.absorb_to.
@@ -126,8 +217,8 @@ fn abs3_non_tty_no_dest_is_confirmation_required() {
         r.stderr
     );
     assert!(
-        r.stderr.contains("needs confirmation"),
-        "error must indicate ConfirmationRequired: {}",
+        r.stderr.contains("no destination to absorb into"),
+        "error must say that no destination is set: {}",
         r.stderr
     );
     // Lobe entry must still exist (nothing changed).

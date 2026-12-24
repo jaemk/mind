@@ -52,8 +52,9 @@ The first of these that is set wins:
 
 With none set, an interactive run asks, offering `~/.mind/personal` (created
 and `git init`-ed on demand), and then offers to save your answer as
-`absorb-to`. With `--yes` and no destination, it uses and saves
-`~/.mind/personal`. A non-interactive run with no destination is an error.
+`absorb-to`; with `--yes` it uses and saves `~/.mind/personal` without asking.
+A run without a terminal, or with `--json`, needs one of the three set, even
+with `--yes`.
 
 The destination must already be a git repo, except `~/.mind/personal`. The item
 lands at its conventional path (`skills/<name>/`, `agents/<name>.md`,
