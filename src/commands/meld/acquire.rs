@@ -106,7 +106,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     if let Some(policy) = policy {
         check_policy(paths, policy, &source)?;
     }
-    fetch_tree(&source, &dir, top_level)?;
+    let no_tip = fetch_tree(&source, &dir, top_level)?;
     let (mindfile, unreadable_tip) = load_tip(&dir)?;
     apply_declared_home(paths, &source, mindfile.as_ref(), &meld_home, &mut dir)?;
     // spec: HOME-6 -- the sources this one curates default to its home.
@@ -126,8 +126,10 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         consumer: consumer_pin,
     };
     let (checkout_pin, freeze) = choose_pin(&source, &dir, mindfile.as_ref(), layers, policy)?;
-    // spec: VER-5 -- only a meld that installs from the tip needs to read it.
-    if let Some(e) = unreadable_tip
+    // spec: VER-5 CLI-285 -- only a meld that installs from the tip needs to
+    // read it. Freezing a bare repository's tip clones it.
+    let no_tip = no_tip.filter(|_| !(freeze && source.is_local()));
+    if let Some(e) = no_tip.or(unreadable_tip)
         && checkout_pin == Pin::DefaultBranch
     {
         remove_clone(&source, &dir);
@@ -551,21 +553,23 @@ fn check_policy(paths: &Paths, policy: &crate::policy::Policy, source: &Source) 
 
 /// Clone the source's default branch into `dir`. A local source with no pin is
 /// read straight from its working tree (CLI-27): no clone, and `mind` never
-/// touches the directory.
-fn fetch_tree(source: &Source, dir: &std::path::Path, top_level: bool) -> Result<()> {
+/// touches the directory. Returns the error to report if the meld turns out to
+/// install from the default branch when there are no files on it to read.
+// spec: CLI-285
+fn fetch_tree(
+    source: &Source,
+    dir: &std::path::Path,
+    top_level: bool,
+) -> Result<Option<MindError>> {
     if source.is_local() {
         if !dir.is_dir() {
             return Err(MindError::NotADirectory {
                 path: dir.display().to_string(),
             });
         }
-        // spec: CLI-285
-        if git::is_bare_repo(dir) {
-            return Err(MindError::BareRepository {
-                path: crate::sanitize::display_path(dir),
-            });
-        }
-        return Ok(());
+        return Ok(git::is_bare_repo(dir).then(|| MindError::BareRepository {
+            path: crate::sanitize::display_path(dir),
+        }));
     }
     // The default branch first so mind.toml can be read; re-cloned at the
     // resolved pin if needed.
@@ -575,7 +579,11 @@ fn fetch_tree(source: &Source, dir: &std::path::Path, top_level: bool) -> Result
     if let Some(parent) = dir.parent() {
         crate::paths::mkdir_p(parent)?;
     }
-    git::clone(&source.url, dir).map_err(|e| clone_error(e, source, dir, top_level))
+    let has_commits =
+        git::clone_tip(&source.url, dir).map_err(|e| clone_error(e, source, dir, top_level))?;
+    Ok((!has_commits).then(|| MindError::NoCommits {
+        url: source.url.clone(),
+    }))
 }
 
 /// For a top-level meld, lead a clone failure with git's stderr and add

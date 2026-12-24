@@ -897,3 +897,44 @@ fn hooks_list_and_run_refuse_an_unreadable_manifest() {
     }
     assert!(!sb.sentinel("ran").exists());
 }
+
+/// One source that cannot be read does not hide the hooks of the others a glob
+/// matches.
+#[test]
+fn hooks_list_of_several_sources_skips_an_unreadable_one() {
+    // spec: HOOK-204
+    let sb = Sandbox::new("several-a");
+    let other = Sandbox::new("several-b");
+    for s in [&sb, &other] {
+        s.write_and_commit("mind.toml", "[[hooks]]\nrun = \"true\"\n");
+        s.write_and_commit(
+            "skills/one/SKILL.md",
+            "---\nname: one\ndescription: d\ninstall: true\n---\n# one\n",
+        );
+        let meld = sb.mind(&["meld", &s.source_spec(), "--register-only"]);
+        assert!(meld.success, "{} {}", meld.stdout, meld.stderr);
+    }
+    let r = sb.mind(&["learn", "several-a#one", "--accept-hooks"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    other.write_and_commit("mind.toml", "broken\n");
+
+    let r = sb.mind(&["hooks", "list", "*several-*"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("several-a"), "{}", r.stdout);
+    assert!(!r.stdout.contains("several-b"), "{}", r.stdout);
+    assert!(r.stdout.contains("item: skill:one"), "{}", r.stdout);
+    assert!(
+        r.stderr.contains("warning: could not scan source") && r.stderr.contains("several-b"),
+        "{}",
+        r.stderr
+    );
+    let doc = json_envelope(&sb.mind(&["hooks", "list", "*several-*", "--json"]).stdout);
+    assert_eq!(doc["sources"].as_array().unwrap().len(), 1, "{doc}");
+    assert_eq!(doc["errors"][0]["kind"], "toml", "{doc}");
+    let name = doc["errors"][0]["source"].as_str().unwrap();
+    assert!(name.ends_with("several-b"), "{doc}");
+
+    // Running hooks is still all or nothing.
+    let r = sb.mind(&["hooks", "run", "*several-*", "--accept-hooks"]);
+    assert_eq!(r.code, Some(1), "{} {}", r.stdout, r.stderr);
+}

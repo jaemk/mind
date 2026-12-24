@@ -104,6 +104,40 @@ fn introspect_accepts_a_linked_directory_that_is_not_a_repository() {
 }
 
 #[test]
+fn a_pinned_meld_reads_the_pin_not_the_default_branch() {
+    // spec: CLI-285
+    let sb = Sandbox::new();
+    let bare = sb.base.join("bare.git");
+    let bare = bare.to_str().unwrap();
+    git(&sb.source, &["clone", "-q", "--bare", ".", bare]);
+    let link = format!("file://{bare}/tree/main/skills/review");
+    for args in [
+        &["meld", bare, "--pin", "branch=main"][..],
+        &["meld", bare, "--pin", "HEAD"],
+        &["meld", &link],
+    ] {
+        let sb = Sandbox::new();
+        let args: Vec<&str> = args.iter().copied().chain(["--yes"]).collect();
+        let r = sb.mind(&args);
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+        assert!(sb.claude_home.join("skills/review/SKILL.md").exists());
+        let r = sb.mind(&["sync"]);
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+    }
+
+    // A remote whose HEAD names a branch it does not have.
+    git(&sb.source, &["symbolic-ref", "HEAD", "refs/heads/gone"]);
+    let url = format!("{REMOTE}agents");
+    let r = remote_mind(&sb, &["meld", &url, "--yes", "--json"]);
+    assert!(r.stdout.contains("\"no-commits\""), "{}", r.stdout);
+    let clone = sb.mind_home.join("sources/git.example.test/acme/agents");
+    assert!(!clone.exists(), "the clone is removed");
+    let r = remote_mind(&sb, &["meld", &url, "--pin", "branch=main", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(sb.claude_home.join("skills/review/SKILL.md").exists());
+}
+
+#[test]
 fn meld_refuses_a_repository_with_nothing_to_read() {
     // spec: CLI-285
     let sb = Sandbox::new();

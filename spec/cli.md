@@ -375,8 +375,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-285` `meld` refuses a repository it could read nothing from, and registers
   nothing: a remote with no commits on its default branch (`NoCommits`), and a
   local path that is itself a bare repository (`BareRepository`), which has no
-  working tree to link. A local directory with no commits, or no items yet, is
-  linked as usual.
+  working tree to link. Neither is refused when a pin (`--pin`, an item link's
+  ref, a curator's) names something else to check out, nor is a bare repository
+  under `--pin HEAD`: the source is a clone then. A local directory with no
+  commits, or no items yet, is linked as usual.
 - `CLI-274` A pin on a local source, at `meld` or on a re-pin, needs the path to
   be the root of a git repository, since git clones no other directory. A
   directory outside any repository, or a subdirectory of one, fails with

@@ -26,11 +26,9 @@ pub fn clone_shallow_at(url: &str, dest: &Path, pin: &Pin) -> Result<()> {
     let dest_str = dest.to_string_lossy().into_owned();
     match pin {
         Pin::DefaultBranch => {
-            // spec: DSC-66 - insert `--` before the URL so a URL beginning
-            // with `-` is not parsed as a git option.
-            run(url, None, &["clone", "--depth", "1", "--", url, &dest_str])?;
-            // spec: CLI-285 -- git clones an empty repository with a warning.
-            if run(url, Some(dest), &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
+            clone_default(url, dest)?;
+            // spec: CLI-285
+            if !has_commits(url, dest) {
                 let _ = std::fs::remove_dir_all(dest);
                 return Err(MindError::NoCommits {
                     url: url.to_string(),
@@ -180,6 +178,30 @@ pub(super) fn resolved_tag<'a>(url: &str, v: &'a crate::source::VersionPin) -> R
     validate_ref_value(tag)?;
     reject_refspec_syntax(tag)?;
     Ok(tag)
+}
+
+/// [`clone`], leaving in place the clone of a remote with no commits on its
+/// default branch. Returns whether there are any.
+// spec: CLI-285
+pub fn clone_tip(url: &str, dest: &Path) -> Result<bool> {
+    clone_default(url, dest)?;
+    if !has_commits(url, dest) {
+        return Ok(false);
+    }
+    deepen_if_declared(url, dest)?;
+    Ok(true)
+}
+
+fn clone_default(url: &str, dest: &Path) -> Result<()> {
+    // spec: DSC-66 - insert `--` before the URL so a URL beginning
+    // with `-` is not parsed as a git option.
+    let dest = dest.to_string_lossy();
+    run(url, None, &["clone", "--depth", "1", "--", url, &dest]).map(|_| ())
+}
+
+/// Whether `HEAD` names a commit: git clones an empty repository with a warning.
+fn has_commits(url: &str, dir: &Path) -> bool {
+    run(url, Some(dir), &["rev-parse", "--verify", "-q", "HEAD"]).is_ok()
 }
 
 /// Clone `url` into `dest` at the default branch, the same as `clone_at` with
