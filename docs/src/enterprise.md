@@ -210,7 +210,7 @@ audited channel.
 
 Note that `evolve` trusts the machine's certificate store (so that it works
 behind an intercepting proxy at all). On a host whose store an untrusted party
-can write to, that party can terminate the TLS connection. The provenance check
+can write to, that party can terminate the TLS connection. The signature check
 above is what closes that gap; a policy pin does not.
 
 **`GH_TOKEN`/`GITHUB_TOKEN` visibility on shared hosts.** `evolve` sends the token

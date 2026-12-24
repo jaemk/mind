@@ -1804,7 +1804,7 @@ fn force_true_would_have_clobbered_the_foreign_target_proving_the_guard_is_load_
         None,
         false, // snapshot
         true,  // force -- the inverse of what the TUI dispatch hardcodes
-        true,  // yes (unused by the HARN-17 unconditional backfill)
+        "config lobes add",
     );
     assert!(
         result.is_ok(),

@@ -33,7 +33,7 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// Both constructors sanitize `message` (CLI-224) through the same
+    /// Both constructors sanitize `message` to one line (CLI-224) through the same
     /// `strip_ansi` boundary CLI-186 applies to git stderr: a finding message
     /// is built from source-controlled text (a token, an `item.key()`), and it
     /// reaches both stderr (`print_findings`) and `--json`'s `details` member
@@ -249,7 +249,11 @@ pub fn review_policy(path: &Path) -> crate::error::Result<ReviewResult> {
 
     match crate::policy::load_file(path) {
         Err(e) => {
-            hard.push(Finding::hard("invalid-policy", format!("{e}")));
+            // A TOML error spans lines, with a caret under the bad key.
+            hard.push(Finding {
+                kind: "invalid-policy",
+                message: crate::sanitize::strip_ansi_lines(e.to_string().trim_end()),
+            });
         }
         Ok(policy) => {
             // Advisory: lock=true but allow is empty means everything is blocked.

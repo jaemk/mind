@@ -818,9 +818,9 @@ pub enum MindError {
     InvalidPolicy { path: String, reason: String },
 
     #[error(
-        "the agent homes are locked by the managed policy ([lobes].lock); `config lobes {action}` is refused"
+        "the agent homes are locked by the managed policy ([lobes].lock); `mind {command}` is refused"
     )]
-    LobesLocked { action: String },
+    LobesLocked { command: String },
 
     #[error(
         "{} failed{}: {}\n  command: {command}",

@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The lobes a managed policy names.
+pub struct PolicyLobes {
+    /// Whether they are the only ones in effect (POL-40).
+    pub locked: bool,
+    pub homes: Vec<Lobe>,
+}
+
 impl Paths {
     /// The default link target for an item, relative to an agent home, or `None`
     /// for a kind that is store-only by default (a `tool`: it carries no symlink
@@ -92,35 +99,16 @@ impl Paths {
         // Apply managed-policy lobe rules when a policy is in effect.
         // spec: POL-40
         // spec: POL-41
-        match self.settings().policy()? {
-            Some(policy) if policy.lobes_lock() => {
-                // POL-40: locked - use exactly the policy targets, ignoring user homes.
-                let targets = policy.lobes_targets();
-                if targets.is_empty() {
-                    // Empty targets under a lock pins the default.
-                    Ok(vec![Lobe::all_kinds(make_absolute(
-                        self.claude_home.clone(),
-                    )?)])
-                } else {
-                    let resolved: Vec<Lobe> = targets
-                        .iter()
-                        .map(|p| Ok(Lobe::all_kinds(absolute_home(p)?)))
-                        .collect::<Result<_>>()?;
-                    Ok(dedup_lobes(resolved))
-                }
-            }
+        match self.policy_lobes()? {
+            // POL-40: locked - use exactly the policy's lobes, ignoring user homes.
+            Some(policy) if policy.locked => Ok(policy.homes),
             Some(policy) => {
                 // POL-41: not locked - union policy targets with user homes (targets first,
                 // deduped). The whole result is deduped to collapse duplicate targets and
                 // targets that equal a user home.
                 // spec: POL-41
-                let mut result: Vec<Lobe> = Vec::new();
-                for p in policy.lobes_targets() {
-                    result.push(Lobe::all_kinds(absolute_home(p)?));
-                }
-                for h in user_homes {
-                    result.push(h);
-                }
+                let mut result = policy.homes;
+                result.extend(user_homes);
                 Ok(dedup_lobes(result))
             }
             None => {
@@ -131,6 +119,28 @@ impl Paths {
                 Ok(dedup_lobes(user_homes))
             }
         }
+    }
+
+    /// The lobes the managed policy names, or `None` without a policy. A lock
+    /// without `targets` pins the default lobe.
+    // spec: POL-40 POL-41
+    pub fn policy_lobes(&self) -> Result<Option<PolicyLobes>> {
+        let Some(policy) = self.settings().policy()? else {
+            return Ok(None);
+        };
+        let locked = policy.lobes_lock();
+        let mut homes = policy
+            .lobes_targets()
+            .iter()
+            .map(|p| Ok(Lobe::all_kinds(absolute_home(p)?)))
+            .collect::<Result<Vec<_>>>()?;
+        if locked && homes.is_empty() {
+            homes.push(Lobe::all_kinds(make_absolute(self.claude_home.clone())?));
+        }
+        Ok(Some(PolicyLobes {
+            locked,
+            homes: dedup_lobes(homes),
+        }))
     }
 
     /// The lobe a `--preset <name>` resolves to (HARN-4): the preset's lobe

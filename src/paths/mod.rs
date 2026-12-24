@@ -62,6 +62,8 @@ mod agent_homes;
 mod homes;
 mod layout;
 
+pub use agent_homes::PolicyLobes;
+
 /// RAII scope for a pending `--lobe`; the previous value is restored on drop.
 pub struct PendingLobeScope {
     prev: Option<(String, String)>,
