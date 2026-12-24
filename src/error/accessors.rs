@@ -29,6 +29,19 @@ impl MindError {
         }
     }
 
+    /// For a command with no `--force`: an occupied link's error does not
+    /// suggest it.
+    // spec: LIFE-41
+    pub fn without_force(self) -> Self {
+        match self {
+            MindError::LinkOccupied { path, .. } => MindError::LinkOccupied {
+                path,
+                forceable: false,
+            },
+            other => other,
+        }
+    }
+
     /// The process exit code for this error (CLI-175, CLI-255): 3 for a hook
     /// that failed, 130 for a hook interrupted by Ctrl-C (the shell convention
     /// for SIGINT), and 1 for everything else.

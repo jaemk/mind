@@ -59,6 +59,7 @@ and verified.
 | `unmeld` uninstalls source items by default; `--keep-items` keeps them | done | CLI-21, CLI-22 |
 | `unmeld` glob/partial source selection (multi-source, mirrors `learn`/`forget` globs) | done | CLI-28 |
 | `introspect --fix` (re-link missing symlinks) | done | CLI-91 |
+| What the user put in place of a link is kept by `forget`, `unmeld`, and `upgrade`, and reported by `introspect` | done | LIFE-69, LIFE-70 |
 | An installed item whose store copy is gone is reported by `introspect`, marked out of date, and reinstalled by `upgrade` | done | CLI-271 |
 | Git's messages are requested in English, so a failure is recognized under any locale | done | CLI-272 |
 | An item ref that matches nothing is named in full in the error, qualifiers included | done | CLI-273 |
