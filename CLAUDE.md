@@ -206,8 +206,8 @@ description = "House style"         # optional: overrides frontmatter
 
 # ...or glob-based discovery for odd layouts:
 [discover]
-skills = ["packages/*/SKILL.md"]
-agents = ["agents/*.md"]
+skills = { include = ["packages/*/SKILL.md"] }
+agents = { include = ["agents/*.md"], exclude = ["agents/draft-*.md"] }
 ```
 
 The frontmatter reader (`frontmatter.rs`) is intentionally minimal: top-level

@@ -113,6 +113,33 @@ pub(super) fn unreferenced_resource_findings(
     }
 }
 
+/// A source that offers nothing: no items, no sources of its own to list, and
+/// no plugin manifest, whose components may be of kinds `mind` skips (MKT-4).
+///
+/// spec: CLI-288
+pub(super) fn no_items_finding(scan: &Scan, f: &mut Findings) {
+    let lists_sources = scan
+        .mindfile
+        .and_then(|m| m.discover.as_ref())
+        .is_some_and(|d| !d.sources.is_empty());
+    if !scan.items.is_empty()
+        || lists_sources
+        || crate::discovery::plugin_manifest::has_manifest(scan.source_dir)
+    {
+        return;
+    }
+    let why = if scan.mindfile.is_some_and(MindToml::is_authoritative) {
+        "the [[items]] and [discover] of its mind.toml match nothing".to_string()
+    } else {
+        format!(
+            "none found at {}; for another layout, set roots or flat-skills under [source], or \
+             list the items with [discover], in mind.toml",
+            crate::discovery::catalog::CONVENTION_PATHS
+        )
+    };
+    f.advisory("no-items", format!("the source offers no items: {why}"));
+}
+
 /// Check 3b: profile members against the catalog (PROF-30). An exact member
 /// naming an item the source does not offer is hard (PROF-5); a glob matching
 /// nothing and a profile expanding to nothing are advisory.

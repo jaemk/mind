@@ -84,7 +84,7 @@ pub(super) fn scan_and_report(
             && top_level
             && !is_authoritative
             && !curates_other_sources
-            && !has_plugin_manifest(dir);
+            && !plugin_manifest::has_manifest(dir);
         print_summary(source, items.len(), unexplained_empty);
         note_new_instance(st.registry, source);
     }
@@ -150,11 +150,6 @@ fn gate_newer_mind(
     })
 }
 
-fn has_plugin_manifest(dir: &Path) -> bool {
-    plugin_manifest::find_plugin_manifest(dir).is_some()
-        || plugin_manifest::find_marketplace_manifest(dir).is_some()
-}
-
 // MKT-2/MKT-15: when an own-item source-discovery directive is in effect, the
 // plugin-manifest's own-item layer is suppressed. Emit an advisory note so the
 // user is not surprised to find the manifest ignored. Both plugin.json and
@@ -180,7 +175,7 @@ fn note_ignored_manifest(
     let declares_scan_layout = mindfile.is_some_and(|m| m.declares_scan_layout());
     let consumer_scan_layout = !overrides.roots.is_empty() || overrides.flat_skills;
     if !(is_authoritative || declares_scan_layout || consumer_scan_layout)
-        || !has_plugin_manifest(dir)
+        || !plugin_manifest::has_manifest(dir)
     {
         return;
     }
@@ -386,11 +381,9 @@ fn print_summary(source: &Source, count: usize, unexplained_empty: bool) {
     if unexplained_empty {
         println!("{} melded {} (0 item(s))", out.warn(), source.name);
         println!(
-            "  no items found by convention scanning \
-             (skills/<name>/SKILL.md, agents/<name>.md, rules/<name>.md, \
-             commands/<name>.md, workflows/<name>.js, \
-             tools/<name>/); if your layout differs, use --root <dir>, \
-             --add-root <dir>, or --flat-skills"
+            "  no items found by convention scanning ({}); if your layout differs, use \
+             --root <dir>, --add-root <dir>, or --flat-skills",
+            catalog::CONVENTION_PATHS
         );
     } else {
         println!("{} melded {} ({count} item(s))", out.ok(), source.name);

@@ -72,10 +72,7 @@ pub fn init_source(
 fn report_items(root: &std::path::Path, items: &[CatalogItem]) {
     println!("init-source: {}", root.display());
     if items.is_empty() {
-        println!(
-            "  no items found (skills/<name>/SKILL.md, agents/<name>.md, rules/<name>.md, \
-             commands/<name>.md, workflows/<name>.js, tools/<name>/)"
-        );
+        println!("  no items found ({})", catalog::CONVENTION_PATHS);
     } else {
         println!("  {} item(s):", items.len());
         for it in items {

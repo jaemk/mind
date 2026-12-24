@@ -36,6 +36,7 @@ Findings are hard (non-zero exit) or advisory (exit 0):
 
 **Advisory**
 
+- a source that offers no items (`no-items`)
 - a missing description
 - a hardcoded install path (`hardcoded-path`); see
   [Source layout](source-layout.md#hardcoded-paths)
@@ -63,8 +64,9 @@ Findings are hard (non-zero exit) or advisory (exit 0):
 
 `--fix` works on a local working tree only. It replaces recognized hardcoded
 paths with tokens, unwraps misplaced `{{ns:}}` tokens, and wraps bare sibling
-names in `{{ns:}}`. It leaves structural findings such as `duplicate-tooling`
-to you, and leaves workflow `.js` files alone.
+names in `{{ns:}}`. An item's own name in its own text stays as it is. It leaves
+structural findings such as `duplicate-tooling` to you, and leaves workflow
+`.js` files alone.
 
 `review --json` returns the findings as one document; see
 [Scripts and CI](scripting.md#json-output). Run it in your source's CI to catch
@@ -105,7 +107,8 @@ Each run:
 
 `--template` rewrites each bare whole-word sibling name in item text to its
 `{{ns:name}}` token. It skips text already in a token, code blocks, inline
-code, paths, and frontmatter fields, and leaves workflow `.js` files alone.
+code, paths, the item's own name, and frontmatter fields other than
+`description`, and leaves workflow `.js` files alone.
 Sibling names are often ordinary words, so review the result with `git diff`
 before committing.
 

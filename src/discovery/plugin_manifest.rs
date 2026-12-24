@@ -47,6 +47,11 @@ pub fn find_marketplace_manifest(root: &Path) -> Option<PathBuf> {
     present(marketplace_manifest_path(root))
 }
 
+/// Whether `root` ships either manifest.
+pub fn has_manifest(root: &Path) -> bool {
+    find_plugin_manifest(root).is_some() || find_marketplace_manifest(root).is_some()
+}
+
 /// `p` when an entry that is not a directory is there, classified without
 /// following a symlink: a dangling link is found, so the load refuses it
 /// (DSC-126) rather than the source reading as having no manifest.

@@ -361,9 +361,8 @@ fn resolve_target(
     if source.host == "local" {
         let dir = PathBuf::from(&source.url);
         if !dir.is_dir() {
-            return Err(MindError::Io {
-                path: dir,
-                source: std::io::Error::new(std::io::ErrorKind::NotFound, "not a directory"),
+            return Err(MindError::NotADirectory {
+                path: crate::sanitize::display_path(&dir),
             });
         }
         let _ = alias; // alias is applied at check time, not here

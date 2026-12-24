@@ -421,7 +421,8 @@ run = "make build"
   its frontmatter description.
 - `DSC-33` Each `[discover]` kind (`skills`, `agents`, `rules`, `commands`,
   `workflows`, `tools`) is a table with
-  `include` and optional `exclude` glob lists, relative to the repo root. A skill
+  `include` and optional `exclude` glob lists, relative to the repo root; a
+  plain list of globs is an error that shows the table form. A skill
   glob matches a `SKILL.md` (the item is its parent directory); agent, rule,
   command, and workflow globs match the item FILE directly; a tool glob matches
   the tool directory (TOOL-7). Every kind's globs count equally: any non-empty

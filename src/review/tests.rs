@@ -322,8 +322,8 @@ fn collect_files_stops_one_level_past_the_depth_cap() {
 
 // --- local target that is not a directory ---
 
-/// A local-path target that does not exist is an `Io` NotFound error, not a
-/// remote clone attempt.
+/// A local-path target that does not exist is `NotADirectory`, as for `meld`,
+/// not a remote clone attempt.
 /// spec: CLI-130
 #[test]
 fn resolve_target_refuses_a_missing_local_path() {
@@ -334,7 +334,7 @@ fn resolve_target_refuses_a_missing_local_path() {
         .err()
         .expect("a missing directory must be refused");
     assert!(
-        matches!(&err, MindError::Io { path, .. } if *path == missing),
+        matches!(&err, MindError::NotADirectory { path } if Path::new(path) == missing),
         "{err:?}"
     );
 }

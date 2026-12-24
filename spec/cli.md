@@ -1290,6 +1290,11 @@ only appear at meld or install time. It is read-only and installs nothing.
   (DSC-20), `{{ns:}}` tokens whose referent is not a real sibling (which would be
   `BadReference` at install), and unguarded prose references to siblings under the
   effective prefix (the meld-time heuristic, CLI-14).
+- `CLI-288` `review` reports a source that offers no items as an advisory
+  `no-items` finding. It names the convention paths, or the `mind.toml` inventory
+  when that is authoritative (DSC-30) and matches nothing. A source that lists
+  other sources, or that has a plugin or marketplace manifest, is not reported
+  (as CLI-205).
 - `CLI-132` `review`'s exit status: a hard error (malformed `mind.toml`, an unknown
   item kind, a conflicting `[source]` pin, or an unresolved `{{ns:}}` / path token
   in a markdown item file) exits non-zero; advisory findings only (unguarded
@@ -1358,7 +1363,8 @@ only appear at meld or install time. It is read-only and installs nothing.
   rewrites confidently recognized hardcoded install paths into the matching
   token (CLI-136), un-wraps misplaced `{{ns:}}` tokens (CLI-139) back to the
   bare name, and templatizes bare sibling names into `{{ns:}}` (the
-  `init-source --template` transform, INIT-5), then reports each file it
+  `init-source --template` transform, INIT-5; an item's own name in its own text
+  is left alone, NS-21), then reports each file it
   changed. A non-markdown item file is never rewritten, even one whose tokens
   do expand (a workflow's own `.js`, WF-25): the rewrite gate stays on the
   markdown-extension test alone, not on whether a token there would actually
