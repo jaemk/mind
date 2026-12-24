@@ -58,7 +58,8 @@ use acquire::*;
 pub(crate) use curated::*;
 pub(super) use diagnostics::*;
 use install::*;
-use nested::*;
+use nested::register_and_walk;
+pub(crate) use nested::unoffered_install_items;
 pub use remeld::*;
 use scan::*;
 pub use status::*;
@@ -371,7 +372,7 @@ impl<'a, 'p> MeldRequest<'a, 'p> {
     }
 }
 
-fn curated_identity(repo: &str, alias: Option<String>) -> Option<String> {
+pub(crate) fn curated_identity(repo: &str, alias: Option<String>) -> Option<String> {
     let mut source = parse_spec_quiet(repo).ok()?;
     source.apply_alias(alias);
     Some(source.name)

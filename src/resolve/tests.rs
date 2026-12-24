@@ -804,21 +804,27 @@ fn select_by_bare_refs_matches_by_bare_not_effective_name() {
 }
 
 #[test]
-fn select_by_bare_refs_skips_kindless_and_malformed_refs() {
-    // spec: DSC-62 — a ref with no explicit kind (bare name only) is not
-    // matched here, and a malformed ref is skipped rather than panicking.
+fn select_by_bare_refs_matches_kindless_and_skips_malformed_refs() {
+    // spec: DSC-63 — a ref without a kind names the items of every kind with
+    // that name, and a malformed ref is skipped rather than panicking.
     let items = vec![
         cat(ItemKind::Skill, "review", "a"),
         cat(ItemKind::Agent, "dev", "a"),
+        cat(ItemKind::Command, "review", "a"),
+        cat(ItemKind::Command, "frontend:build", "a"),
     ];
-    // Bare name (no kind) matches nothing.
-    assert!(
-        select_by_bare_refs(&items, &["review".to_string()]).is_empty(),
-        "a kindless ref must not select anything"
-    );
-    // A non-kind-word prefix is kindless (parses to kind=None), so the
-    // kindless filter drops it; an empty name after a kind word is malformed.
-    // Both are skipped.
+    let keys = |r: &str| -> Vec<String> {
+        select_by_bare_refs(&items, &[r.to_string()])
+            .into_iter()
+            .map(|it| format!("{}:{}", it.kind.as_str(), it.name))
+            .collect()
+    };
+    assert_eq!(keys("review"), ["skill:review", "command:review"]);
+    assert_eq!(keys("frontend:build"), ["command:frontend:build"]);
+    // A source qualifier is not part of a bare ref.
+    assert!(keys("a#review").is_empty());
+    // A prefix that is not a kind word is part of the name; an empty name
+    // after a kind word is malformed.
     assert!(select_by_bare_refs(&items, &["bogus:review".to_string()]).is_empty());
     assert!(select_by_bare_refs(&items, &["skill:".to_string()]).is_empty());
     assert!(select_by_bare_refs(&items, &["".to_string()]).is_empty());

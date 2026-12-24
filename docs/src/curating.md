@@ -29,7 +29,7 @@ what you already have installed; see [Back up and reproduce your setup](dump.md)
 | `source` | any repo `meld` accepts: `owner/repo`, a URL, a local path, or an [item link](item-links.md) |
 | `namespace` | install that source's items under a namespace, as `meld --namespace` does |
 | `install` | `true` offers all its items for install at meld (default `false`) |
-| `install-items` | offer only these `kind:name` items (literal names, no globs) |
+| `install-items` | offer only these `kind:name` items (literal names, no globs); without a kind, a name selects every kind |
 | `profiles` | enable these [install profiles](authoring-profiles.md) of that source |
 | `default-profile` | `false` leaves that source's `default` profile out |
 | `follow-branch`, `pin-tag`, `pin-ref`, `pin-version` | pin that source (at most one); `pin-version` takes a release range such as `"^1.2"`, or `"*"` for every tagged release |

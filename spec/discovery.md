@@ -520,7 +520,9 @@ run = "make build"
 - `DSC-63` Refs in `install-items` (DSC-62) are bare `kind:name` in source truth;
   a prefix in effect for the entry (`namespace`, DSC-39) is applied at install. A ref
   naming an item the nested source does not offer is an error (`BadReference`) at
-  meld, not a silent skip.
+  meld, not a silent skip. A ref without a kind (`review`) names the items of
+  every kind with that name. A source qualifier (`owner/repo#review`) is not
+  part of a ref here. The check and the install match a ref the same way.
 - `DSC-64` Setting `install = true` together with a non-empty `install-items` on
   the same entry is a `MindToml` error: offering all and offering a named subset
   are mutually exclusive. The subset form is expressed by `install-items` alone

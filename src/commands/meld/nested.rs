@@ -289,30 +289,35 @@ fn check_install_items(st: &MeldState<'_>, entry: &NestedSource, super_source: &
     let Some(nested_src) = st.registry.find(&spec.name) else {
         return Ok(());
     };
-    let nested_items = catalog::scan(st.paths, &single(nested_src))?;
-    for item_ref in refs {
-        // spec: DSC-94 -- the ref is the curator's source-controlled text.
-        let no_match = || MindError::BadReference {
-            item: format!(
-                "install-items in '{}'",
-                crate::sanitize::strip_ansi(super_source)
-            ),
-            referent: crate::sanitize::strip_ansi(item_ref),
-            reason: crate::error::BadRefReason::NoMatch,
-            in_source: crate::sanitize::strip_ansi(&spec.name),
-        };
-        // Each ref must be a bare kind:name (DSC-63).
-        let parsed = crate::resolve::parse_item_ref(item_ref).map_err(|_| no_match())?;
-        // The ref must name an item the nested source offers (by bare name,
-        // not effective/prefixed name).
-        let found = nested_items
-            .iter()
-            .any(|it| parsed.kind.is_none_or(|k| it.kind == k) && it.name == parsed.name);
-        if !found {
-            return Err(no_match());
-        }
+    match unoffered_install_items(st.paths, nested_src, refs, super_source)?
+        .into_iter()
+        .next()
+    {
+        Some(e) => Err(e),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// One `BadReference` per `install-items` ref of `curator`'s entry for `source`
+/// that names no item the source offers, by the matcher the install uses.
+pub(crate) fn unoffered_install_items(
+    paths: &Paths,
+    source: &crate::source::Source,
+    refs: &[String],
+    curator: &str,
+) -> Result<Vec<MindError>> {
+    let items = catalog::scan(paths, &single(source))?;
+    Ok(refs
+        .iter()
+        .filter(|r| crate::resolve::select_by_bare_refs(&items, std::slice::from_ref(r)).is_empty())
+        // spec: DSC-94 -- the ref is the curator's source-controlled text.
+        .map(|r| MindError::BadReference {
+            item: format!("install-items in '{}'", strip_ansi(curator)),
+            referent: strip_ansi(r),
+            reason: crate::error::BadRefReason::NoMatch,
+            in_source: strip_ansi(&source.name),
+        })
+        .collect())
 }
 
 /// Meld one external marketplace entry as a sub-source, then apply the entry's

@@ -439,7 +439,10 @@ fn a_changed_namespace_is_advisory_only() {
     let r = env.mind(&["curate", "--yes"]);
     assert!(r.success, "curate failed: {}", r.stderr);
     assert!(
-        r.stdout.contains("namespace") && r.stdout.contains("mind unmeld"),
+        r.stdout.contains(&format!(
+            "adopt it with `mind unmeld '{}' --yes && mind curate`",
+            env.ident("lib")
+        )),
         "the advisory must name the two-step adoption: {}",
         r.stdout
     );
@@ -448,6 +451,98 @@ fn a_changed_namespace_is_advisory_only() {
         !sources.stdout.contains("@acme"),
         "an advisory change must never be applied: {}",
         sources.stdout
+    );
+}
+
+#[test]
+fn adopting_a_changed_namespace_keeps_what_the_entry_declares() {
+    // spec: CUR-8 -- the printed commands register the entry again, so its
+    // item list, pin, and curator still apply. A `meld` of its URL dropped them.
+    let env = Env::new();
+    let (lib, curator) = lib_and_curator(&env, ", install-items = [\"skill:review\"]");
+    lib.write_and_commit("skills/extra/SKILL.md", "---\ndescription: x\n---\n# x\n");
+    let m = env.mind(&["meld", &curator.spec(), "--yes"]);
+    assert!(m.success, "meld failed: {} {}", m.stdout, m.stderr);
+    curator.curate_list(&[format!(
+        "{{ source = \"{}\", install-items = [\"skill:review\"], namespace = \"acme\", \
+         follow-branch = \"main\" }}",
+        lib.spec()
+    )]);
+
+    let u = env.mind(&["unmeld", &env.ident("lib"), "--yes"]);
+    assert!(u.success, "unmeld failed: {}", u.stderr);
+    let c = env.mind(&["curate", "--yes"]);
+    assert!(c.success, "curate failed: {}", c.stderr);
+
+    assert!(env.claude_home.join("skills/acme:review").exists());
+    assert!(!env.claude_home.join("skills/acme:extra").exists());
+    let json = env.sources_json();
+    assert!(
+        json.contains("\"curated_by\"") && json.contains("follow-branch"),
+        "{json}"
+    );
+    let again = env.mind(&["curate", "--check"]);
+    assert!(again.stdout.contains("up to date"), "{}", again.stdout);
+}
+
+#[test]
+fn a_second_namespace_for_one_repo_is_registered() {
+    // spec: CUR-8 -- the namespace the source was registered under is still
+    // listed, so the other entry is a new one, not a change of it.
+    let env = Env::new();
+    let (lib, curator) = lib_and_curator(&env, ", install = true, namespace = \"one\"");
+    let m = env.mind(&["meld", &curator.spec(), "--yes"]);
+    assert!(m.success, "meld failed: {} {}", m.stdout, m.stderr);
+
+    // The new entry comes first, so the listed one has not been read yet.
+    curator.curate_list(&["two", "one"].map(|ns| {
+        format!(
+            "{{ source = \"{}\", install = true, namespace = \"{ns}\" }}",
+            lib.spec()
+        )
+    }));
+    let r = env.mind(&["curate", "--yes"]);
+    assert!(r.success, "curate failed: {}", r.stderr);
+    assert!(r.stdout.contains("register"), "{}", r.stdout);
+    for ns in ["one", "two"] {
+        assert!(
+            env.claude_home.join(format!("skills/{ns}:review")).exists(),
+            "{ns}: {} {}",
+            r.stdout,
+            r.stderr
+        );
+    }
+}
+
+#[test]
+fn an_install_items_ref_the_source_does_not_offer_is_reported() {
+    // spec: CUR-15 -- on an entry being registered and on a registered one.
+    let env = Env::new();
+    let (lib, curator) = lib_and_curator(&env, "");
+    curator.curate_list(&[]);
+    let m = env.mind(&["meld", &curator.spec(), "--yes"]);
+    assert!(m.success, "meld failed: {} {}", m.stdout, m.stderr);
+    curator.curate_list(&[format!(
+        "{{ source = \"{}\", install-items = [\"skill:review\", \"skill:gone\"] }}",
+        lib.spec()
+    )]);
+
+    for step in ["register", "registered"] {
+        let r = env.mind(&["curate", "--yes"]);
+        assert!(r.success, "{step}: curate failed: {}", r.stderr);
+        assert!(env.claude_home.join("skills/review").exists(), "{step}");
+        assert_eq!(
+            r.stderr.matches("skill:gone").count(),
+            1,
+            "{step}: the ref is named once: {}",
+            r.stderr
+        );
+    }
+    let j = env.mind(&["curate", "--check", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&j.stdout).expect("curate --json");
+    assert_eq!(
+        doc["skipped"][0]["reason"], "install_item_not_offered",
+        "{doc}"
     );
 }
 

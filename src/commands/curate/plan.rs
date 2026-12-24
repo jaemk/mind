@@ -170,15 +170,26 @@ impl Planner<'_> {
             entries,
             market,
         } = curator;
+        let identities: HashSet<String> = entries
+            .iter()
+            .filter_map(|e| commands::curated_identity(&e.source, e.namespace.clone()))
+            .collect();
         for entry in entries {
-            self.plan_entry(&curator, &toml_path, entry);
+            self.plan_entry(&curator, &toml_path, entry, &identities);
         }
         self.plan_marketplace(&curator, market);
     }
 
     /// Plan one `[discover].sources` entry: register it when new, otherwise
-    /// propose its installs and re-pin.
-    fn plan_entry(&mut self, curator: &Source, toml_path: &std::path::Path, entry: NestedSource) {
+    /// propose its installs and re-pin. `identities` are those of all of the
+    /// curator's entries.
+    fn plan_entry(
+        &mut self,
+        curator: &Source,
+        toml_path: &std::path::Path,
+        entry: NestedSource,
+        identities: &HashSet<String>,
+    ) {
         let registry = self.registry;
         // spec: CLI-216 -- resolving an entry to the identity it registers
         // under is a question, not a decision to clone: quiet.
@@ -218,7 +229,7 @@ impl Planner<'_> {
         self.listed.insert(spec.name.clone());
 
         let Some(registered) = registry.find(&spec.name) else {
-            self.plan_unregistered(curator, toml_path, entry, spec);
+            self.plan_unregistered(curator, toml_path, entry, spec, identities);
             return;
         };
         if registered.curated_by.as_deref() != Some(curator.name.as_str()) {
@@ -245,6 +256,12 @@ impl Planner<'_> {
         if !self.unreadable.contains(&registered.name) {
             let routed = self.plan_profile_installs(curator, registered, &entry);
             self.plan_declared_installs(curator, registered, &entry, routed);
+            self.skipped.extend(report_unoffered_items(
+                self.paths,
+                &curator.name,
+                registered,
+                &entry,
+            ));
         }
         self.plan_repin(curator, toml_path, registered, &entry);
     }
@@ -257,15 +274,19 @@ impl Planner<'_> {
         toml_path: &std::path::Path,
         entry: NestedSource,
         spec: Source,
+        identities: &HashSet<String>,
     ) {
         // spec: CUR-8 -- an entry whose identity is not registered but
         // whose REPO is, under this same curator with a different
         // alias, is a namespace change rather than a new entry. The
         // alias is part of identity (STO-58), so applying it would
         // register a second instance and install a second copy of every
-        // item beside the first; report it and let the user decide.
+        // item beside the first; report it and let the user decide. When
+        // the other alias is still listed too, this entry IS a new one.
         if let Some(existing) = self.registry.sources.iter().find(|s| {
-            s.base_identity() == spec.base_identity()
+            !identities.contains(&s.name)
+                && !self.listed.contains(&s.name)
+                && s.base_identity() == spec.base_identity()
                 && s.item_path == spec.item_path
                 && s.curated_by.as_deref() == Some(curator.name.as_str())
         }) {
@@ -276,22 +297,19 @@ impl Planner<'_> {
                         "namespace",
                         curator.name.clone(),
                         existing.name.clone(),
+                        // Registering the entry again, not a `meld` of its URL,
+                        // keeps its pin, install directive, and curator.
+                        // spec: CLI-28 -- `unmeld` takes a glob.
                         format!(
-                            "{} now declares namespace {}; adopt it with `mind unmeld {} --yes && mind meld {} {}--yes`",
+                            "{} now declares namespace {}; adopt it with `mind unmeld {} --yes && mind curate`",
                             strip_ansi(&curator.name),
                             entry
                                 .namespace.clone()
                                 .map(|a| format!("'{}'", strip_ansi(&a)))
                                 .unwrap_or_else(|| "none".to_string()),
-                            crate::sanitize::shell_quote(&strip_ansi(&existing.name)),
-                            crate::sanitize::shell_quote(&strip_ansi(&existing.url)),
-                            entry
-                                .namespace.clone()
-                                .map(|a| format!(
-                                    "--namespace {} ",
-                                    crate::sanitize::shell_quote(&strip_ansi(&a))
-                                ))
-                                .unwrap_or_default(),
+                            crate::sanitize::shell_quote(&glob::Pattern::escape(&strip_ansi(
+                                &existing.name
+                            ))),
                         ),
                         Action::Advisory,
                     ));
@@ -738,6 +756,24 @@ pub(super) fn warn_skip(source: &str, doing: &str, e: &MindError) {
     if !crate::render::ctx().json {
         eprintln!("  warning: {doing} for {}: {e}", strip_ansi(source));
     }
+}
+
+/// Report the entry's `install-items` that `source` does not offer. A failed
+/// scan is reported by the check for its declared items.
+// spec: CUR-15 DSC-63
+pub(super) fn report_unoffered_items(
+    paths: &Paths,
+    curator: &str,
+    source: &Source,
+    entry: &NestedSource,
+) -> Option<SkippedEntry> {
+    let refs = entry.install_items.as_ref().filter(|r| !r.is_empty())?;
+    let unoffered = commands::unoffered_install_items(paths, source, refs, curator).ok()?;
+    for e in &unoffered {
+        warn_skip(&source.name, "skipped an item the entry lists", e);
+    }
+    (!unoffered.is_empty())
+        .then(|| SkippedEntry::new(source.name.clone(), "install_item_not_offered"))
 }
 
 pub(super) fn dedup(mut names: Vec<String>) -> Vec<String> {

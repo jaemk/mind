@@ -173,6 +173,10 @@ fn apply_register(
         &mut run.skipped,
         &mut run.noted,
     )?;
+    if let Some(reg) = registry.find(source) {
+        run.skipped
+            .extend(report_unoffered_items(paths, curator, reg, nested));
+    }
     run.ids.push(format!("register:{source}"));
     Ok(())
 }
