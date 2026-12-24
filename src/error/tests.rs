@@ -724,6 +724,7 @@ fn item_not_found_and_not_installed_hint_non_printing_characters() {
 fn source_not_found_hints_recall_sources() {
     let e = MindError::SourceNotFound {
         name: "jaemk/minds".into(),
+        near: Vec::new(),
     }
     .to_string();
     assert!(e.contains("jaemk/minds"), "must include the name: {e}");
@@ -744,6 +745,7 @@ fn source_not_found_hints_recall_sources() {
 fn source_not_found_selector_wording_does_not_claim_a_name() {
     let e = MindError::SourceNotFound {
         name: "acme/*".into(),
+        near: Vec::new(),
     }
     .to_string();
     assert!(e.contains("acme/*"), "must include the selector: {e}");

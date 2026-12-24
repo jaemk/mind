@@ -31,7 +31,10 @@ pub fn forget_source_profile(
     let safe_source = strip_ansi(&source_name);
     let registry = Registry::load(paths)?;
     let Some(source) = registry.find(&source_name) else {
-        return Err(MindError::SourceNotFound { name: source_name });
+        return Err(MindError::SourceNotFound {
+            name: source_name,
+            near: Vec::new(),
+        });
     };
     let recorded: Vec<String> = source.profiles.clone().unwrap_or_default();
     if !recorded.iter().any(|p| p == name) {
@@ -184,6 +187,7 @@ pub fn forget_source_profile_preview(
         .find(&source_name)
         .ok_or_else(|| MindError::SourceNotFound {
             name: source_name.clone(),
+            near: Vec::new(),
         })?;
     let enabled = source.profiles.clone().unwrap_or_default();
     if !enabled.iter().any(|p| p == name) {

@@ -586,6 +586,11 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   them (the CLI-260 confirmation, once for all of them, defaulting to no);
   `--yes` skips the confirmation.
 
+- `CLI-291` The `SourceNotFound` error suggests the sources whose repo the
+  selector matches but whose name it does not, because they were melded under a
+  namespace or as an item link: `did you mean 'github.com/owner/agents@jk'?` for
+  `agents`. It names three at most, and `mind recall --sources`.
+
 ## learn
 
 - `CLI-30` `learn <item>` with an exact ref installs the single matching item:
@@ -1206,8 +1211,8 @@ define the non-interactive catalog listing, which `probe` prints instead when
   `--source <selector>` filters that narrow the listing, composing with `probe`'s
   substring query. For `recall` they apply to the installed-items listing, not to
   `--sources` or a single-item lookup (use a `kind:` / `owner/repo#` ref there);
-  passing them with `--sources` or a single item prints a note that they are
-  ignored.
+  passing them with `--sources`, `--tree`, or a single item prints a note that
+  they are ignored.
 - `CLI-84` `probe --json` emits the rows on stdout instead of the table, wrapped
   in the envelope introduced by CLI-167; each row carries the installed flag,
   kind, effective name, source, content hash, and description.
@@ -1226,6 +1231,11 @@ define the non-interactive catalog listing, which `probe` prints instead when
   fully-excluding filter does. The non-interactive `probe` applies the source
   filter before scanning catalogs, so a scan failure in an excluded source
   does not affect the listing. `recall` does too.
+- `CLI-292` A `probe` or `recall` listing with nothing in it says so and exits
+  zero: `no items match '<query>'`, `no items match the filters` (`--kind`,
+  `--source`), or that the melded sources offer no items. A `--source` that
+  matches no source is a note on stderr, also under `--json`, with the text of
+  the `SourceNotFound` error (CLI-291).
 
 ## review
 

@@ -35,9 +35,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
         .collect();
 
     if matching.is_empty() {
-        return Err(MindError::SourceNotFound {
-            name: selector.to_string(),
-        });
+        return Err(registry.not_found(selector));
     }
 
     let mut sources_json: Vec<SourceHooksJson> = Vec::new();

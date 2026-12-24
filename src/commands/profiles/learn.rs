@@ -54,6 +54,7 @@ pub(crate) fn profile_change_preview(
     let Some(source) = registry.find(source_name) else {
         return Err(MindError::SourceNotFound {
             name: source_name.to_string(),
+            near: Vec::new(),
         });
     };
     if enable {

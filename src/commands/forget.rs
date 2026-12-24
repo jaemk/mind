@@ -400,9 +400,7 @@ fn prune_keys(paths: &Paths, manifest: &Manifest, source: Option<&str>) -> Resul
         if !manifest.items.values().any(|it| matches(&it.source))
             && !registry.sources.iter().any(|s| matches(&s.name))
         {
-            return Err(MindError::SourceNotFound {
-                name: sel.to_string(),
-            });
+            return Err(registry.not_found(sel));
         }
     }
     let mut keys = dropped_item_keys(paths, manifest, None, source)?;

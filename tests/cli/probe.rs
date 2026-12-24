@@ -181,6 +181,102 @@ fn probe_source_glob_narrows_to_matching_sources() {
     );
 }
 
+/// A source melded under a namespace, so its name is `<repo>@t`.
+fn melded_as_t() -> (Sandbox, String) {
+    let sb = Sandbox::named("agents");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes", "--namespace", "t"]);
+    assert!(r.success, "{}", r.stderr);
+    let sources = sb.mind(&["recall", "--sources", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&sources.stdout).unwrap();
+    let name = doc["items"][0]["name"].as_str().unwrap().to_string();
+    assert!(name.ends_with("/agents@t"), "{name}");
+    (sb, name)
+}
+
+#[test]
+fn an_unknown_source_error_names_the_repos_other_instances() {
+    // spec: CLI-291
+    let (sb, name) = melded_as_t();
+    let hint = format!("no melded source matches 'agents'; did you mean '{name}'?");
+    for args in [
+        &["unmeld", "agents"][..],
+        &["sync", "agents"][..],
+        &["prune", "agents"][..],
+        &["upgrade", "--source", "agents"][..],
+        &["hooks", "list", "agents"][..],
+        &["learn", "agents", "--profile", "x"][..],
+    ] {
+        let r = sb.mind(args);
+        assert!(!r.success, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(&hint), "{args:?}: {}", r.stderr);
+        assert!(r.stderr.contains("mind recall --sources"), "{}", r.stderr);
+    }
+    // One that is nothing like a melded source has no suggestion.
+    let r = sb.mind(&["sync", "nope"]);
+    assert!(!r.stderr.contains("did you mean"), "{}", r.stderr);
+}
+
+#[test]
+fn a_listing_with_nothing_in_it_says_why() {
+    // spec: CLI-292
+    let (sb, name) = melded_as_t();
+    let unknown = format!("note: no melded source matches 'agents'; did you mean '{name}'?");
+    for args in [
+        &["recall", "--source", "agents"][..],
+        &["probe", "--no-tui", "--source", "agents"][..],
+        &["recall", "--json", "--source", "agents"][..],
+        &["probe", "--json", "--source", "agents"][..],
+    ] {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {}", r.stderr);
+        assert!(r.stderr.contains(&unknown), "{args:?}: {}", r.stderr);
+    }
+
+    for verb in [&["recall"][..], &["probe", "--no-tui"][..]] {
+        for filter in [
+            &["--kind", "workflow"][..],
+            &["--kind", "workflow", "--source", "agents@t"][..],
+        ] {
+            let r = sb.mind(&[verb, filter].concat());
+            assert!(r.success, "{}", r.stderr);
+            assert_eq!(
+                r.stdout, "no items match the filters\n",
+                "{verb:?} {filter:?}"
+            );
+            assert_eq!(r.stderr, "", "{verb:?} {filter:?}");
+        }
+    }
+    let r = sb.mind(&["probe", "--no-tui", "zzz", "--kind", "skill"]);
+    assert_eq!(r.stdout, "no items match 'zzz' and the filters\n");
+    let r = sb.mind(&["probe", "--no-tui", "zzz"]);
+    assert_eq!(r.stdout, "no items match 'zzz'\n");
+}
+
+#[test]
+fn recall_tree_says_it_ignores_the_filters() {
+    // spec: CLI-83
+    let (sb, _) = melded_as_t();
+    let r = sb.mind(&["recall", "--tree", "--kind", "workflow"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(
+        r.stderr
+            .contains("ignored with --sources, --tree, or a single item"),
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
+fn probe_of_sources_without_items_says_so() {
+    // spec: CLI-292
+    let sb = Sandbox::bare("empty");
+    write(&sb.source.join("README.md"), "nothing here\n");
+    let r = sb.mind(&["meld", &sb.source_spec()]);
+    assert!(r.success, "{}", r.stderr);
+    let r = sb.mind(&["probe", "--no-tui"]);
+    assert_eq!(r.stdout, "the melded sources offer no items\n");
+}
+
 #[test]
 fn probe_source_filter_skips_unmatched_catalogs() {
     // spec: CLI-83 CLI-84 CLI-86

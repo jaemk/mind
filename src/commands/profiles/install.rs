@@ -229,9 +229,7 @@ pub(super) fn resolve_profile_source(paths: &Paths, source_ref: &str) -> Result<
         .map(|s| s.name.clone())
         .collect();
     match matching.as_slice() {
-        [] => Err(MindError::SourceNotFound {
-            name: source_ref.to_string(),
-        }),
+        [] => Err(registry.not_found(source_ref)),
         [only] => Ok(only.clone()),
         many => Err(MindError::AmbiguousSource {
             query: source_ref.to_string(),

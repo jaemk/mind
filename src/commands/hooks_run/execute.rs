@@ -179,9 +179,7 @@ fn matching_source_indices(registry: &Registry, selector: &str) -> Result<Vec<us
         .map(|(i, _)| i)
         .collect();
     if indices.is_empty() {
-        return Err(MindError::SourceNotFound {
-            name: selector.to_string(),
-        });
+        return Err(registry.not_found(selector));
     }
     Ok(indices)
 }
@@ -529,9 +527,7 @@ pub(super) fn run_items_hooks(
         .map(|s| s.name.clone())
         .collect();
     if names.is_empty() {
-        return Err(MindError::SourceNotFound {
-            name: selector.to_string(),
-        });
+        return Err(registry.not_found(selector));
     }
     let mut tally = HookTally::default();
     let mut contributors: Vec<String> = Vec::new();
@@ -728,6 +724,7 @@ pub(super) fn run_item_build(
         .find(|s| s.name == installed.source)
         .ok_or_else(|| MindError::SourceNotFound {
             name: installed.source.clone(),
+            near: Vec::new(),
         })?;
 
     let mut catalog_items = Vec::new();
@@ -812,6 +809,7 @@ pub(super) fn run_item_lifecycle_hooks(
         .find(|s| s.name == installed.source)
         .ok_or_else(|| MindError::SourceNotFound {
             name: installed.source.clone(),
+            near: Vec::new(),
         })?;
 
     let mut catalog_items: Vec<CatalogItem> = Vec::new();
