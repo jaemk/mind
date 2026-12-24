@@ -292,24 +292,32 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   naming it, when something else took the link's place: a file, a directory, or a
   symlink to something outside every store. It is the user's. The rest of the item
   is removed. This holds for each verb that uninstalls (`forget`, `prune`,
-  `unmeld`, a renaming `upgrade`). A symlink whose target is gone is removed: one
-  into the store of a mind home that has moved is `mind`'s own. So is one that
-  reaches a store through another spelling of its home.
+  `unmeld`, a renaming `upgrade`). A symlink to the item's own copy
+  (`.../store/<kind>/<name>`) in a mind home that is gone is `mind`'s, made before
+  the home moved, and is removed. So is one that reaches a store through another
+  spelling of its home. Any other symlink whose target is gone is the user's: the
+  target may be on a volume that is not mounted.
 
 ## Drift (introspect)
 
 - `LIFE-30` A recorded link that is missing on disk is reported.
 - `LIFE-70` A recorded link path that holds something else (LIFE-69) is reported
   as a `replaced-link` issue, with or without `--fix`, which does not touch it. A
-  symlink there that is not into a known store and whose target is gone counts as a
-  missing link: it is a `missing-link` issue, and `--fix` makes it again. That
-  repairs the links after the mind home is moved to another directory.
+  symlink there to the item's copy in a mind home that is gone counts as a missing
+  link: it is a `missing-link` issue, and `--fix` makes it again. That repairs the
+  links after the mind home is moved to another directory.
 - `LIFE-31` An installed item whose stable identity no longer matches any catalog
   item is reported as no longer present upstream.
 - `LIFE-32` An installed item whose catalog match now has a different effective
   name is reported as a namespace change, directing the user to upgrade.
 - `LIFE-33` An installed item whose source-content hash differs from the recorded
   hash is reported as drifted, directing the user to upgrade.
+- `LIFE-71` A symlink in a lobe's kind directory that no installed item records and
+  that points at a store copy which is gone is reported as a `leftover-link` issue.
+  `forget` leaves one in a lobe it cannot write (LOBE-6). `--fix` removes it, or
+  leaves it reported where it still cannot be written. A link into the store of a
+  mind home that has no `manifest.json` now (a volume that is not mounted) is not
+  one.
 - `LIFE-34` The source-content hash walk (`hash_path` / `collect_files` in
   `hash.rs`) uses `symlink_metadata` (which does not follow symlinks) at every
   step. A symlink entry is included in the hash by its relative path and its

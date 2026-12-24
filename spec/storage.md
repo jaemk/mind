@@ -63,8 +63,10 @@ The on-disk layout and the two persisted JSON files.
   working directory at a later command (e.g. an `uninstall` run elsewhere).
 - `STO-98` `$MIND_HOME`, `$MIND_DEFAULT_LOBE`, and `$CLAUDE_HOME` have a leading
   `~` expanded, and a relative value is resolved to an absolute path against the
-  current directory, so a link into the store works from any directory. A
-  variable that names a directory (those three, `$MIND_AGENT_HOMES`,
+  current directory, so a link into the store works from any directory. A `..`
+  in one is resolved too, so either spelling reads and removes what the other
+  installed; after a symlink it leads to the parent of the directory the link
+  names. A variable that names a directory (those three, `$MIND_AGENT_HOMES`,
   `$MIND_DETECT_HOME`, and `$MIND_ABSORB_TO`) and holds only whitespace, or
   nothing, is treated as unset.
 

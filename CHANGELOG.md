@@ -19,7 +19,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `learn` or `meld` of an item link that is already melded, with another ref in the URL, says the ref is ignored and prints the command that moves the link. It said there was nothing to do.
 - `introspect` notes each directory that holds installed items' links and is not a configured lobe, with the commands that link there again or remove the links (`unconfigured-lobe` in the `--json` `notes`).
 - A `[discover]` kind written as a plain list (`skills = ["packages/*/SKILL.md"]`) is refused with the form to write, `{ include = [...] }`.
-- `config lobes remove` of the last configured lobe notes that items now link into the default one.
+- `config lobes remove` of the last configured lobe notes that items now link into the default one, and of a lobe the managed policy also names, that they still link into it.
 - Update dependencies.
 - Under a managed policy with `[lobes]`, `config lobes list` and `config show` print the policy's lobes, and only those when they are locked. They printed the ones in `config.toml`, which a lock ignores. `--json` adds `policy_lobes` and `lobes_locked`. The TUI's lobes window lists them too, and takes no change under a lock.
 - The error of an item's hook that failed or was interrupted names the item, not only its source.
@@ -31,6 +31,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - `mind` run from a git hook (e.g. `post-merge`) no longer writes to the repository the hook belongs to. Git passes `GIT_DIR` and `GIT_INDEX_FILE` to its hooks, and `meld`, `sync`, and `upgrade` ran their git commands on that repository, damaging its index.
+- `forget`, `unmeld`, and `prune` remove the store copy when `MIND_HOME` is written with `..` (e.g. `../state`). They left it behind with a warning.
+- `upgrade` and `learn` replace a link `mind` made while `MIND_HOME` named the same directory another way (e.g. through a symlink). They refused it as not managed by `mind`.
 - `upgrade` no longer removes, without a message, the links in a directory that is not a lobe now: one taken out of the config, or every configured lobe when run with `MIND_AGENT_HOMES`. It keeps them, and names the directory when a rename means it cannot.
 - `sync` and `upgrade` follow a source's default branch when its repository renames it or picks another. They failed with git's "couldn't find remote ref", or stayed on the old branch.
 - `absorb --to lib` (a relative path without a leading `./`) works. It committed the item into `lib`, then failed.
@@ -72,6 +74,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `recall` works while the managed policy cannot be read. It printed its list and then failed. It now warns that it leaves out the unmanaged items.
 - `review --policy` keeps the line breaks of a parse error, and `link-project` refused by a lobe lock no longer calls itself `config lobes add`.
 - `--snapshot` on `config lobes add` and `link-project` into a lobe `mind` already links into names the command that replaces the links with copies (`config lobes remove <path> --snapshot`), which now also works on a lobe removed from the config earlier. It said the links were not `mind`'s, and `--force` replaced them while leaving them recorded.
+- `sync` and `upgrade` clone a source again when its clone is damaged (e.g. its `.git` was deleted). They failed with git's "not a git repository" on every run, and `introspect` found nothing wrong.
+- `introspect` reports a link that `forget` left in a lobe it could not write (`leftover-link`), and `--fix` removes it. The note about such a lobe names the command that finishes the work. It said to run the same command again, which does not help after `forget` or `learn`.
+- An error no longer prints the same cause twice.
 - `introspect` reports a deleted link once, not twice, and a lobe whose project is gone as one issue instead of one more per item.
 
 ## [0.57.0] - 2026-12-22

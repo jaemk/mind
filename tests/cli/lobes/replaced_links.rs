@@ -191,6 +191,75 @@ fn links_through_another_spelling_of_the_mind_home_are_minds() {
     assert!(!is_present(&sb.claude_home.join("skills/review")));
 }
 
+#[test]
+fn a_symlink_of_the_users_stays_while_its_target_is_away() {
+    // spec: LIFE-69 LIFE-70 -- e.g. into a volume that is not mounted.
+    let sb = setup_replaced();
+    let link = sb.claude_home.join("skills/review");
+    std::fs::remove_dir_all(&link).unwrap();
+    let away = sb.base.join("volume/review");
+    std::os::unix::fs::symlink(&away, &link).unwrap();
+    let found = issues(&sb, &["introspect", "--fix", "--json"]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "replaced-link");
+    assert!(sb.mind(&["forget", "review", "--yes"]).success);
+    assert_eq!(std::fs::read_link(&link).unwrap(), away);
+}
+
+/// Everything installed into the Claude home and a second lobe, then the mind
+/// home moved, with the old path left as a symlink to it when `respelled`.
+/// Returns the second lobe.
+fn setup_moved_home(respelled: bool) -> (Sandbox, String) {
+    let mut sb = Sandbox::new();
+    let lobe = sb.base.join("second");
+    sb.write_config(&format!(
+        "lobes = [\"{}\", \"{}\"]\n",
+        sb.claude_home.display(),
+        lobe.display()
+    ));
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
+    let moved = sb.base.join("moved");
+    std::fs::rename(&sb.mind_home, &moved).unwrap();
+    if respelled {
+        std::os::unix::fs::symlink(&moved, &sb.mind_home).unwrap();
+    }
+    sb.mind_home = moved;
+    (sb, lobe.display().to_string())
+}
+
+#[test]
+fn lobes_remove_finds_the_links_made_before_the_mind_home_moved() {
+    // spec: HARN-12 HARN-30
+    for respelled in [true, false] {
+        let (sb, lobe) = setup_moved_home(respelled);
+        let r = sb.mind(&["config", "lobes", "remove", &lobe, "--unlink"]);
+        assert!(r.stdout.contains("removed 2 link(s)"), "{}", r.stdout);
+        assert!(!is_present(&Path::new(&lobe).join("skills/review")));
+
+        let (sb, lobe) = setup_moved_home(respelled);
+        let r = sb.mind(&["config", "lobes", "remove", &lobe, "--snapshot"]);
+        assert!(r.stdout.contains("frozen 2 link(s)"), "{}", r.stdout);
+        let copy = Path::new(&lobe).join("skills/review");
+        assert!(!copy.is_symlink() && copy.join("SKILL.md").is_file());
+    }
+}
+
+#[test]
+fn introspect_finds_a_leftover_link_through_another_spelling_of_the_home() {
+    // spec: LIFE-71
+    let (sb, lobe) = setup_moved_home(true);
+    let link = Path::new(&lobe).join("skills/ghost");
+    let old_home = sb.base.join("mind");
+    assert!(old_home.is_symlink());
+    std::os::unix::fs::symlink(old_home.join("store/skill/ghost"), &link).unwrap();
+    let found = issues(&sb, &["introspect", "--json"]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "leftover-link");
+    assert!(sb.mind(&["introspect", "--fix"]).success);
+    assert!(!is_present(&link));
+}
+
 fn is_present(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }

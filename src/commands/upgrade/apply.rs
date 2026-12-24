@@ -526,7 +526,7 @@ impl Pass<'_> {
                 // spec: LOBE-6 -- a stale link in a lobe that cannot be written
                 // stays recorded, so a run that can write there removes it.
                 Err(e) if e.is_unwritable() => {
-                    install::note_unwritable_lobe_once(old_path.parent().unwrap_or(old_path));
+                    install::note_recorded_link_left_once(old_path.parent().unwrap_or(old_path));
                     kept.push(old_link.clone());
                 }
                 Err(e) => return Err(e),

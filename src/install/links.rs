@@ -23,14 +23,14 @@ pub fn uninstall(paths: &Paths, item: &InstalledItem) -> Result<()> {
     let home = paths.home_of_item_store(&item.store);
     for link in &item.links {
         let p = Path::new(link);
-        if !link_removable(paths, p, &roots) {
+        if !link_removable(paths, item, p, &roots) {
             continue;
         }
         // spec: LOBE-6 -- a link in a lobe that cannot be written is left in
         // place with a note rather than failing the removal.
         match remove_recorded(paths, p, &home) {
             Err(e) if e.is_unwritable() => {
-                note_unwritable_lobe_once(p.parent().unwrap_or(p));
+                note_link_left_once(p.parent().unwrap_or(p));
             }
             other => other?,
         }
@@ -92,17 +92,23 @@ pub(super) fn link_roots(paths: &Paths) -> Result<Vec<PathBuf>> {
         .collect())
 }
 
-/// Whether the recorded link `p` may be removed (LIFE-44); warns when not.
+/// Whether `item`'s recorded link `p` may be removed (LIFE-44); warns when not.
 /// Under one of `roots`, it may unless something of the user's took its place
 /// (LIFE-69). Outside them (a lobe removed from config after install leaves
 /// mind's own links behind), only an absolute path with no `..` that is absent
 /// or still a symlink into a store: anything else there is not mind's to
 /// delete, whatever the manifest records.
-pub(super) fn link_removable(paths: &Paths, p: &Path, roots: &[PathBuf]) -> bool {
+pub(super) fn link_removable(
+    paths: &Paths,
+    item: &InstalledItem,
+    p: &Path,
+    roots: &[PathBuf],
+) -> bool {
+    let state = link_state(paths, item, p);
     let root_refs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
     if is_confined_under_any(&canonicalize_link_parent(p), &root_refs) {
         // spec: LIFE-69
-        if link_state(paths, p) != LinkState::Replaced {
+        if state != LinkState::Replaced {
             return true;
         }
         eprintln!(
@@ -113,7 +119,7 @@ pub(super) fn link_removable(paths: &Paths, p: &Path, roots: &[PathBuf]) -> bool
     }
     if p.is_absolute()
         && !p.components().any(|c| c == std::path::Component::ParentDir)
-        && (!path_present(p) || is_store_link(paths, p))
+        && matches!(state, LinkState::Missing | LinkState::Linked)
     {
         return true;
     }
@@ -132,7 +138,7 @@ pub(super) fn link_removable(paths: &Paths, p: &Path, roots: &[PathBuf]) -> bool
 /// [`uninstall`]'s (LIFE-44). A path that fails the check is left in place
 /// with a warning, and is not an error.
 pub fn remove_recorded_link(paths: &Paths, item: &InstalledItem, link: &Path) -> Result<()> {
-    if !link_removable(paths, link, &link_roots(paths)?) {
+    if !link_removable(paths, item, link, &link_roots(paths)?) {
         return Ok(());
     }
     remove_journaled(paths, link, &paths.home_of_item_store(&item.store))
@@ -240,21 +246,38 @@ pub(crate) fn is_store_link(paths: &Paths, path: &Path) -> bool {
     })
 }
 
-/// What is at the path of a link `mind` recorded.
+/// What is at the path of a link `mind` recorded for an item.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkState {
     Missing,
     /// A symlink into a store, whether or not the store copy is there.
     Linked,
-    /// Another symlink, to a path that is gone: e.g. into the store of a mind
-    /// home that has moved.
+    /// A symlink to the item's copy in a store that is gone: the mind home has
+    /// moved.
     Dangling,
-    /// A file, a directory, or a symlink to something that is not in a store.
+    /// A file, a directory, or any other symlink. One whose target is gone may
+    /// be into a volume that is not mounted.
     Replaced,
 }
 
+impl LinkState {
+    /// Whether it is a link `mind` made.
+    pub fn is_minds(self) -> bool {
+        matches!(self, Self::Linked | Self::Dangling)
+    }
+}
+
+/// Whether the symlink `link` names `item`'s copy in the store of some home:
+/// `.../store/<kind>/<name>`.
+fn names_store_copy(item: &InstalledItem, link: &Path) -> bool {
+    let store = Path::new(&item.store);
+    let home = store.ancestors().nth(3);
+    let copy = home.and_then(|h| store.strip_prefix(h).ok());
+    copy.is_some_and(|copy| std::fs::read_link(link).is_ok_and(|t| t.ends_with(copy)))
+}
+
 // spec: LIFE-69 LIFE-70
-pub fn link_state(paths: &Paths, link: &Path) -> LinkState {
+pub fn link_state(paths: &Paths, item: &InstalledItem, link: &Path) -> LinkState {
     let Ok(meta) = std::fs::symlink_metadata(link) else {
         return LinkState::Missing;
     };
@@ -265,7 +288,9 @@ pub fn link_state(paths: &Paths, link: &Path) -> LinkState {
         return LinkState::Linked;
     }
     match link.canonicalize() {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LinkState::Dangling,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && names_store_copy(item, link) => {
+            LinkState::Dangling
+        }
         // The home may be spelled another way now than when the link was made.
         Ok(target)
             if paths
@@ -277,11 +302,6 @@ pub fn link_state(paths: &Paths, link: &Path) -> LinkState {
         }
         _ => LinkState::Replaced,
     }
-}
-
-/// Whether anything (a dangling symlink included) is at `path`.
-pub(super) fn path_present(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok()
 }
 
 /// Remove `path` as one journaled step ([`remove_recorded`], LIFE-59), so a
@@ -318,19 +338,18 @@ pub fn remove_moved_store(paths: &Paths, old: &InstalledItem, new: &InstalledIte
 /// Canonicalizing the parent resolves any indirection in the directory prefix
 /// (e.g. a lobe path recorded relative to another cwd) while leaving the
 /// final, possibly-symlinked component untouched, so the comparison lands on
-/// the lobe location instead of the store target. If the link no longer
-/// exists (or has no parent/file-name component), falls back to the raw path
-/// unchanged.
+/// the lobe location instead of the store target. Where the parent is gone,
+/// the part of it that exists is resolved; with none (or no parent/file-name
+/// component), falls back to the raw path unchanged.
 pub(crate) fn canonicalize_link_parent(link: &Path) -> PathBuf {
-    link.parent()
-        .zip(link.file_name())
-        .map(|(parent, name)| {
-            parent
-                .canonicalize()
-                .unwrap_or_else(|_| parent.to_path_buf())
-                .join(name)
+    let resolved = link.parent().zip(link.file_name()).and_then(|(_, name)| {
+        link.ancestors().skip(1).find_map(|dir| {
+            let real = dir.canonicalize().ok()?;
+            let gone = link.parent()?.strip_prefix(dir).ok()?;
+            Some(real.join(gone).join(name))
         })
-        .unwrap_or_else(|| link.to_path_buf())
+    });
+    resolved.unwrap_or_else(|| link.to_path_buf())
 }
 
 /// True when `path` is lexically under `root`: `Path::starts_with(root)` is
@@ -371,7 +390,7 @@ pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<usize> {
     for link_str in &item.links {
         let link = Path::new(link_str);
         let lost = matches!(
-            link_state(paths, link),
+            link_state(paths, item, link),
             LinkState::Missing | LinkState::Dangling
         );
         if lost && !trusted.contains(link) {
@@ -505,6 +524,31 @@ pub(super) static WARNED_UNWRITABLE_LOBES: OnceLock<Mutex<HashSet<PathBuf>>> = O
 /// Print a one-time (per-process) note when a lobe is skipped because it
 /// cannot be written (LOBE-6), e.g. a sandbox denying writes to `~/.claude`.
 pub(crate) fn note_unwritable_lobe_once(path: &Path) {
+    note_unwritable_once(
+        path,
+        "skipped the links there. Run `mind introspect --fix` where it can be written to make them",
+    );
+}
+
+/// The same for a link that stays recorded, so the same command removes it on a
+/// later run.
+pub(crate) fn note_recorded_link_left_once(path: &Path) {
+    note_unwritable_once(
+        path,
+        "left links there. Run the command again where it can be written to remove them",
+    );
+}
+
+/// The same for a link of a removed item, which is no longer recorded: running
+/// the command again would not find the item (LIFE-71).
+pub(crate) fn note_link_left_once(path: &Path) {
+    note_unwritable_once(
+        path,
+        "left the links there. Run `mind introspect --fix` where it can be written to remove them",
+    );
+}
+
+fn note_unwritable_once(path: &Path, what: &str) {
     let seen = WARNED_UNWRITABLE_LOBES.get_or_init(|| Mutex::new(HashSet::new()));
     let mut seen = seen
         .lock()
@@ -512,7 +556,7 @@ pub(crate) fn note_unwritable_lobe_once(path: &Path) {
     if seen.insert(path.to_path_buf()) {
         // spec: CLI-217 -- a note, not a bare `println!`, ahead of `--json`.
         crate::render::note(format!(
-            "note: '{}' cannot be written; skipped its links there. Run the command again where it can be written to update them",
+            "note: '{}' cannot be written; {what}",
             crate::sanitize::display_path(path)
         ));
     }
@@ -520,7 +564,14 @@ pub(crate) fn note_unwritable_lobe_once(path: &Path) {
 
 /// True when the symlink at `link` points into one of `store_roots`.
 pub(super) fn links_into(link: &Path, store_roots: &[PathBuf]) -> bool {
-    std::fs::read_link(link).is_ok_and(|t| store_roots.iter().any(|r| t.starts_with(r)))
+    std::fs::read_link(link).is_ok_and(|t| {
+        let t = crate::paths::normalize_home(&t);
+        // The link may spell the home another way.
+        let real = canonicalize_link_parent(&t);
+        store_roots
+            .iter()
+            .any(|r| t.starts_with(r) || real.starts_with(canonical_or_same(r)))
+    })
 }
 
 /// Refuse to install over a link target that mind does not own. A target is

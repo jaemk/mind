@@ -509,7 +509,29 @@ fn absolute_root(path: PathBuf) -> Result<PathBuf> {
         Some(s) => expand_home(s),
         None => path,
     };
-    std::path::absolute(&path).map_err(|e| MindError::io(&path, e))
+    let path = std::path::absolute(&path).map_err(|e| MindError::io(&path, e))?;
+    Ok(resolve_parents(&path))
+}
+
+/// `path` with its `..` components resolved. One that follows a symlink leads
+/// to the parent of the directory the link names; other symlinks stay as they
+/// are spelled.
+// spec: STO-98
+fn resolve_parents(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        if c == std::path::Component::ParentDir {
+            if out.is_symlink()
+                && let Ok(real) = out.canonicalize()
+            {
+                out = real;
+            }
+            out.pop();
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 fn home() -> Result<PathBuf> {
