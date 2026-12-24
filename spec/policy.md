@@ -77,6 +77,11 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   not list unmanaged items (UNM-2), since the policy decides which lobes there
   are.
 
+- `POL-75` A policy file counts as absent (POL-4) only when there is nothing at
+  its path. One that cannot be looked at (a directory above it is not
+  searchable) and a symlink that leads nowhere fail closed like one that does
+  not parse (POL-5).
+
 ## Trusted-source allowlist
 
 - `POL-10` `[sources].allow` is a list of patterns matched against a source's

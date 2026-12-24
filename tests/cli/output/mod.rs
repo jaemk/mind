@@ -7,6 +7,7 @@ mod ascii;
 mod basics;
 mod canonical;
 mod closed_pipe;
+mod full_disk;
 mod help;
 mod hook_json;
 mod hook_status;

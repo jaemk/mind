@@ -1009,6 +1009,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-287` A stdout or stderr whose reader is gone (`mind recall | head -1`)
   does not end a command. What the pipe does not take is dropped, a change is
   carried through, and the exit code is the one the command would have had.
+- `CLI-294` Any other failure to write stdout (a full disk) does not stop a
+  command partway either: a change is carried through. The command then prints
+  the error on stderr, with or without `--json`, and exits 1 where it would have
+  exited 0, so output that is cut short is never taken for a complete one.
 
 ## hooks
 

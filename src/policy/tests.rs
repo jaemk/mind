@@ -701,7 +701,52 @@ fn locate_existing_ignores_missing_files() {
     );
     // No env set, no system file => no policy.
     assert_eq!(locate_existing(&absent_system, None), None);
+    // Nor under a path whose parent is a file.
+    assert_eq!(locate_existing(&present.join("policy.toml"), None), None);
     std::fs::remove_file(&present).ok();
+}
+
+/// A policy that is there but cannot be reached is in effect, so loading it
+/// fails, rather than read as "no policy".
+#[cfg(unix)]
+#[test]
+fn a_policy_that_cannot_be_reached_is_in_effect() {
+    // spec: POL-75
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("mind-policy-hidden-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("closed")).unwrap();
+    let absent = dir.join("absent.toml");
+
+    let dangling = dir.join("dangling.toml");
+    std::os::unix::fs::symlink(dir.join("nowhere"), &dangling).unwrap();
+    assert_eq!(
+        locate_existing(&dangling, Some(&absent)),
+        Some(dangling.clone())
+    );
+    assert!(load_file(&dangling).is_err());
+
+    // SAFETY: geteuid has no preconditions and cannot fail. Root can search
+    // any directory.
+    if unsafe { libc::geteuid() } != 0 {
+        let hidden = dir.join("closed/policy.toml");
+        std::fs::write(&hidden, "[sources]\nlock = true\n").unwrap();
+        let mode = |m| {
+            std::fs::set_permissions(dir.join("closed"), std::fs::Permissions::from_mode(m))
+                .unwrap();
+        };
+        mode(0o000);
+        let (as_system, as_env) = (
+            locate_existing(&hidden, None),
+            locate_existing(&absent, Some(&hidden)),
+        );
+        let loaded = load_file(&hidden);
+        mode(0o755);
+        assert_eq!(as_system, Some(hidden.clone()));
+        assert_eq!(as_env, Some(hidden));
+        assert!(loaded.is_err());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // POL-10: `glob_match` directly, asserting `*` never crosses a `/` and that

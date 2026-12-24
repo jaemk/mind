@@ -115,10 +115,8 @@ pub fn record(doc: String) {
 fn write_out(doc: &str) {
     let mut real = REAL_STDOUT.lock().unwrap_or_else(|e| e.into_inner());
     match real.as_mut() {
-        Some(f) => {
-            let _ = writeln!(f, "{doc}");
-            let _ = f.flush();
-        }
+        // spec: CLI-294
+        Some(f) => crate::output::note_stdout(writeln!(f, "{doc}").and_then(|()| f.flush())),
         None => println!("{doc}"),
     }
 }
