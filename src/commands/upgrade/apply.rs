@@ -447,7 +447,8 @@ impl Pass<'_> {
                 accept: self.accept,
                 is_update,
             },
-        )?;
+        )
+        .map_err(MindError::without_force)?;
         // spec: LNK-19 -- carry the LNK-18 drop record across the upgrade too,
         // so it reflects the version now on disk (an upstream edit may have
         // added or removed such an entry).
@@ -525,7 +526,7 @@ impl Pass<'_> {
                 // spec: LOBE-6 -- a stale link in a lobe that cannot be written
                 // stays recorded, so a run that can write there removes it.
                 Err(e) if e.is_unwritable() => {
-                    install::note_unwritable_lobe_once(old_path.parent().unwrap_or(old_path));
+                    install::note_recorded_link_left_once(old_path.parent().unwrap_or(old_path));
                     kept.push(old_link.clone());
                 }
                 Err(e) => return Err(e),

@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
+use crate::install::LinkState;
 use crate::kind::ItemKind;
 use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
@@ -91,6 +92,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
             current.insert(it.key().into());
         }
     }
+    check_leftover_links(paths, &manifest, fix, &mut found)?;
     // spec: DEP-65 -- only for an item at the version its source offers: the
     // references of another version are not the installed ones.
     for m in missing_dependencies(&offered.catalog, &manifest, |it| {
@@ -417,12 +419,22 @@ fn check_clones(paths: &Paths, registry: &Registry, found: &mut Findings) {
             continue;
         }
         // Git worktrees use a .git file pointing to their metadata directory.
-        let has_clone = git_metadata.is_dir() || (git_metadata.is_file() && git::is_repo(&dir));
+        let has_clone = if git_metadata.is_file() {
+            git::is_repo(&dir)
+        } else {
+            git::has_clone(&dir) || (s.is_linked() && git_metadata.is_dir())
+        };
         if !has_clone {
+            // spec: CLI-293
+            let what = if dir.exists() {
+                "has a damaged clone"
+            } else {
+                "has no clone on disk"
+            };
             found.issue(
                 "no-clone",
                 &s.name,
-                format!("source '{}' has no clone on disk; run `mind sync`", s.name),
+                format!("source '{}' {what}; run `mind sync`", s.name),
             );
         } else if s.commit.is_none() && !s.is_linked() {
             found.issue(
@@ -492,19 +504,33 @@ fn check_store_copy(paths: &Paths, it: &InstalledItem, offered: &Offered, found:
     );
 }
 
-/// Report the item's recorded symlinks that are gone from disk. With `--fix`,
-/// re-link from the store copy and report only what cannot be repaired (e.g. the
-/// store copy itself is gone).
+/// Report the item's recorded symlinks that are gone from disk or lead nowhere.
+/// With `--fix`, re-link from the store copy and report only what cannot be
+/// repaired (e.g. the store copy itself is gone). A path that now holds
+/// something of the user's is reported, and never touched.
+// spec: LIFE-70
 fn check_missing_links(
     paths: &Paths,
     it: &mut InstalledItem,
     fix: bool,
     found: &mut Findings,
 ) -> Result<()> {
+    let state = |link: &str| install::link_state(paths, Path::new(link));
+    for link in it.links.iter().filter(|l| state(l) == LinkState::Replaced) {
+        found.issue(
+            "replaced-link",
+            it.key(),
+            format!(
+                "{}: {link} is not the link mind made there, so the item is not linked; \
+                 move it away, then run `mind introspect --fix`",
+                it.key().as_str()
+            ),
+        );
+    }
     let missing: Vec<String> = it
         .links
         .iter()
-        .filter(|link| std::fs::symlink_metadata(link).is_err())
+        .filter(|link| matches!(state(link), LinkState::Missing | LinkState::Dangling))
         .cloned()
         .collect();
     if missing.is_empty() {
@@ -524,13 +550,16 @@ fn check_missing_links(
         "; run `mind introspect --fix`"
     };
     for link in &missing {
-        if std::fs::symlink_metadata(link).is_err() {
-            found.issue(
-                "missing-link",
-                it.key(),
-                format!("{}: symlink missing at {link}{remedy}", it.key().as_str()),
-            );
-        }
+        let what = match state(link) {
+            LinkState::Missing => format!("symlink missing at {link}"),
+            LinkState::Dangling => format!("symlink at {link} points to a path that is gone"),
+            LinkState::Linked | LinkState::Replaced => continue,
+        };
+        found.issue(
+            "missing-link",
+            it.key(),
+            format!("{}: {what}{remedy}", it.key().as_str()),
+        );
     }
     Ok(())
 }
@@ -591,10 +620,86 @@ fn check_lobe_links(
             found.issue(
                 "missing-lobe-link",
                 it.key(),
-                format!("{}: {e}", p.display()),
+                format!("{}: {}", p.display(), e.without_force()),
             );
         }
     }
+}
+
+/// Report each link into a store that no installed item records and whose store
+/// copy is gone: `forget` left it in a lobe it could not write. With `--fix`,
+/// remove it. A mind home without a manifest says nothing about its items (its
+/// volume may not be mounted), so links into it are passed over.
+// spec: LIFE-71
+fn check_leftover_links(
+    paths: &Paths,
+    manifest: &Manifest,
+    fix: bool,
+    found: &mut Findings,
+) -> Result<()> {
+    let homes: Vec<PathBuf> = paths
+        .all_homes()
+        .into_iter()
+        .filter(|h| h.join("manifest.json").is_file())
+        .map(|h| crate::paths::normalize_home(&h).join("store"))
+        .collect();
+    let recorded: HashSet<PathBuf> = manifest
+        .items
+        .values()
+        .flat_map(|it| &it.links)
+        .map(|l| install::canonicalize_link_parent(Path::new(l)))
+        .collect();
+    let trusted = crate::transaction::TrustedLobes::of(paths);
+    let lobes: BTreeSet<PathBuf> = trusted
+        .paths()
+        .iter()
+        .map(|l| install::canonical_or_same(l))
+        .collect();
+    for lobe in &lobes {
+        for kind in ItemKind::LINKABLE {
+            let Ok(entries) = std::fs::read_dir(lobe.join(kind.dir())) else {
+                continue;
+            };
+            let mut links: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+            links.sort();
+            for link in links {
+                let Ok(target) = std::fs::read_link(&link) else {
+                    continue;
+                };
+                let into_store = homes.iter().any(|h| target.starts_with(h));
+                if !into_store
+                    || target.symlink_metadata().is_ok()
+                    || recorded.contains(&install::canonicalize_link_parent(&link))
+                {
+                    continue;
+                }
+                let shown = crate::sanitize::display_path(&link);
+                if fix {
+                    match std::fs::remove_file(&link).map_err(|e| MindError::io(&link, e)) {
+                        Ok(()) => {
+                            found
+                                .repaired
+                                .push(format!("removed the leftover link {shown}"));
+                            continue;
+                        }
+                        Err(e) if e.is_unwritable() => {
+                            install::note_link_left_once(link.parent().unwrap_or(&link));
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                found.issue(
+                    "leftover-link",
+                    shown.clone(),
+                    format!(
+                        "{shown} is left from an item that is not installed; run \
+                         `mind introspect --fix` to remove it"
+                    ),
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Compare an item with its catalog entry. Returns whether it is installed at

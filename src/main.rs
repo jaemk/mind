@@ -97,10 +97,16 @@ fn main() -> std::process::ExitCode {
                 json_stdout::emit_instead(&envelope);
             } else {
                 // Structured errors print their own Display; print the source chain too.
-                eprintln!("error: {err}");
+                // spec: CLI-181 -- without a cause the message already quotes.
+                let mut said = err.to_string();
+                eprintln!("error: {said}");
                 let mut src = std::error::Error::source(&err);
                 while let Some(e) = src {
-                    eprintln!("  caused by: {e}");
+                    let cause = e.to_string();
+                    if !said.contains(&cause) {
+                        eprintln!("  caused by: {cause}");
+                        said = cause;
+                    }
                     src = e.source();
                 }
             }

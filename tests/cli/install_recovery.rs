@@ -332,18 +332,28 @@ fn a_forget_killed_at_any_step_keeps_or_removes_the_whole_item() {
     }
 }
 
-// spec: LIFE-61 LIFE-63
+// spec: LIFE-61 LIFE-63 LIFE-69
 #[cfg(unix)]
 #[test]
 fn a_forget_over_a_repointed_link_recovers_instead_of_failing_closed() {
+    for target_exists in [true, false] {
+        forget_over_a_repointed_link(target_exists);
+    }
+}
+
+#[cfg(unix)]
+fn forget_over_a_repointed_link(target_exists: bool) {
     let mut n = 1;
     loop {
         let sb = Sandbox::new();
         let src = sb.source("src", "alpha", "v1");
         sb.ok(&["--yes", "meld", src.to_str().unwrap()]);
-        // The user points the recorded link somewhere of their own.
+        // The user points the recorded link somewhere of their own. It is
+        // theirs and stays, unless it leads nowhere.
         let elsewhere = sb.base.join("elsewhere");
-        fs::create_dir_all(&elsewhere).unwrap();
+        if target_exists {
+            fs::create_dir_all(&elsewhere).unwrap();
+        }
         let link = sb.claude.join("skills/alpha");
         fs::remove_file(&link).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
@@ -354,13 +364,14 @@ fn a_forget_over_a_repointed_link_recovers_instead_of_failing_closed() {
         }
         sb.settled();
         let still = sb.manifest_items().iter().any(|(k, _)| k == "skill:alpha");
-        if still {
+        if still || target_exists {
             assert_eq!(fs::read_link(&link).unwrap(), elsewhere, "step {n}");
         } else {
             assert!(fs::symlink_metadata(&link).is_err(), "step {n}");
         }
-        assert!(
+        assert_eq!(
             elsewhere.exists(),
+            target_exists,
             "step {n}: the link's target is untouched"
         );
         if !crashed {

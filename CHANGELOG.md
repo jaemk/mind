@@ -44,6 +44,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `recall` no longer says the items of a local source whose directory is gone were removed upstream. It told you to run `mind prune`, which keeps them.
 - `meld`, `learn`, and `upgrade` refuse a symlink inside an item before installing anything, with one error (kind `item-symlink`, was `io`). They installed the items ahead of it and then stopped. `review` reports it as a hard finding; it called the source publishable.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
+- `forget`, `unmeld`, `prune`, and an `upgrade` that renames an item no longer delete a file or directory of yours that took the place of the item's link. They leave it, with a warning. `introspect` reports it (`replaced-link`). It said all was good.
+- The error for a file in the way of an item's link suggests `--force` only for a command that has it. `upgrade` and `introspect --fix` do not.
+- `introspect` reports the links that dangle after the mind home was moved to another directory, and `--fix` makes them again. It said all was good.
 - `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
 - `introspect` no longer reports those links as missing from the lobe.
 - The error for an `upgrade` that would give two items one name prints commands that resolve it. `mind meld -N` added a second copy of the source and left the collision, and `mind forget` could name an item not installed yet.
@@ -63,6 +66,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `recall` works while the managed policy cannot be read. It printed its list and then failed. It now warns that it leaves out the unmanaged items.
 - `review --policy` keeps the line breaks of a parse error, and `link-project` refused by a lobe lock no longer calls itself `config lobes add`.
 - `--snapshot` on `config lobes add` and `link-project` into a lobe `mind` already links into names the command that replaces the links with copies (`config lobes remove <path> --snapshot`), which now also works on a lobe removed from the config earlier. It said the links were not `mind`'s, and `--force` replaced them while leaving them recorded.
+- `sync` and `upgrade` clone a source again when its clone is damaged (e.g. its `.git` was deleted). They failed with git's "not a git repository" on every run, and `introspect` found nothing wrong.
+- `introspect` reports a link that `forget` left in a lobe it could not write (`leftover-link`), and `--fix` removes it. The note about such a lobe names the command that finishes the work. It said to run the same command again, which does not help after `forget` or `learn`.
+- An error no longer prints the same cause twice.
 - `introspect` reports a deleted link once, not twice, and a lobe whose project is gone as one issue instead of one more per item.
 
 ## [0.57.0] - 2026-12-22

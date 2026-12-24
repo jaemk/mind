@@ -59,6 +59,7 @@ and verified.
 | `unmeld` uninstalls source items by default; `--keep-items` keeps them | done | CLI-21, CLI-22 |
 | `unmeld` glob/partial source selection (multi-source, mirrors `learn`/`forget` globs) | done | CLI-28 |
 | `introspect --fix` (re-link missing symlinks) | done | CLI-91 |
+| What the user put in place of a link is kept by `forget`, `unmeld`, and `upgrade`, and reported by `introspect` | done | LIFE-69, LIFE-70 |
 | An installed item whose store copy is gone is reported by `introspect`, marked out of date, and reinstalled by `upgrade` | done | CLI-271 |
 | Git's messages are requested in English, so a failure is recognized under any locale | done | CLI-272 |
 | An item ref that matches nothing is named in full in the error, qualifiers included | done | CLI-273 |
@@ -252,6 +253,8 @@ and verified.
 | An install fan-out that skips an unreachable lobe says so once per run, naming both remedies | done | HARN-16 |
 | Registering a fan-out-mode lobe links every admitted installed item into it immediately; an occupied foreign target is reported with the `--force` remedy, not clobbered | done | HARN-17 |
 | Lobe paths compared by the directory they name (`~`, relative, `.` components) in `config lobes add`/`remove`/`detect` and `introspect` | done | HARN-27 |
+| Links a removed item left in a lobe that could not be written are reported and removed by `introspect` | done | LIFE-71 |
+| `sync` replaces a damaged clone | done | CLI-293 |
 | Links in a directory that is no longer a lobe: kept by `upgrade`, noted by `introspect` | done | HARN-28, HARN-29, HARN-31 |
 | `config lobes remove --unlink` removes the links in the lobe, or in one removed earlier | done | HARN-30 |
 | Links compared by the directory entry they name, through a respelled or shared lobe | done | HARN-32 |

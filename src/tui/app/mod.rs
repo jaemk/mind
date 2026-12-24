@@ -991,7 +991,7 @@ impl App {
         // below does not reach it, and a declined retry would otherwise leave
         // the poll off for the rest of the session.
         self.mutating = false;
-        let crate::error::MindError::LinkOccupied { path } = error else {
+        let crate::error::MindError::LinkOccupied { path, .. } = error else {
             self.set_error(action_error_text(error));
             return;
         };

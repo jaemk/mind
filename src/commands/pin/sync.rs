@@ -58,16 +58,39 @@ pub(in crate::commands) fn honor_full_history(
     Ok(())
 }
 
+/// Clone `source` into `dir`, where its clone is missing or damaged. What is
+/// left of the old one goes once the new one is there, and stays when it cannot
+/// be made: its files still say what the source offers.
+// spec: CLI-293
+fn clone_again(source: &crate::source::Source, dir: &std::path::Path, pin: &Pin) -> Result<()> {
+    if let Some(parent) = dir.parent() {
+        crate::paths::mkdir_p(parent)?;
+    }
+    let mut old = std::ffi::OsString::from(".");
+    old.push(dir.file_name().unwrap_or_default());
+    old.push(".old");
+    let old = dir.with_file_name(old);
+    let had_one = dir.exists();
+    if had_one {
+        crate::install::remove_path(&old)?;
+        std::fs::rename(dir, &old).map_err(|e| MindError::io(dir, e))?;
+    }
+    let cloned = git::clone_at(&source.url, dir, pin);
+    if had_one && cloned.is_err() {
+        crate::install::remove_path(dir)?;
+        std::fs::rename(&old, dir).map_err(|e| MindError::io(dir, e))?;
+    }
+    cloned?;
+    crate::install::remove_path(&old)
+}
+
 pub(super) fn sync_clone_to_pin_inner(
     source: &crate::source::Source,
     dir: &std::path::Path,
 ) -> Result<(String, Pin)> {
     let pin = source.pin.clone();
-    if !dir.join(".git").is_dir() {
-        if let Some(parent) = dir.parent() {
-            crate::paths::mkdir_p(parent)?;
-        }
-        git::clone_at(&source.url, dir, &pin)?;
+    if !git::has_clone(dir) {
+        clone_again(source, dir, &pin)?;
         return Ok((git::head_commit(&source.url, dir)?, pin));
     }
     let Pin::Version(vp) = &pin else {

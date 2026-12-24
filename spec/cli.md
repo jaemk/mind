@@ -1644,6 +1644,11 @@ only appear at meld or install time. It is read-only and installs nothing.
   A missing clone is one issue, `no-clone`, and a linked source whose directory
   is gone (CLI-212) is one `source-scan-failed`. Any other verb that needs a
   missing clone fails with `NoClone`, which names `mind sync`.
+- `CLI-293` A clone that git cannot use (its `.git` is gone, or lacks `HEAD`,
+  `objects`, or `refs`) is treated as a missing one: `introspect` reports it as
+  `no-clone`, and `sync` and `upgrade` clone the source again. What is left of the
+  old one is removed once the new one is there, and kept when the clone fails. A
+  linked source's directory is the user's and is never replaced.
 - `CLI-271` An installed item whose store copy is gone (deleted by hand, or lost)
   is broken although its links still exist: they dangle. `introspect` reports it
   as a `missing-store` issue, with or without `--fix`. `upgrade` treats it as
@@ -2122,7 +2127,8 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   The `schema` field matches the success-envelope version (currently 1). The
   `message` field is the full `Display` text of the error. Nothing is written to
   stderr in this path. In non-json mode the existing behavior is unchanged: the
-  error message and its source chain are printed to stderr and the process exits
+  error message and its source chain (without a cause the line above it already
+  quotes) are printed to stderr and the process exits
   1. In both modes a hook failure or interruption exits with its CLI-255 code
   instead.
 - `CLI-182` The `kind` field in the JSON error envelope (CLI-181) is a stable

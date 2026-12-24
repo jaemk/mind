@@ -152,6 +152,7 @@ mod lobe_dir;
 mod local;
 mod presets;
 mod repair;
+mod replaced_links;
 mod snapshot_vanished;
 mod spelling;
 mod unreachable_foreign;
