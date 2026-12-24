@@ -63,7 +63,7 @@ fn main() -> std::process::ExitCode {
         Ok(cli) => cli,
         Err(e) if e.kind() == clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
             print!("{}", Cli::command().render_help());
-            return std::process::ExitCode::SUCCESS;
+            return exit_code(0);
         }
         // spec: CLI-281
         Err(e) => {
@@ -75,11 +75,11 @@ fn main() -> std::process::ExitCode {
     // Capture the json flag before `cli` is moved into `run`. Clap's parse
     // succeeded at this point, so cli.json is trustworthy.
     let json = cli.json;
-    match run(cli) {
+    let code = match run(cli) {
         Ok(()) => {
             // spec: CLI-217 -- the single point stdout is written under `--json`.
             json_stdout::flush_pending();
-            std::process::ExitCode::SUCCESS
+            0
         }
         Err(err) => {
             if json {
@@ -112,9 +112,21 @@ fn main() -> std::process::ExitCode {
             }
             // spec: CLI-175 CLI-255 -- a hook failure or interruption has its
             // own code, so a script can tell it from other errors.
-            std::process::ExitCode::from(err.exit_code())
+            err.exit_code()
         }
-    }
+    };
+    exit_code(code)
+}
+
+/// The exit code of a run that ended with `code`: an error when it would have
+/// been 0 but not all of its output could be written.
+// spec: CLI-294
+fn exit_code(code: u8) -> std::process::ExitCode {
+    let Some(err) = output::take_stdout_error() else {
+        return code.into();
+    };
+    eprintln!("error: {err}");
+    if code == 0 { err.exit_code() } else { code }.into()
 }
 
 fn run(cli: Cli) -> Result<()> {

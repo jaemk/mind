@@ -32,7 +32,8 @@ pub fn completions(shell: clap_complete::Shell) -> Result<()> {
     // `generate` panics when it cannot write, so it writes to memory.
     let mut out = Vec::new();
     clap_complete::generate(shell, &mut cmd, "mind", &mut out);
-    crate::output::document(&out)
+    crate::output::document(&out);
+    Ok(())
 }
 
 /// `mind man` — write the roff man pages to stdout: the top-level page, then
@@ -57,7 +58,8 @@ pub fn man() -> Result<()> {
             .render(&mut out)
             .map_err(|e| MindError::io("<man>", e))?;
     }
-    crate::output::document(&out)
+    crate::output::document(&out);
+    Ok(())
 }
 
 // --- helpers ---------------------------------------------------------------

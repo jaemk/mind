@@ -168,6 +168,7 @@ and verified.
 | Managed-policy `[sources].allow-local` knob: forbid local-path and `file://` melds under lock | done | POL-56, POL-57 |
 | Managed-policy `[sources].allow-insecure-transport` knob: forbid `http://` and `git://` for every source | done | POL-70, POL-71 |
 | `hooks run` is refused for a source a locked allowlist does not permit | done | POL-72 |
+| A managed policy that is there but cannot be reached fails closed | done | POL-75 |
 | Managed-policy `auto_meld` `install = true`: headless item install after provisioning; `run-build-hooks` opt-in; per-item soft-fail | done | POL-58, POL-59, POL-60 |
 | Managed-policy `min-mind-version` gate: checked before strict parse; gives a clear error on schema skew instead of an opaque unknown-field error | done | POL-61, POL-62, POL-63 |
 | Managed-policy permission warning: warn when the system policy file or its parent dir is group/world-writable or not root-owned; skipped for `$MIND_POLICY_FILE` | done | POL-64, POL-65 |
@@ -238,6 +239,7 @@ and verified.
 | A source that cannot be scanned does not stop `recall`, `probe`, `learn`, `prune`, or a `meld` from using the others; a command naming it, and `dump`, still error | done | CLI-213, CLI-283 |
 | `recall --json` and `probe --json` report each source that could not be scanned (`error`, `errors`) | done | CLI-284 |
 | Output to a closed pipe is dropped, without a crash or a change stopped partway | done | CLI-287 |
+| Output that cannot be written (a full disk) ends in an error, without a crash or a change stopped partway | done | CLI-294 |
 | `review` treats a target naming an existing directory as a local path unless it first matches a melded source's identity, and notes the reading when it is also a valid owner/repo | done | CLI-214 |
 | `InvalidRepoSpec` names the local-path forms; an owner/repo spec shadowed by an existing directory gets a note before any clone, printed at most once per ambiguous spec even though multiple call sites parse it | done | CLI-215, CLI-216 |
 | Under `--json`, stdout is reserved for the single result document the invoked verb answers with: an advisory note, a progress line, and a nested verb's own output all route to stderr instead of leaking onto stdout ahead of or alongside the result | done | CLI-217 |

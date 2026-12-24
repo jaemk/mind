@@ -608,9 +608,18 @@ fn locate_with(system: Option<&Path>, env: Option<&Path>) -> Option<PathBuf> {
 /// A set-but-missing env path is treated as no policy (POL-4 inert), not a hard
 /// error, mirroring the system-path existence check. Pure over its arguments.
 pub(crate) fn locate_existing(system: &Path, env: Option<&Path>) -> Option<PathBuf> {
-    let system = system.exists().then(|| system.to_path_buf());
-    let env = env.filter(|p| p.exists());
+    let system = (!is_absent(system)).then(|| system.to_path_buf());
+    let env = env.filter(|p| !is_absent(p));
     locate_with(system.as_deref(), env)
+}
+
+/// Whether there is no file at `path`. One that cannot be looked at (its
+/// directory is not searchable) or a link that leads nowhere is there: loading
+/// it then fails, where `Path::exists` would read as "no policy".
+// spec: POL-75
+fn is_absent(path: &Path) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    std::fs::symlink_metadata(path).is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
 }
 
 /// Parse + validate a policy file at an explicit path WITHOUT consulting the

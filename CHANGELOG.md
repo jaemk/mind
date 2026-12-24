@@ -10,6 +10,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Installs and upgrades sync the installed files to disk before they are recorded, so a power cut does not leave a recorded item with empty or missing files.
 
+### Fixed
+
+- A managed policy file that cannot be reached (its directory is not searchable, or it is a symlink that leads nowhere) is an error on every command. It was ignored, without a message.
+- A command whose output cannot be written, e.g. to a full disk, finishes, prints the error, and exits 1. It crashed partway, or with `--json` exited 0 with the output missing.
+
 ## [0.58.0] - 2026-12-24
 
 ### Added

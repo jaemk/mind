@@ -166,7 +166,10 @@ pub fn run(
 
     match output {
         // spec: DUMP-1 — stdout by default
-        None => crate::output::document(text.as_bytes()),
+        None => {
+            crate::output::document(text.as_bytes());
+            Ok(())
+        }
         Some(path) => {
             // spec: DUMP-1 — --output <path>
             std::fs::write(&path, &text).map_err(|e| MindError::io(&path, e))
