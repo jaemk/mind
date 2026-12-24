@@ -17,6 +17,9 @@ pub(super) fn apply_fix(scan: &Scan, f: &mut Findings) -> Result<Vec<String>> {
     }
     for item in scan.items {
         let ctx = scan.path_ctx(item);
+        // spec: CLI-138 NS-21 -- the item's own name is not a reference.
+        let mut siblings = scan.siblings.clone();
+        siblings.remove(&item.name);
         for file in review_item_files(item) {
             // NS-54: a non-markdown file is reported, never rewritten.
             if !crate::namespace::is_markdown(&file) {
@@ -28,7 +31,7 @@ pub(super) fn apply_fix(scan: &Scan, f: &mut Findings) -> Result<Vec<String>> {
             let (s1, n1) = crate::namespace::rewrite_hardcoded_paths(&content, &ctx);
             let (s2, n2) = crate::namespace::unwrap_misplaced(&s1, false);
             // Also reaches a non-`name:` frontmatter field (NS-56).
-            let (s3, n3) = crate::namespace::templatize(&s2, &scan.siblings);
+            let (s3, n3) = crate::namespace::templatize(&s2, &siblings);
             if n1 + n2 + n3 > 0 {
                 std::fs::write(&file, s3).map_err(|e| MindError::io(&file, e))?;
                 fixed.push(file.display().to_string());

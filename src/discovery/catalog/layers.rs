@@ -179,7 +179,7 @@ pub(super) fn scan_source_layers(
             // (kind, bare_name) collision within this source.
             let pre_scan_len = out.len();
             for r in &effective_roots {
-                let scan_root = clone_root.join(r);
+                let scan_root = join_root(clone_root, r);
                 scan_convention(&scan_root, source, prefix, flat_skills, out)?;
             }
             // Check for duplicates among items contributed by this source.
@@ -199,6 +199,12 @@ pub(super) fn scan_source_layers(
             Ok(prefix.clone())
         }
     }
+}
+
+/// `clone_root` joined with a scan root, without the `.` of a root such as `.`
+/// or `./sub`, which would show in every path under it.
+fn join_root(clone_root: &Path, root: &str) -> PathBuf {
+    clone_root.join(root).components().collect()
 }
 
 /// Validate a convention scan root: not absolute, inside the clone (no `..`
@@ -258,7 +264,7 @@ pub(super) fn scan_add_roots(
         out[base_start..].iter().map(|it| canon(&it.path)).collect();
     let add_start = out.len();
     for r in add_roots {
-        let root = clone_root.join(r);
+        let root = join_root(clone_root, r);
         // Flat pass (skills as bare child dirs) plus agents/rules/tools ...
         scan_convention(&root, source, prefix, true, out)?;
         // ... and the containered skills/ pass. The two cannot overlap: a

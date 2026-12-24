@@ -36,13 +36,61 @@ pub struct Discover {
 
 /// Include/exclude glob patterns for one kind, relative to the repo root. An
 /// item matched by `include` is kept unless it is also matched by `exclude`.
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default)]
 pub struct KindGlobs {
-    #[serde(default)]
     pub include: Vec<String>,
-    #[serde(default)]
     pub exclude: Vec<String>,
+}
+
+// spec: DSC-33 -- by hand, so a plain glob list is refused with the form to
+// write: the derive reads a list as the fields in order.
+impl<'de> Deserialize<'de> for KindGlobs {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Table {
+            #[serde(default)]
+            include: Vec<String>,
+            #[serde(default)]
+            exclude: Vec<String>,
+        }
+
+        struct KindGlobsVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for KindGlobsVisitor {
+            type Value = KindGlobs;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a table such as { include = [\"skills/*/SKILL.md\"] }")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> std::result::Result<KindGlobs, A::Error> {
+                let t = Table::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+                Ok(KindGlobs {
+                    include: t.include,
+                    exclude: t.exclude,
+                })
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<KindGlobs, A::Error> {
+                match seq.next_element::<serde::de::IgnoredAny>()? {
+                    None => Ok(KindGlobs::default()),
+                    Some(_) => Err(serde::de::Error::invalid_type(
+                        serde::de::Unexpected::Seq,
+                        &self,
+                    )),
+                }
+            }
+        }
+
+        d.deserialize_any(KindGlobsVisitor)
+    }
 }
 
 /// The action taken when a nested source's clone fails with an auth error (DSC-68).

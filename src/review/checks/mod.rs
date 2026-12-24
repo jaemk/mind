@@ -187,6 +187,7 @@ pub(super) fn run_checks(
     if let Some(table) = scan.mindfile.and_then(|mf| mf.profiles.as_ref()) {
         profile_findings(table, &items, &source.name, &mut f);
     }
+    no_items_finding(&scan, &mut f);
     description_findings(&items, &mut f);
     custom_link_findings(&items, &mut f);
     item_hook_findings(&items, &mut f);

@@ -37,6 +37,7 @@ mod layers;
 mod plugin;
 mod safety;
 use build::*;
+pub(crate) use convention::CONVENTION_PATHS;
 use convention::*;
 pub(crate) use fs::*;
 pub(crate) use item_link::*;

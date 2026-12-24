@@ -187,37 +187,35 @@ fn fix_keeps_the_frontmatter_of_a_bom_prefixed_crlf_file() {
     );
 }
 
-/// Characterization, not endorsement: `review --fix` passes the *whole* sibling
-/// set to the wrapper, including the item's own name, so an item that names
-/// itself in its own prose (a `# name` heading is the common shape) has that
-/// mention wrapped. `init-source --template` removes the item's own name first
-/// (`commands/`), so the two wrappers disagree about self-mentions. This is
-/// pre-existing and not part of the NS-46/NS-47 change, but it is the same file
-/// rewrite, so it is pinned here rather than left undetected.
-/// spec: NS-24
+/// An item that names itself in its own prose (a `# name` heading, or a rule
+/// named after an ordinary word) keeps that text: the name is not reported
+/// (NS-21), so `--fix` does not wrap it either. A sibling's name still is.
+/// spec: CLI-138 NS-21
 #[test]
-fn fix_wraps_an_items_own_name_in_its_own_prose() {
+fn fix_leaves_an_items_own_name_in_its_own_prose() {
     let sb = fixture();
     let skill = sb.source.join("skills/cos-http/SKILL.md");
     write(
         &skill,
-        "---\nname: cos-http\ndescription: http client\n---\n\
+        "---\nname: cos-http\ndescription: the cos-http client\n---\n\
          # cos-http\n\n\
-         Body text.\n",
+         Run cos-spec first.\n",
     );
+    let rule = sb.source.join("rules/style.md");
+    let house = "---\ndescription: House style\n---\nFollow the house style.\n";
+    write(&rule, house);
 
     let target = sb.source_spec();
     let r = sb.mind(&["review", &target, "--fix"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
-    let fixed = std::fs::read_to_string(&skill).unwrap();
-    assert!(
-        fixed.contains("# {{ns:cos-http}}"),
-        "the heading is rewritten to a token: {fixed}"
+    assert_eq!(
+        std::fs::read_to_string(&skill).unwrap(),
+        "---\nname: cos-http\ndescription: the cos-http client\n---\n\
+         # cos-http\n\n\
+         Run {{ns:cos-spec}} first.\n",
     );
-    assert!(
-        fixed.contains("name: cos-http"),
-        "frontmatter is still untouched: {fixed}"
-    );
+    assert_eq!(std::fs::read_to_string(&rule).unwrap(), house);
+    assert!(!r.stdout.contains("style.md"), "{}", r.stdout);
 }
 
 // ---------------------------------------------------------------------------

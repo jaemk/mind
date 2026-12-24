@@ -3169,3 +3169,26 @@ fn item_manifest_rejects_any_profiles_shape_even_with_hooks() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// A `[discover]` kind written as a plain glob list names the table it wants.
+/// An empty list stays what it was, no globs.
+// spec: DSC-33
+#[test]
+fn a_discover_kind_given_as_a_list_names_the_table_form() {
+    for value in ["[\"packages/*/SKILL.md\"]", "[[\"a\"], [\"b\"]]", "\"a\""] {
+        let err = toml::from_str::<MindToml>(&format!("[discover]\nskills = {value}\n"))
+            .expect_err(value)
+            .to_string();
+        assert!(
+            err.contains("expected a table such as { include = [\"skills/*/SKILL.md\"] }"),
+            "{value}: {err}"
+        );
+        assert!(err.contains("line 2"), "{value}: {err}");
+    }
+    let none: MindToml = toml::from_str("[discover]\nskills = []\n").unwrap();
+    assert!(none.discover.unwrap().skills.include.is_empty());
+    let err = toml::from_str::<MindToml>("[discover]\nskills = { includes = [] }\n")
+        .expect_err("an unknown key")
+        .to_string();
+    assert!(err.contains("unknown field `includes`"), "{err}");
+}

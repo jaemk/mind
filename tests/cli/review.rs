@@ -807,6 +807,11 @@ fn review_fix_rewrites_local_copy() {
         "must report the fixed file: {}",
         r.stdout
     );
+    assert!(
+        r.stdout.contains("agents/skills/review/SKILL.md"),
+        "the path has no `./` in it: {}",
+        r.stdout
+    );
 
     let rewritten = std::fs::read_to_string(&skill).unwrap();
     assert!(
@@ -834,4 +839,63 @@ fn review_fix_refuses_a_registry_target() {
         "expected a fix-not-local refusal: {}",
         r.stderr
     );
+}
+
+#[test]
+fn review_of_a_missing_directory_names_it_once() {
+    // spec: CLI-130 - the same error `meld` gives for the path.
+    let sb = Sandbox::bare("agents");
+    let missing = sb.base.join("nope");
+    let r = sb.mind(&["review", &missing.to_string_lossy()]);
+    assert!(!r.success);
+    assert!(
+        r.stderr.contains("nope' is not a directory") && !r.stderr.contains("caused by"),
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
+fn review_reports_a_source_that_offers_nothing() {
+    // spec: CLI-288
+    let sb = Sandbox::bare("agents");
+    write(&sb.source.join("README.md"), "# agents\n");
+    let target = sb.source_spec();
+    let r = sb.mind(&["review", &target]);
+    assert!(r.success, "advisory only: {} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("[no-items]") && r.stdout.contains("skills/<name>/SKILL.md"),
+        "{}",
+        r.stdout
+    );
+
+    // An inventory that matches nothing is named as the cause.
+    let toml = sb.source.join("mind.toml");
+    write(
+        &toml,
+        "[discover]\nskills = { include = [\"packages/*/SKILL.md\"] }\n",
+    );
+    let r = sb.mind(&["review", &target]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("[no-items]") && r.stdout.contains("[discover]"),
+        "{}",
+        r.stdout
+    );
+
+    // A source that lists other sources needs no items of its own.
+    write(&toml, "[[discover.sources]]\nsource = \"acme/tools\"\n");
+    let r = sb.mind(&["review", &target]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("no-items"), "{}", r.stdout);
+
+    // Nor does a plugin manifest, whose components may be other kinds.
+    std::fs::remove_file(&toml).unwrap();
+    write(
+        &sb.source.join(".claude-plugin/plugin.json"),
+        "{\"name\": \"agents\"}\n",
+    );
+    let r = sb.mind(&["review", &target]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("no-items"), "{}", r.stdout);
 }

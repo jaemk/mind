@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Where convention discovery looks, for the messages about finding nothing.
+pub(crate) const CONVENTION_PATHS: &str = "skills/<name>/SKILL.md, agents/<name>.md, \
+     rules/<name>.md, commands/<name>.md, workflows/<name>.js, tools/<name>/";
+
 /// Discover items by glob, relative to the repo root. Nested `sources` are
 /// handled at meld time, not here.
 pub(super) fn scan_globs(
