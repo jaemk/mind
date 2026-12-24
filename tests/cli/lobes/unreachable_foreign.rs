@@ -281,53 +281,55 @@ fn harn8_introspect_fix_reports_exactly_one_finding_per_blocked_link() {
     );
 }
 
-// HARN-8: when a recorded link is in the manifest but absent from disk (broken
-// symlink), `introspect` (without --fix) fires BOTH `missing-link` and
-// `missing-lobe-link` for that link. This documents the current behavior: the
-// first fires from the manifest-vs-disk check; the second fires from the HARN-8
-// lobe-coverage check (on-disk test fails). With `--fix`, relink restores the
-// symlink and neither finding fires on a re-run.
+// HARN-8: a recorded link that is gone from disk is one finding, not one for the
+// recorded link and one for the lobe it is missing from.
 #[test]
-fn harn8_broken_recorded_link_fires_both_findings_without_fix() {
-    // spec: HARN-8
+fn harn8_a_deleted_link_is_one_finding() {
+    // spec: HARN-8 CLI-90
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
     assert!(sb.mind(&["meld", &sb.source_spec()]).success);
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
+    let link = sb.claude_home.join("skills/review");
+    std::fs::remove_file(&link).unwrap();
 
-    // Delete the skill symlink from disk; it remains in the manifest.
-    // The link is a symlink, so remove_file removes the link itself (not the store).
-    std::fs::remove_file(sb.claude_home.join("skills/review")).unwrap();
+    let r = sb.mind(&["introspect", "--json"]);
+    let v = parse_json(&r.stdout);
+    let issues = v["issues"].as_array().expect("issues array");
+    assert_eq!(issues.len(), 1, "{}", r.stdout);
+    assert_eq!(issues[0]["kind"], "missing-link", "{}", r.stdout);
+    let message = issues[0]["message"].as_str().unwrap();
+    assert!(message.contains("run `mind introspect --fix`"), "{message}");
 
-    // Without --fix: both missing-link and missing-lobe-link fire for the same path.
-    let intro = sb.mind(&["introspect", "--json"]);
-    let iv = parse_json(&intro.stdout);
-    let issues = iv["issues"].as_array().expect("issues array");
-    assert!(
-        issues.iter().any(|i| i["kind"] == "missing-link"),
-        "a broken recorded link must fire a missing-link finding: {}",
-        intro.stdout
-    );
-    assert!(
-        issues.iter().any(|i| i["kind"] == "missing-lobe-link"),
-        "a broken recorded link also fires missing-lobe-link (on-disk check, HARN-8): {}",
-        intro.stdout
-    );
-
-    // With --fix: relink restores the symlink; a re-run finds no issues.
     let fixed = sb.mind(&["introspect", "--fix", "--json"]);
     assert!(fixed.success, "{}", fixed.stderr);
-    let fv = parse_json(&fixed.stdout);
-    let fixed_issues = fv["issues"].as_array().expect("issues array");
+    let v = parse_json(&fixed.stdout);
     assert!(
-        fixed_issues.is_empty(),
-        "after --fix no issues must remain for a broken recorded link: {}",
+        v["issues"].as_array().unwrap().is_empty(),
+        "{}",
         fixed.stdout
     );
-    assert!(
-        std::fs::symlink_metadata(sb.claude_home.join("skills/review")).is_ok(),
-        "the symlink must be restored by --fix"
-    );
+    assert!(std::fs::symlink_metadata(&link).is_ok(), "restored");
+}
+
+// HARN-8: `--fix` cannot restore a link whose store copy is gone, so the finding
+// does not say to run it.
+#[test]
+fn harn8_a_deleted_link_without_a_store_copy_does_not_name_fix() {
+    // spec: HARN-8 CLI-271
+    let sb = Sandbox::new();
+    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(sb.mind(&["learn", "review"]).success, "learn skill");
+    std::fs::remove_file(sb.claude_home.join("skills/review")).unwrap();
+    std::fs::remove_dir_all(sb.mind_home.join("store/skill/review")).unwrap();
+
+    for args in [&["introspect"][..], &["introspect", "--fix"]] {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {}", r.stderr);
+        assert!(r.stdout.contains("symlink missing at"), "{}", r.stdout);
+        assert!(!r.stdout.contains("introspect --fix"), "{}", r.stdout);
+        assert!(r.stdout.contains("2 issue(s) found"), "{}", r.stdout);
+    }
 }
 
 // HARN-8: the real user scenario -- items installed with the implicit default

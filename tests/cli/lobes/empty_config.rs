@@ -186,7 +186,7 @@ fn link_project_adds_devin_lobe_and_fans_skill() {
 
     // Gitignore guidance must appear in output for project-scoped lobes (HARN-11).
     assert!(
-        r.stdout.contains(".gitignore"),
+        r.stdout.contains(".gitignore") && r.stdout.contains("skills/ contains symlinks into"),
         "link-project must print gitignore guidance: {}",
         r.stdout
     );

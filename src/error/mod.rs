@@ -83,6 +83,16 @@ pub enum MindError {
     )]
     UnknownLobe { path: String },
 
+    /// HARN-34: `--snapshot` into a lobe that already holds `mind`'s links.
+    // spec: HARN-34
+    #[error(
+        "'{}' already holds links `mind` made; to replace them with copies: \
+         `mind config lobes remove {} --snapshot`",
+        crate::sanitize::strip_ansi(path),
+        crate::sanitize::shell_quote(path)
+    )]
+    LobeAlreadyLinked { path: String },
+
     #[error(
         "'{}' is not a valid item kind (expected one of: {})",
         crate::sanitize::strip_ansi(kind),

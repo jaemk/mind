@@ -249,6 +249,7 @@ and verified.
 | `config lobes remove --unlink` removes the links in the lobe, or in one removed earlier | done | HARN-30 |
 | Links compared by the directory entry they name, through a respelled or shared lobe | done | HARN-32 |
 | Snapshots change nothing when they collide or a copy fails | done | HARN-33 |
+| A snapshot into a lobe `mind` links into names the command that replaces the links | done | HARN-34 |
 | `introspect --fix` re-filters findings after repair; a lobe pruned in the same run is not also reported outstanding | done | HARN-18 |
 | The TUI's lobes action shares `config lobes add`'s implementation (lobe-dir creation, kinds-filtered backfill, `--force`-gated foreign-file guard), so it carries the same guarantees with no separate implementation | done | TUI-62 |
 | Selective lobe mode: `--local` on `learn`/`meld` scopes an install to the single registered project lobe the cwd sits inside, instead of the default fan-out | done | HARN-19, HARN-20, HARN-21 |

@@ -110,7 +110,10 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   installed before the lobe was configured. An item that cannot be linked into a
   lobe (e.g. clobber conflict) is reported as a finding; the fix continues with
   remaining items and lobes. `introspect` (without `--fix`) reports missing lobe
-  links as drift findings alongside the existing broken-symlink findings.
+  links as drift findings alongside the existing broken-symlink findings. A
+  recorded link that is gone from disk is one `missing-link` finding, not also a
+  `missing-lobe-link` one. It names `introspect --fix`, unless the item's store
+  copy is gone too (CLI-271).
 
 - `HARN-9` When `config lobes add` (including `--preset`) or `config lobes
   detect` adds the first explicit lobe to an empty lobes config (i.e. the user
@@ -169,7 +172,8 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
 - `HARN-13` `introspect` reports a configured lobe whose parent directory does not
   exist (`!lobe.reachable()`) as a `vanished-lobe` finding. `introspect --fix`
   additionally prunes the entry from `config.lobes` and strips its links from every
-  manifest item's `links` list. Vanished lobes are checked before the missing-link
+  manifest item's `links` list. Without `--fix` those links are not findings of
+  their own. Vanished lobes are checked before the missing-link
   and missing-lobe-link loops so that a removed project directory does not produce
   spurious repair errors for the links that lived inside it.
 - `HARN-27` A lobe path is compared by the directory it names, not by its text: a
@@ -352,6 +356,11 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   every copy beside its target before it replaces any. A collision, or a copy that
   fails (a missing store copy, a full disk), leaves each target, the manifest, and
   the config as they were.
+- `HARN-34` `--snapshot` on `config lobes add` or `link-project` into a lobe that
+  holds a link `mind` made for an installed item is a `lobe-already-linked` error
+  naming `mind config lobes remove <path> --snapshot`, with or without `--force`,
+  and changes nothing. That command also takes a directory that is no longer
+  configured and still holds recorded links, as `--unlink` does (HARN-30).
 
 ## Documentation map
 

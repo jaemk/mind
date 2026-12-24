@@ -81,6 +81,7 @@ impl MindError {
             MindError::ConfigToml { .. } => "config-toml",
             MindError::TomlWrite { .. } => "toml-write",
             MindError::UnknownLobe { .. } => "unknown-lobe",
+            MindError::LobeAlreadyLinked { .. } => "lobe-already-linked",
             MindError::UnknownKind { .. } => "unknown-kind",
             MindError::UnknownPreset { .. } => "unknown-preset",
             MindError::HomeNotAllowed { .. } => "home-not-allowed",
