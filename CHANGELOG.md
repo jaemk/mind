@@ -19,6 +19,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Update dependencies.
 - The error of an item's hook that failed or was interrupted names the item, not only its source.
 - `auto-update run` says when no source is allowed to auto-update, instead of that everything is up to date.
+- The error for a source name that matches nothing suggests the same repo melded under a namespace (`did you mean 'github.com/owner/agents@jk'?`).
+- `recall` and `probe` say when `--source` or `--kind` matches nothing. `recall` printed nothing, and `probe` said "no items match ''". `recall --tree` notes that it ignores both.
 - `introspect`, and `upgrade` when it cannot fetch a source, keep the line breaks of the error they report.
 
 ### Fixed

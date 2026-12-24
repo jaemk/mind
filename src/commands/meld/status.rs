@@ -51,6 +51,7 @@ pub(in crate::commands) fn source_status(paths: &Paths, source_name: &str) -> Re
     let Some(source) = registry.find(source_name) else {
         return Err(MindError::SourceNotFound {
             name: source_name.to_string(),
+            near: Vec::new(),
         });
     };
     // spec: CLI-213 -- `meld`'s already-melded branch reaches this, and meld's own

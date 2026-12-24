@@ -21,7 +21,8 @@ use super::meld::origin_label;
 use super::pin::{pin_token, version_json, version_marks, version_pin_hint};
 use super::profiles::{insert_profile_json, print_profile_block};
 use super::shared::{
-    error_json, print_json, print_json_envelope, print_json_envelope_with, short, single,
+    error_json, note_unknown_source, nothing_listed, print_json, print_json_envelope,
+    print_json_envelope_with, short, single,
 };
 use super::warnings::{insert_when_to_use, installed_when_to_use, workflow_detail};
 
@@ -41,9 +42,9 @@ pub fn recall(
 ) -> Result<()> {
     // The listing filters are meaningless for --sources or a single-item lookup;
     // say so rather than silently ignoring them.
-    if (sources || item.is_some()) && (kind.is_some() || source.is_some()) {
+    if (sources || tree || item.is_some()) && (kind.is_some() || source.is_some()) {
         eprintln!(
-            "note: --kind/--source filter the item listing; ignored with --sources or a single item"
+            "note: --kind/--source filter the item listing; ignored with --sources, --tree, or a single item"
         );
     }
     // --tree is meaningless with --sources; note and ignore.
@@ -788,6 +789,13 @@ fn recall_status(
     };
     let filtering = kind.is_some() || source.is_some();
     let unmelded = status.unmelded(&registry, source);
+    if let Some(selector) = source
+        && !registry.sources.is_empty()
+        && shown.sources.is_empty()
+        && unmelded.is_empty()
+    {
+        note_unknown_source(&registry, selector);
+    }
 
     if json {
         let docs: Vec<serde_json::Value> = shown
@@ -811,6 +819,7 @@ fn recall_status(
     }
 
     let display_policy = policy_for_display(paths);
+    let mut listed = !unmelded.is_empty();
     for s in &shown.sources {
         let items = status.catalog_items(s);
         let orphans = status.orphans(s);
@@ -819,6 +828,10 @@ fn recall_status(
         }
         let cap = auto_update_cap(display_policy.as_ref(), s);
         status.print_source(s, cap, items, orphans);
+        listed = true;
+    }
+    if !listed && !registry.sources.is_empty() {
+        println!("{}", nothing_listed("", filtering));
     }
     for (name, items) in &unmelded {
         status.print_unmelded(name, items);

@@ -391,6 +391,7 @@ fn install_closure(
             None => {
                 failure = Some(MindError::SourceNotFound {
                     name: target.source.clone(),
+                    near: Vec::new(),
                 });
                 break;
             }
@@ -552,6 +553,7 @@ pub(in crate::commands) fn learn_collecting_selected(
             None => {
                 failure = Some(MindError::SourceNotFound {
                     name: target.source.clone(),
+                    near: Vec::new(),
                 });
                 break;
             }

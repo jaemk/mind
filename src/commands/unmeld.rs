@@ -186,11 +186,7 @@ fn matching_sources(registry: &Registry, name: &str) -> Result<Vec<usize>> {
             .map(|(i, _)| i)
             .collect();
         match exact.as_slice() {
-            [] => {
-                return Err(MindError::SourceNotFound {
-                    name: name.to_string(),
-                });
-            }
+            [] => return Err(registry.not_found(name)),
             [only] => vec![*only],
             many => {
                 return Err(MindError::AmbiguousSource {
@@ -205,9 +201,7 @@ fn matching_sources(registry: &Registry, name: &str) -> Result<Vec<usize>> {
     };
 
     if matched.is_empty() {
-        return Err(MindError::SourceNotFound {
-            name: name.to_string(),
-        });
+        return Err(registry.not_found(name));
     }
     Ok(matched)
 }
@@ -425,6 +419,7 @@ pub(super) fn unmeld_one(
     let Some(idx) = registry.sources.iter().position(|s| s.name == source_name) else {
         return Err(MindError::SourceNotFound {
             name: source_name.to_string(),
+            near: Vec::new(),
         });
     };
 

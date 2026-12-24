@@ -3308,6 +3308,7 @@ fn a_link_conflict_offers_a_forced_retry_of_an_install() {
             learn,
             &crate::error::MindError::SourceNotFound {
                 name: "s".to_string(),
+                near: Vec::new(),
             },
         ),
     ] {
@@ -3410,6 +3411,7 @@ fn apply_profile_preview_error_cancels_the_action() {
     app.modal_visible = true;
     app.apply_profile_preview(Err(crate::error::MindError::SourceNotFound {
         name: "s".to_string(),
+        near: Vec::new(),
     }));
     assert!(app.pending_action.is_none());
     assert!(!app.modal_visible);
@@ -3417,7 +3419,8 @@ fn apply_profile_preview_error_cancels_the_action() {
         app.error.as_deref(),
         Some(
             crate::error::MindError::SourceNotFound {
-                name: "s".to_string()
+                name: "s".to_string(),
+                near: Vec::new()
             }
             .to_string()
             .as_str()

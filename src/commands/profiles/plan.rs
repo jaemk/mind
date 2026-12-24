@@ -13,6 +13,7 @@ pub(in crate::commands) fn plan_profile_install(
     let Some(source) = registry.find(req.source_name) else {
         return Err(MindError::SourceNotFound {
             name: req.source_name.to_string(),
+            near: Vec::new(),
         });
     };
     let table = source_profile_table(paths, source)?;
