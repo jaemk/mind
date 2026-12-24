@@ -969,6 +969,19 @@ pub enum MindError {
     )]
     AbsorbManaged { item: String, in_source: String },
 
+    /// ABS-17: the name the item gets from the destination is installed already.
+    /// Every field is sanitized.
+    #[error(
+        "absorbing {item} would install it as {key}, which is installed from '{in_source}'; run \
+         `mind forget {}` first to replace it",
+        crate::sanitize::shell_quote(key)
+    )]
+    AbsorbNameTaken {
+        item: String,
+        key: String,
+        in_source: String,
+    },
+
     /// ABS-6: the destination already contains an item at the convention path.
     #[error("destination already has {kind}:{name} at {dest_path}; use --force to overwrite")]
     AbsorbCollision {

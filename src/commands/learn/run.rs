@@ -475,14 +475,6 @@ fn install_closure(
 /// CLI-217): it emits none, never asks, and returns the installed keys.
 pub(in crate::commands) fn learn_collecting(
     paths: &Paths,
-    item_ref: &str,
-    flow: InstallFlow,
-) -> Result<Vec<String>> {
-    learn_collecting_selected(paths, Selection::Ref(item_ref), flow)
-}
-
-pub(in crate::commands) fn learn_collecting_selected(
-    paths: &Paths,
     selection: Selection<'_>,
     flow: InstallFlow,
 ) -> Result<Vec<String>> {

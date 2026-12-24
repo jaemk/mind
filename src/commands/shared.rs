@@ -72,6 +72,16 @@ pub(super) fn policy_admits(
     policy.is_none_or(|p| p.admits(&source.base_identity()))
 }
 
+/// The refusal of a source a locked policy does not allow, with the policy file
+/// named on stderr.
+// spec: POL-37
+pub(super) fn refuse_not_allowed(paths: &Paths, identity: String) -> MindError {
+    if let Some(path) = paths.settings().policy_path() {
+        eprintln!("hint: managed policy at {}", path.display());
+    }
+    MindError::SourceNotAllowed { identity }
+}
+
 /// Why a verb leaves a source alone under a locked policy (POL-12).
 pub(super) const NOT_ALLOWED: &str = "source not permitted by the managed policy's allowlist";
 

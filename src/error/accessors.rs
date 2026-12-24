@@ -185,6 +185,7 @@ impl MindError {
             MindError::NestedInHook => "nested-in-hook",
             MindError::InvalidRef { .. } => "invalid-ref",
             MindError::AbsorbManaged { .. } => "absorb-managed",
+            MindError::AbsorbNameTaken { .. } => "absorb-name-taken",
             MindError::AbsorbCollision { .. } => "absorb-collision",
             MindError::AgentCollision(_) => "agent-collision",
             MindError::LinkCollision(_) => "link-collision",

@@ -180,6 +180,16 @@ fn last_commit_msg(dir: &Path) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
+/// `git status --porcelain` in `dir`.
+fn git_status(dir: &Path) -> String {
+    let out = Command::new("git")
+        .args(["status", "--porcelain"])
+        .current_dir(dir)
+        .output()
+        .expect("git status");
+    String::from_utf8(out.stdout).unwrap()
+}
+
 /// Check whether `path` is a symlink (managed link).
 fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path)
@@ -193,5 +203,6 @@ mod collisions;
 mod core;
 mod destination;
 mod lobes;
+mod preflight;
 mod safety;
 mod unmanaged;

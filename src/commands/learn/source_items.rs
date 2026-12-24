@@ -78,7 +78,7 @@ fn install_selection(
 ) -> Result<InstallOutcome> {
     let json = json_mode();
     if flow.yes && json {
-        return learn_collecting_selected(paths, selection, flow).map(InstallOutcome::installed);
+        return learn_collecting(paths, selection, flow).map(InstallOutcome::installed);
     }
     // What would install (excludes already-installed items, DEP-23).
     let plan = learn_plan(paths, selection)?;

@@ -1,6 +1,7 @@
 //! `mind absorb`: claim an unmanaged lobe item into a managed source.
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
@@ -10,10 +11,15 @@ use crate::paths::Paths;
 use crate::resolve::{is_glob, parse_item_ref};
 use crate::sanitize::{display_path, strip_ansi};
 use crate::source::{Registry, parse_spec};
+use crate::unmanaged::UnmanagedItem;
 
-use super::learn::{Clobber, InstallFlow, learn, learn_collecting};
-use super::meld::{is_melded, meld};
-use super::shared::{MutationResult, confirm, json_confirmation_action, out_ctx, print_json};
+use super::learn::{
+    Clobber, InstallFlow, LearnTarget, Selection, learn_collecting, learn_selected,
+};
+use super::meld::{check_policy, is_melded, meld};
+use super::shared::{
+    MutationResult, confirm, json_confirmation_action, out_ctx, print_json, refuse_not_allowed,
+};
 use super::unmeld::unmeld_one;
 
 /// The catalog item matching an installed item by stable identity (source, kind,
@@ -39,11 +45,7 @@ pub(super) fn item_catalog_match<'a>(
 ///
 /// A tool or resource is never unmanaged (each is store-only, so it is never
 /// linked into a lobe for `absorb` to find), and panics.
-fn convention_path_in_root(
-    root: &std::path::Path,
-    kind: ItemKind,
-    name: &str,
-) -> std::path::PathBuf {
+fn convention_path_in_root(root: &Path, kind: ItemKind, name: &str) -> PathBuf {
     match kind {
         ItemKind::Skill => root.join("skills").join(name),
         ItemKind::Agent => root.join("agents").join(format!("{name}.md")),
@@ -70,7 +72,7 @@ fn convention_path_in_root(
 /// The check uses `canonicalize` when both paths exist, and a `..`-folding
 /// normalizer otherwise (so the check catches escapes even for a not-yet-created
 /// scan root directory).
-fn first_scan_root(dest_path: &std::path::Path) -> Result<std::path::PathBuf> {
+fn first_scan_root(dest_path: &Path) -> Result<PathBuf> {
     let mindfile = crate::discovery::mindfile::MindToml::load(dest_path)?;
     let root_rel = mindfile
         .as_ref()
@@ -100,7 +102,7 @@ fn first_scan_root(dest_path: &std::path::Path) -> Result<std::path::PathBuf> {
 /// path to exist on disk. Used as a fallback when `canonicalize` fails (e.g.
 /// the target does not yet exist). Only handles absolute paths; relative paths
 /// are returned unchanged.
-fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+fn normalize_path(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut components: Vec<&std::ffi::OsStr> = Vec::new();
     for comp in path.components() {
@@ -128,7 +130,7 @@ fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
 /// Resolve the destination prefix from the source's `mind.toml [source].namespace`
 /// (alias/--namespace is not relevant for absorb since we are looking at the destination
 /// source's declared prefix, which determines the effective name after learn).
-fn dest_source_prefix(dest_path: &std::path::Path, registry: &Registry) -> Option<String> {
+fn dest_source_prefix(dest_path: &Path, registry: &Registry) -> Option<String> {
     // If the destination is already melded, use its recorded alias (consumer override)
     // first, then the toml prefix.
     if let Ok(spec) = parse_spec(&dest_path.to_string_lossy())
@@ -212,7 +214,7 @@ pub fn absorb(
     // created). After resolve_absorb_dest, the personal dir is already git-init'd.
     if !crate::git::is_repo(&dest_path) {
         return Err(MindError::DestinationNotRepo {
-            path: dest_path.to_string_lossy().into_owned(),
+            path: display_path(&dest_path),
         });
     }
 
@@ -221,24 +223,34 @@ pub fn absorb(
     let scan_root = first_scan_root(&dest_path)?;
     let dest_item_path = convention_path_in_root(&scan_root, item.kind, &item.name);
 
+    // spec: ABS-17 -- everything that would keep `learn` from installing the
+    // item is refused before anything changes.
+    let dest = Dest {
+        spec: dest_path.to_string_lossy().into_owned(),
+        path: dest_path,
+    };
+    let dest_source_name = parse_spec(&dest.spec)?.name;
+    check_dest_policy(paths, &dest.spec)?;
+    check_not_installed(paths, &dest, item)?;
+
     // ABS-4: offer to save absorb_to when the destination was resolved interactively.
     if interactive_dest {
-        offer_save_absorb_to(paths, &dest_path, yes)?;
+        offer_save_absorb_to(paths, &dest.path, yes)?;
     }
 
     // ABS-6: check for a collision at the destination convention path.
-    if dest_item_path.exists() && !force {
+    if dest_item_path.symlink_metadata().is_ok() && !force {
         return Err(MindError::AbsorbCollision {
             kind: item.kind.as_str().to_string(),
-            name: item.name.clone(),
-            dest_path: dest_item_path.to_string_lossy().into_owned(),
+            name: strip_ansi(&item.name),
+            dest_path: display_path(&dest_item_path),
         });
     }
 
     // --- ABS-7 prompt (BEFORE moving/deleting anything) ---
     // One item may occupy multiple lobes. We absorb from the FIRST recorded path.
-    // The remaining paths are "stray copies" that will be replaced by the managed
-    // link after learn. We must remove them first (so learn can place the link).
+    // The remaining paths are "stray copies" that `learn` replaces with the
+    // managed link (Clobber::Force).
     let source_lobe_path = item
         .paths
         .first()
@@ -246,7 +258,7 @@ pub fn absorb(
             name: item.key().into(),
         })?
         .clone();
-    let stray_paths: Vec<&std::path::PathBuf> = item.paths.iter().skip(1).collect();
+    let stray_paths: Vec<&PathBuf> = item.paths.iter().skip(1).collect();
 
     if !yes && !confirm_absorb(item, &source_lobe_path, &stray_paths, &dest_item_path)? {
         return Ok(());
@@ -255,117 +267,70 @@ pub fn absorb(
     // --- ABS-10: transactional destructive operations begin here ---
     //
     // The invariant: if anything fails before learn completes, the original
-    // lobe entry must be restored exactly as it was and the manifest left
-    // unchanged. We mirror the staging/backup pattern from src/install/:
+    // lobe entry is as it was and the manifest unchanged.
     //
-    //  1. Copy the lobe item into the destination convention path (do NOT
-    //     remove the original yet; the original is still in the lobe).
-    //  2. git add_all + commit in dest.
-    //  3. meld dest if not yet registered.
-    //  4. Stash a backup copy of the lobe item so we can restore it.
-    //  5. Remove the original lobe entry (making room for learn's symlink).
-    //  6. learn the item. On failure, restore the backup to source_lobe_path.
-    //  7. On success, drop the backup; stray copies in other lobes were
-    //     replaced by learn's managed symlinks (Clobber::Force).
+    //  1. Copy the lobe item into the destination convention path (the original
+    //     is still in the lobe) and commit it there. On failure the
+    //     destination is put back as it was.
+    //  2. Meld the destination if it is not registered yet, move the lobe entry
+    //     aside to make room for learn's symlink, and learn the item. On failure
+    //     the lobe entry is put back and the registration undone; the commit
+    //     stays, named in a warning (ABS-12).
 
-    // 1. Copy lobe item to dest convention path.
-    copy_into_dest(&source_lobe_path, &dest_item_path)?;
-
-    // 2. ABS-5: stage and commit in the destination repo.
-    // spec: ABS-13 -- only the item's own path, never the rest of the repo.
+    // The user's files are kept aside under the destination source's mind home
+    // (HOME-14), where its install writes anyway, so they survive an in-repo
+    // rename.
+    let aside_dir = paths
+        .home_of(&dest_source_name)
+        .join(".tmp")
+        .join("absorb-backup");
     let commit_msg = format!("absorb {}:{}", item.kind.as_str(), item.name);
-    if let Err(e) = commit_dest_item(&dest_path, &dest_item_path, &commit_msg) {
-        // Restore: remove the dest copy we just made; source lobe is still intact.
-        let _ = crate::install::remove_path(&dest_item_path);
-        return Err(e);
-    }
+    let committed = put_in_dest(
+        &source_lobe_path,
+        &dest.path,
+        &dest_item_path,
+        &aside_dir.join("replaced"),
+        &commit_msg,
+    )?;
 
-    // 3. ABS-1: meld the destination if not yet registered. Remember whether
-    //    THIS call registered it, so a later learn failure can unwind the
-    //    registration (ABS-12) without touching a pre-existing source.
-    let dest_spec = dest_path.to_string_lossy().into_owned();
-    let freshly_melded = !is_melded(paths, &dest_spec, None)?;
-    if freshly_melded {
-        // absorb melds a directory, never an item link.
-        let meld_err = meld(paths, &dest_spec, crate::commands::MeldOptions::default());
-        if let Err(e) = meld_err {
-            // Restore: source lobe still intact; clean up dest copy.
-            let _ = crate::install::remove_path(&dest_item_path);
+    // Remember whether THIS call registers the destination, so a later failure
+    // can unwind the registration (ABS-12) without touching a pre-existing
+    // source.
+    let freshly_melded = !is_melded(paths, &dest.spec, None)?;
+    let installed = install_from_dest(
+        paths,
+        &dest,
+        &dest_source_name,
+        item,
+        &source_lobe_path,
+        aside_dir.join(item.kind.as_str()).join(&item.name),
+    );
+    let effective_key = match installed {
+        Ok(key) => key,
+        Err(e) => {
+            // spec: ABS-12 -- unwind a registration this call made (best-effort;
+            // nothing was installed from it) and name the dest commit, which is
+            // left in place because the dest repo is the user's.
+            if freshly_melded && is_melded(paths, &dest.spec, None).unwrap_or(false) {
+                let _ = unmeld_one(
+                    paths,
+                    &dest_source_name,
+                    false,
+                    true,
+                    crate::hook::Accept::default(),
+                    None,
+                );
+            }
+            if committed {
+                crate::render::warn(format!(
+                    "absorb left commit '{}' in {}; remove it with git if unwanted",
+                    strip_ansi(&commit_msg),
+                    display_path(&dest.path)
+                ));
+            }
             return Err(e);
         }
-        // meld() now returns MeldSummary; the Ok(_) case is discarded here
-        // because absorb handles its own JSON output (ABS-11).
-    } else {
-        record_dest_commit(paths, &dest_spec)?;
-    }
-
-    // 4. Backup the source lobe item before removing it.
-    let dest_source_name = parse_spec(&dest_spec)
-        .map(|s| s.name)
-        .unwrap_or_else(|_| dest_spec.clone());
-    let backup = backup_lobe_item(paths, item, &dest_source_name, &source_lobe_path)?;
-
-    // 5. Remove the original lobe entry so learn can place its symlink there.
-    if let Err(e) = crate::install::remove_path(&source_lobe_path) {
-        // Couldn't clear path; restore is a no-op since lobe is still there.
-        let _ = crate::install::remove_path(&backup);
-        return Err(e);
-    }
-
-    // 6. Derive the effective name for reporting (destination prefix).
-    let registry_for_prefix = Registry::load(paths)?;
-    let effective_prefix = dest_source_prefix(&dest_path, &registry_for_prefix);
-    let effective_name = crate::namespace::apply(&item.name, &effective_prefix);
-    let effective_key = absorb_effective_key(item.kind, &effective_name);
-
-    // ABS-1 / ABS-8: learn the item under the destination source.
-    // When `--json` is in effect use `learn_collecting` (no JSON emitted by
-    // learn itself) so that absorb can emit its own single result (ABS-11).
-    // In human mode the regular `learn()` path prints the "learned ..." line.
-    let learn_ref = format!("{}:{}", item.kind.as_str(), effective_name);
-    let qualified_ref = format!("{dest_source_name}#{learn_ref}");
-    let learn_flow = InstallFlow {
-        yes: true,               // already confirmed above
-        clobber: Clobber::Force, // stray lobe copies handled by Force
-        accept: crate::hook::Accept::default(),
     };
-    let learn_err: Result<()> = if out.json {
-        learn_collecting(paths, &qualified_ref, learn_flow).map(|_| ())
-    } else {
-        learn(paths, &qualified_ref, false, learn_flow)
-    };
-
-    if let Err(e) = learn_err {
-        // Restore the original lobe entry from backup.
-        // Best-effort: if restore fails we still return the original error.
-        if let Some(parent) = source_lobe_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = crate::install::copy_tree_keeping_links(&backup, &source_lobe_path);
-        let _ = crate::install::remove_path(&backup);
-        // spec: ABS-12 -- unwind a registration this call made (best-effort;
-        // nothing was installed from it, learn failed) and name the dest
-        // commit, which is left in place because the dest repo is the user's.
-        if freshly_melded {
-            let _ = unmeld_one(
-                paths,
-                &dest_source_name,
-                false,
-                true,
-                crate::hook::Accept::default(),
-                None,
-            );
-        }
-        crate::render::warn(format!(
-            "absorb left commit '{}' in {}; remove it with git if unwanted",
-            strip_ansi(&commit_msg),
-            display_path(&dest_path)
-        ));
-        return Err(e);
-    }
-
-    // 7. Success: drop the backup.
-    let _ = crate::install::remove_path(&backup);
 
     if out.json {
         // ABS-11: emit exactly one structured result on stdout.
@@ -381,13 +346,210 @@ pub fn absorb(
     Ok(())
 }
 
+/// The destination repo of an absorb.
+struct Dest {
+    path: PathBuf,
+    /// `path` as the repo spec `meld` takes.
+    spec: String,
+}
+
+/// Refuse a destination the managed policy would not let the item install from:
+/// one `meld` refuses, or a registered one `learn` skips.
+// spec: ABS-17 POL-11 POL-12
+fn check_dest_policy(paths: &Paths, dest_spec: &str) -> Result<()> {
+    let settings = paths.settings();
+    let Some(policy) = settings.policy()?.filter(|p| p.lock()) else {
+        return Ok(());
+    };
+    let source = parse_spec(dest_spec)?;
+    if Registry::load(paths)?.find(&source.name).is_none() {
+        return check_policy(paths, &policy, &source);
+    }
+    if policy.admits(&source.base_identity()) {
+        return Ok(());
+    }
+    Err(refuse_not_allowed(paths, source.base_identity()))
+}
+
+/// The name `item` installs under from the destination, and its key.
+fn dest_key(paths: &Paths, dest: &Dest, item: &UnmanagedItem) -> Result<(String, String)> {
+    let prefix = dest_source_prefix(&dest.path, &Registry::load(paths)?);
+    let name = crate::namespace::apply(&item.name, &prefix);
+    let key = format!("{}:{name}", item.kind.as_str());
+    Ok((name, key))
+}
+
+/// Refuse an item whose name from the destination is installed already: `learn`
+/// leaves an installed item alone (CLI-275, DEP-23), so nothing would take the
+/// place of the lobe entry.
+// spec: ABS-17
+fn check_not_installed(paths: &Paths, dest: &Dest, item: &UnmanagedItem) -> Result<()> {
+    let (_, key) = dest_key(paths, dest, item)?;
+    match Manifest::load(paths)?.items.get(&key) {
+        Some(held) => Err(MindError::AbsorbNameTaken {
+            item: item.key().display(),
+            key: held.display_key(),
+            in_source: strip_ansi(&held.source),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Copy the lobe entry to its place in the destination repo and commit it there.
+/// Returns whether there was anything to commit. On failure the destination is
+/// as it was, including what `--force` was to overwrite.
+// spec: ABS-5 ABS-10 ABS-13
+fn put_in_dest(
+    source_lobe_path: &Path,
+    dest_path: &Path,
+    dest_item_path: &Path,
+    replaced: &Path,
+    commit_msg: &str,
+) -> Result<bool> {
+    // --force: what is there now, back in place if this fails.
+    let replaced = Aside::keep(dest_item_path, replaced)?;
+    let done = copy_into_dest(source_lobe_path, dest_item_path)
+        .and_then(|()| commit_dest_item(dest_path, dest_item_path, commit_msg));
+    match done {
+        Ok(committed) => {
+            replaced.discard();
+            Ok(committed)
+        }
+        Err(e) => {
+            replaced.restore();
+            Err(e)
+        }
+    }
+}
+
+/// Meld the destination if needed and install the item from it in place of its
+/// lobe entry. Returns the key it is managed under. On failure the lobe entry is
+/// as it was.
+fn install_from_dest(
+    paths: &Paths,
+    dest: &Dest,
+    dest_source_name: &str,
+    item: &UnmanagedItem,
+    source_lobe_path: &Path,
+    aside: PathBuf,
+) -> Result<String> {
+    // ABS-1: meld the destination if not yet registered.
+    if is_melded(paths, &dest.spec, None)? {
+        record_dest_commit(paths, &dest.spec)?;
+    } else {
+        // absorb melds a directory, never an item link. Its summary is dropped:
+        // absorb reports its own result (ABS-11).
+        meld(paths, &dest.spec, crate::commands::MeldOptions::default())?;
+    }
+    // Again: `meld` may have asked for a namespace.
+    check_not_installed(paths, dest, item)?;
+    let (effective_name, _) = dest_key(paths, dest, item)?;
+
+    // spec: ABS-12 -- a symlinked lobe entry is kept (and restored) as that
+    // symlink, not as a copy of its target.
+    let original = Aside::keep(source_lobe_path, &aside)?;
+
+    // ABS-1 / ABS-8: learn the item under the destination source.
+    // When `--json` is in effect use `learn_collecting` (no JSON emitted by
+    // learn itself) so that absorb can emit its own single result (ABS-11).
+    // In human mode the regular `learn` prints the "learned ..." line.
+    let target = LearnTarget {
+        source: dest_source_name.to_string(),
+        key: format!("{}:{effective_name}", item.kind.as_str()),
+    };
+    let flow = InstallFlow {
+        yes: true,               // already confirmed above
+        clobber: Clobber::Force, // stray lobe copies handled by Force
+        accept: crate::hook::Accept::default(),
+    };
+    let learned = crate::install::remove_path(source_lobe_path).and_then(|()| {
+        if crate::render::ctx().json {
+            learn_collecting(paths, Selection::Exact(&target), flow).map(|_| ())
+        } else {
+            learn_selected(paths, Selection::Exact(&target), false, flow)
+        }
+    });
+    match learned {
+        Ok(()) => {
+            original.discard();
+            Ok(absorb_effective_key(item.kind, &effective_name))
+        }
+        Err(e) => {
+            original.restore();
+            Err(e)
+        }
+    }
+}
+
+/// A copy of a file or directory of the user's (or that there was none), put
+/// back when an absorb fails.
+struct Aside {
+    original: PathBuf,
+    /// `None` when there was nothing at `original`.
+    copy: Option<PathBuf>,
+}
+
+impl Aside {
+    /// Copy what is at `original` to `copy`, leaving it in place.
+    fn keep(original: &Path, copy: &Path) -> Result<Aside> {
+        let mut aside = Aside {
+            original: original.to_path_buf(),
+            copy: None,
+        };
+        if original.symlink_metadata().is_err() {
+            return Ok(aside);
+        }
+        crate::install::remove_path(copy)?;
+        if let Some(parent) = copy.parent() {
+            crate::paths::mkdir_p(parent)?;
+        }
+        if let Err(e) = crate::install::copy_tree_keeping_links(original, copy) {
+            let _ = crate::install::remove_path(copy);
+            return Err(e);
+        }
+        aside.copy = Some(copy.to_path_buf());
+        Ok(aside)
+    }
+
+    fn discard(self) {
+        if let Some(copy) = &self.copy {
+            let _ = crate::install::remove_path(copy);
+        }
+    }
+
+    /// Put `original` back as it was. If that fails the copy stays, named in a
+    /// warning.
+    // spec: ABS-10
+    fn restore(self) {
+        let cleared = crate::install::remove_path(&self.original);
+        let Some(copy) = &self.copy else {
+            return;
+        };
+        let put_back = cleared.and_then(|()| {
+            if let Some(parent) = self.original.parent() {
+                crate::paths::mkdir_p(parent)?;
+            }
+            crate::install::copy_tree_keeping_links(copy, &self.original).map(|_| ())
+        });
+        match put_back {
+            Ok(()) => self.discard(),
+            Err(e) => crate::render::warn(format!(
+                "could not put {} back: {}; its content is in {}",
+                display_path(&self.original),
+                strip_ansi(&e.to_string()),
+                display_path(copy)
+            )),
+        }
+    }
+}
+
 /// The ABS-7 prompt, shown BEFORE anything is moved or deleted: say what absorb
 /// will do and ask. `false` means the user declined (nothing changed).
 fn confirm_absorb(
-    item: &crate::unmanaged::UnmanagedItem,
-    source_lobe_path: &std::path::Path,
-    stray_paths: &[&std::path::PathBuf],
-    dest_item_path: &std::path::Path,
+    item: &UnmanagedItem,
+    source_lobe_path: &Path,
+    stray_paths: &[&PathBuf],
+    dest_item_path: &Path,
 ) -> Result<bool> {
     let out = crate::render::ctx();
     // Print what we will do.
@@ -419,38 +581,26 @@ fn confirm_absorb(
     Ok(true)
 }
 
-/// Step 1 of the absorb transaction: copy the lobe item to its destination
-/// convention path, leaving the original in place.
-fn copy_into_dest(
-    source_lobe_path: &std::path::Path,
-    dest_item_path: &std::path::Path,
-) -> Result<()> {
+/// Copy the lobe item to its destination convention path, leaving the original
+/// in place.
+fn copy_into_dest(source_lobe_path: &Path, dest_item_path: &Path) -> Result<()> {
     if let Some(parent) = dest_item_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| MindError::io(parent, e))?;
     }
-    if dest_item_path.exists() {
-        // --force: remove existing dest content first so copy is clean.
-        crate::install::remove_path(dest_item_path)?;
-    }
+    // --force: remove existing dest content first so copy is clean.
+    crate::install::remove_path(dest_item_path)?;
     // spec: ABS-14 -- a symlinked lobe entry (UNM-1) is absorbed by its
     // target's content, but nothing inside the tree is followed: the LIFE-42
     // copier refuses a nested symlink, so a link to `~` or a cycle never
     // reaches the destination repo or its commit.
     let content_root =
         std::fs::canonicalize(source_lobe_path).map_err(|e| MindError::io(source_lobe_path, e))?;
-    if let Err(e) = crate::install::copy_recursive(&content_root, dest_item_path) {
-        let _ = crate::install::remove_path(dest_item_path);
-        return Err(e);
-    }
-    Ok(())
+    crate::install::copy_recursive(&content_root, dest_item_path)
 }
 
-/// Step 2: stage and commit only the item's own path in the destination repo.
-fn commit_dest_item(
-    dest_path: &std::path::Path,
-    dest_item_path: &std::path::Path,
-    commit_msg: &str,
-) -> Result<()> {
+/// Stage and commit only the item's own path in the destination repo. Returns
+/// whether it differed from what is committed there.
+fn commit_dest_item(dest_path: &Path, dest_item_path: &Path, commit_msg: &str) -> Result<bool> {
     let canon_dest = std::fs::canonicalize(dest_path).map_err(|e| MindError::io(dest_path, e))?;
     let canon_item =
         std::fs::canonicalize(dest_item_path).map_err(|e| MindError::io(dest_item_path, e))?;
@@ -463,8 +613,8 @@ fn commit_dest_item(
     crate::git::commit_path(dest_path, rel, commit_msg)
 }
 
-/// Step 3 for a destination that is already a source: record the commit just
-/// made there, so the item is installed at the commit that holds it rather
+/// For a destination that is already a source: record the commit just made
+/// there, so the item is installed at the commit that holds it rather
 /// than the one last synced.
 // spec: ABS-16
 fn record_dest_commit(paths: &Paths, dest_spec: &str) -> Result<()> {
@@ -475,45 +625,17 @@ fn record_dest_commit(paths: &Paths, dest_spec: &str) -> Result<()> {
         .iter_mut()
         .find(|s| s.name == name && s.is_linked())
     {
-        source.commit = Some(crate::git::head_commit(
-            &source.url,
-            std::path::Path::new(dest_spec),
-        )?);
+        source.commit = Some(crate::git::head_commit(&source.url, Path::new(dest_spec))?);
         registry.save(paths)?;
     }
     Ok(())
-}
-
-/// Step 4: back the lobe item up, kept exactly as it was, under the destination
-/// source's mind home (HOME-14), where its install writes anyway, so it
-/// survives an in-repo rename. Returns the backup path.
-fn backup_lobe_item(
-    paths: &Paths,
-    item: &crate::unmanaged::UnmanagedItem,
-    dest_source_name: &str,
-    source_lobe_path: &std::path::Path,
-) -> Result<std::path::PathBuf> {
-    let backup = paths
-        .home_of(dest_source_name)
-        .join(".tmp")
-        .join("absorb-backup")
-        .join(item.kind.as_str())
-        .join(&item.name);
-    let _ = crate::install::remove_path(&backup);
-    if let Some(p) = backup.parent() {
-        std::fs::create_dir_all(p).map_err(|e| MindError::io(p, e))?;
-    }
-    // spec: ABS-12 -- a symlinked lobe entry is backed up (and restored) as that
-    // symlink, not as a copy of its target.
-    crate::install::copy_tree_keeping_links(source_lobe_path, &backup)?;
-    Ok(backup)
 }
 
 /// A destination as given (a flag, variable, config key, or answer), made
 /// absolute: a bare `lib` is a directory here, but reads as a repo spec to
 /// `meld`, and a saved one must not depend on the working directory.
 // spec: ABS-15
-fn absolute_dest(path: &str) -> std::path::PathBuf {
+fn absolute_dest(path: &str) -> PathBuf {
     crate::source::absolutize(path).into()
 }
 
@@ -526,7 +648,7 @@ fn resolve_absorb_dest(
     paths: &Paths,
     to_flag: Option<String>,
     yes: bool,
-) -> Result<(std::path::PathBuf, bool)> {
+) -> Result<(PathBuf, bool)> {
     // ABS-2: --to flag takes precedence.
     if let Some(p) = to_flag {
         return Ok((absolute_dest(&p), false));
@@ -575,7 +697,7 @@ fn resolve_absorb_dest(
     if chosen == personal && !personal.exists() {
         println!(
             "Creating {} and initializing git repository",
-            personal.display()
+            display_path(&personal)
         );
         crate::git::git_init(&personal)?;
     }
@@ -585,7 +707,7 @@ fn resolve_absorb_dest(
 
 /// Offer to save the chosen absorb destination as `absorb_to` in config.toml (ABS-4).
 /// Only called when the destination was resolved interactively.
-fn offer_save_absorb_to(paths: &Paths, dest: &std::path::Path, yes: bool) -> Result<()> {
+fn offer_save_absorb_to(paths: &Paths, dest: &Path, yes: bool) -> Result<()> {
     if yes {
         // --yes skips the prompt; save automatically.
         let mut config = paths.settings().config()?;
@@ -601,13 +723,13 @@ fn offer_save_absorb_to(paths: &Paths, dest: &std::path::Path, yes: bool) -> Res
     // spec: CLI-257 CLI-258
     if confirm(&format!(
         "Save '{}' as absorb-to in config.toml?",
-        dest.display()
+        display_path(dest)
     ))? {
         let mut config = paths.settings().config()?;
         config.absorb_to = Some(dest.to_string_lossy().into_owned());
         paths.ensure_layout()?;
         paths.settings().save_config(&config)?;
-        println!("Saved absorb-to = '{}'", dest.display());
+        println!("Saved absorb-to = '{}'", display_path(dest));
     }
     Ok(())
 }

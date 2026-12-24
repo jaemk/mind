@@ -164,7 +164,7 @@ pub(in crate::commands) fn apply_profile_plan(
     let failure: Option<MindError> = if targets.is_empty() {
         None
     } else if collect {
-        learn_collecting_selected(paths, Selection::ExactMany(&targets), flow).err()
+        learn_collecting(paths, Selection::ExactMany(&targets), flow).err()
     } else {
         learn_selected(paths, Selection::ExactMany(&targets), false, flow).err()
     };

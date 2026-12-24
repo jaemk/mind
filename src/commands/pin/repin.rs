@@ -37,11 +37,7 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
         let identity = source.base_identity();
         let allowed = policy.allow_matches(&identity);
         if policy.lock() && !allowed {
-            if let Some(path) = paths.settings().policy_path() {
-                // spec: POL-37
-                eprintln!("hint: managed policy at {}", path.display());
-            }
-            return Err(MindError::SourceNotAllowed { identity });
+            return Err(crate::commands::shared::refuse_not_allowed(paths, identity));
         }
         if !policy.lock() && !allowed {
             // POL-13: with lock off, allow is advisory; warn but proceed.
@@ -186,6 +182,8 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
     registry.save(paths)?;
 
     if !out.json {
+        // spec: DSC-95
+        let source_name = strip_ansi(source_name);
         if changed {
             println!(
                 "{} re-pinned {source_name} {} -> {}",
