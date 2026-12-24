@@ -75,4 +75,46 @@ fn install_items_other_items_remain_available_and_learnable() {
     );
 }
 
+#[test]
+fn install_items_ref_without_a_kind_installs_the_named_item() {
+    // spec: DSC-63 -- a ref without a kind passed the check at meld, then
+    // installed nothing.
+    let nested = Sandbox::new("nested");
+    let registry = Sandbox::bare("registry");
+    registry.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[discover]\nsources = [{{ source = {:?}, install-items = [\"review\"] }}]\n",
+            nested.source_spec()
+        ),
+    );
+    let r = registry.mind(&["meld", &registry.source_spec(), "--yes"]);
+    assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
+    assert!(
+        registry.claude_home.join("skills/review").exists(),
+        "`review` names skill:review: {} {}",
+        r.stdout,
+        r.stderr
+    );
+    assert!(!registry.claude_home.join("agents/dev.md").exists());
+}
+
+#[test]
+fn install_items_ref_with_a_source_qualifier_is_an_error() {
+    // spec: DSC-63 -- the check read `x#review` as `review`, and the install
+    // then skipped it.
+    let nested = Sandbox::new("nested");
+    let registry = Sandbox::bare("registry");
+    registry.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[discover]\nsources = [{{ source = {:?}, install-items = [\"x#review\"] }}]\n",
+            nested.source_spec()
+        ),
+    );
+    let r = registry.mind(&["meld", &registry.source_spec(), "--yes"]);
+    assert!(!r.success, "meld must refuse the ref: {}", r.stdout);
+    assert!(r.stderr.contains("x#review"), "{}", r.stderr);
+}
+
 // ----- CLI-236: `meld --learn <glob>` installs only the matching subset -----

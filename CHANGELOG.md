@@ -38,6 +38,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `absorb --to lib` (a relative path without a leading `./`) works. It committed the item into `lib`, then failed.
 - `absorb` without a terminal and with no destination configured says how to set one (kind `no-absorb-destination`, was `confirmation-required`). It said to re-run with `--yes`, which does not help there. `absorb --json` in a terminal fails the same way instead of asking.
 - `absorb` into a directory that is already a source records the item at the commit it just made, not the one last synced.
+- `install-items` in a curator's entry accepts a name without a kind (`"review"`). Such a ref passed the check at `meld`, then installed nothing without a message.
+- `curate` warns about an `install-items` ref that names nothing the source offers (`install_item_not_offered` in the `--json` `skipped`).
+- `curate` registers a second entry for a repo under another namespace. It reported it as a change of the first one's namespace.
+- The command `curate` prints for a changed namespace keeps the entry's pin, item list, and curator. It melded the repo directly, with all of its items.
 - A relative `MIND_HOME` no longer installs links that lead nowhere, and a blank `MIND_HOME`, `CLAUDE_HOME`, or other directory variable counts as unset instead of naming the current directory. A leading `~` in `MIND_HOME`, `MIND_DEFAULT_LOBE`, and `CLAUDE_HOME` is expanded.
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
 - Piping output to a command that stops reading (`mind completions bash | head -1`, `mind learn review | true`) no longer crashes `mind` before it finishes.

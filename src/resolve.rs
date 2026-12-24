@@ -308,9 +308,8 @@ pub fn resolve<'a>(
 }
 
 /// Filter a catalog slice to the items named by a set of bare `kind:name` refs
-/// (DSC-62). Each ref must carry an explicit kind prefix; a ref that parses
-/// without a kind (bare name only) is not matched here. Items are matched by
-/// their bare `name` (not effective/prefixed name) and kind.
+/// (DSC-62). Items are matched by their bare `name` (not effective/prefixed
+/// name) and kind; a ref without a kind names the items of every kind (DSC-63).
 ///
 /// Returns the matching subset in catalog order. Does NOT error on unknown refs:
 /// the caller (`install_source_items_subset`) is responsible for DSC-63
@@ -320,17 +319,18 @@ pub fn select_by_bare_refs<'a>(
     bare_refs: &[String],
 ) -> Vec<&'a CatalogItem> {
     // Parse each ref into (kind, bare_name); skip unparseable entries.
-    let pairs: Vec<(crate::kind::ItemKind, String)> = bare_refs
+    let pairs: Vec<(Option<ItemKind>, String)> = bare_refs
         .iter()
-        .filter_map(|r| {
-            let (kind, name) = split_kind(r).ok()?;
-            kind.map(|k| (k, name))
-        })
+        .filter_map(|r| split_kind(r).ok())
         .collect();
 
     items
         .iter()
-        .filter(|it| pairs.iter().any(|(k, n)| it.kind == *k && it.name == *n))
+        .filter(|it| {
+            pairs
+                .iter()
+                .any(|(k, n)| k.is_none_or(|k| it.kind == k) && it.name == *n)
+        })
         .collect()
 }
 
