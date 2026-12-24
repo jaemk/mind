@@ -387,7 +387,7 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-62` Hooks run inside the transaction are recorded when they start and
   finish. Their external side effects are not undone or replayed: when
   recovery rolls back a transaction with a hook that had started and not
-  finished, it names the hook so the user can inspect its effects.
+  finished, it names the hook (HOOK-205) so the user can inspect its effects.
 - `LIFE-63` Recovery is verified by killing the real binary at each journaled
   step (`MIND_TEST_CRASH_AT`, debug builds only): upgrades, a forced `learn`
   over a foreign target, and an upgrade spanning two homes. After each crash,

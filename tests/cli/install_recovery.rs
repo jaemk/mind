@@ -522,13 +522,16 @@ fn recovery_reports_a_hook_that_was_interrupted() {
     let doc = serde_json::json!({
         "version": 1,
         "decision": "Preparing",
-        "intents": [{"Hook": {"label": "local/x/src install: build"}}],
+        "intents": [{"Hook": {"label": "install hook for skill:hk from 'local/x/src'"}}],
     });
     fs::write(&journal, serde_json::to_vec(&doc).unwrap()).unwrap();
     let r = sb.ok(&["recall"]);
     let out = format!("{}{}", r.stdout, r.stderr);
     assert!(out.contains("rolled back an interrupted change"), "{out}");
-    assert!(out.contains("'local/x/src install: build'"), "{out}");
+    assert!(
+        out.contains("inspect them: install hook for skill:hk from 'local/x/src'"),
+        "{out}"
+    );
     assert!(out.contains("not undone"), "{out}");
     assert!(!journal.exists());
 }

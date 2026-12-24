@@ -287,6 +287,7 @@ and verified.
 | `hooks history --show` prints saved hook output; `--outcome`, `--event`, `--since` filters | done | HOOK-169, CLI-254 |
 | `--hook-log-keep failed` / `hook-log-keep` keep only the logs of hooks that did not succeed | done | HOOK-170 |
 | A Ctrl-C during a hook is recorded as `interrupted` and stops `mind` with exit 130 | done | HOOK-171, CLI-255 |
+| A failed or interrupted hook's error names the item it belongs to | done | HOOK-205 |
 | A failed hook exits 3, distinct from other errors | done | CLI-255 |
 | An override's hook record names the declared commands it replaced, so `hooks list` shows its last result | done | HOOK-160, HOOK-168 |
 | `hooks run` applies the recorded `--install-hook` override to install and update hooks, as `upgrade` does | done | HOOK-111 |

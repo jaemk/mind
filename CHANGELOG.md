@@ -17,6 +17,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `introspect` notes each directory that holds installed items' links and is not a configured lobe, with the commands that link there again or remove the links (`unconfigured-lobe` in the `--json` `notes`).
 - `config lobes remove` of the last configured lobe notes that items now link into the default one.
 - Update dependencies.
+- The error of an item's hook that failed or was interrupted names the item, not only its source.
+- `auto-update run` says when no source is allowed to auto-update, instead of that everything is up to date.
+- `introspect`, and `upgrade` when it cannot fetch a source, keep the line breaks of the error they report.
 
 ### Fixed
 

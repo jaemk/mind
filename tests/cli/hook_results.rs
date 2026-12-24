@@ -1297,6 +1297,36 @@ fn an_interrupted_hook_is_recorded_and_stops_mind() {
     assert_eq!(sb.history().last().unwrap()["outcome"], "interrupted");
 }
 
+/// A failed or interrupted hook of an item names the item, not only its source.
+#[test]
+fn a_stopped_item_hook_names_the_item() {
+    // spec: HOOK-205
+    for (run, verb) in [("exit 9", "failed"), ("kill -INT $PPID", "was interrupted")] {
+        let sb = Sandbox::new("item-src");
+        sb.write_and_commit("skills/hk/SKILL.md", "---\nname: hk\n---\nhk\n");
+        sb.write_and_commit(
+            "mind.toml",
+            &format!(
+                "[[items]]\nkind = \"skill\"\nname = \"hk\"\npath = \"skills/hk\"\ninstall = \"{run}\"\n"
+            ),
+        );
+        let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
+        assert!(r.success, "{}", r.stderr);
+        let r = sb.mind(&["learn", "hk", "--accept-hooks"]);
+        assert!(!r.success, "{}", r.stdout);
+        let source = format!(
+            "local/{}/item-src",
+            sb.base.file_name().unwrap().to_string_lossy()
+        );
+        assert!(
+            r.stderr
+                .contains(&format!("install hook for skill:hk from '{source}' {verb}")),
+            "{}",
+            r.stderr
+        );
+    }
+}
+
 /// A second Ctrl-C while a hook that ignores SIGINT still runs kills `mind`
 /// at once, rather than leaving it waiting on the hook with no way out.
 #[cfg(unix)]

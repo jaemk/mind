@@ -144,12 +144,13 @@ pub(super) fn recover_command_journal(paths: &Paths, file: &Path) -> Result<()> 
             let note = match hooks.as_slice() {
                 [] => String::new(),
                 hooks => format!(
-                    "; hook(s) {} had started, and their effects were not undone, so inspect them",
+                    "; these hooks had started, and their effects were not undone, so inspect \
+                     them: {}",
                     hooks
                         .iter()
-                        .map(|h| format!("'{}'", crate::sanitize::strip_ansi(h)))
+                        .map(|h| crate::sanitize::strip_ansi(h))
                         .collect::<Vec<_>>()
-                        .join(", ")
+                        .join("; ")
                 ),
             };
             crate::render::warn(format!(

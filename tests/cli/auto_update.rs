@@ -432,6 +432,41 @@ fn a_run_takes_a_compatible_release_without_asking() {
 }
 
 #[test]
+fn a_run_with_no_source_allowed_says_so() {
+    // spec: AUP-21
+    for grant in ["", "--auto-update=off"] {
+        let sb = melded("auto-none", "", grant);
+        let r = sb.mind(&["auto-update", "run"]);
+        assert!(r.success, "{}", r.stderr);
+        assert!(
+            r.stdout.contains(
+                "no source auto-updates; allow one with `mind meld <source> --auto-update`"
+            ),
+            "{}",
+            r.stdout
+        );
+        assert!(!r.stdout.contains("up to date"), "{}", r.stdout);
+    }
+}
+
+#[test]
+fn an_upgrade_that_cannot_reach_a_source_puts_the_remedy_on_its_own_line() {
+    // spec: CLI-169 CLI-279
+    let sb = melded("auto-away", "", "");
+    std::fs::rename(&sb.source, sb.base.join("away")).unwrap();
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    let warning = format!("could not sync {}: ", sb.identity());
+    assert!(r.stderr.contains(&warning), "{}", r.stderr);
+    let last = r.stderr.trim_end().lines().last().unwrap();
+    assert_eq!(
+        last, "  upgrading from the last synced copy",
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
 fn a_run_reports_and_logs_the_items_a_pruning_source_dropped() {
     // spec: AUP-13 AUP-21 LIFE-57
     let sb = Sandbox::new("auto-prune");

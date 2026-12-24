@@ -333,9 +333,12 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
             }
             Err(e) => {
                 if !out.json {
+                    // spec: CLI-279
                     eprintln!(
-                        "  warning: could not sync {}: {e}; upgrade will use stale clone",
-                        source.name
+                        "{} could not sync {}: {}\n  upgrading from the last synced copy",
+                        out.warn(),
+                        strip_ansi(&source.name),
+                        strip_ansi_lines(e.to_string().trim_end())
                     );
                 }
             }

@@ -210,3 +210,20 @@ fn prune_keeps_the_items_of_a_source_it_cannot_scan() {
     warned_once(&r);
     assert!(sb.claude_home.join("skills/ghost/SKILL.md").exists());
 }
+
+#[test]
+fn introspect_keeps_the_line_breaks_of_a_toml_error() {
+    // spec: CLI-279
+    let sb = Sandbox::new();
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    sb.write_and_commit("mind.toml", "[source]\ndescription = oops\n");
+    let r = sb.mind(&["introspect"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .lines()
+            .any(|l| l.trim_start().starts_with("2 | description = oops")),
+        "{}",
+        r.stdout
+    );
+}

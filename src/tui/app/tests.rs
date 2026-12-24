@@ -3131,7 +3131,7 @@ fn a_hook_error_points_at_the_hook_history() {
     let failed = crate::error::MindError::HookFailed {
         event: "install",
         label: "setup".into(),
-        identity: "local/agents".into(),
+        owner: "source 'local/agents'".into(),
         command: "make".into(),
         status: None,
         reason: String::new(),

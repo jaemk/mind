@@ -14,6 +14,7 @@ use crate::sanitize::{shell_quote, show_command};
 mod messages;
 
 use messages::*;
+pub(crate) use messages::{hook_owner, hook_title};
 
 mod accessors;
 mod badref;
@@ -815,18 +816,8 @@ pub enum MindError {
     LobesLocked { action: String },
 
     #[error(
-        "{} for source '{identity}' failed{}: {}\n  command: {command}",
-        // The event is what the hook IS (install/uninstall/build); the label is
-        // what the frame above was headed with, which is the author's
-        // `[[hooks]].name` or, absent one, the command itself (HOOK-51). They
-        // coincide for per-item lifecycle hooks and diverge for source hooks, so
-        // name both only when they differ: the reader needs the event to know
-        // what failed, and the label to find the frame it streamed into.
-        if event == label {
-            format!("{event} hook")
-        } else {
-            format!("{event} hook '{label}'")
-        },
+        "{} failed{}: {}\n  command: {command}",
+        hook_title(event, label, owner),
         status_suffix(*status),
         if *streamed {
             // spec: HOOK-30 -- the hook's streams are inherited, so mind never
@@ -854,7 +845,8 @@ pub enum MindError {
         /// `[[hooks]].name`, or the command itself when there is none
         /// (HOOK-51). Equal to `event` for per-item lifecycle hooks.
         label: String,
-        identity: String,
+        /// The source or item the hook belongs to, as [`hook_owner`] names it.
+        owner: String,
         command: String,
         status: Option<ExitStatus>,
         /// The failure's own reason, for a hook that never ran (a spawn error).
@@ -1102,20 +1094,14 @@ pub enum MindError {
     /// HOOK-171: `mind` was interrupted (Ctrl-C) while a hook ran. The hook
     /// got the same signal; `mind` recorded it and stops here.
     // spec: HOOK-171
-    #[error(
-        "{} for source '{identity}' was interrupted; stopping",
-        if event == label {
-            format!("{event} hook")
-        } else {
-            format!("{event} hook '{label}'")
-        }
-    )]
+    #[error("{} was interrupted; stopping", hook_title(event, label, owner))]
     HookInterrupted {
         /// The hook's lifecycle event, as for `HookFailed`.
         event: &'static str,
         /// The hook's frame heading, as for `HookFailed`.
         label: String,
-        identity: String,
+        /// As for `HookFailed`.
+        owner: String,
     },
 
     /// CLI-254: a `hooks history --since` value that is neither a duration

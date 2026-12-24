@@ -426,11 +426,13 @@ fn run_unattended(paths: &Paths, json: bool) -> Result<()> {
     };
     let mut breaking: Vec<BreakingMoveJson> = Vec::new();
     let mut moved_names: Vec<String> = Vec::new();
+    let mut allowed = false;
     for source in &mut registry.sources {
         let level = auto_update_level(source, auto_update_cap(policy.as_ref(), source));
         if level == crate::auto_update::Level::Off {
             continue;
         }
+        allowed = true;
         // POL-12: a source the locked allowlist no longer admits is not moved.
         if let Some(p) = policy.as_ref()
             && p.lock()
@@ -471,6 +473,13 @@ fn run_unattended(paths: &Paths, json: bool) -> Result<()> {
         upgrade_moved(paths, &moved_names, &mut report)?;
     }
     record_run(paths, &report);
+    if !allowed && !json {
+        println!(
+            "auto-update: no source auto-updates; allow one with \
+             `mind meld <source> --auto-update`"
+        );
+        return Ok(());
+    }
     print_run(report, breaking, json)
 }
 
