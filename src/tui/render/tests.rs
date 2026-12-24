@@ -1,10 +1,11 @@
 #![cfg(test)]
 
 use super::{
-    HELP_TEXT, HINTS, confirm_modal_text, dim_style, expand_marker, modal_width, node_icon,
-    node_style, scroll_offset, selection_style, stale_suffix, status_height, wrapped_rows,
+    HELP_TEXT, HINTS, confirm_modal_text, dim_style, draw_lobes_modal, expand_marker, modal_width,
+    node_icon, node_style, scroll_offset, selection_style, stale_suffix, status_height,
+    wrapped_rows,
 };
-use crate::tui::app::{ActionKind, PendingAction};
+use crate::tui::app::{ActionKind, App, PendingAction};
 use crate::tui::tree::{InstalledInfo, SourceInfo, TreeNode};
 use ratatui::style::Modifier;
 
@@ -372,6 +373,52 @@ fn modal_width_clamps_to_the_terminal() {
     // Narrow terminal: clamp below the floor to what is available.
     assert_eq!(modal_width(40, 50, 45), 45);
     assert_eq!(modal_width(40, 50, 10), 10);
+}
+
+/// The lobes window as drawn on a 100x30 terminal, one string per row.
+fn lobes_window(app: &App) -> String {
+    let backend = ratatui::backend::TestBackend::new(100, 30);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    terminal
+        .draw(|frame| draw_lobes_modal(frame, app, frame.area()))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let rows: Vec<String> = (0..30)
+        .map(|y| (0..100).map(|x| buffer[(x, y)].symbol()).collect())
+        .collect();
+    rows.join("\n")
+}
+
+#[test]
+fn the_lobes_window_shows_the_policys_lobes() {
+    // spec: TUI-90
+    let mut app = App::new(String::new(), None, None);
+    let none = "(none configured - using default)";
+    let plain = lobes_window(&app);
+    assert!(plain.contains(none), "{plain}");
+    assert!(!plain.contains("managed policy"), "{plain}");
+
+    app.policy_lobes = vec!["/opt/corp/claude".to_string()];
+    let added = lobes_window(&app);
+    assert!(
+        added.contains("/opt/corp/claude  (managed policy)"),
+        "{added}"
+    );
+    assert!(added.contains(none), "{added}");
+    assert!(added.contains("[a] add lobe"), "{added}");
+
+    app.lobes_locked = true;
+    let locked = lobes_window(&app);
+    assert!(
+        locked.contains("/opt/corp/claude  (managed policy)"),
+        "{locked}"
+    );
+    assert!(!locked.contains(none), "{locked}");
+    assert!(!locked.contains("[a] add lobe"), "{locked}");
+    assert!(
+        locked.contains("set by the managed policy    [Esc/q] close"),
+        "{locked}"
+    );
 }
 
 #[test]

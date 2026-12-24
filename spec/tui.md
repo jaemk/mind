@@ -95,6 +95,10 @@ manifest, and store.
   (CLI-61). Neither has a form scoped to the selection.
 - `TUI-23` View and manage agent homes (`config lobes` list / add / remove,
   CLI-111..113).
+- `TUI-90` The lobes window lists the managed policy's lobes first, marked
+  `(managed policy)`. They cannot be selected. When the policy locks the lobes
+  (POL-40) it lists only those, says so in place of the add and remove keys, and
+  adds or removes nothing.
 - `TUI-24` Every mutating action confirms before applying; destructive actions
   (`forget`, and an `unmeld` that forgets the source's items) require an
   explicit confirmation. Results and

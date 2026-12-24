@@ -117,7 +117,8 @@ since the hook's output went to a terminal the TUI has since redrawn.
   upstream before upgrading. When nothing is currently known to be out of date,
   the confirm says so relative to the last sync, not as a claim that you are
   fully current.
-- **Config lobes**: view and manage agent homes (list / add / remove).
+- **Config lobes**: view and manage agent homes (list / add / remove). Those a
+  [managed policy](policy.md#lobe-lock) names are marked, and cannot be removed.
 
 An install preview arms the same dependency closure as the direct install
 action. See [Find and install items](installing.md#items-that-depend-on-other-items).

@@ -708,6 +708,27 @@ fn poisoned_memo_serves_the_seeded_hash_instead_of_the_real_one() {
 }
 
 #[test]
+fn a_policy_lock_hides_the_config_lobes() {
+    // spec: TUI-90
+    let config = || vec!["~/.claude".to_string()];
+    let policy = |locked| {
+        Some(crate::paths::PolicyLobes {
+            locked,
+            homes: vec![crate::paths::Lobe::all_kinds(PathBuf::from(
+                "/opt/corp/claude",
+            ))],
+        })
+    };
+    let corp = vec!["/opt/corp/claude".to_string()];
+    assert_eq!(lobe_lists(config(), None), (config(), vec![], false));
+    assert_eq!(
+        lobe_lists(config(), policy(false)),
+        (config(), corp.clone(), false)
+    );
+    assert_eq!(lobe_lists(config(), policy(true)), (vec![], corp, true));
+}
+
+#[test]
 fn two_loads_with_no_change_produce_equal_snapshots() {
     // spec: TUI-15 - change detection is by VALUE, so two loads over
     // unchanged state must compare equal; otherwise the poll tick's
