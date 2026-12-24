@@ -62,6 +62,7 @@ mod recall;
 mod recall_hash;
 mod relative_home;
 mod release_recovery;
+mod remote_changes;
 mod resources;
 mod review;
 mod review_fix_ns;

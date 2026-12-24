@@ -29,6 +29,13 @@ pub fn clone_shallow_at(url: &str, dest: &Path, pin: &Pin) -> Result<()> {
             // spec: DSC-66 - insert `--` before the URL so a URL beginning
             // with `-` is not parsed as a git option.
             run(url, None, &["clone", "--depth", "1", "--", url, &dest_str])?;
+            // spec: CLI-285 -- git clones an empty repository with a warning.
+            if run(url, Some(dest), &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
+                let _ = std::fs::remove_dir_all(dest);
+                return Err(MindError::NoCommits {
+                    url: url.to_string(),
+                });
+            }
         }
         Pin::FollowBranch(branch) => {
             // --branch consumes its next argument as a value, not a positional,

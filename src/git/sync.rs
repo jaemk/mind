@@ -28,10 +28,16 @@ pub(super) fn deepen_if_declared(url: &str, dir: &Path) -> Result<()> {
 /// declaration (DSC-120) and the consumer's `meld --full-history` (DSC-121).
 // spec: DSC-120 DSC-121
 pub fn deepen(url: &str, dir: &Path) -> Result<()> {
-    if is_shallow(url, dir) {
-        run(url, Some(dir), &["fetch", "--unshallow", "origin"])?;
+    if !is_shallow(url, dir) {
+        return Ok(());
     }
-    Ok(())
+    match run(url, Some(dir), &["fetch", "--unshallow", "origin"]) {
+        // The clone's one configured branch is gone from the remote (CLI-55).
+        Err(MindError::Git { stderr, .. }) if stderr.contains("couldn't find remote ref") => {
+            fetch_all_history(url, dir)
+        }
+        other => other.map(|_| ()),
+    }
 }
 
 /// Resolve an existing clone against `pin` (CLI-55):
@@ -56,17 +62,11 @@ pub(super) fn sync_to_pin_shallow(url: &str, dir: &Path, pin: &Pin) -> Result<()
     reject_pin_refspec(pin)?;
     match pin {
         Pin::DefaultBranch => {
-            fetch(url, dir, &["origin"])?;
-            // Reset to whatever origin's HEAD points at.
-            let head = run(url, Some(dir), &["rev-parse", "origin/HEAD"]).or_else(|_| {
-                // Some remotes don't advertise origin/HEAD after a shallow fetch.
-                run(url, Some(dir), &["rev-parse", "FETCH_HEAD"])
-            })?;
-            // `head` is the output of rev-parse (a full SHA), not user input.
-            // `git reset --hard` does not accept `--` before the commit argument
-            // (that form switches to path mode); injection safety here relies on
-            // the value being a raw hex SHA from rev-parse, not user-supplied.
-            run(url, Some(dir), &["reset", "--hard", &head])?;
+            // spec: CLI-55 -- the remote's HEAD, not the branch this clone was
+            // made from: the remote may have renamed or switched its default.
+            fetch(url, dir, &["origin", "HEAD"])?;
+            // FETCH_HEAD is an internal git ref, not user-supplied.
+            run(url, Some(dir), &["reset", "--hard", "FETCH_HEAD"])?;
         }
         Pin::FollowBranch(branch) => {
             // Insert `--` after `origin` so the branch name is always treated as
