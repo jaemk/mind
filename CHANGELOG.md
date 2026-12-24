@@ -9,9 +9,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `config lobes remove --unlink` removes the links `mind` made in the lobe, including one removed from the config earlier.
+- `recall --json` puts an `error` (`kind`, `message`) on each source that could not be scanned. `probe --json` and `recall --tree --json` list them in a top-level `errors`.
 
 ### Changed
 
+- One source that cannot be scanned (e.g. its `mind.toml` does not parse) no longer makes `recall`, `probe` and its TUI, `learn`, `prune`, or the install step of `meld` fail. They warn and go on with the other sources. `recall` marks the source and still lists its installed items, and `prune` keeps them. Naming the source (`learn owner/repo#item`, `prune owner/repo`) still fails with its error.
 - `introspect` notes each directory that holds installed items' links and is not a configured lobe, with the commands that link there again or remove the links (`unconfigured-lobe` in the `--json` `notes`).
 - `config lobes remove` of the last configured lobe notes that items now link into the default one.
 - Update dependencies.
@@ -24,6 +26,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
 - `forget` no longer skips an item's uninstall hooks and the check for items that depend on it, without a message, when another source's `mind.toml` cannot be read. `forget --profile` removed items still in use then. When the item's own source cannot be read, `forget` warns that the hooks do not run.
 - `hooks list` and `hooks run` fail with the file's error when a source's `mind.toml` cannot be read. They reported that it declares no hooks.
+- `recall` no longer says the items of a local source whose directory is gone were removed upstream. It told you to run `mind prune`, which keeps them.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
 - `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
 - `introspect` no longer reports those links as missing from the lobe.

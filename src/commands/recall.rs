@@ -20,7 +20,9 @@ use super::init_source::read_item_text;
 use super::meld::origin_label;
 use super::pin::{pin_token, version_json, version_marks, version_pin_hint};
 use super::profiles::{insert_profile_json, print_profile_block};
-use super::shared::{print_json, print_json_envelope, short};
+use super::shared::{
+    error_json, print_json, print_json_envelope, print_json_envelope_with, short, single,
+};
 use super::warnings::{insert_when_to_use, installed_when_to_use, workflow_detail};
 
 /// `mind recall [--sources] [item] [--kind K] [--source S] [--json] [--tree]`. The
@@ -73,20 +75,8 @@ pub fn recall(
 fn recall_tree(paths: &Paths, item: Option<&str>, json: bool) -> Result<()> {
     let manifest = Manifest::load(paths)?;
     let registry = Registry::load(paths)?;
-    let catalog = {
-        let _step = crate::progress::step_if_idle(|| "scanning melded sources".to_string());
-        let mut catalog = Vec::new();
-        for source in &registry.sources {
-            match catalog::scan_one(paths, source) {
-                Ok(items) => catalog.extend(items),
-                Err(e) => crate::render::scan_warn(strip_ansi(&format!(
-                    "warning: could not scan source '{}': {e}",
-                    source.name
-                ))),
-            }
-        }
-        catalog
-    };
+    // spec: CLI-283
+    let (catalog, unread) = catalog::scan_melded(paths, &registry);
     // Match by stable identity (source as well as key), so two sources both
     // offering an unprefixed name do not render duplicate nodes.
     let graph = crate::deps::installed_graph(
@@ -145,7 +135,7 @@ fn recall_tree(paths: &Paths, item: Option<&str>, json: bool) -> Result<()> {
             missing_items().map(|item| crate::deps::DepNode::normal(item.display_key(), vec![])),
         );
         // spec: CLI-167
-        return print_json_envelope(&roots);
+        return print_json_envelope_with(&roots, &unread);
     }
 
     if let Some(found) = found {
@@ -312,8 +302,12 @@ fn recall_item(paths: &Paths, item_ref: &str, json: bool) -> Result<()> {
     print_item(paths, &manifest, found);
     // CLI-75 / LIFE-11: mark out of date exactly when `upgrade` would act --
     // source-content hash changed, or effective name changed (rename).
+    // spec: CLI-283 -- only the item's own source says anything about it.
     let registry = Registry::load(paths)?;
-    let catalog = catalog::scan(paths, &registry)?;
+    let catalog = match registry.find(&found.source) {
+        Some(source) => catalog::scan_melded(paths, &single(source)).0,
+        None => Vec::new(),
+    };
     if let Some(cat) = catalog
         .iter()
         .find(|c| c.kind == found.kind && c.name == found.bare_name && c.source == found.source)
@@ -472,12 +466,13 @@ fn print_item(paths: &Paths, manifest: &Manifest, found: &InstalledItem) {
     }
 }
 
-/// What the status view reads: the catalog, the manifest, and the `--kind`
-/// filter.
+/// What the status view reads: the catalog, the sources missing from it, the
+/// manifest, and the `--kind` filter.
 struct Status<'a> {
     paths: &'a Paths,
     manifest: &'a Manifest,
     catalog: &'a [CatalogItem],
+    unread: &'a [catalog::Unread],
     kind: Option<ItemKind>,
 }
 
@@ -491,6 +486,16 @@ impl<'a> Status<'a> {
             .collect();
         v.sort_by_key(|x| x.key());
         v
+    }
+
+    /// Why the source could not be scanned, if it could not. Its installed items
+    /// are then all [`Self::orphans`], with nothing known about them upstream.
+    // spec: CLI-283
+    fn scan_error(&self, s: &Source) -> Option<&'a MindError> {
+        self.unread
+            .iter()
+            .find(|(name, _)| *name == s.name)
+            .map(|(_, e)| e)
     }
 
     /// Installed items of a source with no catalog match (removed upstream). An
@@ -594,6 +599,7 @@ impl<'a> Status<'a> {
 
     /// One source's entry in the `recall --json` document.
     fn source_json(&self, s: &Source) -> serde_json::Value {
+        let scan_error = self.scan_error(s);
         let mut rows: Vec<serde_json::Value> = self
             .catalog_items(s)
             .iter()
@@ -625,8 +631,11 @@ impl<'a> Status<'a> {
                 "key": m.display_key(),
                 "installed": true,
                 "commit": m.commit.clone(),
-                "orphaned": true,
             });
+            // spec: CLI-284 -- an unread source may still offer it.
+            if scan_error.is_none() {
+                row["orphaned"] = serde_json::Value::Bool(true);
+            }
             // spec: DSC-123 -- still shipped, but its manifest won't parse.
             if catalog::dropped_as_unreadable(&m.source, m.kind, &m.bare_name) {
                 row["unreadable"] = serde_json::Value::Bool(true);
@@ -634,13 +643,18 @@ impl<'a> Status<'a> {
             insert_when_to_use(&mut row, installed_when_to_use(self.paths, m));
             rows.push(row);
         }
-        serde_json::json!({
+        let mut doc = serde_json::json!({
             "name": s.name,
             "url": s.url,
             "commit": s.commit,
             "alias": s.alias,
             "items": rows,
-        })
+        });
+        // spec: CLI-284
+        if let Some(e) = scan_error {
+            doc["error"] = error_json(e);
+        }
+        doc
     }
 
     /// Print one source's header, its status-marked item rows, and its version
@@ -656,8 +670,14 @@ impl<'a> Status<'a> {
         // MKT-10: the header shows the manifest origin so the provenance is
         // visible in the default recall view too.
         let tokens = source_tokens(s, cap);
+        // spec: CLI-283
+        let scan_error = self.scan_error(s);
+        let unread = match scan_error {
+            Some(_) => format!("  {}", out.yellow("[could not be scanned]")),
+            None => String::new(),
+        };
         println!(
-            "{} {}  {}{}",
+            "{} {}  {}{unread}{}",
             out.bullet(),
             out.bold(&s.name),
             out.dim(&format!("[{tokens}]")),
@@ -697,6 +717,14 @@ impl<'a> Status<'a> {
             }
         }
         for m in orphans {
+            if scan_error.is_some() {
+                rows.push(vec![
+                    format!("  {}", out.warn()),
+                    m.display_key(),
+                    format!("installed @ {}", short(&m.commit)),
+                ]);
+                continue;
+            }
             // spec: DSC-95
             rows.push(vec![
                 format!("  {}", out.warn()),
@@ -738,24 +766,33 @@ fn recall_status(
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
     let registry = Registry::load(paths)?;
-    let catalog = catalog::scan(paths, &registry)?;
+    // CLI-86: the `--source` filter accepts a glob, matched against each source's
+    // identity and trailing-suffix forms; a multi-source match is the normal case.
+    // It applies before the scan, as for `probe`.
+    let shown = Registry {
+        sources: registry
+            .sources
+            .iter()
+            .filter(|s| source.is_none_or(|q| source_matches_glob(&s.name, q)))
+            .cloned()
+            .collect(),
+    };
+    // spec: CLI-283
+    let (catalog, unread) = catalog::scan_melded(paths, &shown);
     let status = Status {
         paths,
         manifest: &manifest,
         catalog: &catalog,
+        unread: &unread,
         kind,
     };
     let filtering = kind.is_some() || source.is_some();
-    // CLI-86: the `--source` filter accepts a glob, matched against each source's
-    // identity and trailing-suffix forms; a multi-source match is the normal case.
-    let shown = registry
-        .sources
-        .iter()
-        .filter(|s| source.is_none_or(|q| source_matches_glob(&s.name, q)));
     let unmelded = status.unmelded(&registry, source);
 
     if json {
         let docs: Vec<serde_json::Value> = shown
+            .sources
+            .iter()
             .map(|s| status.source_json(s))
             .chain(
                 unmelded
@@ -774,7 +811,7 @@ fn recall_status(
     }
 
     let display_policy = policy_for_display(paths);
-    for s in shown {
+    for s in &shown.sources {
         let items = status.catalog_items(s);
         let orphans = status.orphans(s);
         if items.is_empty() && orphans.is_empty() && filtering {

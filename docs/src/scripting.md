@@ -90,7 +90,11 @@ Shapes:
 - `recall` (also with `--sources` or `--tree`) and `probe`:
   `{"schema": 1, "items": [...]}`. For plain `recall`, each entry is a source
   with its own `items`. One with `"melded": false` groups the items that
-  `unmeld --keep-items` left installed, and its `url` is null.
+  `unmeld --keep-items` left installed, and its `url` is null. One that could
+  not be scanned (e.g. its `mind.toml` does not parse) carries
+  `"error": {"kind": "...", "message": "..."}` and lists only its installed
+  items. `probe` and `recall --tree` put those in a top-level `errors` array,
+  each with its `source`. The exit status is still 0.
 - `recall <item>`: the item's fields beside `schema`. With `--tree`:
   `{"schema": 1, "key": "<kind:name>", "dependencies": [...]}`.
 - `config show`, `config lobes list`, and `config lobes detect`: the settings or

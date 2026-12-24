@@ -106,13 +106,17 @@ fn meld_fixture_pinned(
     src
 }
 
-/// A full load's scan pass ([`Refresh::All`]) against `slot`.
+/// A full load's scan pass ([`Refresh::All`]) against `slot`, or the first
+/// source's error.
 fn scan_all(
     slot: &mut Option<ScanCache>,
     paths: &Paths,
     registry: &Registry,
 ) -> Result<Vec<std::sync::Arc<SourceScan>>> {
-    scan_catalog_with(slot, paths, registry, Refresh::All, Instant::now())
+    match scan_catalog_with(slot, paths, registry, Refresh::All, Instant::now()) {
+        (scans, unread) if unread.is_empty() => Ok(scans),
+        (_, mut unread) => Err(unread.remove(0).1),
+    }
 }
 
 fn skill_names(scans: &[std::sync::Arc<SourceScan>]) -> Vec<String> {
@@ -179,7 +183,7 @@ fn a_source_that_fails_to_scan_keeps_the_others_cached() {
     let mut slot = None;
     let first = scan_all(&mut slot, &paths, &registry).unwrap();
 
-    // A second, cloned source whose clone is missing fails the load.
+    // A second, cloned source whose clone is missing cannot be scanned.
     let mut broken = Registry::load(&paths).unwrap();
     let mut missing = broken.sources[0].clone();
     missing.name = format!("{}-missing", missing.name);
@@ -191,8 +195,58 @@ fn a_source_that_fails_to_scan_keeps_the_others_cached() {
     let again = scan_all(&mut slot, &paths, &registry).unwrap();
     assert!(
         std::sync::Arc::ptr_eq(&first[0], &again[0]),
-        "the healthy source's scan must survive the failed load"
+        "the healthy source's scan must survive the failed one"
     );
+    cleanup(&base);
+}
+
+#[test]
+fn a_source_that_fails_to_scan_is_reported_beside_the_others() {
+    // spec: TUI-89
+    let (paths, base) = temp_paths();
+    crate::paths::mkdir_p(&paths.mind_home).unwrap();
+    meld_fixture_pinned(
+        &paths,
+        &base,
+        &[("skills/a/SKILL.md", "---\ndescription: a\n---\n# a\n")],
+        crate::commands::PinRequest::Freeze(None),
+    );
+    let other = base.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let src = meld_fixture(
+        &paths,
+        &other,
+        &[("skills/b/SKILL.md", "---\ndescription: b\n---\n# b\n")],
+    );
+    let name = Registry::load(&paths)
+        .unwrap()
+        .sources
+        .iter()
+        .find(|s| s.is_linked())
+        .unwrap()
+        .name
+        .clone();
+    let names = |snap: &Snapshot| -> Vec<String> {
+        snap.available.iter().map(|a| a.name.clone()).collect()
+    };
+    let snap = load(&paths).unwrap();
+    assert_eq!(names(&snap), ["a", "b"]);
+    assert!(snap.source_errors.is_empty());
+
+    std::fs::write(src.join("mind.toml"), "broken\n").unwrap();
+    let snap = load(&paths).unwrap();
+    assert_eq!(names(&snap), ["a"]);
+    let [(source, error)] = snap.source_errors.iter().collect::<Vec<_>>()[..] else {
+        panic!("{:?}", snap.source_errors);
+    };
+    assert_eq!(*source, name);
+    assert!(error.starts_with("invalid mind.toml at "), "{error}");
+    assert!(!error.contains('\n'), "{error}");
+
+    std::fs::remove_file(src.join("mind.toml")).unwrap();
+    let snap = load(&paths).unwrap();
+    assert_eq!(names(&snap), ["a", "b"], "read again once fixed");
+    assert!(snap.source_errors.is_empty());
     cleanup(&base);
 }
 
@@ -237,33 +291,33 @@ fn a_linked_source_off_screen_is_rescanned_on_the_slow_interval() {
     };
     let t0 = Instant::now();
     let mut slot = None;
-    scan_catalog_with(&mut slot, &paths, &registry, Refresh::All, t0).unwrap();
+    scan_catalog_with(&mut slot, &paths, &registry, Refresh::All, t0);
     add("b");
 
     // Off screen and younger than the interval: the scan is reused.
     let none = std::collections::HashSet::new();
     let off = Refresh::Focused(&none);
     let early = t0 + OFF_SCREEN_REFRESH - std::time::Duration::from_millis(1);
-    let s = scan_catalog_with(&mut slot, &paths, &registry, off, early).unwrap();
+    let (s, _) = scan_catalog_with(&mut slot, &paths, &registry, off, early);
     assert_eq!(skill_names(&s), ["a"]);
 
     // On screen: re-scanned at once.
     let shown = std::collections::HashSet::from([name]);
     let on = Refresh::Focused(&shown);
-    let s = scan_catalog_with(&mut slot, &paths, &registry, on, early).unwrap();
+    let (s, _) = scan_catalog_with(&mut slot, &paths, &registry, on, early);
     assert_eq!(skill_names(&s), ["a", "b"]);
 
     // Off screen again: due once the interval has passed since the last
     // scan, not since the first.
     add("c");
-    let s = scan_catalog_with(&mut slot, &paths, &registry, off, t0 + OFF_SCREEN_REFRESH).unwrap();
+    let (s, _) = scan_catalog_with(&mut slot, &paths, &registry, off, t0 + OFF_SCREEN_REFRESH);
     assert_eq!(
         skill_names(&s),
         ["a", "b"],
         "the on-screen scan restarted the clock"
     );
     let late = early + OFF_SCREEN_REFRESH;
-    let s = scan_catalog_with(&mut slot, &paths, &registry, off, late).unwrap();
+    let (s, _) = scan_catalog_with(&mut slot, &paths, &registry, off, late);
     assert_eq!(skill_names(&s), ["a", "b", "c"]);
     cleanup(&base);
 }

@@ -43,6 +43,7 @@ fn snap_with(installed: Vec<SnapshotInstalled>, available: Vec<SnapshotAvailable
         available,
         unmanaged: vec![],
         source_names: vec!["src/a".to_string()],
+        source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
         source_namespaces: std::collections::HashMap::new(),
@@ -71,6 +72,7 @@ fn empty_state_shows_no_sources_melded_when_registry_is_empty() {
         available: vec![],
         unmanaged: vec![],
         source_names: vec![], // no sources melded
+        source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
         source_namespaces: std::collections::HashMap::new(),
@@ -95,6 +97,41 @@ fn empty_state_shows_no_sources_melded_when_registry_is_empty() {
         "the CTA must name the remedy verb: {:?}",
         flat.iter().map(|n| &n.label).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn a_source_that_could_not_be_scanned_gets_a_row_with_its_error() {
+    // spec: TUI-89
+    let mut snap = snap_with(
+        vec![],
+        vec![make_available(
+            "skill:build",
+            "build",
+            "src/a",
+            ItemKind::Skill,
+        )],
+    );
+    snap.source_errors
+        .insert("src/b".to_string(), "invalid mind.toml at /x".to_string());
+    let labels = |search: &str, kind: Option<ItemKind>, source: Option<&str>| -> Vec<String> {
+        let nodes = build_tree(&snap, search, kind, source, false, false);
+        flatten_tree(&nodes, &HashSet::new(), &HashSet::new())
+            .iter()
+            .map(|n| n.label.clone())
+            .collect()
+    };
+    let row = "src/b [could not be scanned]";
+    let all = labels("", None, None);
+    let at = all.iter().position(|l| l == row).expect("a source row");
+    assert_eq!(all[at + 1], "invalid mind.toml at /x", "{all:?}");
+    assert!(labels("", None, Some("src/b")).iter().any(|l| l == row));
+    for hidden in [
+        labels("build", None, None),
+        labels("", Some(ItemKind::Skill), None),
+        labels("", None, Some("src/a")),
+    ] {
+        assert!(!hidden.iter().any(|l| l == row), "{hidden:?}");
+    }
 }
 
 #[test]

@@ -307,6 +307,12 @@ manifest, and store.
   is expanded, not every path through the dependency graph, which for long or
   shared dependency chains grows exponentially. An item's dependencies are listed
   once even when the item appears in both the installed and the available lists.
+- `TUI-89` A source that cannot be scanned does not stop the TUI from loading.
+  The Available group shows a row for it, marked `[could not be scanned]`, above
+  the first line of the error, and its source actions (sync, unmeld) work from
+  that row. The row is hidden during a search and by a kind filter, which it has
+  nothing to match, and by a source filter that does not select it. The source is
+  tried again on every load, so the row goes away once the source can be read.
 - `TUI-54` `probe --no-tui` is long-only; its former short `-n` is removed (CLI-164,
   CLI-163). `mind probe --no-tui` is the only accepted form; `mind probe -n` is now
   a usage error.

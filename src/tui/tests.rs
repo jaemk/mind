@@ -131,6 +131,7 @@ fn seeded_app() -> App {
         }],
         unmanaged: vec![],
         source_names: vec!["local/agents".to_string()],
+        source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
         source_namespaces: std::collections::HashMap::new(),

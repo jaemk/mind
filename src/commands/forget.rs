@@ -417,8 +417,8 @@ fn prune_keys(paths: &Paths, manifest: &Manifest, source: Option<&str>) -> Resul
 
 /// The profile leftovers (PROF-37) of every melded source with a clone on
 /// disk, or only of those matching the CLI-231 `filter`, for `prune`
-/// (PROF-38). A source whose enabled set does not expand (PROF-5) is warned
-/// about and contributes nothing.
+/// (PROF-38). A source whose enabled set does not expand (PROF-5), or that
+/// cannot be scanned (CLI-283), is warned about and contributes nothing.
 fn all_profile_leftovers(
     paths: &Paths,
     manifest: &Manifest,
@@ -440,10 +440,13 @@ fn all_profile_leftovers(
     if sources.is_empty() {
         return Ok(Vec::new());
     }
-    let catalog = catalog::scan(paths, &registry)?;
+    let (catalog, unread) = catalog::scan_melded(paths, &registry);
     let graph = manifest_graph(&catalog, manifest);
     let mut keys: Vec<String> = Vec::new();
     for s in sources {
+        if unread.iter().any(|(name, _)| *name == s.name) {
+            continue;
+        }
         match profile_leftovers(paths, &catalog, manifest, &graph, s) {
             Ok(found) => keys.extend(found),
             Err(e) => crate::render::warn(format!(
@@ -484,8 +487,9 @@ fn forget_dropped(
 /// The installed items `forget --dropped` removes (CLI-245): those whose
 /// source is no longer melded, or whose melded source's catalog has no item
 /// with the same stable identity. An item of a melded source with no clone on
-/// disk is kept. `item_ref` narrows the set like a `forget` glob, and
-/// `source` (a CLI-231 filter) to items whose recorded source it matches.
+/// disk, or that cannot be scanned (CLI-283), is kept. `item_ref` narrows the
+/// set like a `forget` glob, and `source` (a CLI-231 filter) to items whose
+/// recorded source it matches.
 fn dropped_item_keys(
     paths: &Paths,
     manifest: &Manifest,
@@ -493,8 +497,18 @@ fn dropped_item_keys(
     source: Option<&str>,
 ) -> Result<Vec<String>> {
     let registry = Registry::load(paths)?;
-    // A scan error must not make every item look dropped.
-    let catalog = catalog::scan(paths, &registry)?;
+    let (catalog, mut unread) = catalog::scan_each(paths, &registry);
+    // spec: CLI-283 -- a filter naming the source that failed asked about it.
+    // One whose directory is gone keeps its items, as below.
+    if let Some(sel) = source.filter(|sel| !is_glob(sel))
+        && let Some(i) = unread.iter().position(|(name, e)| {
+            crate::resolve::source_matches(name, sel)
+                && !matches!(e, MindError::LinkedSourceGone { .. })
+        })
+    {
+        return Err(unread.remove(i).1);
+    }
+    catalog::warn_unread(&unread);
     let candidates: Vec<&crate::manifest::InstalledItem> = match item_ref {
         Some(r) => select_installed(&manifest.items, &parse_item_ref(r)?),
         None => manifest.items.values().collect(),
@@ -508,6 +522,8 @@ fn dropped_item_keys(
             // still shipped, not dropped.
             Some(s) => {
                 clone_dir_checked(paths, s).is_ok_and(|d| d.is_dir())
+                    // A scan error must not make every item look dropped.
+                    && !unread.iter().any(|(name, _)| *name == s.name)
                     && !catalog.iter().any(|it| {
                         it.source == m.source && it.kind == m.kind && it.name == m.bare_name
                     })

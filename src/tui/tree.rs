@@ -654,6 +654,30 @@ fn build_available_group(
         });
     }
 
+    // spec: TUI-89 - a source that could not be scanned offers nothing to match
+    // a search or a kind; its row says why, and carries the source's actions.
+    for (src_name, error) in &snap.source_errors {
+        if !search.is_empty()
+            || kind_filter.is_some()
+            || source_filter.is_some_and(|sf| !crate::resolve::source_matches(src_name, sf))
+        {
+            continue;
+        }
+        source_nodes.push(Node {
+            id: format!("available-source:{src_name}"),
+            label: format!("{src_name} [could not be scanned]"),
+            node: TreeNode::Source(SourceInfo {
+                name: src_name.clone(),
+            }),
+            children: vec![Node {
+                id: format!("scan-error:{src_name}"),
+                label: error.clone(),
+                node: TreeNode::EmptyState,
+                children: vec![],
+            }],
+        });
+    }
+
     // Append suggested not-yet-melded sources (TUI-31). Search filter applies
     // to the suggestion name. Source/kind filters are not applied since
     // suggestions have no kind yet (they need a preview to reveal items).

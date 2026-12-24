@@ -234,7 +234,10 @@ pub(in crate::commands) fn learn_targets(
     patterns: &[String],
 ) -> Result<(Vec<LearnTarget>, Vec<LearnTarget>)> {
     let registry = Registry::load(paths)?;
-    let items = catalog::scan(paths, &registry)?;
+    let items = match registry.find(source_name) {
+        Some(source) => catalog::scan(paths, &single(source))?,
+        None => Vec::new(),
+    };
     let mut targets: Vec<LearnTarget> = Vec::new();
     for pattern in patterns {
         for t in learn_pattern_targets(&items, source_name, pattern)? {

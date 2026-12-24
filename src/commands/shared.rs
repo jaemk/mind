@@ -227,20 +227,48 @@ pub(crate) fn print_json<T: Serialize>(value: &T) -> Result<()> {
 }
 
 /// [`print_json`] for the `{"schema": 1, "items": [...]}` array envelope
-/// (CLI-167), with the same CLI-217 recording behavior.
-// spec: CLI-217
+/// (CLI-167).
 pub(super) fn print_json_envelope<T: Serialize>(items: &[T]) -> Result<()> {
-    if crate::json_stdout::is_reserved() {
-        // Same envelope `render::print_json_envelope` builds, routed through the
-        // recording emitter above instead of straight to stdout.
-        #[derive(Serialize)]
-        struct Envelope<'a, T: Serialize> {
-            schema: u8,
-            items: &'a [T],
-        }
-        return print_json(&Envelope { schema: 1, items });
+    print_json_envelope_with(items, &[])
+}
+
+/// [`print_json_envelope`] with an `errors` array naming the sources the rows
+/// leave out; no `errors` key when there are none.
+// spec: CLI-167 CLI-284
+pub(super) fn print_json_envelope_with<T: Serialize>(
+    items: &[T],
+    unread: &[catalog::Unread],
+) -> Result<()> {
+    #[derive(Serialize)]
+    struct Envelope<'a, T: Serialize> {
+        schema: u8,
+        items: &'a [T],
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        errors: Vec<serde_json::Value>,
     }
-    crate::render::print_json_envelope(items)
+    let errors = unread
+        .iter()
+        .map(|(name, e)| {
+            let mut row = error_json(e);
+            row["source"] = strip_ansi(name).into();
+            row
+        })
+        .collect();
+    print_json(&Envelope {
+        schema: 1,
+        items,
+        errors,
+    })
+}
+
+/// An error as the `{"kind", "message"}` object of the CLI-181 envelope, for a
+/// document that carries on past it.
+// spec: CLI-284
+pub(super) fn error_json(e: &MindError) -> serde_json::Value {
+    serde_json::json!({
+        "kind": e.kind(),
+        "message": crate::sanitize::strip_ansi_lines(e.to_string().trim_end()),
+    })
 }
 
 /// A throwaway registry holding just one source, for catalog scans during meld.

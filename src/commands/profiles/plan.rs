@@ -381,7 +381,7 @@ pub(super) fn print_profile_preview(paths: &Paths, plan: &ProfilePlan) -> Result
     }
     println!("would learn {} item(s):", plan.pending.len());
     let registry = Registry::load(paths)?;
-    let items = catalog::scan(paths, &registry)?;
+    let (items, _) = catalog::scan_melded(paths, &registry);
     let rows = plan
         .pending
         .iter()

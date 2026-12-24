@@ -45,6 +45,10 @@ pub struct Snapshot {
     /// Names of all melded sources; empty means nothing is melded, which picks
     /// the empty-state row's wording (TUI-68).
     pub source_names: Vec<String>,
+    /// The sources that could not be scanned, each with the first line of the
+    /// error, both sanitized (TUI-89).
+    // spec: TUI-89
+    pub source_errors: std::collections::BTreeMap<String, String>,
     /// Not-yet-melded sources from the suggested registry (TUI-31).
     pub suggestions: Vec<crate::tui::preview::RegistrySuggestion>,
     /// Configured agent homes (lobes) from config.toml (TUI-23).
@@ -416,6 +420,8 @@ type StaleKey = (String, String, String, PathBuf, String);
 /// re-scans. A linked source (CLI-27) is read live from the user's working tree,
 /// which can change without touching its record, so its scan is reused only
 /// while it is off screen and younger than [`OFF_SCREEN_REFRESH`] (TUI-87).
+/// A source that cannot be scanned (TUI-89) is not kept, so it is tried again
+/// on every load.
 ///
 /// `stale` holds each installed item's TUI-63 flag on the same schedule.
 ///
@@ -467,20 +473,22 @@ fn build_source_scan(items: Vec<catalog::CatalogItem>) -> SourceScan {
 /// [`SourceScan`] for each clone-backed source whose registry record is
 /// unchanged, and for a linked source that `refresh` does not make due. The
 /// slot is left holding a cache for `paths`, with the previous stale flags.
-// spec: TUI-15 TUI-85 TUI-87
+/// Returns the scans, and the sources that could not be scanned.
+// spec: TUI-15 TUI-85 TUI-87 TUI-89
 fn scan_catalog_with(
     slot: &mut Option<ScanCache>,
     paths: &Paths,
     registry: &Registry,
     refresh: Refresh<'_>,
     now: std::time::Instant,
-) -> Result<Vec<std::sync::Arc<SourceScan>>> {
+) -> (Vec<std::sync::Arc<SourceScan>>, Vec<catalog::Unread>) {
     let (mut prev, stale) = match slot.take() {
         Some(c) if c.mind_home == paths.mind_home => (c.by_record, c.stale),
         _ => Default::default(),
     };
     let mut next = std::collections::HashMap::new();
     let mut scans = Vec::with_capacity(registry.sources.len());
+    let mut unread = Vec::new();
     for source in &registry.sources {
         let record = serde_json::to_string(source).ok();
         let cached = record
@@ -489,21 +497,14 @@ fn scan_catalog_with(
             .filter(|c| !source.is_linked() || !refresh.due(&source.name, c.at, now));
         let cached = match cached {
             Some(c) => c,
-            None => match catalog::scan_one(paths, source) {
+            None => match catalog::scan_one_strict(paths, source) {
                 Ok(items) => CachedScan {
                     scan: std::sync::Arc::new(build_source_scan(items)),
                     at: now,
                 },
                 Err(e) => {
-                    // Keep every other source's scan: one broken source must
-                    // not make each later tick re-scan the rest.
-                    next.extend(prev);
-                    *slot = Some(ScanCache {
-                        mind_home: paths.mind_home.clone(),
-                        by_record: next,
-                        stale,
-                    });
-                    return Err(e);
+                    unread.push((source.name.clone(), e));
+                    continue;
                 }
             },
         };
@@ -518,7 +519,7 @@ fn scan_catalog_with(
         by_record: next,
         stale,
     });
-    Ok(scans)
+    (scans, unread)
 }
 
 /// Load the initial snapshot under a blocking shared lock (called once at
@@ -640,7 +641,7 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
     let manifest = Manifest::load(paths)?;
     let now = std::time::Instant::now();
     let mut slot = SCAN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let scans = scan_catalog_with(&mut slot, paths, &registry, refresh, now)?;
+    let (scans, unread) = scan_catalog_with(&mut slot, paths, &registry, refresh, now);
     let cache = slot.as_mut().expect("scan_catalog_with fills the slot");
     let catalog_items: Vec<&catalog::CatalogItem> =
         scans.iter().flat_map(|s| s.items.iter()).collect();
@@ -701,6 +702,14 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
         available,
         unmanaged: snapshot_unmanaged(paths, &manifest),
         source_names,
+        // spec: TUI-89 TUI-60
+        source_errors: unread
+            .iter()
+            .map(|(name, e)| {
+                let line = e.to_string().lines().next().map(strip_ansi);
+                (strip_ansi(name), line.unwrap_or_default())
+            })
+            .collect(),
         suggestions,
         lobes,
         source_namespaces: source_namespaces(&registry, &catalog_items),

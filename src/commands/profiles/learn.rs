@@ -366,9 +366,7 @@ pub fn mark_learned_explicit(paths: &Paths, item_ref: &str) -> Result<()> {
         return Ok(());
     }
     let registry = Registry::load(paths)?;
-    let Ok(items) = catalog::scan(paths, &registry) else {
-        return Ok(());
-    };
+    let (items, _) = catalog::scan_melded(paths, &registry);
     let Ok(item) = resolve(&items, &parsed, registry.sources.len()) else {
         return Ok(());
     };

@@ -77,6 +77,7 @@ mod tools;
 mod unified_prompt;
 mod unmanaged;
 mod unmeld;
+mod unreadable_source;
 mod update_hooks;
 mod upgrade;
 mod upgrade_new_items;
