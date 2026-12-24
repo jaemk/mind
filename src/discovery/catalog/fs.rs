@@ -66,14 +66,11 @@ pub(super) fn glob_paths(root: &Path, pattern: &str, kind: ItemKind) -> Result<V
                 ),
             });
         }
-        // spec: DSC-114 DSC-109 -- a workflow IS one `.js` file (WF-1),
-        // so a glob match that is not a regular, non-symlink `.js` file
-        // (a directory, a `README.md`, a link) is not a workflow. Dropped
-        // silently, like the DSC-108 filter below, and placed after the
-        // DSC-81 escape check so an escaping link stays a hard error.
-        if kind == ItemKind::Workflow
-            && !(is_regular_file_nofollow(&p) && p.extension().is_some_and(|e| e == "js"))
-        {
+        // spec: DSC-108 DSC-114 DSC-128 -- a match that cannot be an item of
+        // this kind (a directory for an agent, a link) is dropped silently, as
+        // the convention scan drops such an entry. Placed after the DSC-81
+        // escape check, so a link out of the root stays that hard error.
+        if !matches_kind_shape(&p, kind) {
             continue;
         }
         // Derive the item name from the matched path and verify it is safe.
@@ -105,21 +102,6 @@ pub(super) fn glob_paths(root: &Path, pattern: &str, kind: ItemKind) -> Result<V
                 ),
             });
         }
-        // spec: DSC-108 -- a glob matches by NAME, so without this the
-        // authoritative layer is a second route to the very oracle the
-        // convention scan's no-follow classification closes. Dropped
-        // silently (as the convention scan drops such an entry) rather
-        // than refused: a pattern matching a stray link is not an
-        // authoring error the way an escaping or unsafely-named match
-        // is. Placed AFTER the DSC-81 escape check on purpose, so a link
-        // resolving outside the root stays the hard error it was.
-        // For a skill glob the match is the anchor and the ITEM is its
-        // parent directory, so both have to be the repo's own entries.
-        let linked =
-            is_symlink(&p) || (kind == ItemKind::Skill && p.parent().is_some_and(is_symlink));
-        if linked {
-            continue;
-        }
         // The glob ran under the canonical root; hand back the match
         // under the root the caller named, so the item's path keeps the
         // non-canonical form every other scan path carries (DSC-81).
@@ -127,6 +109,42 @@ pub(super) fn glob_paths(root: &Path, pattern: &str, kind: ItemKind) -> Result<V
     }
     out.sort();
     Ok(out)
+}
+
+/// Whether the entry a `[discover]` glob matched has the shape of an item of
+/// `kind`, classified no-follow: a glob matches by name alone, so a directory
+/// can match an agent glob and a link any of them.
+///
+/// For a skill the match is the anchor and the item is its parent directory,
+/// so both must be the repo's own entries.
+// spec: DSC-108 DSC-114 DSC-128 RES-4
+fn matches_kind_shape(path: &Path, kind: ItemKind) -> bool {
+    match kind {
+        ItemKind::Skill => {
+            file_name(path) == "SKILL.md"
+                && is_regular_file_nofollow(path)
+                && !path.parent().is_some_and(is_symlink)
+        }
+        ItemKind::Agent | ItemKind::Rule | ItemKind::Command => is_regular_file_nofollow(path),
+        ItemKind::Workflow => {
+            is_regular_file_nofollow(path) && path.extension().is_some_and(|e| e == "js")
+        }
+        ItemKind::Tool => is_dir_nofollow(path) && tool_anchor_ok(path),
+        ItemKind::Resource => is_regular_file_nofollow(path) || is_dir_nofollow(path),
+    }
+}
+
+/// The `include` patterns of `discover` that match no item, with their kind.
+/// A pattern the scan refuses is not one.
+// spec: CLI-295
+pub(crate) fn empty_globs(root: &Path, discover: &Discover) -> Vec<(ItemKind, String)> {
+    discover
+        .kinds()
+        .into_iter()
+        .flat_map(|(kind, globs)| globs.include.iter().map(move |p| (kind, p)))
+        .filter(|(kind, p)| glob_paths(root, p, *kind).is_ok_and(|m| m.is_empty()))
+        .map(|(kind, p)| (kind, p.clone()))
+        .collect()
 }
 
 /// Every path under `root` that `pattern` matches, found by a walk that does
@@ -266,7 +284,6 @@ pub(super) fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
 
-/// Read a directory's entries, treating "not found" as empty.
 /// [`read_dir_opt`] for a kind container (`skills/`, `agents/`, `workflows/`,
 /// ...): a container that is itself a symlink yields nothing, since listing it
 /// would walk a directory outside the source before the per-entry no-follow
@@ -280,6 +297,9 @@ pub(super) fn read_container_opt(dir: &Path) -> Result<Vec<PathBuf>> {
     read_dir_opt(dir)
 }
 
+/// Read a directory's entries, treating an absent directory, or a file where
+/// one would be, as empty: a repo may well have a file named `tools`.
+// spec: DSC-13
 pub(super) fn read_dir_opt(dir: &Path) -> Result<Vec<PathBuf>> {
     match std::fs::read_dir(dir) {
         Ok(rd) => {
@@ -291,7 +311,14 @@ pub(super) fn read_dir_opt(dir: &Path) -> Result<Vec<PathBuf>> {
             paths.sort();
             Ok(paths)
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(Vec::new())
+        }
         Err(e) => Err(MindError::io(dir, e)),
     }
 }

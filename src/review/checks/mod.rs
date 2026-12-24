@@ -161,8 +161,16 @@ pub(super) fn run_checks(
         return Ok(f.into_result(Vec::new()));
     }
     let mut items: Vec<CatalogItem> = Vec::new();
-    let unreferenced = match scan_source_reporting(source_dir, &source, &mut items) {
-        Ok(dropped) => dropped,
+    let (scanned, dropped) = crate::discovery::catalog::collecting_dropped(|| {
+        scan_source_reporting(source_dir, &source, &mut items)
+    });
+    // spec: CLI-295
+    let any_dropped = !dropped.is_empty();
+    for message in dropped {
+        f.hard("item-not-offered", message);
+    }
+    let unreferenced = match scanned {
+        Ok(unreferenced) => unreferenced,
         Err(e) => {
             let (kind, msg) = scan_error_finding(&e);
             f.hard(kind, msg);
@@ -187,7 +195,12 @@ pub(super) fn run_checks(
     if let Some(table) = scan.mindfile.and_then(|mf| mf.profiles.as_ref()) {
         profile_findings(table, &items, &source.name, &mut f);
     }
-    no_items_finding(&scan, &mut f);
+    if let Some(discover) = scan.mindfile.and_then(|mf| mf.discover.as_ref()) {
+        empty_glob_findings(source_dir, discover, &mut f);
+    }
+    if !any_dropped {
+        no_items_finding(&scan, &mut f);
+    }
     description_findings(&items, &mut f);
     symlink_findings(&scan, &mut f);
     custom_link_findings(&items, &mut f);

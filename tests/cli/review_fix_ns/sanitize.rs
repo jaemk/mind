@@ -98,13 +98,15 @@ fn finding_message_strips_a_bidi_override_in_text_and_json_output() {
     let target = sb.source_spec();
 
     // Human text output: the raw bidi-override byte sequence must not survive.
+    // The dropped tool is a hard finding (CLI-295), so the run fails.
     let text = sb.mind(&["review", &target]);
-    assert!(text.success, "{} {}", text.stdout, text.stderr);
+    assert!(!text.success, "{} {}", text.stdout, text.stderr);
+    let shown = format!("{}{}", text.stdout, text.stderr);
     assert!(
-        !text.stdout.contains('\u{202E}'),
-        "bidi override must be stripped from the human-readable finding: {}",
-        text.stdout
+        !shown.contains('\u{202E}'),
+        "bidi override must be stripped from the human-readable finding: {shown}"
     );
+    assert!(shown.contains("[item-not-offered]"), "{shown}");
     assert!(
         text.stdout.contains("[bad-reference]"),
         "the finding must still fire (only the character is stripped): {}",
@@ -114,7 +116,7 @@ fn finding_message_strips_a_bidi_override_in_text_and_json_output() {
     // `--json`: the raw character must not survive inside the message field
     // either, even though serde keeps the document structurally valid JSON.
     let json = sb.mind(&["review", &target, "--json"]);
-    assert!(json.success, "{} {}", json.stdout, json.stderr);
+    assert!(!json.success, "{} {}", json.stdout, json.stderr);
     assert!(
         !json.stdout.contains('\u{202E}'),
         "bidi override must be stripped from the --json output: {}",
@@ -122,7 +124,9 @@ fn finding_message_strips_a_bidi_override_in_text_and_json_output() {
     );
     let doc: serde_json::Value =
         serde_json::from_str(&json.stdout).expect("--json must emit one JSON document");
-    let advisory = doc["advisory"].as_array().expect("advisory array present");
+    let advisory = doc["details"]["advisory"]
+        .as_array()
+        .expect("advisory array present");
     let msg = advisory
         .iter()
         .find(|f| f["kind"] == "bad-reference")

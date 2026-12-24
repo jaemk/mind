@@ -59,12 +59,11 @@ pub(super) fn item_declared_hooks(
             // spec: DSC-98 DSC-102
             Err(e) => {
                 record_unreadable(&source.name, kind, name);
-                crate::render::scan_warn(format!(
-                    "warning: skipping {} '{}' in source '{}': {e}",
-                    kind.as_str(),
-                    crate::sanitize::strip_ansi(name),
-                    crate::sanitize::strip_ansi(&source.name)
-                ));
+                warn_dropped(
+                    source,
+                    &format!("{} '{}'", kind.as_str(), crate::sanitize::strip_ansi(name)),
+                    &e.to_string(),
+                );
                 return Ok(None);
             }
         }
@@ -101,7 +100,8 @@ pub(super) fn nonempty(v: Option<String>) -> Option<String> {
 }
 
 /// Resolve a tool's `bin`/`build`: an explicit `mind.toml` value wins, else the
-/// `TOOL.md` frontmatter value. Always `None` for a non-tool kind.
+/// `TOOL.md` frontmatter value. A blank value is an absent one (TOOL-5).
+/// Always `None` for a non-tool kind.
 pub(super) fn tool_field(
     kind: ItemKind,
     explicit: Option<String>,
@@ -111,10 +111,7 @@ pub(super) fn tool_field(
     if kind != ItemKind::Tool {
         return None;
     }
-    match explicit {
-        Some(v) => Some(v),
-        None => frontmatter::field(meta_text, key),
-    }
+    nonempty(explicit).or_else(|| nonempty(frontmatter::field(meta_text, key)))
 }
 
 /// Field overrides from a `[[items]]` declaration, plus the per-item scan

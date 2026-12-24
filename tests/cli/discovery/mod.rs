@@ -13,4 +13,5 @@ mod invalid_refs;
 mod mind_toml;
 mod nested_clone;
 mod schema;
+mod shapes;
 mod super_source;

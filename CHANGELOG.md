@@ -6,13 +6,22 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `review` reports each `[discover]` pattern that matches no item (`empty-glob`, advisory) and each item the source declares or ships that is not offered (`item-not-offered`, hard), e.g. an `[[items]]` path that does not exist. It called such a source publishable.
+
 ### Changed
 
+- An `[[items]]` entry whose path is missing or is not what the kind is made of (a file for a skill, a directory for an agent) is skipped with a warning, and the source's other items install. A missing path stopped the install partway, and the others installed as something the harness does not load.
+- An `[[items]]` skill may name its `SKILL.md` as the `path`. It installed as a link to the file, which the harness does not load.
 - `config lobes` and the other commands that change `config.toml` keep your comments and layout. They wrote the whole file again.
 - Installs and upgrades sync the installed files to disk before they are recorded, so a power cut does not leave a recorded item with empty or missing files.
 
 ### Fixed
 
+- A repo with a plain file named `tools`, `rules`, `agents`, `commands`, `workflows`, or `skills` can be melded. It failed with `Not a directory`.
+- A `[discover]` glob offers only what an item of its kind is made of. `skills/*` installed the whole `skills` directory as one skill, listed once per match, `agents/*` a subdirectory as an agent, and `tools/*` a `README.md` as a tool. Two matches of the same kind and name are an error; one of the two was installed.
+- A blank `bin` in a `TOOL.md` or `[[items]]` entry falls back to the file named after the tool, as a missing one does.
 - A managed policy file that cannot be reached (its directory is not searchable, or it is a symlink that leads nowhere) is an error on every command. It was ignored, without a message.
 - `init-source --namespace` and `--flat-skills` edit a `[source]` table in any form TOML allows. With a quoted key, `source.namespace = ...`, or an inline table they wrote a `mind.toml` that does not parse. A `--namespace` that is not a valid namespace is refused. It was written, and `mind` then refused the source.
 - A command whose output cannot be written, e.g. to a full disk, finishes, prints the error, and exits 1. It crashed partway, or with `--json` exited 0 with the output missing.
