@@ -27,17 +27,6 @@ pub(crate) fn print_json<T: Serialize>(value: &T) -> Result<()> {
     Ok(())
 }
 
-/// Serialize `items` wrapped in a versioned envelope `{"schema": 1, "items": [...]}`.
-/// Used by `probe --json` and `recall --json` array outputs (CLI-167).
-pub(crate) fn print_json_envelope<T: Serialize>(items: &[T]) -> Result<()> {
-    #[derive(Serialize)]
-    struct Envelope<'a, T: Serialize> {
-        schema: u8,
-        items: &'a [T],
-    }
-    print_json(&Envelope { schema: 1, items })
-}
-
 /// Emit one advisory line that is NOT part of a verb's machine-readable result:
 /// a `note:`-style aside, a skipped-hook disclosure, a degraded-but-continuing
 /// remark. Text mode writes it to stdout, byte for byte the `println!` it

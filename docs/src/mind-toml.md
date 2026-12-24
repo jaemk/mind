@@ -457,8 +457,9 @@ error naming the replacement.
 Every `mind` since 0.13.0 reads the replacements.
 
 When a melded source still sets one, `recall`, `upgrade`, and the other commands
-that scan the melded sources fail and name it. Run `mind sync <source>` once its author has changed the file, or
-`mind unmeld <source>` to drop it.
+that scan the melded sources warn, name it, and go on with the rest. Its
+installed items stay installed. Run `mind sync <source>` once its author has
+changed the file, or `mind unmeld <source>` to drop it.
 
 ## Scenarios
 

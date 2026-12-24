@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
-use crate::error::Result;
+use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
 use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
@@ -16,7 +16,7 @@ use crate::unmanaged::UnmanagedItem;
 
 use super::init_source::read_item_text;
 use super::profiles::{insert_profile_json, print_profile_block};
-use super::shared::{print_json_envelope, short, summary};
+use super::shared::{print_json_envelope_with, short, summary};
 
 /// `mind probe [query] [--kind K] [--source S] [--json]`. A leading `*` marks
 /// installed items; the hash is of the current source content. `--kind` and
@@ -43,7 +43,18 @@ pub fn probe(
             .sources
             .retain(|s| source_matches_glob(&s.name, selector));
     }
-    let items = catalog::scan(paths, &registry)?;
+    // spec: CLI-283
+    let (items, mut unread) = catalog::scan_each(paths, &registry);
+    if source.is_some()
+        && unread.len() == registry.sources.len()
+        && let Some(i) = unread
+            .iter()
+            .position(|(_, e)| !matches!(e, MindError::LinkedSourceGone { .. }))
+    {
+        // Nothing `--source` selected could be searched.
+        return Err(unread.remove(i).1);
+    }
+    catalog::warn_unread(&unread);
     let manifest = Manifest::load(paths)?;
     let q = query.unwrap_or("");
     // Carry each hit's index in `items` alongside the reference: the DEP-62
@@ -79,7 +90,7 @@ pub fn probe(
     };
     if json {
         // spec: CLI-167 - array wrapped in versioned envelope.
-        return print_json_envelope(&listing.json_rows());
+        return print_json_envelope_with(&listing.json_rows(), &unread);
     }
 
     if hits.is_empty() && unmanaged.is_empty() {

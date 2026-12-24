@@ -34,7 +34,7 @@ pub(crate) fn source_profile_leftovers(paths: &Paths, source_name: &str) -> (Vec
             return Ok((Vec::new(), false));
         };
         let manifest = Manifest::load(paths)?;
-        let catalog = catalog::scan(paths, &registry)?;
+        let (catalog, _) = catalog::scan_melded(paths, &registry);
         let graph = manifest_graph(&catalog, &manifest);
         Ok((
             profile_leftovers(paths, &catalog, &manifest, &graph, source)?,

@@ -1469,7 +1469,7 @@ fn probe_json_resolves_dependency_to_prefixed_effective_key() {
 
 #[test]
 fn recall_tree_keeps_installed_items_when_one_catalog_is_invalid() {
-    // spec: DEP-61 DEP-63
+    // spec: DEP-61 DEP-63 CLI-283 CLI-284
     let sb = dep61_fixture();
     let broken = Sandbox::bare("broken-catalog");
     broken.write_and_commit("rules/style.md", "---\ndescription: Style\n---\n# Style\n");
@@ -1479,15 +1479,17 @@ fn recall_tree_keeps_installed_items_when_one_catalog_is_invalid() {
 
     let json = sb.mind(&["recall", "--tree", "--json"]);
     assert!(json.success, "{}", json.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&json.stdout).unwrap(),
-        serde_json::json!({"schema": 1, "items": [
+        doc["items"],
+        serde_json::json!([
             {"key": "skill:review", "dependencies": [
                 {"key": "agent:reviewer", "dependencies": []}
             ]},
             {"key": "rule:style", "dependencies": []}
-        ]})
+        ])
     );
+    assert_eq!(doc["errors"][0]["kind"], "toml", "{doc}");
     assert!(json.stderr.contains("broken-catalog"), "{}", json.stderr);
 
     let text = sb.mind(&["recall", "--tree"]);

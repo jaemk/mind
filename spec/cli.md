@@ -954,10 +954,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   resolution) degrades past a single `LinkedSourceGone` source (CLI-212)
   instead of hard-failing the whole call: the dead source is skipped with a
   warning on stderr, and the sources that DID scan are still shown/searched/
-  resolved against. Every OTHER scan failure (a version gate, a bad `--root`, a
-  duplicate item, ...) still aborts the whole call exactly as before; this is a
-  narrow degradation for the one failure mode a user cannot fix by re-running
-  the same command. `meld`'s own scan of the source it just cloned, and
+  resolved against. Any other scan failure degrades the same way (CLI-283).
+  `meld`'s own scan of the source it just cloned, and
   `dump`'s reconstruction, are unaffected: both still hard-fail on any scan
   error, including this one -- a partial dump is worse than none, and naming a
   specific broken source (rather than merely listing everything) should still
@@ -965,6 +963,30 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   already scan per-source independently, so they surface `LinkedSourceGone` as
   their existing `source-scan-failed`/unscannable-source finding with no
   further change.
+- `CLI-283` A melded source that cannot be scanned for any reason (a `mind.toml`
+  that does not parse or sets a removed key, a version gate, a duplicate item, a
+  directory that is gone) does not stop a verb from using the others. `recall`,
+  `probe`, `learn`, `prune`, `forget --dropped`, the profile verbs, and the
+  install step of `meld` go on with the sources they can scan, and print one
+  stderr warning per such source, holding its error (CLI-279).
+  - `recall` lists the source with `[could not be scanned]` in its header and
+    its installed items as installed, without saying they were removed upstream.
+    `recall <item>` scans only the item's own source, and `recall --source` only
+    the matching ones.
+  - `prune` and `forget --dropped` keep the source's items: whether it still
+    ships them is unknown.
+  - A command that names the source fails with the source's error and prints no
+    warning: `learn <source>#<item>` that matches nothing elsewhere,
+    `prune <source>` given a name and not a glob (it keeps the items of one
+    whose directory is gone, as above),
+    and `probe --source <selector>` when no source it selects can be scanned
+    (one whose directory is gone stays a warning).
+- `CLI-284` Under `--json` the sources CLI-283 leaves out are in the document
+  too, each as the `{"kind", "message"}` object of the CLI-181 envelope. In
+  `recall --json` it is the `error` member of the source's entry, whose installed
+  items carry no `orphaned` flag. `probe --json` and `recall --tree --json` have
+  no entry per source, so they carry a top-level `errors` array whose objects add
+  `source`. Neither member is present when every source was scanned.
 
 ## hooks
 
@@ -1186,7 +1208,7 @@ define the non-interactive catalog listing, which `probe` prints instead when
   with no confirmation. A glob matching no source yields an empty listing, as any
   fully-excluding filter does. The non-interactive `probe` applies the source
   filter before scanning catalogs, so a scan failure in an excluded source
-  does not affect the listing.
+  does not affect the listing. `recall` does too.
 
 ## review
 

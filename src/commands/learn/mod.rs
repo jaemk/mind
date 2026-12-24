@@ -168,6 +168,18 @@ pub(super) enum Selection<'a> {
 }
 
 impl Selection<'_> {
+    /// Whether the selection is qualified to the source `name`.
+    pub(super) fn names_source(&self, name: &str) -> bool {
+        match self {
+            Selection::Ref(r) => parse_item_ref(r)
+                .ok()
+                .and_then(|r| r.source)
+                .is_some_and(|s| source_matches(name, &s)),
+            Selection::Exact(t) => t.source == name,
+            Selection::ExactMany(ts) => ts.iter().any(|t| t.source == name),
+        }
+    }
+
     /// The selection as shown to the user: the `--json` `target` field and the
     /// text of any message naming it. Not re-parsed anywhere.
     pub(super) fn display(&self) -> String {

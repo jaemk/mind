@@ -446,12 +446,13 @@ fn a_melded_source_declaring_a_reserved_prefix_names_unmeld_as_the_remedy() {
     // read from its working tree, so this is what the next scan sees.
     sb.declare_prefix("workflow");
 
-    // `must_fail` is false for the verbs that already degrade per source rather
-    // than aborting (upgrade reports the source it could not check). What every
-    // verb owes the user is the same either way: the actionable message.
+    // `must_fail` is false for the verbs that go on without the source
+    // (CLI-283). What every verb owes the user is the same either way: the
+    // actionable message.
     for (verb, must_fail) in [
-        (vec!["recall"], true),
-        (vec!["probe", "--no-tui"], true),
+        (vec!["recall"], false),
+        (vec!["probe", "--no-tui"], false),
+        (vec!["probe", "--source", "agents", "--no-tui"], true),
         (vec!["learn", "review"], true),
         (vec!["upgrade", "--no-sync", "--yes"], false),
         (vec!["introspect"], false),
@@ -603,7 +604,7 @@ fn the_melded_reserved_prefix_error_has_its_own_json_envelope() {
     assert!(meld.success, "setup meld must succeed: {}", meld.stderr);
     sb.declare_prefix("workflow");
 
-    let r = sb.mind(&["--json", "recall"]);
+    let r = sb.mind(&["--json", "probe", "--source", "agents"]);
     assert!(!r.success, "the run must fail: {} {}", r.stdout, r.stderr);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout)
         .unwrap_or_else(|e| panic!("stdout must be one JSON document ({e}): {}", r.stdout));

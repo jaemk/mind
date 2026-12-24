@@ -374,18 +374,11 @@ pub fn dropped_as_unreadable(source: &str, kind: ItemKind, name: &str) -> bool {
     })
 }
 
-/// Scan every melded source for installable items.
-///
-/// A source whose linked working tree has vanished
-/// ([`MindError::LinkedSourceGone`]) is skipped with a stderr warning rather
-/// than aborting the whole walk (CLI-212, CLI-213): the one dead source no
-/// longer takes down `recall`/`probe`/`learn` for every other source. Every
-/// other scan failure (a version gate, a bad `--root`, a duplicate item, ...)
-/// still aborts the whole call exactly as before -- this is a narrow
-/// degradation for the one failure mode a user cannot fix by re-running the
-/// same command. A targeted single-source scan (`meld`'s or `learn`'s own
-/// fresh clone, via a one-source registry) is unaffected in practice: the
-/// directory it just cloned into cannot itself be gone.
+/// Scan the sources of `registry` for installable items, for a verb acting on
+/// the one source it names (via a one-source registry): any scan failure is the
+/// call's error, except a linked working tree that has vanished
+/// ([`MindError::LinkedSourceGone`]), which yields a stderr warning and no
+/// items. A verb reading every melded source uses [`scan_melded`].
 pub fn scan(paths: &Paths, registry: &Registry) -> Result<Vec<CatalogItem>> {
     // spec: PRG-4 -- the scan prints only through `render::scan_warn`, which
     // clears the spinner first.
@@ -397,13 +390,66 @@ pub fn scan(paths: &Paths, registry: &Registry) -> Result<Vec<CatalogItem>> {
     Ok(items)
 }
 
+/// A source that could not be scanned, by name, and why.
+pub type Unread = (String, MindError);
+
+/// The items of every source that can be scanned, and each that cannot. Prints
+/// nothing: the caller names the failures with [`warn_unread`], or fails with
+/// the one its argument names.
+// spec: CLI-283
+pub fn scan_each(paths: &Paths, registry: &Registry) -> (Vec<CatalogItem>, Vec<Unread>) {
+    // spec: PRG-4
+    let _step = crate::progress::step_if_idle(|| "scanning melded sources".to_string());
+    let mut items = Vec::new();
+    let mut unread = Vec::new();
+    for source in &registry.sources {
+        match scan_one_strict(paths, source) {
+            Ok(found) => items.extend(found),
+            Err(e) => unread.push((source.name.clone(), e)),
+        }
+    }
+    (items, unread)
+}
+
+/// [`scan_each`], warning about each source that cannot be scanned.
+// spec: CLI-283
+pub fn scan_melded(paths: &Paths, registry: &Registry) -> (Vec<CatalogItem>, Vec<Unread>) {
+    let (items, unread) = scan_each(paths, registry);
+    warn_unread(&unread);
+    (items, unread)
+}
+
+/// Warn on stderr about each source a scan left out, once per source per
+/// process however many scans a verb runs.
+// spec: CLI-283
+pub fn warn_unread(unread: &[Unread]) {
+    static WARNED: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    for (name, e) in unread {
+        let first = WARNED
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(name.clone());
+        if !first {
+            continue;
+        }
+        crate::render::scan_warn(match e {
+            // spec: CLI-212 -- names the source itself.
+            MindError::LinkedSourceGone { .. } => format!("warning: {e}"),
+            _ => format!(
+                "warning: could not scan source '{}': {}",
+                crate::sanitize::strip_ansi(name),
+                // spec: CLI-279
+                crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
+            ),
+        });
+    }
+}
+
 /// [`scan`] for a removal, which goes on without a source it cannot scan: the
 /// items of the others, and the name and error of each that failed.
 // spec: HOOK-203
-pub fn scan_readable(
-    paths: &Paths,
-    registry: &Registry,
-) -> (Vec<CatalogItem>, Vec<(String, MindError)>) {
+pub fn scan_readable(paths: &Paths, registry: &Registry) -> (Vec<CatalogItem>, Vec<Unread>) {
     let _step = crate::progress::step_if_idle(|| "scanning melded sources".to_string());
     let mut items = Vec::new();
     let mut unread = Vec::new();

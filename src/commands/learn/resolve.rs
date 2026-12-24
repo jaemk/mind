@@ -11,25 +11,59 @@ pub(super) fn resolve_learn(
     selection: Selection<'_>,
 ) -> Result<(Registry, Vec<CatalogItem>, crate::deps::Resolution)> {
     let registry = Registry::load(paths)?;
-    let items = catalog::scan(paths, &registry)?;
+    let (items, mut unread) = catalog::scan_each(paths, &registry);
+    let selected_idx = match selected_indices(&items, registry.sources.len(), selection) {
+        Ok(found) => found,
+        Err(e @ MindError::ItemNotFound { .. }) => {
+            // spec: CLI-283 -- the ref names a source that could not be
+            // scanned, which is why nothing matched.
+            if let Some(i) = unread
+                .iter()
+                .position(|(name, _)| selection.names_source(name))
+            {
+                return Err(unread.remove(i).1);
+            }
+            catalog::warn_unread(&unread);
+            return Err(e);
+        }
+        Err(e) => return Err(e),
+    };
+    catalog::warn_unread(&unread);
 
-    // Map the explicit selection to indices into `items` (by identity: a
-    // CatalogItem is a unique (source, kind, name)).
-    let selected_idx: Vec<usize> = match selection {
+    // What is already installed (manifest keys are `CatalogItem::key()` form).
+    let manifest = Manifest::load(paths)?;
+    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
+
+    // `read_item_text` feeds each item's concatenated UTF-8 text to the
+    // resolver so it can scan for `{{ns:}}` tokens (DEP-1): only the files
+    // install expands, read in full, through the same regular-file guard.
+    let resolution = crate::deps::resolve(&items, &selected_idx, &installed, read_item_text);
+    Ok((registry, items, resolution))
+}
+
+/// The indices into `items` a selection names (by identity: a CatalogItem is a
+/// unique (source, kind, name)). `sources` is the melded count, for the
+/// not-found error.
+fn selected_indices(
+    items: &[CatalogItem],
+    sources: usize,
+    selection: Selection<'_>,
+) -> Result<Vec<usize>> {
+    Ok(match selection {
         Selection::Ref(item_ref) => {
             let parsed = parse_item_ref(item_ref)?;
             // A glob selects every match; an exact ref must resolve to one.
             let targets: Vec<&CatalogItem> = if is_glob(&parsed.name) {
-                let matches = select(&items, &parsed);
+                let matches = select(items, &parsed);
                 if matches.is_empty() {
                     return Err(MindError::ItemNotFound {
                         query: parsed.to_string(),
-                        sources: registry.sources.len(),
+                        sources,
                     });
                 }
                 matches
             } else {
-                vec![resolve(&items, &parsed, registry.sources.len())?]
+                vec![resolve(items, &parsed, sources)?]
             };
             targets
                 .iter()
@@ -44,35 +78,25 @@ pub(super) fn resolve_learn(
         // (source identity, effective key), the same identity the manifest is
         // keyed by. A miss here is not a user typo, so it reports the key
         // rather than a pattern.
-        Selection::Exact(target) => match exact_index(&items, target) {
+        Selection::Exact(target) => match exact_index(items, target) {
             Some(i) => vec![i],
             None => {
                 return Err(MindError::ItemNotFound {
                     query: target.display(),
-                    sources: registry.sources.len(),
+                    sources,
                 });
             }
         },
         Selection::ExactMany(targets) => targets
             .iter()
             .map(|t| {
-                exact_index(&items, t).ok_or_else(|| MindError::ItemNotFound {
+                exact_index(items, t).ok_or_else(|| MindError::ItemNotFound {
                     query: t.display(),
-                    sources: registry.sources.len(),
+                    sources,
                 })
             })
             .collect::<Result<Vec<_>>>()?,
-    };
-
-    // What is already installed (manifest keys are `CatalogItem::key()` form).
-    let manifest = Manifest::load(paths)?;
-    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
-
-    // `read_item_text` feeds each item's concatenated UTF-8 text to the
-    // resolver so it can scan for `{{ns:}}` tokens (DEP-1): only the files
-    // install expands, read in full, through the same regular-file guard.
-    let resolution = crate::deps::resolve(&items, &selected_idx, &installed, read_item_text);
-    Ok((registry, items, resolution))
+    })
 }
 
 /// Resolve a `learn` selection's dependency closure without installing it
@@ -109,7 +133,12 @@ pub(in crate::commands) fn learn_plans(
     if targets.is_empty() {
         return Ok(Vec::new());
     }
-    let registry = Registry::load(paths)?;
+    let mut registry = Registry::load(paths)?;
+    let sources = registry.sources.len();
+    // Dependencies never leave a source (DEP-2), so the targets' own suffice.
+    registry
+        .sources
+        .retain(|s| targets.iter().any(|t| t.source == s.name));
     let items = catalog::scan(paths, &registry)?;
     let installed: HashSet<String> = Manifest::load(paths)?.items.keys().cloned().collect();
     let texts: std::cell::RefCell<std::collections::HashMap<(String, String), String>> =
@@ -127,7 +156,7 @@ pub(in crate::commands) fn learn_plans(
         .map(|target| {
             let idx = exact_index(&items, target).ok_or_else(|| MindError::ItemNotFound {
                 query: target.display(),
-                sources: registry.sources.len(),
+                sources,
             })?;
             let resolution = crate::deps::resolve(&items, &[idx], &installed, read);
             let order = resolution.install_order();
