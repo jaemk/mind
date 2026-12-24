@@ -356,6 +356,12 @@ pub struct App {
     pub lobes_modal_visible: bool,
     /// Configured lobes shown in the lobes modal; mirrors last snapshot.
     pub lobes: Vec<String>,
+    /// The managed policy's lobes, shown above `lobes` and never selected.
+    // spec: TUI-90
+    pub policy_lobes: Vec<String>,
+    /// The managed policy fixes the lobes: none can be added or removed.
+    // spec: TUI-90
+    pub lobes_locked: bool,
     /// Selected row in the lobes modal list.
     pub lobes_selected: usize,
     /// True when the user is typing a new lobe path in the add-lobe input box.
@@ -445,6 +451,8 @@ impl App {
             pending_profile_preview: None,
             lobes_modal_visible: false,
             lobes: Vec::new(),
+            policy_lobes: Vec::new(),
+            lobes_locked: false,
             lobes_selected: 0,
             lobe_input_active: false,
             lobe_input_text: String::new(),
@@ -482,6 +490,8 @@ impl App {
         // Refresh lobes from snapshot before storing (TUI-23).
         // spec: TUI-23
         self.lobes = snapshot.lobes.clone();
+        self.policy_lobes = snapshot.policy_lobes.clone();
+        self.lobes_locked = snapshot.lobes_locked;
         // Clamp selection in case lobes list shrank.
         self.lobes_selected = self.lobes_selected.min(self.lobes.len().saturating_sub(1));
         self.last_snapshot = Some(snapshot);
@@ -864,9 +874,9 @@ impl App {
                 // Clamp selection.
                 self.lobes_selected = self.lobes_selected.min(self.lobes.len().saturating_sub(1));
             }
-            // spec: TUI-23 CLI-112
+            // spec: TUI-23 TUI-90 CLI-112
             Intent::ActionLobeAdd => {
-                if self.lobes_modal_visible {
+                if self.lobes_modal_visible && !self.lobes_locked {
                     self.lobe_input_active = true;
                     self.lobe_input_text.clear();
                 }

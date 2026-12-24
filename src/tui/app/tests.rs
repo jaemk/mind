@@ -37,6 +37,8 @@ fn make_snapshot() -> Snapshot {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
@@ -1763,6 +1765,36 @@ fn apply_snapshot_syncs_lobes_list() {
 }
 
 #[test]
+fn a_locked_policy_leaves_no_lobe_to_add_or_remove() {
+    // spec: TUI-90
+    let mut app = App::new(String::new(), None, None);
+    let mut snap = make_snapshot();
+    snap.policy_lobes = vec!["/opt/corp/claude".to_string()];
+    snap.lobes_locked = true;
+    app.apply_snapshot(snap);
+    app.apply_intent(Intent::ActionLobes);
+    app.apply_intent(Intent::ActionLobeAdd);
+    assert!(!app.lobe_input_active, "a lock takes no new lobe");
+    app.apply_intent(Intent::ActionLobeRemove);
+    assert!(app.pending_action.is_none(), "a policy lobe stays");
+    assert!(app.lobes_modal_visible);
+
+    // Without the lock, the user's lobes can still be managed.
+    let mut snap = make_snapshot();
+    snap.policy_lobes = vec!["/opt/corp/claude".to_string()];
+    snap.lobes = vec!["~/.claude".to_string()];
+    app.apply_snapshot(snap);
+    app.apply_intent(Intent::ActionLobeRemove);
+    assert!(
+        matches!(
+            app.pending_action.as_ref().map(|a| &a.kind),
+            Some(ActionKind::LobeRemove { path }) if path == "~/.claude"
+        ),
+        "the selected row is the first of the user's lobes"
+    );
+}
+
+#[test]
 fn action_lobe_add_activates_input_when_modal_open() {
     // spec: TUI-23 CLI-112 - ActionLobeAdd opens the path-input box when the
     // lobes modal is open.
@@ -2004,6 +2036,8 @@ fn snapshot_with_namespace(prefix: Option<&str>) -> Snapshot {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: ns,
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
@@ -2170,6 +2204,8 @@ fn source_dialog_shows_namespace_read_only_when_items_installed() {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: ns,
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
@@ -3549,6 +3585,8 @@ fn snapshot_installed_only() -> Snapshot {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
@@ -3576,6 +3614,8 @@ fn snapshot_available_only() -> Snapshot {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
@@ -3958,6 +3998,8 @@ fn make_dep_snapshot() -> Snapshot {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
@@ -4130,6 +4172,8 @@ fn make_cross_group_dep_snapshot() -> Snapshot {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
@@ -4223,6 +4267,8 @@ fn make_transitive_dep_snapshot() -> Snapshot {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),

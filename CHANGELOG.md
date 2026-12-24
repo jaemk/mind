@@ -21,7 +21,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `[discover]` kind written as a plain list (`skills = ["packages/*/SKILL.md"]`) is refused with the form to write, `{ include = [...] }`.
 - `config lobes remove` of the last configured lobe notes that items now link into the default one.
 - Update dependencies.
-- Under a managed policy with `[lobes]`, `config lobes list` and `config show` print the policy's lobes, and only those when they are locked. They printed the ones in `config.toml`, which a lock ignores. `--json` adds `policy_lobes` and `lobes_locked`.
+- Under a managed policy with `[lobes]`, `config lobes list` and `config show` print the policy's lobes, and only those when they are locked. They printed the ones in `config.toml`, which a lock ignores. `--json` adds `policy_lobes` and `lobes_locked`. The TUI's lobes window lists them too, and takes no change under a lock.
 - The error of an item's hook that failed or was interrupted names the item, not only its source.
 - `auto-update run` says when no source is allowed to auto-update, instead of that everything is up to date.
 - `introspect`, and `upgrade` when it cannot fetch a source, keep the line breaks of the error they report.

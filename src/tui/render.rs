@@ -557,40 +557,44 @@ fn draw_spec_input(frame: &mut Frame, app: &App, area: Rect) {
 }
 
 /// Draw the lobes management modal (TUI-23): shows the configured agent homes
-/// with navigation and `a`/`D` bindings for add/remove (CLI-111..113).
-// spec: TUI-23 CLI-111 CLI-112 CLI-113
+/// with navigation and `a`/`D` bindings for add/remove (CLI-111..113). The
+/// managed policy's lobes come first, and are the only ones under a lock.
+// spec: TUI-23 TUI-90 CLI-111 CLI-112 CLI-113
 fn draw_lobes_modal(frame: &mut Frame, app: &App, area: Rect) {
     let rc = crate::render::ctx();
     let w = modal_width(area.width * 2 / 3, 50, area.width);
-    let h = (app.lobes.len() as u16 + 8)
+    let h = ((app.policy_lobes.len() + app.lobes.len()) as u16 + 8)
         .min(area.height.saturating_sub(4).max(1))
         .max(8.min(area.height.max(1)));
     let inner = overlay(frame, area, "Agent Homes (Lobes)", w, h);
 
     // Build lobe list items.
-    let items: Vec<ListItem> = if app.lobes.is_empty() {
-        vec![ListItem::new(Line::from(vec![Span::styled(
-            "  (none configured - using default)",
-            dim_style(rc.color),
-        )]))]
-    } else {
-        app.lobes
-            .iter()
-            .enumerate()
-            .map(|(i, lobe)| {
-                let style = if i == app.lobes_selected {
-                    selection_style(rc.color)
-                } else if rc.color {
-                    Style::default().fg(Color::Cyan)
-                } else {
-                    Style::default()
-                };
-                ListItem::new(Line::from(vec![Span::styled(format!("  {lobe}"), style)]))
-            })
-            .collect()
-    };
+    let row = |text: String, style| ListItem::new(Line::from(vec![Span::styled(text, style)]));
+    let mut items: Vec<ListItem> = app
+        .policy_lobes
+        .iter()
+        .map(|lobe| row(format!("  {lobe}  (managed policy)"), dim_style(rc.color)))
+        .collect();
+    if app.lobes.is_empty() && !app.lobes_locked {
+        let none = "  (none configured - using default)".to_string();
+        items.push(row(none, dim_style(rc.color)));
+    }
+    items.extend(app.lobes.iter().enumerate().map(|(i, lobe)| {
+        let style = if i == app.lobes_selected {
+            selection_style(rc.color)
+        } else if rc.color {
+            Style::default().fg(Color::Cyan)
+        } else {
+            Style::default()
+        };
+        row(format!("  {lobe}"), style)
+    }));
 
-    let hint_line = "  [a] add lobe    [D] remove selected    [Esc/q] close";
+    let hint_line = if app.lobes_locked {
+        "  set by the managed policy    [Esc/q] close"
+    } else {
+        "  [a] add lobe    [D] remove selected    [Esc/q] close"
+    };
 
     // Split modal area: list at top, hint at bottom.
     let hint_h = 1u16;

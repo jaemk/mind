@@ -52,8 +52,15 @@ pub struct Snapshot {
     /// Not-yet-melded sources from the suggested registry (TUI-31).
     pub suggestions: Vec<crate::tui::preview::RegistrySuggestion>,
     /// Configured agent homes (lobes) from config.toml (TUI-23).
-    // spec: TUI-23
+    /// Empty when the managed policy locks the lobes (TUI-90).
+    // spec: TUI-23 TUI-90
     pub lobes: Vec<String>,
+    /// The lobes the managed policy names (TUI-90).
+    // spec: TUI-90
+    pub policy_lobes: Vec<String>,
+    /// The managed policy fixes the lobes (POL-40).
+    // spec: TUI-90
+    pub lobes_locked: bool,
     /// Effective namespace prefix for each melded source (NS-1). The key is the
     /// source name; the value is the effective prefix (`Some(p)`) or `None` when
     /// the source has no prefix. Derived in priority order: consumer alias, then
@@ -72,6 +79,22 @@ pub struct Snapshot {
     /// result (TUI-83). Empty when there is none or it cannot be read.
     // spec: TUI-83
     pub hook_results: Vec<crate::hook::log::HookRecord>,
+}
+
+/// What the lobes window lists: the config's lobes, the managed policy's, and
+/// whether the policy locks them, which leaves the config's out (POL-40).
+// spec: TUI-90
+fn lobe_lists(
+    config: Vec<String>,
+    policy: Option<crate::paths::PolicyLobes>,
+) -> (Vec<String>, Vec<String>, bool) {
+    let Some(policy) = policy else {
+        return (config, Vec::new(), false);
+    };
+    let homes = policy.homes.iter();
+    let homes = homes.map(|l| l.path.display().to_string()).collect();
+    let config = if policy.locked { Vec::new() } else { config };
+    (config, homes, policy.locked)
 }
 
 /// One source's profiles for the details dialog (TUI-78).
@@ -696,6 +719,9 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
         .config()
         .map(|c| c.lobes.iter().map(|e| e.path().to_string()).collect())
         .unwrap_or_default();
+    // An unreadable policy fails the action that needs it, not the load.
+    let (lobes, policy_lobes, lobes_locked) =
+        lobe_lists(lobes, paths.policy_lobes().ok().flatten());
 
     Ok(Snapshot {
         installed,
@@ -712,6 +738,8 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
             .collect(),
         suggestions,
         lobes,
+        policy_lobes,
+        lobes_locked,
         source_namespaces: source_namespaces(&registry, &catalog_items),
         source_homes: registry
             .sources

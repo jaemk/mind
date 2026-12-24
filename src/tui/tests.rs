@@ -134,6 +134,8 @@ fn seeded_app() -> App {
         source_errors: Default::default(),
         suggestions: vec![],
         lobes: vec![],
+        policy_lobes: vec![],
+        lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
