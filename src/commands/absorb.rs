@@ -13,9 +13,7 @@ use crate::source::{Registry, parse_spec};
 
 use super::learn::{Clobber, InstallFlow, learn, learn_collecting};
 use super::meld::{is_melded, meld};
-use super::shared::{
-    MutationResult, confirm, expand_tilde, json_confirmation_action, out_ctx, print_json,
-};
+use super::shared::{MutationResult, confirm, json_confirmation_action, out_ctx, print_json};
 use super::unmeld::unmeld_one;
 
 /// The catalog item matching an installed item by stable identity (source, kind,
@@ -289,6 +287,8 @@ pub fn absorb(
         }
         // meld() now returns MeldSummary; the Ok(_) case is discarded here
         // because absorb handles its own JSON output (ABS-11).
+    } else {
+        record_dest_commit(paths, &dest_spec)?;
     }
 
     // 4. Backup the source lobe item before removing it.
@@ -455,6 +455,27 @@ fn commit_dest_item(
     crate::git::commit_path(dest_path, rel, commit_msg)
 }
 
+/// Step 3 for a destination that is already a source: record the commit just
+/// made there, so the item is installed at the commit that holds it rather
+/// than the one last synced.
+// spec: ABS-16
+fn record_dest_commit(paths: &Paths, dest_spec: &str) -> Result<()> {
+    let name = parse_spec(dest_spec)?.name;
+    let mut registry = Registry::load(paths)?;
+    if let Some(source) = registry
+        .sources
+        .iter_mut()
+        .find(|s| s.name == name && s.is_linked())
+    {
+        source.commit = Some(crate::git::head_commit(
+            &source.url,
+            std::path::Path::new(dest_spec),
+        )?);
+        registry.save(paths)?;
+    }
+    Ok(())
+}
+
 /// Step 4: back the lobe item up, kept exactly as it was, under the destination
 /// source's mind home (HOME-14), where its install writes anyway, so it
 /// survives an in-repo rename. Returns the backup path.
@@ -480,6 +501,14 @@ fn backup_lobe_item(
     Ok(backup)
 }
 
+/// A destination as given (a flag, variable, config key, or answer), made
+/// absolute: a bare `lib` is a directory here, but reads as a repo spec to
+/// `meld`, and a saved one must not depend on the working directory.
+// spec: ABS-15
+fn absolute_dest(path: &str) -> std::path::PathBuf {
+    crate::source::absolutize(path).into()
+}
+
 /// Resolve the destination for `absorb` (ABS-2 / ABS-3).
 ///
 /// Returns `(dest_path, interactive_dest)` where `interactive_dest` is true only
@@ -492,28 +521,23 @@ fn resolve_absorb_dest(
 ) -> Result<(std::path::PathBuf, bool)> {
     // ABS-2: --to flag takes precedence.
     if let Some(p) = to_flag {
-        let path = expand_tilde(&p);
-        return Ok((path, false));
+        return Ok((absolute_dest(&p), false));
     }
 
     // ABS-2: MIND_ABSORB_TO env var is next.
     if let Some(p) = paths.settings().env().absorb_to() {
-        let path = expand_tilde(&p.to_string_lossy());
-        return Ok((path, false));
+        return Ok((absolute_dest(&p.to_string_lossy()), false));
     }
 
     // ABS-2: absorb_to in config.toml.
     let config = paths.settings().config()?;
     if let Some(p) = config.absorb_to {
-        let path = expand_tilde(&p);
-        return Ok((path, false));
+        return Ok((absolute_dest(&p), false));
     }
 
-    // ABS-3: none set and non-TTY (or --yes with no destination).
-    if !crate::hook::is_tty() {
-        return Err(MindError::ConfirmationRequired {
-            action: "absorb (no destination configured; re-run with --to <path>)".to_string(),
-        });
+    // ABS-3: none set and nobody to ask, `--yes` or not.
+    if !crate::hook::is_tty() || out_ctx().json {
+        return Err(MindError::NoAbsorbDestination);
     }
 
     // Interactive: prompt, offering the built-in personal repo.
@@ -535,18 +559,16 @@ fn resolve_absorb_dest(
         if trimmed.is_empty() {
             personal.clone()
         } else {
-            expand_tilde(trimmed)
+            absolute_dest(trimmed)
         }
     };
 
     // ABS-3: create and git-init the built-in personal repo on demand.
     if chosen == personal && !personal.exists() {
-        if !out_ctx().json {
-            println!(
-                "Creating {} and initializing git repository",
-                personal.display()
-            );
-        }
+        println!(
+            "Creating {} and initializing git repository",
+            personal.display()
+        );
         crate::git::git_init(&personal)?;
     }
 
@@ -570,14 +592,14 @@ fn offer_save_absorb_to(paths: &Paths, dest: &std::path::Path, yes: bool) -> Res
     }
     // spec: CLI-257 CLI-258
     if confirm(&format!(
-        "Save '{}' as absorb_to in config.toml?",
+        "Save '{}' as absorb-to in config.toml?",
         dest.display()
     ))? {
         let mut config = paths.settings().config()?;
         config.absorb_to = Some(dest.to_string_lossy().into_owned());
         paths.ensure_layout()?;
         paths.settings().save_config(&config)?;
-        println!("Saved absorb_to = '{}'", dest.display());
+        println!("Saved absorb-to = '{}'", dest.display());
     }
     Ok(())
 }

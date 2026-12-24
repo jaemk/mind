@@ -26,6 +26,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `mind` run from a git hook (e.g. `post-merge`) no longer writes to the repository the hook belongs to. Git passes `GIT_DIR` and `GIT_INDEX_FILE` to its hooks, and `meld`, `sync`, and `upgrade` ran their git commands on that repository, damaging its index.
 - `upgrade` no longer removes, without a message, the links in a directory that is not a lobe now: one taken out of the config, or every configured lobe when run with `MIND_AGENT_HOMES`. It keeps them, and names the directory when a rename means it cannot.
 - `sync` and `upgrade` follow a source's default branch when its repository renames it or picks another. They failed with git's "couldn't find remote ref", or stayed on the old branch.
+- `absorb --to lib` (a relative path without a leading `./`) works. It committed the item into `lib`, then failed.
+- `absorb` without a terminal and with no destination configured says how to set one (kind `no-absorb-destination`, was `confirmation-required`). It said to re-run with `--yes`, which does not help there. `absorb --json` in a terminal fails the same way instead of asking.
+- `absorb` into a directory that is already a source records the item at the commit it just made, not the one last synced.
 - A relative `MIND_HOME` no longer installs links that lead nowhere, and a blank `MIND_HOME`, `CLAUDE_HOME`, or other directory variable counts as unset instead of naming the current directory. A leading `~` in `MIND_HOME`, `MIND_DEFAULT_LOBE`, and `CLAUDE_HOME` is expanded.
 - `upgrade` no longer removes the link it just made when a lobe's path in the config now reaches the same directory through a symlink.
 - Piping output to a command that stops reading (`mind completions bash | head -1`, `mind learn review | true`) no longer crashes `mind` before it finishes.

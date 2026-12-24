@@ -166,6 +166,7 @@ impl MindError {
             MindError::NoClone { .. } => "no-clone",
             MindError::NotARepoRoot { .. } => "not-a-repo-root",
             MindError::ConfirmationRequired { .. } => "confirmation-required",
+            MindError::NoAbsorbDestination => "no-absorb-destination",
             MindError::DestinationNotRepo { .. } => "destination-not-repo",
             MindError::NestedInHook => "nested-in-hook",
             MindError::InvalidRef { .. } => "invalid-ref",

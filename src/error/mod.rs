@@ -918,6 +918,12 @@ pub enum MindError {
     #[error("{action} needs confirmation; re-run with --yes (or in an interactive terminal)")]
     ConfirmationRequired { action: String },
 
+    /// ABS-3: no destination is configured and `absorb` cannot ask for one.
+    #[error(
+        "no destination to absorb into; pass --to <path>, or set `absorb-to` in config.toml or MIND_ABSORB_TO"
+    )]
+    NoAbsorbDestination,
+
     /// ABS-5: the destination path exists but is not a git repository.
     #[error(
         "'{path}' is not a git repository; absorb requires a git destination (use --to to choose one)"

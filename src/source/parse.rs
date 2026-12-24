@@ -187,7 +187,7 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
 ///
 /// A leading `~` that no shell expanded (quoted, or read from a `mind.toml`)
 /// is the home directory (STO-97).
-pub(super) fn absolutize(path: &str) -> String {
+pub(crate) fn absolutize(path: &str) -> String {
     let path = crate::settings::Env.expand_tilde(path);
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     absolutize_against(&cwd, &path.to_string_lossy())

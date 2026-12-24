@@ -45,14 +45,19 @@ Unmanaged items, their detection, and single-ref resolution are defined in
 - `ABS-3` When none of the three (ABS-2) is set and the run is interactive,
   `absorb` prompts for a destination and offers the built-in `~/.mind/personal`,
   creating that directory and initializing a git repository in it if it does not
-  exist. A non-interactive run (non-TTY) with no destination configured is an
-  error (`ConfirmationRequired`) and changes nothing, since there is no safe
-  default to assume silently.
+  exist; with `--yes` it takes that one without asking. A non-interactive run
+  (non-TTY, or `--json`) with no destination configured is an error
+  (`NoAbsorbDestination`) naming the three ways to set one, with `--yes` or
+  without, and changes nothing, since there is no safe default to assume
+  silently.
 - `ABS-4` When the destination was resolved interactively (ABS-3), and only then,
   `absorb` offers to save the chosen path as `absorb_to` in `config.toml`. On yes
   it writes the key (creating the config if absent, STO-15); on no it leaves the
   config unchanged. A destination supplied by `--to`, `MIND_ABSORB_TO`, or an
   existing `absorb_to` is used as-is and prompts no save.
+- `ABS-15` A destination from any of ABS-2 and ABS-3 is made absolute before it is
+  used or saved: a leading `~` is the home directory, and a relative path
+  (including a bare `lib`) is taken from the working directory.
 - `ABS-9` `absorb`'s help text and documentation state the three ways to set the
   destination and their precedence (`--to` over `MIND_ABSORB_TO` over the
   `config.toml` `absorb_to` key).
@@ -66,6 +71,9 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   in, `absorb` stages and commits it in the destination repo with a default
   message (`absorb <kind>:<name>`) so the source has a clean recorded commit before
   it is melded or synced.
+- `ABS-16` When the destination is already a source linked to that directory, its
+  recorded commit becomes the one `absorb` made, so the item is recorded at the
+  commit that holds it.
 - `ABS-13` The commit (ABS-5) records only the absorbed item's path. Other
   changes in the destination repo, staged or not, are neither staged nor
   committed by `absorb`.
