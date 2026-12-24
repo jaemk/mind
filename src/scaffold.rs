@@ -105,201 +105,49 @@ pub fn render_marketplace_json(name: &str, description: &str, skills: Option<&[S
     out
 }
 
-/// INIT-12: text-patch the `[source]` section of a `mind.toml`.
+/// INIT-12: set the requested keys in the `[source]` table of a `mind.toml`,
+/// keeping everything else as written, comments included.
 ///
 /// When `existing_content` is `None`, starts from the built-in scaffold.
-/// Each requested key is inserted after the `[source]` header if absent, or
-/// the existing active line is replaced in place. Comments are preserved.
 pub fn patch_source_meta(
     existing_content: Option<&str>,
     flat_skills: bool,
     namespace: Option<&str>,
-) -> String {
+) -> Result<String, String> {
     let mut result = existing_content.map_or_else(scaffold, str::to_string);
-
     if flat_skills {
-        result = set_key(&result, "flat-skills", "true");
+        result = set_key(&result, "flat-skills", true.into())?;
     }
     if let Some(ns) = namespace {
         // spec: INIT-11
-        result = set_key(&result, "namespace", &toml_string(ns));
+        result = set_key(&result, "namespace", ns.into())?;
     }
-
-    result
+    Ok(result)
 }
 
 /// The default release-tag template `init-source` declares (VER-131).
 pub const RELEASE_TAGS: &str = "v{version}";
 
 /// VER-131: declare `release-tags = "v{version}"` in a generated `mind.toml`.
-pub fn with_release_tags(content: &str) -> String {
-    set_key(content, "release-tags", &toml_string(RELEASE_TAGS))
+pub fn with_release_tags(content: &str) -> Result<String, String> {
+    set_key(content, "release-tags", RELEASE_TAGS.into())
 }
 
-/// Split `content` into lines, each paired with whether it starts outside a
-/// multi-line string (`"""` or `'''`). Only such a line can open a table or
-/// assign a key: a `[source]` or `namespace = ...` line inside a string value is
-/// part of that value.
-fn code_lines(content: &str) -> Vec<(&str, bool)> {
-    #[derive(Clone, Copy, PartialEq)]
-    enum In {
-        Code,
-        Basic,
-        Literal,
+/// Set `key` in the `[source]` table, in whatever form the file has it, adding
+/// the table when there is none. The error is a message for the caller to wrap.
+fn set_key(content: &str, key: &str, value: toml_edit::Value) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = content
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let source = doc.entry("source").or_insert_with(toml_edit::table);
+    if !crate::config::edit::set(source, key, value) {
+        return Err("`source` is not a table".to_string());
     }
-    // The end of a run of `q` quotes at `i`, at most `max` long.
-    fn quote_run(b: &[u8], i: usize, q: u8, max: usize) -> usize {
-        let mut j = i;
-        while j < b.len() && b[j] == q && j - i < max {
-            j += 1;
-        }
-        j
+    let mut out = doc.to_string();
+    if !out.ends_with('\n') {
+        out.push('\n');
     }
-    let mut state = In::Code;
-    let mut out = Vec::new();
-    for line in content.lines() {
-        out.push((line, state == In::Code));
-        let b = line.as_bytes();
-        let mut i = 0;
-        while i < b.len() {
-            match state {
-                In::Code => match b[i] {
-                    b'#' => break,
-                    q @ (b'"' | b'\'') => {
-                        if quote_run(b, i, q, 3) - i == 3 {
-                            state = if q == b'"' { In::Basic } else { In::Literal };
-                            i += 3;
-                            continue;
-                        }
-                        // A one-line string: skip to its closing quote.
-                        i += 1;
-                        while i < b.len() && b[i] != q {
-                            i += if q == b'"' && b[i] == b'\\' { 2 } else { 1 };
-                        }
-                        i += 1;
-                    }
-                    _ => i += 1,
-                },
-                In::Basic | In::Literal => {
-                    let q = if state == In::Basic { b'"' } else { b'\'' };
-                    if q == b'"' && b[i] == b'\\' {
-                        i += 2;
-                    } else if b[i] == q && quote_run(b, i, q, 3) - i == 3 {
-                        // The closer may follow up to two quotes of content.
-                        i = quote_run(b, i, q, 5);
-                        state = In::Code;
-                    } else {
-                        i += 1;
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The table header a line opens (`[source]`, `[[discover.sources]]`), with
-/// any trailing comment dropped; `None` for any other line.
-fn table_header(line: &str) -> Option<&str> {
-    let t = line.trim();
-    t.starts_with('[')
-        .then(|| t.split_once('#').map_or(t, |(h, _)| h).trim_end())
-}
-
-/// Whether a [`table_header`] opens the `[source]` table, in any spelling TOML
-/// allows for it: `[source]`, `[ source ]`, `["source"]`, `['source']`.
-/// Missing one would append a second `[source]` table, which TOML rejects.
-fn is_source_header(header: &str) -> bool {
-    header
-        .strip_prefix('[')
-        .and_then(|h| h.strip_suffix(']'))
-        .filter(|h| !h.starts_with('['))
-        .is_some_and(|h| matches!(h.trim(), "source" | "\"source\"" | "'source'"))
-}
-
-/// Whether `line` is an active (uncommented) `<key> = ...` assignment.
-fn is_active_key(line: &str, key: &str) -> bool {
-    line.trim_start()
-        .strip_prefix(key)
-        .is_some_and(|rest| rest.trim_start().starts_with('='))
-}
-
-/// Replace the active `<key> = ...` line in the `[source]` table, or insert it
-/// after the `[source]` header. Commented lines, and lines in any other table
-/// (a `[[discover.sources]]` entry has its own `namespace`), are left
-/// untouched.
-///
-/// When no `[source]` section exists, appends one at the end of the file
-/// before inserting the key.
-///
-/// Always emits a trailing newline; normalizes content that lacks one.
-fn set_key(content: &str, key: &str, value: &str) -> String {
-    let new_line = format!("{key} = {value}");
-
-    let mut output: Vec<String> = Vec::new();
-    let mut replaced = false;
-    let mut source_line_idx: Option<usize> = None;
-    let mut in_source = false;
-    // Set while the lines after a replaced key are still its old value.
-    let mut skipping = false;
-
-    for (line, code) in code_lines(content) {
-        if !code {
-            if !skipping {
-                output.push(line.to_string());
-            }
-            continue;
-        }
-        skipping = false;
-        if let Some(header) = table_header(line) {
-            in_source = is_source_header(header);
-            if in_source && source_line_idx.is_none() {
-                source_line_idx = Some(output.len());
-            }
-        }
-
-        if in_source && is_active_key(line, key) {
-            output.push(new_line.clone());
-            replaced = true;
-            skipping = true;
-        } else {
-            output.push(line.to_string());
-        }
-    }
-
-    if !replaced {
-        if let Some(i) = source_line_idx {
-            output.insert(i + 1, new_line);
-        } else {
-            // No [source] section in the file; append one followed by the key.
-            output.push("[source]".to_string());
-            output.push(new_line);
-        }
-    }
-
-    let mut result = output.join("\n");
-    result.push('\n');
-    result
-}
-
-/// A TOML basic string holding `s`, always on one line: `\` and `"` are
-/// escaped, and so is every control character, which TOML refuses raw (a raw
-/// line break would also split the line this module edits by line).
-fn toml_string(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+    Ok(out)
 }
 
 #[cfg(test)]

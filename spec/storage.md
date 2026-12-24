@@ -770,6 +770,10 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
 - `STO-95` `config.toml` has no version. An unknown key is refused (a typo would
   otherwise be silently ignored), and that error also says to run `mind evolve`
   if a newer `mind` wrote the key.
+- `STO-99` A command that changes `config.toml` (`config lobes`, `absorb` saving
+  a destination, a `meld` that records a home) rewrites only the keys whose
+  value changed. Comments, the order of keys, and the other lobes stay as the
+  user wrote them. A comment on the line of a lobe that is removed goes with it.
 
 ## Per-project lobes
 

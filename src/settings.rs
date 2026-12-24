@@ -297,15 +297,23 @@ impl<'a> Settings<'a> {
         std::fs::read_to_string(self.paths.config_file()).ok()
     }
 
-    /// Write `cfg` to `config.toml`, creating the mind home if needed.
+    /// Write `cfg` to `config.toml`, creating the mind home if needed. A file
+    /// that is there is edited, so the user's comments stay.
+    // spec: STO-99
     pub fn save_config(self, cfg: &Config) -> Result<()> {
         let home = &self.paths.mind_home;
         std::fs::create_dir_all(home).map_err(|e| MindError::io(home, e))?;
         let file = self.paths.config_file();
-        let text = toml::to_string(cfg).map_err(|e| MindError::TomlWrite {
-            path: file.clone(),
-            source: e,
-        })?;
+        let edited = self
+            .config_text()
+            .and_then(|text| crate::config::edit::updated(&text, &self.config().ok()?, cfg));
+        let text = match edited {
+            Some(text) => text,
+            None => toml::to_string(cfg).map_err(|e| MindError::TomlWrite {
+                path: file.clone(),
+                source: e,
+            })?,
+        };
         Paths::atomic_write(&file, text.as_bytes())
     }
 

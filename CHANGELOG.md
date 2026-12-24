@@ -8,11 +8,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `config lobes` and the other commands that change `config.toml` keep your comments and layout. They wrote the whole file again.
 - Installs and upgrades sync the installed files to disk before they are recorded, so a power cut does not leave a recorded item with empty or missing files.
 
 ### Fixed
 
 - A managed policy file that cannot be reached (its directory is not searchable, or it is a symlink that leads nowhere) is an error on every command. It was ignored, without a message.
+- `init-source --namespace` and `--flat-skills` edit a `[source]` table in any form TOML allows. With a quoted key, `source.namespace = ...`, or an inline table they wrote a `mind.toml` that does not parse. A `--namespace` that is not a valid namespace is refused. It was written, and `mind` then refused the source.
 - A command whose output cannot be written, e.g. to a full disk, finishes, prints the error, and exits 1. It crashed partway, or with `--json` exited 0 with the output missing.
 
 ## [0.58.0] - 2026-12-24

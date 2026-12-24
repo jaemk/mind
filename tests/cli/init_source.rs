@@ -641,6 +641,60 @@ fn init_source_namespace_overrides_existing_namespace_in_marketplace() {
     );
 }
 
+#[test]
+fn init_source_refuses_an_invalid_namespace_before_it_writes() {
+    // spec: INIT-14
+    let sb = Sandbox::new();
+    let repo = sb.base.join("bad-namespace");
+    write(
+        &repo.join("skills/lint/SKILL.md"),
+        "---\ndescription: lint\n---\n# lint\n",
+    );
+    for bad in ["a/b", "..", "a:b", "skill"] {
+        let r = sb.mind(&[
+            "init-source",
+            repo.to_str().unwrap(),
+            "--marketplace",
+            "--namespace",
+            bad,
+        ]);
+        assert!(!r.success, "{bad}: {}", r.stdout);
+        assert!(r.stderr.contains(bad), "{bad}: {}", r.stderr);
+        assert!(!repo.join("mind.toml").exists(), "{bad}");
+        assert!(!repo.join(".claude-plugin").exists(), "{bad}");
+    }
+}
+
+#[test]
+fn init_source_leaves_a_mind_toml_that_still_parses() {
+    // spec: INIT-12
+    let sb = Sandbox::new();
+    for (i, toml) in [
+        "[source]\n\"namespace\" = \"old\"\n",
+        "source.namespace = \"old\"\n",
+        "source = { namespace = \"old\" }\n",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let repo = sb.base.join(format!("forms-{i}"));
+        write(
+            &repo.join("skills/lint/SKILL.md"),
+            "---\ndescription: lint\n---\n# lint\n",
+        );
+        write(&repo.join("mind.toml"), toml);
+        let dir = repo.to_str().unwrap();
+        let r = sb.mind(&["init-source", dir, "--namespace", "new"]);
+        assert!(r.success, "{toml}: {}", r.stderr);
+        let r = sb.mind(&["init-source", dir]);
+        assert!(r.success, "{toml}: {}", r.stderr);
+        assert_eq!(
+            std::fs::read_to_string(repo.join("mind.toml")).unwrap(),
+            toml.replace("old", "new")
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // H1 / NS-43 / NS-45: --yes flag forces non-interactive collision path
 // ---------------------------------------------------------------------------
