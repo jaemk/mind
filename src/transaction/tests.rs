@@ -1103,3 +1103,129 @@ fn publish_does_not_rewrite_identical_contents() {
     assert_ne!(fs::metadata(&file).unwrap().ino(), inode);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// The commit syncs what the transaction moved into place: every file, at any
+/// depth, then the directories that name them, all before the decision.
+// spec: LIFE-72
+#[test]
+fn a_commit_syncs_the_contents_of_what_it_moved_into_place() {
+    let dir = dir();
+    let journal_file = dir.join("journal.json");
+    let store = dir.join("store/skill/one");
+    fs::create_dir_all(store.join("lib/deep")).unwrap();
+    for name in ["SKILL.md", "lib/a.txt", "lib/deep/b.txt"] {
+        fs::write(store.join(name), name).unwrap();
+    }
+    // A link's target is not the item's, and may lead out of the store.
+    fs::write(dir.join("outside"), "x").unwrap();
+    make_symlink(&dir.join("outside"), &store.join("lib/link")).unwrap();
+    // What a later step moved away, and what is about to be deleted.
+    let trash = dir.join(".tmp/tx/1/1");
+    fs::create_dir_all(&trash).unwrap();
+    fs::write(trash.join("old"), "old").unwrap();
+
+    let mut journal = Journal::begin(&journal_file).unwrap();
+    let moved = |from: &str, to: PathBuf| Intent::Move {
+        from: dir.join(from),
+        to,
+        identity: None,
+    };
+    journal
+        .record(moved("store/skill/old", trash.clone()))
+        .unwrap();
+    journal.record(moved("staging/one", store.clone())).unwrap();
+    journal
+        .record(moved("staging/gone", dir.join("store/skill/gone")))
+        .unwrap();
+    let undecided = fs::read(&journal_file).unwrap();
+    take_synced();
+    SYNC_CHECK.with(|c| {
+        let (file, before) = (journal_file.clone(), undecided.clone());
+        *c.borrow_mut() = Some(Box::new(move || fs::read(&file).unwrap() == before));
+    });
+    journal.commit().unwrap();
+    SYNC_CHECK.with(|c| *c.borrow_mut() = None);
+    assert_ne!(fs::read(&journal_file).unwrap(), undecided);
+
+    let synced = take_synced();
+    let at = |path: &Path| synced.iter().position(|p| p == path);
+    for name in ["SKILL.md", "lib/a.txt", "lib/deep/b.txt"] {
+        let file = store.join(name);
+        let parent = file.parent().unwrap();
+        assert!(at(&file).is_some(), "{name} is not synced: {synced:?}");
+        assert!(
+            at(&file) < at(parent),
+            "{name} is synced after its directory"
+        );
+    }
+    assert!(at(store.parent().unwrap()).is_some());
+    assert!(at(&dir.join("outside")).is_none());
+    assert!(at(&store.join("lib/link")).is_none());
+    assert!(at(&trash.join("old")).is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// An item that is one file is synced itself. A file or directory this user
+/// cannot read (a hook can leave one) does not stop the commit.
+// spec: LIFE-72
+#[cfg(unix)]
+#[test]
+fn a_commit_syncs_a_single_file_and_passes_over_what_it_cannot_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = dir();
+    let store = dir.join("store/rule");
+    fs::create_dir_all(&store).unwrap();
+    let mut journal = Journal::begin(&dir.join("journal.json")).unwrap();
+    for name in ["style.md", "locked.md"] {
+        fs::write(store.join(name), name).unwrap();
+        journal
+            .record(Intent::Move {
+                from: dir.join("staging").join(name),
+                to: store.join(name),
+                identity: None,
+            })
+            .unwrap();
+    }
+    let locked = store.join("tool/locked");
+    fs::create_dir_all(&locked).unwrap();
+    journal
+        .record(Intent::Move {
+            from: dir.join("staging/tool"),
+            to: store.join("tool"),
+            identity: None,
+        })
+        .unwrap();
+    let mode = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(&store.join("locked.md"), 0o000);
+    mode(&locked, 0o000);
+    take_synced();
+    let committed = journal.commit();
+    mode(&locked, 0o755);
+    committed.unwrap();
+    let synced = take_synced();
+    assert!(synced.contains(&store.join("style.md")), "{synced:?}");
+    assert!(synced.contains(&store), "{synced:?}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// One failed sync among many is the result, whichever thread it is on.
+// spec: LIFE-72
+#[cfg(unix)]
+#[test]
+fn a_failed_sync_is_reported() {
+    let dir = dir();
+    let mut files: Vec<PathBuf> = (0..100).map(|n| dir.join(format!("f{n}"))).collect();
+    for file in &files {
+        fs::write(file, "x").unwrap();
+    }
+    sync_files(&files).unwrap();
+    sync_files(&[]).unwrap();
+    // A link is refused when it is opened.
+    let link = dir.join("link");
+    make_symlink(&files[0], &link).unwrap();
+    files.insert(50, link);
+    assert!(sync_files(&files).is_err());
+    fs::remove_dir_all(dir).unwrap();
+}

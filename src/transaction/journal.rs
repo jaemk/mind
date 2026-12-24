@@ -326,37 +326,46 @@ impl Journal {
                 "transaction already committed",
             ));
         }
-        self.sync_changed_dirs()?;
+        self.sync_changes()?;
         self.append(&Entry::Commit, 0)?;
         self.decision = Decision::Commit;
         Ok(())
     }
 
-    /// Sync every directory the intents changed, each once. Until the commit
-    /// decision an intent undoes its operation whether or not it reached the
-    /// disk; after it nothing does, so all of them must have by then.
-    // spec: LIFE-59
-    fn sync_changed_dirs(&self) -> io::Result<()> {
-        let mut dirs = std::collections::BTreeSet::new();
+    /// Sync the files of every tree the intents moved into place, then every
+    /// directory they changed, each once. Until the commit decision an intent
+    /// undoes its operation whether or not it reached the disk; after it nothing
+    /// does, so all of them must have by then.
+    // spec: LIFE-59 LIFE-72
+    fn sync_changes(&self) -> io::Result<()> {
+        let mut dirs = BTreeSet::new();
+        let mut files = BTreeSet::new();
         for intent in &self.intents {
             match intent {
                 Intent::Move { from, to, .. } => {
-                    dirs.extend(from.parent());
-                    dirs.extend(to.parent());
+                    dirs.extend(from.parent().map(Path::to_path_buf));
+                    dirs.extend(to.parent().map(Path::to_path_buf));
+                    // What is in the trash is deleted next.
+                    if !is_trash(to) {
+                        collect_tree(to, &mut files, &mut dirs)?;
+                    }
                 }
                 Intent::CreateLink { path, .. } | Intent::RemoveLink { path, .. } => {
-                    dirs.extend(path.parent());
+                    dirs.extend(path.parent().map(Path::to_path_buf));
                 }
                 Intent::Manifest { .. } | Intent::Hook { .. } | Intent::HookDone => {}
             }
         }
+        sync_files(&files.into_iter().collect::<Vec<_>>())?;
         for dir in dirs {
-            match File::open(dir) {
-                Ok(dir) => dir.sync_all()?,
+            match File::open(&dir) {
+                Ok(open) => open.sync_all()?,
                 // A staging directory already cleaned up holds nothing to keep.
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
             }
+            #[cfg(test)]
+            note_synced(&dir);
         }
         Ok(())
     }

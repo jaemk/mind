@@ -20,6 +20,7 @@
 //! is open: they move to a trash directory (`<home>/.tmp/tx/<id>/<n>`) that is
 //! emptied after the commit, so rollback can always move them back.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};

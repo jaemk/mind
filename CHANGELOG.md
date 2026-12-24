@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Installs and upgrades sync the installed files to disk before they are recorded, so a power cut does not leave a recorded item with empty or missing files.
+
 ## [0.58.0] - 2026-12-24
 
 ### Added

@@ -17,7 +17,7 @@ and verified.
 |---------|--------|------|
 | Upgrade preview using current checkouts | done | CLI-263 |
 | Removal previews | done | CLI-264 |
-| Recovery after interrupted installs | done | LIFE-59, LIFE-60, LIFE-61, LIFE-62, LIFE-63, LIFE-64 |
+| Recovery after interrupted installs | done | LIFE-59, LIFE-60, LIFE-61, LIFE-62, LIFE-63, LIFE-64, LIFE-72 |
 | Recovery after interrupted manifest publication | done | STO-87 |
 | Home and lobe variables: `~` expanded, relative values made absolute, blank values unset | done | STO-98 |
 | Core verbs (meld, unmeld, learn, forget, sync, upgrade, recall, probe, introspect) | done | [cli.md](cli.md) |
