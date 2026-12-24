@@ -91,6 +91,7 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
             current.insert(it.key().into());
         }
     }
+    check_leftover_links(paths, &manifest, fix, &mut found)?;
     // spec: DEP-65 -- only for an item at the version its source offers: the
     // references of another version are not the installed ones.
     for m in missing_dependencies(&offered.catalog, &manifest, |it| {
@@ -417,12 +418,22 @@ fn check_clones(paths: &Paths, registry: &Registry, found: &mut Findings) {
             continue;
         }
         // Git worktrees use a .git file pointing to their metadata directory.
-        let has_clone = git_metadata.is_dir() || (git_metadata.is_file() && git::is_repo(&dir));
+        let has_clone = if git_metadata.is_file() {
+            git::is_repo(&dir)
+        } else {
+            git::has_clone(&dir) || (s.is_linked() && git_metadata.is_dir())
+        };
         if !has_clone {
+            // spec: CLI-293
+            let what = if dir.exists() {
+                "has a damaged clone"
+            } else {
+                "has no clone on disk"
+            };
             found.issue(
                 "no-clone",
                 &s.name,
-                format!("source '{}' has no clone on disk; run `mind sync`", s.name),
+                format!("source '{}' {what}; run `mind sync`", s.name),
             );
         } else if s.commit.is_none() && !s.is_linked() {
             found.issue(
@@ -595,6 +606,82 @@ fn check_lobe_links(
             );
         }
     }
+}
+
+/// Report each link into a store that no installed item records and whose store
+/// copy is gone: `forget` left it in a lobe it could not write. With `--fix`,
+/// remove it. A mind home without a manifest says nothing about its items (its
+/// volume may not be mounted), so links into it are passed over.
+// spec: LIFE-71
+fn check_leftover_links(
+    paths: &Paths,
+    manifest: &Manifest,
+    fix: bool,
+    found: &mut Findings,
+) -> Result<()> {
+    let homes: Vec<PathBuf> = paths
+        .all_homes()
+        .into_iter()
+        .filter(|h| h.join("manifest.json").is_file())
+        .map(|h| crate::paths::normalize_home(&h).join("store"))
+        .collect();
+    let recorded: HashSet<PathBuf> = manifest
+        .items
+        .values()
+        .flat_map(|it| &it.links)
+        .map(|l| install::canonicalize_link_parent(Path::new(l)))
+        .collect();
+    let trusted = crate::transaction::TrustedLobes::of(paths);
+    let lobes: BTreeSet<PathBuf> = trusted
+        .paths()
+        .iter()
+        .map(|l| install::canonical_or_same(l))
+        .collect();
+    for lobe in &lobes {
+        for kind in ItemKind::LINKABLE {
+            let Ok(entries) = std::fs::read_dir(lobe.join(kind.dir())) else {
+                continue;
+            };
+            let mut links: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+            links.sort();
+            for link in links {
+                let Ok(target) = std::fs::read_link(&link) else {
+                    continue;
+                };
+                let into_store = homes.iter().any(|h| target.starts_with(h));
+                if !into_store
+                    || target.symlink_metadata().is_ok()
+                    || recorded.contains(&install::canonicalize_link_parent(&link))
+                {
+                    continue;
+                }
+                let shown = crate::sanitize::display_path(&link);
+                if fix {
+                    match std::fs::remove_file(&link).map_err(|e| MindError::io(&link, e)) {
+                        Ok(()) => {
+                            found
+                                .repaired
+                                .push(format!("removed the leftover link {shown}"));
+                            continue;
+                        }
+                        Err(e) if e.is_unwritable() => {
+                            install::note_link_left_once(link.parent().unwrap_or(&link));
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+                found.issue(
+                    "leftover-link",
+                    shown.clone(),
+                    format!(
+                        "{shown} is left from an item that is not installed; run \
+                         `mind introspect --fix` to remove it"
+                    ),
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Compare an item with its catalog entry. Returns whether it is installed at

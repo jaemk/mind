@@ -89,8 +89,10 @@ their `CLAUDE.md`).
   skipped and not recorded; a stale link an upgrade cannot remove is left and
   stays recorded, so a later run that can write there removes it, unless the
   directory is no lobe by then (HARN-28). `forget`
-  leaves a link it cannot remove in place, no longer recorded, and
+  leaves a link it cannot remove in place, no longer recorded, and names
+  `introspect --fix`, which removes it later (LIFE-71), and
   `introspect --fix` leaves a missing link it cannot make missing (still
   reported). Each such
   directory is named once per run in a note (stdout, stderr under `--json`,
-  CLI-217).
+  CLI-217), which says how to finish where it can be written: `introspect
+  --fix`, or the same command again for a link that stays recorded.

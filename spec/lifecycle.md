@@ -297,6 +297,12 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   name is reported as a namespace change, directing the user to upgrade.
 - `LIFE-33` An installed item whose source-content hash differs from the recorded
   hash is reported as drifted, directing the user to upgrade.
+- `LIFE-71` A symlink in a lobe's kind directory that no installed item records and
+  that points at a store copy which is gone is reported as a `leftover-link` issue.
+  `forget` leaves one in a lobe it cannot write (LOBE-6). `--fix` removes it, or
+  leaves it reported where it still cannot be written. A link into the store of a
+  mind home that has no `manifest.json` now (a volume that is not mounted) is not
+  one.
 - `LIFE-34` The source-content hash walk (`hash_path` / `collect_files` in
   `hash.rs`) uses `symlink_metadata` (which does not follow symlinks) at every
   step. A symlink entry is included in the hash by its relative path and its

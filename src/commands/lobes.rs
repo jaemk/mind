@@ -414,7 +414,7 @@ fn unlink_lobe(paths: &Paths, manifest: &mut Manifest, leaving: &Leaving) -> Res
                 Ok(()) => removed += 1,
                 // spec: LOBE-6
                 Err(e) if e.is_unwritable() => {
-                    install::note_unwritable_lobe_once(link.parent().unwrap_or(link));
+                    install::note_recorded_link_left_once(link.parent().unwrap_or(link));
                     item.links.push(recorded);
                 }
                 Err(e) => return Err(e),

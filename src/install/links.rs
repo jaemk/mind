@@ -30,7 +30,7 @@ pub fn uninstall(paths: &Paths, item: &InstalledItem) -> Result<()> {
         // place with a note rather than failing the removal.
         match remove_recorded(paths, p, &home) {
             Err(e) if e.is_unwritable() => {
-                note_unwritable_lobe_once(p.parent().unwrap_or(p));
+                note_link_left_once(p.parent().unwrap_or(p));
             }
             other => other?,
         }
@@ -451,6 +451,31 @@ pub(super) static WARNED_UNWRITABLE_LOBES: OnceLock<Mutex<HashSet<PathBuf>>> = O
 /// Print a one-time (per-process) note when a lobe is skipped because it
 /// cannot be written (LOBE-6), e.g. a sandbox denying writes to `~/.claude`.
 pub(crate) fn note_unwritable_lobe_once(path: &Path) {
+    note_unwritable_once(
+        path,
+        "skipped the links there. Run `mind introspect --fix` where it can be written to make them",
+    );
+}
+
+/// The same for a link that stays recorded, so the same command removes it on a
+/// later run.
+pub(crate) fn note_recorded_link_left_once(path: &Path) {
+    note_unwritable_once(
+        path,
+        "left links there. Run the command again where it can be written to remove them",
+    );
+}
+
+/// The same for a link of a removed item, which is no longer recorded: running
+/// the command again would not find the item (LIFE-71).
+pub(crate) fn note_link_left_once(path: &Path) {
+    note_unwritable_once(
+        path,
+        "left the links there. Run `mind introspect --fix` where it can be written to remove them",
+    );
+}
+
+fn note_unwritable_once(path: &Path, what: &str) {
     let seen = WARNED_UNWRITABLE_LOBES.get_or_init(|| Mutex::new(HashSet::new()));
     let mut seen = seen
         .lock()
@@ -458,7 +483,7 @@ pub(crate) fn note_unwritable_lobe_once(path: &Path) {
     if seen.insert(path.to_path_buf()) {
         // spec: CLI-217 -- a note, not a bare `println!`, ahead of `--json`.
         crate::render::note(format!(
-            "note: '{}' cannot be written; skipped its links there. Run the command again where it can be written to update them",
+            "note: '{}' cannot be written; {what}",
             crate::sanitize::display_path(path)
         ));
     }

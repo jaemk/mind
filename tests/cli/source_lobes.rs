@@ -331,6 +331,7 @@ fn unwritable_lobe_is_skipped_with_a_note() {
         "{}",
         r.stdout
     );
+    assert!(r.stdout.contains("mind introspect --fix"), "{}", r.stdout);
     assert!(is_link_into(&skills.join("alpha"), &sb.extra.join("store")));
     assert_eq!(sb.links_of("skill:alpha").len(), 1);
     assert!(sb.links_of("skill:beta").is_empty());
@@ -339,6 +340,72 @@ fn unwritable_lobe_is_skipped_with_a_note() {
     let r = sb.mind(&["introspect", "--fix"]);
     assert!(r.ok(), "introspect --fix: {}\n{}", r.stdout, r.stderr);
     assert!(is_link_into(&skills.join("beta"), &sb.extra.join("store")));
+}
+
+/// `forget` with the lobe read-only leaves the link behind, and names the
+/// command that removes it later. That one leaves an installed item's links,
+/// and a link of the user's that leads nowhere, alone.
+#[test]
+fn a_link_forget_could_not_remove_is_reported_and_removed_later() {
+    // spec: LIFE-71 LOBE-6
+    let sb = Sandbox::new(None);
+    write(
+        &sb.source.join("skills/beta/SKILL.md"),
+        "---\ndescription: beta\n---\nbody\n",
+    );
+    sb.commit("add beta");
+    let r = sb.meld();
+    assert!(r.ok(), "meld: {}\n{}", r.stdout, r.stderr);
+    let skills = sb.claude_home.join("skills");
+    std::os::unix::fs::symlink("/nonexistent/mine", skills.join("mine")).unwrap();
+    chmod("a-w", &skills);
+    if !enforced(&skills) {
+        return;
+    }
+    let r = sb.mind(&["--yes", "forget", "alpha"]);
+    assert!(r.ok(), "forget: {}\n{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("cannot be written"), "{}", r.stdout);
+    assert!(r.stdout.contains("mind introspect --fix"), "{}", r.stdout);
+    let r = sb.mind(&["introspect", "--fix"]);
+    assert!(r.stdout.contains("cannot be written"), "{}", r.stdout);
+    chmod("u+w", &skills);
+
+    let r = sb.mind(&["introspect", "--json"]);
+    let v: Value = serde_json::from_str(&r.stdout).unwrap();
+    let issues = v["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 1, "{}", r.stdout);
+    assert_eq!(issues[0]["kind"], "leftover-link");
+    let link = skills.join("alpha");
+    assert_eq!(issues[0]["target"], link.to_string_lossy().as_ref());
+
+    let r = sb.mind(&["introspect", "--fix"]);
+    assert!(r.ok(), "introspect --fix: {}\n{}", r.stdout, r.stderr);
+    assert!(std::fs::symlink_metadata(&link).is_err());
+    assert!(is_link_into(&skills.join("beta"), &sb.extra.join("store")));
+    assert!(std::fs::symlink_metadata(skills.join("mine")).is_ok());
+    let r = sb.mind(&["introspect", "--json"]);
+    assert!(r.stdout.contains("\"issues\": []"), "{}", r.stdout);
+}
+
+/// The links of a mind home that is not there now (a volume not mounted) are
+/// not leftovers.
+#[test]
+fn links_into_an_absent_mind_home_are_not_leftovers() {
+    // spec: LIFE-71
+    let sb = Sandbox::new(None);
+    let r = sb.meld();
+    assert!(r.ok(), "meld: {}\n{}", r.stdout, r.stderr);
+    let away = sb.base.join("unmounted");
+    std::fs::rename(&sb.extra, &away).unwrap();
+    std::fs::create_dir_all(&sb.extra).unwrap();
+    let r = sb.mind(&["introspect", "--fix"]);
+    assert!(!r.stdout.contains("leftover"), "{}", r.stdout);
+    std::fs::remove_dir_all(&sb.extra).unwrap();
+    std::fs::rename(&away, &sb.extra).unwrap();
+    assert!(is_link_into(
+        &sb.claude_home.join("skills/alpha"),
+        &sb.extra.join("store")
+    ));
 }
 
 /// Moving to a `lobe` while the default lobe is read-only links the new lobe
@@ -367,6 +434,7 @@ fn stale_link_in_an_unwritable_lobe_stays_recorded() {
     chmod("u+w", &skills);
     assert!(r.ok(), "upgrade: {}\n{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("cannot be written"), "{}", r.stdout);
+    assert!(r.stdout.contains("Run the command again"), "{}", r.stdout);
     assert!(is_link_into(&own_link, &sb.extra.join("store")));
     assert!(std::fs::symlink_metadata(&default_link).is_ok());
     assert_eq!(sb.links_of("skill:alpha").len(), 2);

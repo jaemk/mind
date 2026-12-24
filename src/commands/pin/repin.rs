@@ -85,7 +85,7 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
     }
     let target = clone_dir_checked(paths, &probe)?;
     // spec: CLI-274
-    if is_local && !target.join(".git").is_dir() {
+    if is_local && !git::has_clone(&target) {
         git::require_repo_root(std::path::Path::new(&url))?;
     }
 
@@ -94,7 +94,7 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
     // origin tip, or the working tree of a still-linked local source.
     let checkout_pin = match checkout_pin {
         Pin::Version(vp) => {
-            let meta = if target.join(".git").is_dir() {
+            let meta = if git::has_clone(&target) {
                 match git::default_branch_mind_toml(&url, &target)? {
                     Some(text) => crate::discovery::mindfile::release_meta_from_text(
                         &text,
@@ -121,7 +121,7 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
                 ..vp
             };
             let mut res = resolve_version(source_name, &url, &vp, &template, &yanked)?;
-            if target.join(".git").is_dir() {
+            if git::has_clone(&target) {
                 fit_min_mind_version(source_name, &url, &target, true, &mut res)?;
             } else if is_local {
                 fit_min_mind_version(
@@ -143,7 +143,7 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
     // Resolve/check out at the new point WITHOUT mutating the registered
     // `Source` yet (CLI-18): a failure here leaves `pin`/`commit`/the clone
     // exactly as they were.
-    if target.join(".git").is_dir() {
+    if git::has_clone(&target) {
         git::sync_to_pin(&url, &target, &checkout_pin)?;
     } else {
         // First pin on a linked local source (or a missing clone dir): clone

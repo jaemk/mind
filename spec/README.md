@@ -251,6 +251,8 @@ and verified.
 | An install fan-out that skips an unreachable lobe says so once per run, naming both remedies | done | HARN-16 |
 | Registering a fan-out-mode lobe links every admitted installed item into it immediately; an occupied foreign target is reported with the `--force` remedy, not clobbered | done | HARN-17 |
 | Lobe paths compared by the directory they name (`~`, relative, `.` components) in `config lobes add`/`remove`/`detect` and `introspect` | done | HARN-27 |
+| Links a removed item left in a lobe that could not be written are reported and removed by `introspect` | done | LIFE-71 |
+| `sync` replaces a damaged clone | done | CLI-293 |
 | Links in a directory that is no longer a lobe: kept by `upgrade`, noted by `introspect` | done | HARN-28, HARN-29, HARN-31 |
 | `config lobes remove --unlink` removes the links in the lobe, or in one removed earlier | done | HARN-30 |
 | Links compared by the directory entry they name, through a respelled or shared lobe | done | HARN-32 |

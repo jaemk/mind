@@ -81,6 +81,70 @@ fn a_deleted_clone_names_sync_and_is_reported_once() {
     assert!(issues(&remote_mind(&sb, &["introspect", "--json"])).is_empty());
 }
 
+/// The one clone `mind` made for [`melded_remote`].
+fn clone_dir(sb: &Sandbox) -> std::path::PathBuf {
+    let dir = sb.mind_home.join("sources/git.example.test/acme/agents");
+    assert!(dir.join(".git").is_dir(), "{}", dir.display());
+    dir
+}
+
+#[test]
+fn sync_replaces_a_damaged_clone() {
+    // spec: CLI-293
+    for damaged in [".git", ".git/objects", ".git/HEAD"] {
+        let sb = melded_remote();
+        let path = clone_dir(&sb).join(damaged);
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path).unwrap();
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+        let found = issues(&remote_mind(&sb, &["introspect", "--json"]));
+        assert_eq!(found.len(), 1, "{damaged}: {found:?}");
+        assert_eq!(found[0].0, "no-clone", "{damaged}");
+        assert!(found[0].1.contains("run `mind sync`"), "{found:?}");
+
+        sb.edit_source();
+        let r = remote_mind(&sb, &["upgrade", "--yes"]);
+        assert!(r.success, "{damaged}: {} {}", r.stdout, r.stderr);
+        assert!(!r.stderr.contains("could not sync"), "{}", r.stderr);
+        let text = std::fs::read_to_string(sb.claude_home.join("skills/review/SKILL.md")).unwrap();
+        assert!(text.contains("edited"), "{damaged}: {text}");
+        assert!(issues(&remote_mind(&sb, &["introspect", "--json"])).is_empty());
+        let siblings = std::fs::read_dir(clone_dir(&sb).parent().unwrap()).unwrap();
+        assert_eq!(siblings.count(), 1, "{damaged}: nothing is left beside it");
+    }
+}
+
+#[test]
+fn a_damaged_clone_is_kept_when_it_cannot_be_replaced() {
+    // spec: CLI-293 -- its files still say what the source offers.
+    let sb = melded_remote();
+    std::fs::remove_dir_all(clone_dir(&sb).join(".git")).unwrap();
+    std::fs::rename(&sb.source, sb.base.join("away")).unwrap();
+    let r = remote_mind(&sb, &["sync"]);
+    assert!(!r.success, "{}", r.stdout);
+    let kept = sb.mind_home.join("sources/git.example.test/acme/agents");
+    assert!(kept.join("skills/review/SKILL.md").exists());
+    let recall = remote_mind(&sb, &["recall"]);
+    assert!(recall.stdout.contains("skill:review"), "{}", recall.stdout);
+}
+
+#[test]
+fn an_error_does_not_repeat_its_cause() {
+    // spec: CLI-181
+    let sb = melded();
+    std::fs::write(sb.mind_home.join("manifest.json"), "{").unwrap();
+    let r = sb.mind(&["recall"]);
+    assert!(!r.success);
+    assert_eq!(
+        r.stderr.matches("EOF while parsing").count(),
+        1,
+        "{}",
+        r.stderr
+    );
+}
+
 #[test]
 fn introspect_reports_a_vanished_linked_directory_once() {
     // spec: CLI-90 CLI-210

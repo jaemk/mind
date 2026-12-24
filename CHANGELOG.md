@@ -59,6 +59,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `recall` works while the managed policy cannot be read. It printed its list and then failed. It now warns that it leaves out the unmanaged items.
 - `review --policy` keeps the line breaks of a parse error, and `link-project` refused by a lobe lock no longer calls itself `config lobes add`.
 - `--snapshot` on `config lobes add` and `link-project` into a lobe `mind` already links into names the command that replaces the links with copies (`config lobes remove <path> --snapshot`), which now also works on a lobe removed from the config earlier. It said the links were not `mind`'s, and `--force` replaced them while leaving them recorded.
+- `sync` and `upgrade` clone a source again when its clone is damaged (e.g. its `.git` was deleted). They failed with git's "not a git repository" on every run, and `introspect` found nothing wrong.
+- `introspect` reports a link that `forget` left in a lobe it could not write (`leftover-link`), and `--fix` removes it. The note about such a lobe names the command that finishes the work. It said to run the same command again, which does not help after `forget` or `learn`.
+- An error no longer prints the same cause twice.
 - `introspect` reports a deleted link once, not twice, and a lobe whose project is gone as one issue instead of one more per item.
 
 ## [0.57.0] - 2026-12-22

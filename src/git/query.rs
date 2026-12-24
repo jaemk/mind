@@ -189,6 +189,14 @@ pub fn is_repo(dir: &Path) -> bool {
     .is_ok()
 }
 
+/// Whether `dir` holds a clone git can use: a `.git` directory with what git
+/// needs to take it for a repository. Read from the layout, so no `git` runs.
+// spec: CLI-293
+pub fn has_clone(dir: &Path) -> bool {
+    let git = dir.join(".git");
+    git.join("HEAD").is_file() && git.join("objects").is_dir() && git.join("refs").is_dir()
+}
+
 /// Whether `dir` is itself a bare repository: git's own files with no working
 /// tree around them. Read from the layout, so no `git` runs.
 // spec: CLI-285
