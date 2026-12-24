@@ -816,6 +816,12 @@ fn recall_status_renamed_item_appears_exactly_once_no_orphan_dup() {
         "the single review row must be the outdated row: {}",
         review_lines[0]
     );
+    // spec: CLI-75 -- `forget` and `recall <item>` still take the old name.
+    assert!(
+        review_lines[0].contains("(outdated, installed as skill:review; run mind upgrade)"),
+        "the row must name the item as it is installed: {}",
+        review_lines[0]
+    );
     assert!(
         !recall.stdout.contains("removed upstream"),
         "a pure rename must not be flagged removed upstream: {}",

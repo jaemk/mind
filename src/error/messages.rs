@@ -142,35 +142,29 @@ pub(super) fn link_conflict_message(c: &LinkConflict) -> String {
 }
 
 /// The [`MindError::UpgradeRenameCollision`] message (LIFE-46, CLI-225). The
-/// `mind forget <key>` remedy is a copy-paste command, and `key` is the
-/// colliding manifest key (`kind:name`, the effective name) -- derived from a
-/// source-controlled item name. `catalog::is_safe_item_name` rejects only `/`,
+/// `mind forget <existing>` remedy is a copy-paste command, and `existing` is
+/// the manifest key (`kind:name`, the effective name) the item claiming `key` is
+/// installed under -- derived from a source-controlled item name. `catalog::is_safe_item_name` rejects only `/`,
 /// `\`, a NUL byte, and blocked Unicode; it does NOT restrict shell
-/// metacharacters (`;`, whitespace, `$(...)`, a backtick), so `key` is exactly
-/// as attacker-influenced as the identities the sibling CLI-225 remedies
-/// (`LinkedSourceGone`, `AgentCollision`, `SkillCollision`) already quote. The
-/// old message spliced `key` straight into the backticked `mind forget {key}`
-/// command: a skill named e.g. `x; touch /tmp/pwned` (or one melded via a
-/// curated super-source that pulls in two hostile repos shipping it under a
-/// prefix, both dropping their prefix upstream so `mind upgrade` hits the
-/// batch-convergence branch that raises this variant) produced a remedy that
-/// ran the attacker's command when pasted. `key` is passed through
-/// [`shell_quote`] before it lands in the runnable command; the earlier bare
-/// `'{key}'` mention at the start of the sentence is prose naming what
-/// collided, not a command, so it is left unquoted.
+/// metacharacters (`;`, whitespace, `$(...)`, a backtick), so a skill named e.g.
+/// `x; touch /tmp/pwned` would run the attacker's command when the remedy is
+/// pasted. It and the source name are passed through [`shell_quote`] before they
+/// land in a command; the other mentions are prose, left unquoted.
 pub(super) fn upgrade_rename_collision_message(
     key: &str,
+    existing: &str,
     existing_source: &str,
     incoming: &str,
     incoming_source: &str,
 ) -> String {
-    let forget_arg = shell_quote(key);
+    let forget_arg = shell_quote(existing);
+    // spec: CLI-28 -- `unmeld` takes a glob.
+    let unmeld_arg = shell_quote(&glob::Pattern::escape(incoming_source));
     format!(
         "upgrade cannot rename to '{key}': it is already claimed by the item from source \
          '{existing_source}', and {incoming} from source '{incoming_source}' would also resolve \
-         to this key; run `mind forget {forget_arg}` to remove the item occupying it, or \
-         re-namespace the incoming source with `mind meld -N <prefix> <repo>` to avoid the \
-         collision"
+         to this key; run `mind forget {forget_arg}` to remove the first, or `mind unmeld \
+         {unmeld_arg}` and meld it again with `--namespace <prefix>` to keep both"
     )
 }
 

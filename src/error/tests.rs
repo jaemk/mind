@@ -883,6 +883,7 @@ fn incompatible_version_remedy_points_at_evolve() {
 fn upgrade_rename_collision_names_both_occupants_and_both_remedies() {
     let e = MindError::UpgradeRenameCollision {
         key: "skill:review".into(),
+        existing: "skill:old:review".into(),
         existing_source: "github.com/acme/x".into(),
         incoming: "skill:jx:review".into(),
         incoming_source: "github.com/acme/y".into(),
@@ -905,11 +906,14 @@ fn upgrade_rename_collision_names_both_occupants_and_both_remedies() {
         "must name the incoming item's source: {msg}"
     );
     assert!(
-        msg.contains(&format!("mind forget {}", shell_quote("skill:review"))),
+        msg.contains(&format!("mind forget {}", shell_quote("skill:old:review"))),
         "must give the forget remedy, shell-quoted per CLI-225: {msg}"
     );
     assert!(
-        msg.contains("mind meld -N"),
+        msg.contains(&format!(
+            "`mind unmeld {}` and meld it again with `--namespace <prefix>`",
+            shell_quote("github.com/acme/y")
+        )),
         "must give the re-namespace remedy: {msg}"
     );
     // Must not be phrased as a user-typed query/match list (AmbiguousItem's
@@ -1800,7 +1804,8 @@ fn skill_collision_remedy_shell_quotes_the_suggested_prefix() {
 fn upgrade_rename_collision_remedy_shell_quotes_the_forget_argument() {
     let evil = "skill:x; touch /tmp/mind-renamecol-pwned; echo '`id`$(id)";
     let e = MindError::UpgradeRenameCollision {
-        key: evil.to_string(),
+        key: "skill:x".into(),
+        existing: evil.to_string(),
         existing_source: "github.com/acme/one".into(),
         incoming: "skill:jx:x".into(),
         incoming_source: "github.com/acme/two".into(),

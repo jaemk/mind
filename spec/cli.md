@@ -1178,7 +1178,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   content not). The marker points to `mind upgrade` and matches `introspect`'s
   `drifted` finding (CLI-90) and `upgrade`'s pending condition (LIFE-11). It applies
   to `recall` (the default status view and a single-item lookup, CLI-70/71/74) and
-  the `probe` non-interactive listing (CLI-80, CLI-81). The marker is a human-view
+  the `probe` non-interactive listing (CLI-80, CLI-81). The status view lists a
+  renamed item under its new name, and the marker names the one it is installed
+  as, which `forget` and `recall <item>` take. The marker is a human-view
   concern; the JSON outputs are unchanged.
 
 ## probe

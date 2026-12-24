@@ -39,6 +39,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
 - `recall`, `probe`, and `forget --unmanaged` no longer take `mind`'s own links for unmanaged items after a lobe's path in the config changes to a symlink to the same directory. `forget --unmanaged` removed them.
 - `introspect` no longer reports those links as missing from the lobe.
+- The error for an `upgrade` that would give two items one name prints commands that resolve it. `mind meld -N` added a second copy of the source and left the collision, and `mind forget` could name an item not installed yet.
+- `recall` names the item a pending rename is installed as, and `introspect` gives its new name (it said "namespace changed to" and the item's name).
 - `introspect` no longer says a melded local directory that is not a git repository has no clone. A deleted clone or directory is one issue, not two.
 - A source whose clone was deleted is reported as that, with `mind sync` as the fix (error kind `no-clone`), instead of "scan root '.' is not a directory in the clone".
 - `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository is refused (`bare-repository`). It was registered with no items.

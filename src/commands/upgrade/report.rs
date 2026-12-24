@@ -10,7 +10,7 @@ pub(super) fn validate_upgrade_collisions(pending: &[Upgrade], manifest: &Manife
     // report so a human run always sees the full pending list first, even
     // when it then aborts. Both raise `UpgradeRenameCollision`, which (unlike
     // `AmbiguousItem`) names the collision explicitly and states both real
-    // remedies (`mind forget`, re-namespace with `mind meld -N`) rather than
+    // remedies (`mind forget`, re-meld under a namespace) rather than
     // phrasing it as a "query" the user never typed with no next step.
     for up in pending {
         if up.new_name == up.old.name {
@@ -30,6 +30,7 @@ pub(super) fn validate_upgrade_collisions(pending: &[Upgrade], manifest: &Manife
                 // carrying) Display message.
                 return Err(MindError::UpgradeRenameCollision {
                     key: strip_ansi(&new_key),
+                    existing: strip_ansi(&new_key),
                     existing_source: strip_ansi(&occupant.source),
                     incoming: strip_ansi(up.old.key().as_str()),
                     incoming_source: strip_ansi(&up.old.source),
@@ -60,6 +61,7 @@ pub(super) fn validate_upgrade_collisions(pending: &[Upgrade], manifest: &Manife
                     // spec: DSC-95
                     return Err(MindError::UpgradeRenameCollision {
                         key: strip_ansi(&key),
+                        existing: strip_ansi(prev.old.key().as_str()),
                         existing_source: strip_ansi(&prev.old.source),
                         incoming: strip_ansi(up.old.key().as_str()),
                         incoming_source: strip_ansi(&up.old.source),

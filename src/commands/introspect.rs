@@ -654,9 +654,9 @@ fn check_upstream(
             "namespace-changed",
             it.key(),
             format!(
-                "{}: namespace changed to '{}'; run `mind upgrade`",
+                "{}: its source now names it '{}'; run `mind upgrade`",
                 it.key().as_str(),
-                cat.effective_name()
+                cat.key().as_str()
             ),
         );
         return false;
