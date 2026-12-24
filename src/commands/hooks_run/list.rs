@@ -1,6 +1,8 @@
 //! Listing the hooks a source or item declares.
 
 use super::*;
+use crate::commands::shared::unread_json;
+use crate::discovery::catalog;
 
 /// An item's hooks as `hooks list` shows them, `(event, optional, command)`:
 /// its lifecycle hooks, then a tool's build hook (HOOK-70), which `hooks run
@@ -21,6 +23,40 @@ fn item_hook_rows(
     rows
 }
 
+/// A source and the items it offers.
+type SourceItems<'a> = (&'a Source, Vec<CatalogItem>);
+
+/// The matched sources that can be read, each with its catalog when `scan` says
+/// its items are needed. The others are named in a warning and returned, or fail
+/// the listing when no source is left.
+// spec: HOOK-204
+fn read_sources<'a>(
+    paths: &Paths,
+    matching: Vec<&'a Source>,
+    scan: impl Fn(&Source) -> bool,
+) -> Result<(Vec<SourceItems<'a>>, Vec<catalog::Unread>)> {
+    let mut read = Vec::new();
+    let mut unread = Vec::new();
+    for source in matching {
+        let mut items = Vec::new();
+        let result = catalog::check_mindfile(paths, source).and_then(|()| {
+            if scan(source) {
+                catalog::scan_source(paths, source, &mut items)?;
+            }
+            Ok(())
+        });
+        match result {
+            Ok(()) => read.push((source, items)),
+            Err(e) => unread.push((source.name.clone(), e)),
+        }
+    }
+    if read.is_empty() && !unread.is_empty() {
+        return Err(unread.remove(0).1);
+    }
+    catalog::warn_unread(&unread);
+    Ok((read, unread))
+}
+
 /// List hooks for matching sources (and their installed items) without running.
 // spec: HOOK-104 CLI-196 CLI-220
 pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> Result<()> {
@@ -38,9 +74,11 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
         return Err(registry.not_found(selector));
     }
 
+    let has_items = |s: &Source| manifest.items.values().any(|it| it.source == s.name);
+    let (matching, unread) = read_sources(paths, matching, has_items)?;
     let mut sources_json: Vec<SourceHooksJson> = Vec::new();
 
-    for source in matching {
+    for (source, catalog_items) in matching {
         let clone_dir = source.clone_dir(paths);
         let toml_path = clone_dir.join("mind.toml");
         let mindfile = MindToml::load(&clone_dir).unwrap_or_default();
@@ -114,43 +152,38 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
             .collect();
 
         let mut items_json: Vec<ItemHooksJson> = Vec::new();
-        if !source_items.is_empty() {
-            let mut catalog_items = Vec::new();
-            crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
+        for installed in source_items {
+            let item_hooks = catalog_items
+                .iter()
+                .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
+                .map(item_hook_rows)
+                .unwrap_or_default();
 
-            for installed in source_items {
-                let item_hooks = catalog_items
-                    .iter()
-                    .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
-                    .map(item_hook_rows)
-                    .unwrap_or_default();
-
-                if !item_hooks.is_empty() {
-                    println!("  item: {}", installed.display_key());
-                    let mut item_hooks_json: Vec<ItemHookJson> = Vec::new();
-                    for (event_str, optional, run) in item_hooks {
-                        let kind_str = if optional { "optional" } else { "required" };
-                        println!("    [{event_str}] {kind_str}  {run:?}");
-                        // spec: HOOK-168
-                        let key = installed.display_key();
-                        let last = last_result(&history, &source.name, Some(&key), event_str, &run);
-                        if let Some(r) = last {
-                            println!("        {}", last_result_text(r, &run));
-                        }
-                        item_hooks_json.push(ItemHookJson {
-                            event: event_str,
-                            required: !optional,
-                            command: run,
-                            last: last.cloned(),
-                        });
+            if !item_hooks.is_empty() {
+                println!("  item: {}", installed.display_key());
+                let mut item_hooks_json: Vec<ItemHookJson> = Vec::new();
+                for (event_str, optional, run) in item_hooks {
+                    let kind_str = if optional { "optional" } else { "required" };
+                    println!("    [{event_str}] {kind_str}  {run:?}");
+                    // spec: HOOK-168
+                    let key = installed.display_key();
+                    let last = last_result(&history, &source.name, Some(&key), event_str, &run);
+                    if let Some(r) = last {
+                        println!("        {}", last_result_text(r, &run));
                     }
-                    items_json.push(ItemHooksJson {
-                        // spec: DSC-95 -- `--json` field.
-                        item: installed.display_key(),
-                        source: None,
-                        hooks: item_hooks_json,
+                    item_hooks_json.push(ItemHookJson {
+                        event: event_str,
+                        required: !optional,
+                        command: run,
+                        last: last.cloned(),
                     });
                 }
+                items_json.push(ItemHooksJson {
+                    // spec: DSC-95 -- `--json` field.
+                    item: installed.display_key(),
+                    source: None,
+                    hooks: item_hooks_json,
+                });
             }
         }
 
@@ -169,6 +202,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
             target: target.to_string(),
             sources: sources_json,
             items: Vec::new(),
+            errors: unread_json(&unread),
         })?;
     }
     Ok(())
@@ -197,9 +231,17 @@ pub(super) fn list_item_hooks(
     let registry = Registry::load(paths)?;
     let history = load_history(paths);
 
+    let matching = registry
+        .sources
+        .iter()
+        .filter(|s| matches.iter().any(|it| it.source == s.name));
+    let (read, unread) = read_sources(paths, matching.collect(), |_| true)?;
     let mut items_json: Vec<ItemHooksJson> = Vec::new();
 
     for installed in matches {
+        if unread.iter().any(|(name, _)| *name == installed.source) {
+            continue;
+        }
         // spec: DSC-95 -- `installed.source` is attacker-controlled.
         println!(
             "item: {} (source {})",
@@ -207,18 +249,13 @@ pub(super) fn list_item_hooks(
             strip_ansi(&installed.source)
         );
 
-        let source = registry.sources.iter().find(|s| s.name == installed.source);
-        let hooks = if let Some(src) = source {
-            let mut catalog_items = Vec::new();
-            crate::discovery::catalog::scan_source(paths, src, &mut catalog_items)?;
-            catalog_items
-                .iter()
-                .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
-                .map(item_hook_rows)
-                .unwrap_or_default()
-        } else {
-            vec![]
-        };
+        let hooks = read
+            .iter()
+            .filter(|(s, _)| s.name == installed.source)
+            .flat_map(|(_, items)| items)
+            .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
+            .map(item_hook_rows)
+            .unwrap_or_default();
 
         let mut hooks_json: Vec<ItemHookJson> = Vec::new();
         if hooks.is_empty() {
@@ -257,6 +294,7 @@ pub(super) fn list_item_hooks(
             target: target.to_string(),
             sources: Vec::new(),
             items: items_json,
+            errors: unread_json(&unread),
         })?;
     }
     Ok(())

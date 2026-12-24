@@ -247,19 +247,22 @@ pub(super) fn print_json_envelope_with<T: Serialize>(
         #[serde(skip_serializing_if = "Vec::is_empty")]
         errors: Vec<serde_json::Value>,
     }
-    let errors = unread
-        .iter()
-        .map(|(name, e)| {
-            let mut row = error_json(e);
-            row["source"] = strip_ansi(name).into();
-            row
-        })
-        .collect();
     print_json(&Envelope {
         schema: 1,
         items,
-        errors,
+        errors: unread_json(unread),
     })
+}
+
+/// The `errors` array of a document that leaves out the sources in `unread`.
+// spec: CLI-284
+pub(super) fn unread_json(unread: &[catalog::Unread]) -> Vec<serde_json::Value> {
+    let row = |(name, e): &catalog::Unread| {
+        let mut row = error_json(e);
+        row["source"] = strip_ansi(name).into();
+        row
+    };
+    unread.iter().map(row).collect()
 }
 
 /// An error as the `{"kind", "message"}` object of the CLI-181 envelope, for a

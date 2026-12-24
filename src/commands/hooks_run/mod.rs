@@ -62,6 +62,9 @@ struct HooksListResult {
     sources: Vec<SourceHooksJson>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     items: Vec<ItemHooksJson>,
+    /// The matched sources that could not be read (HOOK-204).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    errors: Vec<serde_json::Value>,
 }
 
 /// One matched source's hooks and installed items, for `hooks list --json`'s
@@ -177,9 +180,7 @@ pub fn run(
 /// reported: `hooks list` takes no `--event` filter (CLI-196, HOOK-126).
 // spec: HOOK-104 CLI-196 HOOK-105 CLI-220 HOOK-126
 pub fn list(paths: &Paths, target: &str) -> Result<()> {
-    let resolved = resolve_hook_target(paths, target)?;
-    refuse_unreadable(paths, &resolved)?;
-    match resolved {
+    match resolve_hook_target(paths, target)? {
         HookTarget::Source(selector) => list_source_hooks(paths, target, &selector),
         HookTarget::Item(item_ref) => list_item_hooks(paths, target, &item_ref),
     }

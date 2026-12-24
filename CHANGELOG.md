@@ -48,7 +48,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `forget` no longer skips an item's uninstall hooks and the check for items that depend on it, without a message, when another source's `mind.toml` cannot be read. `forget --profile` removed items still in use then. When the item's own source cannot be read, `forget` warns that the hooks do not run.
 - `curate` prints why a curator or curated source could not be read, once. It listed only `curator_unreadable`, repeated the error for each check, and then said the curated sources are up to date.
 - `review --fix` leaves an item's own name in its text alone, as `init-source --template` does. It rewrote headings and ordinary words (`# review`, "house style" in a rule named `style`) to `{{ns:}}` tokens.
-- `hooks list` and `hooks run` fail with the file's error when a source's `mind.toml` cannot be read. They reported that it declares no hooks.
+- `hooks list` and `hooks run` fail with the file's error when a source's `mind.toml` cannot be read. They reported that it declares no hooks. `hooks list '*'` warns and lists the other sources.
 - `recall` no longer says the items of a local source whose directory is gone were removed upstream. It told you to run `mind prune`, which keeps them.
 - `meld`, `learn`, and `upgrade` refuse a symlink inside an item before installing anything, with one error (kind `item-symlink`, was `io`). They installed the items ahead of it and then stopped. `review` reports it as a hard finding; it called the source publishable.
 - `introspect` no longer reports a link deleted by hand from a removed lobe as missing on every run.
@@ -63,7 +63,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A source whose clone was deleted is reported as that, with `mind sync` as the fix (error kind `no-clone`), instead of "scan root '.' is not a directory in the clone".
 - `review` reports every token that does not resolve, not the first in each file, and names the file when it is not the item's `SKILL.md` or `TOOL.md`. So does the error of an install that such a token stops.
 - `absorb` of an item `mind` installed says that it is managed already (kind `absorb-managed`). It said the item is not installed.
-- `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository is refused (`bare-repository`). It was registered with no items.
+- `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository without a pin is refused (`bare-repository`). It was registered with no items.
 - `curate` re-pins a curated item link when the curator changes the ref in its URL. It reported everything as up to date.
 - `meld` takes the name of a melded source, as `recall` shows it (`meld github.com/owner/repo --pin tag=v1.2.0`). The version pin command `recall` suggests for a source on a release tag uses it, and always failed.
 - The commands `meld` prints for applying a curated source's `add-roots` yourself work. They named a source that was melded already, where the flag is ignored.

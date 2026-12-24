@@ -913,8 +913,8 @@ pub enum MindError {
     /// CLI-285: a local path that is a bare repository, which `mind` cannot
     /// read a working tree from.
     #[error(
-        "'{path}' is a bare git repository, which has no files to read; clone it and meld the \
-         clone"
+        "'{path}' is a bare git repository, which has no files to read; pin it (e.g. \
+         `--pin branch=main`), or clone it and meld the clone"
     )]
     BareRepository { path: String },
 
