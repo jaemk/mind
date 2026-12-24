@@ -72,7 +72,14 @@ pub(in crate::commands) fn learn_selected(
 
     let permitted = permitted(policy.as_ref(), &registry, &closure);
     // spec: LIFE-67
-    refuse_link_conflicts(paths, &Manifest::load(paths)?, permitted, false)?;
+    refuse_link_conflicts(
+        paths,
+        &Manifest::load(paths)?,
+        permitted.iter().copied(),
+        false,
+    )?;
+    // spec: LIFE-68
+    crate::install::refuse_item_symlinks(permitted)?;
 
     // spec: DSC-99 -- name a forged namespace over the whole closure, before the
     // dry-run report as well as the install, so it reaches the user while the
@@ -544,6 +551,8 @@ pub(in crate::commands) fn learn_collecting_selected(
     let closure = permitted(policy.as_ref(), &registry, &closure);
     // spec: LIFE-67
     refuse_link_conflicts(paths, &manifest, closure.iter().copied(), false)?;
+    // spec: LIFE-68
+    crate::install::refuse_item_symlinks(closure.iter().copied())?;
     let mut failure = None;
     let mut installed_keys: Vec<String> = Vec::new();
     for target in &closure {

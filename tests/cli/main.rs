@@ -37,6 +37,7 @@ mod install_recovery;
 mod introspect;
 mod item_lifecycle;
 mod item_link;
+mod item_symlinks;
 mod items_hooks;
 mod json_stdout;
 mod kind_word_alias;

@@ -1299,6 +1299,10 @@ only appear at meld or install time. It is read-only and installs nothing.
   (NS-57, CLI-226). The identical unresolved token in any other item file (a
   script, data) is dead text that cannot break an install and is downgraded to
   advisory, mirroring the path-token treatment (CLI-135).
+- `CLI-286` `review` reports each symlink in an item's tree, or an item that is
+  one, as a hard `item-symlink` finding naming the item and the path in the
+  source, since it fails the install (LIFE-42). An entry the item's `ignore`
+  excludes is not reported.
 - `CLI-133` `review --namespace <prefix>` evaluates the source under a prospective
   namespace, so token expansion and the unguarded-reference scan are checked as
   they would install under that prefix. With no flag the effective prefix is the

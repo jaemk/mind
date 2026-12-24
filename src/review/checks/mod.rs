@@ -188,6 +188,7 @@ pub(super) fn run_checks(
         profile_findings(table, &items, &source.name, &mut f);
     }
     description_findings(&items, &mut f);
+    symlink_findings(&scan, &mut f);
     custom_link_findings(&items, &mut f);
     item_hook_findings(&items, &mut f);
     command_content_findings(&items, &mut f);

@@ -49,6 +49,7 @@ and verified.
 | `forget`/`recall`/`upgrade` honor kind + source qualifier, error on ambiguity | done | CLI-40, CLI-63, CLI-71 |
 | Clobber guard: refuse to overwrite a non-mind link target | done | LIFE-41 |
 | `learn` and `upgrade` refuse a batch in which an item would take a link another item holds, before changing anything | done | LIFE-67 |
+| `learn` and `upgrade` refuse a batch with a symlink in an item before changing anything, and `review` reports it | done | LIFE-68, CLI-286 |
 | Release pipeline + Homebrew tap (a merged version bump on `main` releases; the workflow creates the tag) | done | `.github/workflows/release.yml`, `Formula/mind.rb` |
 | `curl \| sh` install script (Linux/macOS) | done | `resources/install.sh` |
 | Intel macOS release artifact (`x86_64-apple-darwin`) for install.sh, `evolve`, and Homebrew | done | STO-83 |

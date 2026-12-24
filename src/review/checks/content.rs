@@ -24,6 +24,31 @@ pub(super) fn description_findings(items: &[CatalogItem], f: &mut Findings) {
     }
 }
 
+/// Check 4a: a symlink in an item, which fails its install (hard).
+///
+/// spec: CLI-286
+pub(super) fn symlink_findings(scan: &Scan, f: &mut Findings) {
+    for item in scan.items {
+        // A set that does not compile fails the scan (IGN-4).
+        let ignore = item
+            .ignore_set()
+            .unwrap_or_else(|_| crate::ignore::IgnoreSet::builtin());
+        for path in crate::install::symlinks_in(&item.path, &ignore).unwrap_or_default() {
+            let shown = path.strip_prefix(scan.source_dir).unwrap_or(&path);
+            f.hard(
+                "item-symlink",
+                format!(
+                    "{}: '{}' is a symlink, which an item must not contain; put the file \
+                     itself there, or exclude it with `ignore`",
+                    item.key().as_str(),
+                    // spec: CLI-224
+                    strip_ansi(&shown.display().to_string())
+                ),
+            );
+        }
+    }
+}
+
 /// Check 8a: disclose every item with a custom `[[items]] link` target
 /// (advisory). The scan already refused a link outside a kind directory, so
 /// this is disclosure, not a safety check.
