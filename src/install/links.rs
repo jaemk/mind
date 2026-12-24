@@ -566,7 +566,11 @@ fn note_unwritable_once(path: &Path, what: &str) {
 pub(super) fn links_into(link: &Path, store_roots: &[PathBuf]) -> bool {
     std::fs::read_link(link).is_ok_and(|t| {
         let t = crate::paths::normalize_home(&t);
-        store_roots.iter().any(|r| t.starts_with(r))
+        // The link may spell the home another way.
+        let real = canonicalize_link_parent(&t);
+        store_roots
+            .iter()
+            .any(|r| t.starts_with(r) || real.starts_with(canonical_or_same(r)))
     })
 }
 

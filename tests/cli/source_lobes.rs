@@ -377,6 +377,13 @@ fn a_link_forget_could_not_remove_is_reported_and_removed_later() {
     assert_eq!(issues[0]["kind"], "leftover-link");
     let link = skills.join("alpha");
     assert_eq!(issues[0]["target"], link.to_string_lossy().as_ref());
+    // A lobe reached through a symlink is named as it is configured.
+    let alias = sb.base.join("alias");
+    std::os::unix::fs::symlink(&sb.claude_home, &alias).unwrap();
+    let env = [("MIND_DEFAULT_LOBE", alias.as_path())];
+    let r = sb.mind_env(&sb.base, &env, &["introspect", "--json"]);
+    let shown = alias.join("skills/alpha").display().to_string();
+    assert!(r.stdout.contains(&shown), "{}", r.stdout);
 
     let r = sb.mind(&["introspect", "--fix"]);
     assert!(r.ok(), "introspect --fix: {}\n{}", r.stdout, r.stderr);

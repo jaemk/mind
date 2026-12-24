@@ -652,12 +652,10 @@ fn check_leftover_links(
         .map(|l| install::canonicalize_link_parent(Path::new(l)))
         .collect();
     let trusted = crate::transaction::TrustedLobes::of(paths);
-    let lobes: BTreeSet<PathBuf> = trusted
-        .paths()
-        .iter()
-        .map(|l| install::canonical_or_same(l))
-        .collect();
-    for lobe in &lobes {
+    // Each directory once, as the first lobe that reaches it spells it.
+    let mut seen = HashSet::new();
+    let lobes = trusted.paths().iter();
+    for lobe in lobes.filter(|l| seen.insert(install::canonical_or_same(l))) {
         for kind in ItemKind::LINKABLE {
             let Ok(entries) = std::fs::read_dir(lobe.join(kind.dir())) else {
                 continue;

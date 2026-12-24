@@ -32,6 +32,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `mind` run from a git hook (e.g. `post-merge`) no longer writes to the repository the hook belongs to. Git passes `GIT_DIR` and `GIT_INDEX_FILE` to its hooks, and `meld`, `sync`, and `upgrade` ran their git commands on that repository, damaging its index.
 - `forget`, `unmeld`, and `prune` remove the store copy when `MIND_HOME` is written with `..` (e.g. `../state`). They left it behind with a warning.
+- `upgrade` and `learn` replace a link `mind` made while `MIND_HOME` named the same directory another way (e.g. through a symlink). They refused it as not managed by `mind`.
 - `upgrade` no longer removes, without a message, the links in a directory that is not a lobe now: one taken out of the config, or every configured lobe when run with `MIND_AGENT_HOMES`. It keeps them, and names the directory when a rename means it cannot.
 - `sync` and `upgrade` follow a source's default branch when its repository renames it or picks another. They failed with git's "couldn't find remote ref", or stayed on the old branch.
 - `absorb --to lib` (a relative path without a leading `./`) works. It committed the item into `lib`, then failed.
@@ -59,7 +60,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `review` reports every token that does not resolve, not the first in each file, and names the file when it is not the item's `SKILL.md` or `TOOL.md`. So does the error of an install that such a token stops.
 - `absorb` of an item `mind` installed says that it is managed already (kind `absorb-managed`). It said the item is not installed.
 - `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository is refused (`bare-repository`). It was registered with no items.
-- `curate` re-pins a curated item link that is not on the ref in the curator's URL, whether the curator changed the ref or you re-pinned the link. It reported everything as up to date.
+- `curate` re-pins a curated item link when the curator changes the ref in its URL. It reported everything as up to date.
 - `meld` takes the name of a melded source, as `recall` shows it (`meld github.com/owner/repo --pin tag=v1.2.0`). The version pin command `recall` suggests for a source on a release tag uses it, and always failed.
 - The commands `meld` prints for applying a curated source's `add-roots` yourself work. They named a source that was melded already, where the flag is ignored.
 - `dump` of a source installed through its `default` profile alone reproduces it. It wrote `profiles = []`, which installs nothing.

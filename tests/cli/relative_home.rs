@@ -149,27 +149,30 @@ fn a_home_reached_through_a_parent_directory_forgets_its_items() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A link whose target spells the home with `..`, as older versions made it,
-/// is still `mind`'s own: a reinstall replaces it.
+/// A link whose target spells the home another way, with `..` as older versions
+/// made it or through a symlink, is still `mind`'s own: an upgrade replaces it.
 // spec: STO-98
 #[test]
-fn a_link_spelled_through_a_parent_directory_is_replaced() {
+fn a_link_that_spells_the_home_another_way_is_replaced() {
     let (root, work, source) = setup("parent-home-link");
     let root = root.canonicalize().unwrap();
     let envs = [("MIND_HOME", "../state"), ("MIND_DEFAULT_LOBE", "../lobe")];
     succeeds(mind(&root, &work, &envs, &["meld", &source, "--yes"]));
     let store = root.join("state/store/skill/one");
     let link = root.join("lobe/skills/one");
-    std::fs::remove_file(&link).unwrap();
-    let target = work.join("../state/store/skill/one");
-    std::os::unix::fs::symlink(target, &link).unwrap();
+    std::os::unix::fs::symlink(root.join("state"), root.join("alias")).unwrap();
 
-    write(&Path::new(&source).join("skills/one/SKILL.md"), "# two\n");
-    git(Path::new(&source), &["commit", "-qam", "change"]);
-    succeeds(mind(&root, &work, &envs, &["upgrade", "--yes"]));
-    assert_eq!(std::fs::read_link(&link).unwrap(), store);
-    let text = std::fs::read_to_string(link.join("SKILL.md")).unwrap();
-    assert!(text.contains("# two"), "{text}");
+    for home in [work.join("../state"), root.join("alias")] {
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(home.join("store/skill/one"), &link).unwrap();
+        let text = format!("# via {}\n", home.display());
+        write(&Path::new(&source).join("skills/one/SKILL.md"), &text);
+        git(Path::new(&source), &["commit", "-qam", "change"]);
+        succeeds(mind(&root, &work, &envs, &["upgrade", "--yes"]));
+        assert_eq!(std::fs::read_link(&link).unwrap(), store);
+        let installed = std::fs::read_to_string(link.join("SKILL.md")).unwrap();
+        assert!(installed.contains(&text), "{installed}");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
