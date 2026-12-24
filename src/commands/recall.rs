@@ -835,6 +835,14 @@ fn recall_status(
 
 /// Print the lobe items `mind` did not install, if any.
 fn print_unmanaged(paths: &Paths, manifest: &Manifest, kind: Option<ItemKind>) -> Result<()> {
+    // spec: POL-73 -- which lobes to look in depends on the policy.
+    if let Err(e) = paths.settings().policy() {
+        crate::render::scan_warn(format!(
+            "warning: unmanaged items are not listed: {}",
+            crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
+        ));
+        return Ok(());
+    }
     let unmanaged: Vec<crate::unmanaged::UnmanagedItem> = crate::unmanaged::scan(paths, manifest)?
         .into_iter()
         .filter(|u| kind.is_none_or(|k| u.kind == k))

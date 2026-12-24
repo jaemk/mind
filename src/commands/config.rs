@@ -1,7 +1,7 @@
 //! `mind config show`.
 
 use crate::error::Result;
-use crate::paths::Paths;
+use crate::paths::{Paths, PolicyLobes};
 
 use super::shared::print_json;
 
@@ -37,12 +37,16 @@ pub fn config_show(paths: &Paths) -> Result<()> {
         .as_ref()
         .map_or(config_keep, |(_, keep, _)| *keep);
     let extra_homes = paths.extra_homes();
+    let policy = shown_policy_lobes(paths)?;
     if out.json {
         return print_json(&serde_json::json!({
             "schema": 1,
             "config_file": file.display().to_string(),
             "lobes": cfg.lobes,
             "default_lobe": paths.claude_home.display().to_string(),
+            // spec: POL-74
+            "policy_lobes": policy_lobes_json(policy.as_ref()),
+            "lobes_locked": policy.as_ref().is_some_and(|p| p.locked),
             "ssh": cfg.ssh,
             "max_metadata_size": crate::limits::format_metadata_size(limit),
             // spec: CLI-242 -- every integer mind produces in JSON fits an
@@ -69,14 +73,14 @@ pub fn config_show(paths: &Paths) -> Result<()> {
         }));
     }
     println!("{} config file: {}", out.bullet(), file.display());
-    if cfg.lobes.is_empty() {
+    if cfg.lobes.is_empty() && policy.is_none() {
         println!(
             "  {} lobes = []  (default: {})",
             out.detail(),
             paths.claude_home.display()
         );
     } else {
-        let rendered: Vec<String> = cfg.lobes.iter().map(format_lobe).collect();
+        let rendered = lobe_lines(paths, &cfg, policy.as_ref())?;
         println!("  {} lobes = {}", out.detail(), rendered.join(", "));
     }
     println!(
@@ -171,13 +175,81 @@ pub fn config_show(paths: &Paths) -> Result<()> {
             "note: hook-log and hook-log-keep are set by --hook-log / --hook-log-keep for this run"
         );
     }
-    if let Some(env) = paths.settings().env().agent_homes() {
+    let env = paths.settings().env().agent_homes();
+    if let Some(policy) = policy.as_ref().filter(|p| p.locked) {
+        if env.is_some() || locks_out(policy, &cfg)? {
+            println!("{LOBES_LOCKED_NOTE}");
+        }
+    } else if let Some(env) = env {
         println!(
             "note: MIND_AGENT_HOMES is set and overrides lobes: {}",
             env.to_string_lossy()
         );
     }
     Ok(())
+}
+
+/// Printed when a lobe lock leaves lobes the user set unused.
+// spec: POL-74
+pub(super) const LOBES_LOCKED_NOTE: &str = "note: the managed policy locks the lobes: the ones in \
+     config.toml and MIND_AGENT_HOMES are not used";
+
+/// Whether the config has a lobe that is not one of `policy`'s.
+pub(super) fn locks_out(policy: &PolicyLobes, cfg: &crate::config::Config) -> Result<bool> {
+    for entry in &cfg.lobes {
+        let path = crate::paths::absolute_home(entry.path())?;
+        if policy.homes.iter().all(|l| l.path != path) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The managed policy's lobes, or `None` when it names and locks none.
+// spec: POL-74
+pub(super) fn shown_policy_lobes(paths: &Paths) -> Result<Option<PolicyLobes>> {
+    // Locked ones are never empty.
+    Ok(paths.policy_lobes()?.filter(|p| !p.homes.is_empty()))
+}
+
+/// The `policy_lobes` array of `config show` and `config lobes list`.
+pub(super) fn policy_lobes_json(policy: Option<&PolicyLobes>) -> Vec<String> {
+    policy
+        .into_iter()
+        .flat_map(|p| &p.homes)
+        .map(|l| l.path.display().to_string())
+        .collect()
+}
+
+/// Every lobe that a policy and the config together name, one string each: the
+/// policy's first, then the config's (or the default one) unless locked out.
+// spec: POL-74 CLI-110 CLI-111
+pub(super) fn lobe_lines(
+    paths: &Paths,
+    cfg: &crate::config::Config,
+    policy: Option<&PolicyLobes>,
+) -> Result<Vec<String>> {
+    let homes = policy.map_or(&[][..], |p| &p.homes);
+    let mut lines: Vec<String> = homes
+        .iter()
+        .map(|l| format!("{}  (managed policy)", l.path.display()))
+        .collect();
+    if policy.is_some_and(|p| p.locked) {
+        return Ok(lines);
+    }
+    let named = |path: &std::path::Path| homes.iter().any(|l| l.path == path);
+    if cfg.lobes.is_empty() {
+        if !named(&paths.claude_home) {
+            lines.push(format!("{}  (default)", paths.claude_home.display()));
+        }
+        return Ok(lines);
+    }
+    for entry in &cfg.lobes {
+        if homes.is_empty() || !named(&crate::paths::absolute_home(entry.path())?) {
+            lines.push(format_lobe(entry));
+        }
+    }
+    Ok(lines)
 }
 
 /// Where `config show`'s effective metadata cap came from, when that is not the

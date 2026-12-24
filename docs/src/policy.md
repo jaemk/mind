@@ -46,8 +46,8 @@ sets it, so the feature is inert by default.
 A policy file that does not parse, has unknown keys, or violates an internal rule
 is a hard error on every command that loads it (fail closed), naming the problem;
 `mind` does not silently fall back to unmanaged. The one exception is
-plain `mind recall` (read-only, no agent-home access): it does not load the
-policy and remains usable as an escape hatch during a botched rollout.
+`mind recall`, which stays usable during a botched rollout. It warns and leaves
+out the unmanaged items, since the policy decides which lobes to look in.
 `mind review --policy <file>` bypasses the system policy path and can diagnose a
 broken deployed policy without needing to fix it first. Validate a new policy
 with `mind review --policy` before deploying it.
@@ -281,6 +281,10 @@ With `targets` absent under a lock, the lock pins the default `~/.claude`.
 With `[lobes].lock` absent or false, `[lobes].targets` is a base set the user
 extends: the effective agent homes are `targets` unioned with the user's
 configured `lobes`.
+
+`mind config lobes list` and `mind config show` mark the policy's lobes with
+`(managed policy)`. With `--json`, `policy_lobes` lists them and `lobes_locked`
+says whether they are the only ones; `lobes` is what `config.toml` says.
 
 ### Binary self-update
 

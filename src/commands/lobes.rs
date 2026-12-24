@@ -8,7 +8,9 @@ use crate::install;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
 
-use super::config::format_lobe;
+use super::config::{
+    LOBES_LOCKED_NOTE, format_lobe, lobe_lines, locks_out, policy_lobes_json, shown_policy_lobes,
+};
 use super::shared::{MutationResult, confirm, print_json};
 
 /// Backfill all installed items into `new_lobes`. Called after a lobe is added
@@ -88,10 +90,8 @@ pub fn lobe_add_resolved(
     subdir: Option<&str>,
     snapshot: bool,
     force: bool,
-    // Retained for call-site compatibility (main.rs dispatches positionally);
-    // no longer read here. The HARN-7 backfill is unconditional in every mode
-    // (HARN-17), so a confirmation flag no longer gates it.
-    _yes: bool,
+    // The command that was run, for a refusal to name.
+    command: &str,
 ) -> Result<()> {
     use crate::paths::{Scope, resolve_lobe};
 
@@ -101,7 +101,7 @@ pub fn lobe_add_resolved(
     if let Some(policy) = paths.settings().policy()?
         && policy.lobes_lock()
     {
-        return Err(lobes_locked_error("add"));
+        return Err(lobes_locked_error(command));
     }
 
     // When a preset name is given, validate it up-front via `preset_lobe`
@@ -250,36 +250,55 @@ pub fn lobe_add_resolved(
 }
 
 /// `mind config lobes add <path>` — add an agent home by path.
-pub fn lobe_add(paths: &Paths, path: &str, yes: bool) -> Result<()> {
-    lobe_add_resolved(paths, Some(path), None, None, false, false, yes)
+pub fn lobe_add(paths: &Paths, path: &str) -> Result<()> {
+    lobe_add_resolved(
+        paths,
+        Some(path),
+        None,
+        None,
+        false,
+        false,
+        "config lobes add",
+    )
 }
 
-/// `mind config lobes list` — list configured agent homes, with each lobe's
-/// `kinds` filter when it carries one (HARN-1).
+/// `mind config lobes list` — list the managed policy's and the configured
+/// agent homes, with each lobe's `kinds` filter when it carries one (HARN-1).
 pub fn lobe_list(paths: &Paths) -> Result<()> {
     let out = crate::render::ctx();
     paths.ensure_config()?;
-    let cfg = paths.settings().config()?;
+    let mut cfg = paths.settings().config()?;
+    // spec: POL-74
+    let policy = shown_policy_lobes(paths)?;
+    let lobes_locked = policy.as_ref().is_some_and(|p| p.locked);
     if out.json {
         if cfg.lobes.is_empty() {
-            let default = crate::config::LobeEntry::bare(paths.claude_home.display().to_string());
-            return print_json(&serde_json::json!({ "schema": 1, "lobes": [default] }));
+            let default = paths.claude_home.display().to_string();
+            cfg.lobes.push(crate::config::LobeEntry::bare(default));
         }
-        return print_json(&serde_json::json!({ "schema": 1, "lobes": cfg.lobes }));
+        return print_json(&serde_json::json!({
+            "schema": 1,
+            "lobes": cfg.lobes,
+            "policy_lobes": policy_lobes_json(policy.as_ref()),
+            "lobes_locked": lobes_locked,
+        }));
     }
-    if cfg.lobes.is_empty() {
-        println!("{}  (default)", paths.claude_home.display());
-    } else {
-        for e in &cfg.lobes {
-            println!("{}", format_lobe(e));
-        }
+    for line in lobe_lines(paths, &cfg, policy.as_ref())? {
+        println!("{line}");
     }
-    // POL-40: under a managed lobe lock, `Paths::agent_homes` ignores
-    // $MIND_AGENT_HOMES, so the override note would be false. Suppress it when a
-    // policy is in effect and lobes are locked; otherwise behavior is unchanged.
-    let lobes_locked = matches!(paths.settings().policy()?, Some(p) if p.lobes_lock());
-    if show_override_note(paths.settings().env().agent_homes().is_some(), lobes_locked) {
-        println!("note: MIND_AGENT_HOMES is set and overrides the above");
+    let env_set = paths.settings().env().agent_homes().is_some();
+    if let Some(policy) = policy.as_ref().filter(|p| p.locked)
+        && (env_set || locks_out(policy, &cfg)?)
+    {
+        println!("{LOBES_LOCKED_NOTE}");
+    }
+    if show_override_note(env_set, lobes_locked) {
+        let above = if policy.is_some() {
+            "the lobes above that are not the managed policy's"
+        } else {
+            "the above"
+        };
+        println!("note: MIND_AGENT_HOMES is set and overrides {above}");
     }
     Ok(())
 }
@@ -467,7 +486,7 @@ pub fn lobe_remove(paths: &Paths, path: &str, links: LobeLinks) -> Result<()> {
     if let Some(policy) = paths.settings().policy()?
         && policy.lobes_lock()
     {
-        return Err(lobes_locked_error("remove"));
+        return Err(lobes_locked_error("config lobes remove"));
     }
     paths.ensure_config()?;
     let mut cfg = paths.settings().config()?;
@@ -544,7 +563,7 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
     if let Some(policy) = paths.settings().policy()?
         && policy.lobes_lock()
     {
-        return Err(lobes_locked_error("detect"));
+        return Err(lobes_locked_error("config lobes detect"));
     }
     paths.ensure_config()?;
     let mut cfg = paths.settings().config()?;
@@ -665,12 +684,12 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
     Ok(())
 }
 
-/// Build the refusal error for a locked `config lobes <action>` (POL-40). The
-/// effective agent homes are pinned by `[lobes].lock`, so the action changes
+/// Build the refusal error for `mind <command>` under a lobe lock (POL-40). The
+/// effective agent homes are pinned by `[lobes].lock`, so the command changes
 /// nothing.
-fn lobes_locked_error(action: &str) -> MindError {
+fn lobes_locked_error(command: &str) -> MindError {
     MindError::LobesLocked {
-        action: action.to_string(),
+        command: command.to_string(),
     }
 }
 

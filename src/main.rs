@@ -753,7 +753,7 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
                     subdir.as_deref(),
                     snapshot,
                     force,
-                    yes,
+                    "config lobes add",
                 ),
                 LobesCmd::List => commands::lobe_list(paths),
                 LobesCmd::Detect => commands::lobe_detect(paths, yes),
@@ -802,7 +802,7 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
                 effective_subdir,
                 snapshot,
                 force,
-                yes,
+                "link-project",
             )
         }
         Command::Absorb {

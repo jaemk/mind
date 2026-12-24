@@ -70,7 +70,12 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
 - `POL-5` A policy file that does not parse, has unknown keys, or violates an
   internal rule (e.g. POL-21) is a hard error on every command (fail closed),
   naming the problem; `mind` does not silently fall back to unmanaged. Validate a
-  policy with `mind review --policy` (POL-50) before deploying it.
+  policy with `mind review --policy` (POL-50) before deploying it. `recall` is
+  the exception (POL-73).
+- `POL-73` `recall`, in every form, works while the policy cannot be read or
+  parsed. The status view warns on stderr, with the policy's error, that it does
+  not list unmanaged items (UNM-2), since the policy decides which lobes there
+  are.
 
 ## Trusted-source allowlist
 
@@ -289,6 +294,12 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   user's configured `lobes` (the policy's targets are always present, and the user
   may add more). This mirrors `auto_meld` (POL-30): a policy-provided base that
   the user can add to when the corresponding lock is off.
+- `POL-74` `config lobes list` and `config show` print the policy's lobes, each
+  marked `(managed policy)`, before the configured ones (CLI-110, CLI-111). A
+  lobe in both is printed once. Under a lock they print only the policy's, and a
+  note says that `config.toml`'s and `$MIND_AGENT_HOMES` are not used, when
+  the variable is set or the config names another lobe. With `--json` both add `policy_lobes` (an array of paths) and
+  `lobes_locked`; `lobes` stays what the config says.
 
 ## Binary self-update control
 

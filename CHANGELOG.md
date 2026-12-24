@@ -17,6 +17,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `introspect` notes each directory that holds installed items' links and is not a configured lobe, with the commands that link there again or remove the links (`unconfigured-lobe` in the `--json` `notes`).
 - `config lobes remove` of the last configured lobe notes that items now link into the default one.
 - Update dependencies.
+- Under a managed policy with `[lobes]`, `config lobes list` and `config show` print the policy's lobes, and only those when they are locked. They printed the ones in `config.toml`, which a lock ignores. `--json` adds `policy_lobes` and `lobes_locked`.
 - The error of an item's hook that failed or was interrupted names the item, not only its source.
 - `auto-update run` says when no source is allowed to auto-update, instead of that everything is up to date.
 - `introspect`, and `upgrade` when it cannot fetch a source, keep the line breaks of the error they report.
@@ -44,6 +45,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository is refused (`bare-repository`). It was registered with no items.
 - `config lobes remove --snapshot` leaves the links in a lobe inside the removed one, and in a directory it shares with another lobe.
 - `--snapshot` on `config lobes add`, `config lobes remove`, and `link-project` changes nothing when a target is occupied or a copy fails. It stopped partway.
+- `recall` works while the managed policy cannot be read. It printed its list and then failed. It now warns that it leaves out the unmanaged items.
+- `review --policy` keeps the line breaks of a parse error, and `link-project` refused by a lobe lock no longer calls itself `config lobes add`.
 - `--snapshot` on `config lobes add` and `link-project` into a lobe `mind` already links into names the command that replaces the links with copies (`config lobes remove <path> --snapshot`), which now also works on a lobe removed from the config earlier. It said the links were not `mind`'s, and `--force` replaced them while leaving them recorded.
 - `introspect` reports a deleted link once, not twice, and a lobe whose project is gone as one issue instead of one more per item.
 

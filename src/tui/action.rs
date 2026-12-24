@@ -260,7 +260,7 @@ fn dispatch(paths: &Paths, kind: ActionKind, upgrade_keys: &[String], force: boo
         )?,
         // spec: TUI-23 CLI-112
         // `yes: true` so backfill applies without prompting on stdin in the TUI.
-        ActionKind::LobeAdd { path } => commands::lobe_add(paths, &path, true)?,
+        ActionKind::LobeAdd { path } => commands::lobe_add(paths, &path)?,
         // spec: TUI-23 CLI-113
         ActionKind::LobeRemove { path } => {
             commands::lobe_remove(paths, &path, commands::LobeLinks::Leave)?
