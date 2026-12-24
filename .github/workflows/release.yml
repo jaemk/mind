@@ -82,7 +82,7 @@ jobs:
       # exactly the toolchain cargo will then select. Keep the two in step.
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable, pinned commit
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.1"
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
       - run: make ci
@@ -98,7 +98,7 @@ jobs:
       # exactly the toolchain cargo will then select. Keep the two in step.
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable, pinned commit
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.1"
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
       - run: make ci
@@ -130,7 +130,7 @@ jobs:
     # input below and silently build the release on a different compiler than
     # the pin names; RUSTUP_TOOLCHAIN outranks the file, so the pin holds.
     env:
-      RUSTUP_TOOLCHAIN: "1.98.0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
       VERSION: ${{ needs.decide.outputs.version }}
     permissions:
       contents: read
@@ -175,7 +175,7 @@ jobs:
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable, pinned commit
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.1"
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
         with:
@@ -211,7 +211,7 @@ jobs:
     timeout-minutes: 15
     environment: signing
     env:
-      RUSTUP_TOOLCHAIN: "1.98.0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
     permissions:
       contents: read
       id-token: write
@@ -220,7 +220,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable, pinned commit
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
         with:
           key: sign
@@ -289,7 +289,7 @@ jobs:
     # Same reason as the build job: keep the deliberate publish pin from being
     # overridden by rust-toolchain.toml, which outranks the `toolchain:` input.
     env:
-      RUSTUP_TOOLCHAIN: "1.98.0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
       VERSION: ${{ needs.decide.outputs.version }}
     permissions:
       contents: write
@@ -302,7 +302,7 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable, pinned commit (moving branch ref; runs alongside id-token: write)
         with:
-          toolchain: "1.98.0"
+          toolchain: "1.100.1"
       - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
       - name: check whether the version is already on crates.io
         id: crate
