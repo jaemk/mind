@@ -110,7 +110,8 @@ pub(super) fn expand_references(
         } else {
             &ctx
         };
-        let expanded = expand_content(&content, item, &names, &bare_names, path_ctx)?;
+        let expanded = expand_content(&content, item, &names, &bare_names, path_ctx)
+            .map_err(|e| in_file(e, item.locate(root, &file)))?;
         std::fs::write(&file, expanded).map_err(|e| MindError::io(&file, e))?;
     }
     Ok(())
@@ -134,6 +135,15 @@ fn bad_ref(item: &CatalogItem, referent: String, reason: crate::error::BadRefRea
         reason,
         in_source: crate::sanitize::strip_ansi(&item.source),
     }
+}
+
+/// `e` with the item it names replaced by `at`, which names the file too.
+// spec: CLI-290
+fn in_file(mut e: MindError, at: String) -> MindError {
+    if let MindError::BadReference { item, .. } = &mut e {
+        *item = at;
+    }
+    e
 }
 
 /// DEP-6: every `requires` entry must resolve to exactly one sibling.

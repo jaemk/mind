@@ -943,6 +943,15 @@ pub enum MindError {
     #[error("invalid ref value '{value}': {reason}")]
     InvalidRef { value: String, reason: String },
 
+    /// The item named to `absorb` is one `mind` installed. Both fields are
+    /// sanitized.
+    // spec: ABS-1
+    #[error(
+        "{item} is already managed by mind, installed from '{in_source}'; `absorb` takes an item \
+         that mind did not install (`mind recall` lists those as unmanaged)"
+    )]
+    AbsorbManaged { item: String, in_source: String },
+
     /// ABS-6: the destination already contains an item at the convention path.
     #[error("destination already has {kind}:{name} at {dest_path}; use --force to overwrite")]
     AbsorbCollision {

@@ -167,7 +167,7 @@ fn misplaced_ns_wording_follows_whether_the_file_expands() {
     let content = "```\n{{ns:other}}\n```\n";
 
     let mut f = Findings::default();
-    misplaced_ns_findings(&it, content, true, &mut f);
+    misplaced_ns_findings(&it.display_key(), content, true, &mut f);
     assert_eq!(kinds(&f.advisory), ["misplaced-reference"]);
     assert!(
         f.advisory[0].message.contains("in a code block;"),
@@ -176,7 +176,7 @@ fn misplaced_ns_wording_follows_whether_the_file_expands() {
     );
 
     let mut f = Findings::default();
-    misplaced_ns_findings(&it, content, false, &mut f);
+    misplaced_ns_findings(&it.display_key(), content, false, &mut f);
     assert!(
         f.advisory[0].message.contains("will not expand here"),
         "{}",
@@ -184,7 +184,7 @@ fn misplaced_ns_wording_follows_whether_the_file_expands() {
     );
 
     let mut f = Findings::default();
-    misplaced_ns_findings(&it, "prose {{ns:other}}\n", true, &mut f);
+    misplaced_ns_findings(&it.display_key(), "prose {{ns:other}}\n", true, &mut f);
     assert!(f.advisory.is_empty() && f.hard.is_empty());
 }
 

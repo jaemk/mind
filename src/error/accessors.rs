@@ -170,6 +170,7 @@ impl MindError {
             MindError::DestinationNotRepo { .. } => "destination-not-repo",
             MindError::NestedInHook => "nested-in-hook",
             MindError::InvalidRef { .. } => "invalid-ref",
+            MindError::AbsorbManaged { .. } => "absorb-managed",
             MindError::AbsorbCollision { .. } => "absorb-collision",
             MindError::AgentCollision(_) => "agent-collision",
             MindError::LinkCollision(_) => "link-collision",

@@ -622,6 +622,89 @@ fn review_target_and_policy_are_mutually_exclusive() {
     );
 }
 
+/// A source whose skill has broken references in its anchor and in two bundled
+/// files.
+fn source_with_broken_references() -> Sandbox {
+    let sb = Sandbox::bare("agents");
+    write(
+        &sb.source.join("skills/scan/SKILL.md"),
+        "---\ndescription: Scan\nexpand: bin/run.py\n---\n\
+         {{tools:one}} {{tools:two}} {{tools:one}} and {{ns:gone}}, {{ns:lost}}\n",
+    );
+    write(
+        &sb.source.join("skills/scan/bin/run.py"),
+        "T = '{{tools:one}}'\n",
+    );
+    write(
+        &sb.source.join("skills/scan/bin/other.py"),
+        "T = '{{tools:one}} {{tools:two}} {{self}}'\n",
+    );
+    sb
+}
+
+#[test]
+fn review_reports_every_bad_reference_and_its_file() {
+    // spec: CLI-135 CLI-131 CLI-290
+    let sb = source_with_broken_references();
+    let r = sb.mind(&["--json", "review", &sb.source_spec()]);
+    assert!(!r.success, "{}", r.stdout);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    let details = &doc["details"];
+    let of = |severity: &str, kind: &str| -> Vec<String> {
+        details[severity]
+            .as_array()
+            .unwrap_or_else(|| panic!("no {severity}: {doc}"))
+            .iter()
+            .filter(|f| f["kind"] == kind)
+            .map(|f| f["message"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let miss = "does not resolve to any sibling in this source";
+    let mut hard = of("hard", "bad-reference");
+    hard.sort();
+    assert_eq!(
+        hard,
+        [
+            format!("skill:scan: bin/run.py: {{{{tools:one}}}} {miss}"),
+            format!("skill:scan: {{{{ns:gone}}}} {miss}"),
+            format!("skill:scan: {{{{ns:lost}}}} {miss}"),
+            format!("skill:scan: {{{{tools:one}}}} {miss}"),
+            format!("skill:scan: {{{{tools:two}}}} {miss}"),
+        ]
+    );
+    let advisory = of("advisory", "bad-reference");
+    assert_eq!(advisory.len(), 2, "{advisory:?}");
+    for (message, tool) in advisory.iter().zip(["one", "two"]) {
+        let start = format!("skill:scan: bin/other.py: {{{{tools:{tool}}}}} {miss}");
+        assert!(message.starts_with(&start), "{message}");
+    }
+    // The two above are not reported again as inert.
+    let inert = of("advisory", "inert-token");
+    assert_eq!(inert.len(), 1, "{inert:?}");
+    assert!(
+        inert[0].starts_with("skill:scan: bin/other.py: contains token(s) {{self}} that"),
+        "{inert:?}"
+    );
+}
+
+#[test]
+fn a_refused_install_names_the_file_with_the_bad_reference() {
+    // spec: CLI-290 TOOL-11
+    let sb = source_with_broken_references();
+    write(
+        &sb.source.join("skills/scan/SKILL.md"),
+        "---\ndescription: Scan\nexpand: bin/run.py\n---\n",
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains("skill:scan: bin/run.py: reference {{tools:one}} does not match any item"),
+        "{}",
+        r.stderr
+    );
+}
+
 #[test]
 fn review_flags_tooling_references() {
     // spec: CLI-135 CLI-136 CLI-137

@@ -8,42 +8,34 @@ use super::*;
 ///
 /// spec: CLI-132 NS-57 CLI-226 WF-25
 pub(super) fn ns_token_findings(scan: &Scan, f: &mut Findings) {
-    // Review validates resolution, not the expansion form, so the bare-name
-    // set is empty here.
-    let no_bare = HashSet::<String>::new();
     for item in scan.items {
         for file in review_item_files(item) {
             let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue;
             };
             let expands = crate::namespace::item_expands_tokens(item, &item.path, &file);
-            let Err(bad_ref) =
-                crate::namespace::expand(&content, &scan.prefix, &scan.siblings, &no_bare)
-            else {
-                continue;
-            };
-            // spec: CLI-224 -- the raw referent as typed in prose.
-            let bad_ref = strip_ansi(&bad_ref);
-            if expands {
-                f.hard(
-                    "bad-reference",
-                    format!(
-                        "{}: {{{{ns:{}}}}} does not resolve to any sibling in this source",
-                        item.key().as_str(),
-                        bad_ref
-                    ),
-                );
-            } else {
-                f.advisory(
-                    "bad-reference",
-                    format!(
-                        "{}: {{{{ns:{}}}}} does not resolve to any sibling in this source, but \
-                         it will not expand here anyway -- tokens expand in markdown only, so \
-                         this is dead text, not a defect that would break an install",
-                        item.key().as_str(),
-                        bad_ref
-                    ),
-                );
+            let at = item.locate(&item.path, &file);
+            for bad_ref in crate::namespace::bad_names(&content, &scan.siblings) {
+                // spec: CLI-224 -- the raw referent as typed in prose.
+                let bad_ref = strip_ansi(&bad_ref);
+                if expands {
+                    f.hard(
+                        "bad-reference",
+                        format!(
+                            "{at}: {{{{ns:{bad_ref}}}}} does not resolve to any sibling in this source"
+                        ),
+                    );
+                } else {
+                    f.advisory(
+                        "bad-reference",
+                        format!(
+                            "{at}: {{{{ns:{bad_ref}}}}} does not resolve to any sibling in this \
+                             source, but it will not expand here anyway -- tokens expand in \
+                             markdown only, so this is dead text, not a defect that would break \
+                             an install"
+                        ),
+                    );
+                }
             }
         }
     }
@@ -167,17 +159,18 @@ pub(super) fn item_file_findings(scan: &Scan, item: &CatalogItem, f: &mut Findin
         // lists it in `expand:` (NS-57, CLI-226) or it is a workflow's own `.js`
         // (WF-25). One gate answers all three, for every check below.
         let expands = crate::namespace::item_expands_tokens(item, &item.path, &file);
-        let reported = path_token_finding(item, &content, &ctx, expands, f);
-        hardcoded_path_findings(item, &content, &ctx, expands, f);
+        let at = item.locate(&item.path, &file);
+        let reported = path_token_findings(&at, &content, &ctx, expands, f);
+        hardcoded_path_findings(&at, &content, &ctx, expands, f);
         // Check 10: sibling tools named in prose without a token (CLI-137).
         for t in crate::namespace::bare_tool_refs(&content, &scan.path_siblings) {
             if t != item.name && !bare_tools.contains(&t) {
                 bare_tools.push(t);
             }
         }
-        misplaced_ns_findings(item, &content, expands, f);
+        misplaced_ns_findings(&at, &content, expands, f);
         if !expands {
-            inert_token_findings(item, &file, &content, reported.as_deref(), f);
+            inert_token_findings(&at, &content, &reported, f);
         }
     }
     if !bare_tools.is_empty() {
@@ -193,62 +186,57 @@ pub(super) fn item_file_findings(scan: &Scan, item: &CatalogItem, f: &mut Findin
     expand_entry_findings(item, f);
 }
 
-/// Check 8: the first path token in `content` that does not resolve. Hard where
-/// the file expands (CLI-135), advisory where it is dead text (NS-53).
+/// Check 8: the path tokens in `content` that do not resolve. Hard where the
+/// file expands (CLI-135), advisory where they are dead text (NS-53).
 ///
-/// Returns the raw token when it was reported as advisory, so Check 14 does not
-/// report the same span again (CLI-223).
-pub(super) fn path_token_finding(
-    item: &CatalogItem,
+/// Returns the raw tokens, so Check 14 does not report one again (CLI-223).
+pub(super) fn path_token_findings(
+    at: &str,
     content: &str,
     ctx: &PathCtx,
     expands: bool,
     f: &mut Findings,
-) -> Option<String> {
-    let Err((token, reason)) = crate::namespace::expand_paths(content, ctx) else {
-        return None;
-    };
-    // Name the specific cause (TOOL-17/TOOL-18).
+) -> Vec<String> {
     use crate::error::BadRefReason::*;
-    let detail = match reason {
-        ToolNoBin => "names a tool with no resolvable entrypoint (bin)",
-        NoMatch => "does not resolve to any sibling",
-        AmbiguousKind => "is ambiguous across kinds; add a kind qualifier",
-        // `requires`-only (DEP-7); a path token never yields these.
-        CrossSource => "crosses sources; a requires entry is intra-source only",
-        InvalidRef => "is not a valid item ref",
-    };
-    // spec: CLI-224 -- sanitize a display copy; the raw token is what the
-    // CLI-223 exclusion matches against.
-    let token_display = strip_ansi(&token);
-    if expands {
-        f.hard(
-            "bad-reference",
-            format!(
-                "{}: {token_display} {detail} in this source",
-                item.key().as_str()
-            ),
-        );
-        None
-    } else {
-        f.advisory(
-            "bad-reference",
-            format!(
-                "{}: {token_display} {detail} in this source, but it will not expand \
-                 here anyway -- tokens expand in markdown only, so this is dead text, \
-                 not a defect that would break an install",
-                item.key().as_str()
-            ),
-        );
-        Some(token)
+    let mut reported = Vec::new();
+    for (token, reason) in crate::namespace::bad_path_tokens(content, ctx) {
+        // Name the specific cause (TOOL-17/TOOL-18).
+        let detail = match reason {
+            ToolNoBin => "names a tool with no resolvable entrypoint (bin)",
+            NoMatch => "does not resolve to any sibling",
+            AmbiguousKind => "is ambiguous across kinds; add a kind qualifier",
+            // `requires`-only (DEP-7); a path token never yields these.
+            CrossSource => "crosses sources; a requires entry is intra-source only",
+            InvalidRef => "is not a valid item ref",
+        };
+        // spec: CLI-224 -- sanitize a display copy; the raw token is what the
+        // CLI-223 exclusion matches against.
+        let shown = strip_ansi(&token);
+        if expands {
+            f.hard(
+                "bad-reference",
+                format!("{at}: {shown} {detail} in this source"),
+            );
+        } else {
+            f.advisory(
+                "bad-reference",
+                format!(
+                    "{at}: {shown} {detail} in this source, but it will not expand \
+                     here anyway -- tokens expand in markdown only, so this is dead text, \
+                     not a defect that would break an install"
+                ),
+            );
+        }
+        reported.push(token);
     }
+    reported
 }
 
 /// Check 9: hardcoded install paths that should be tokens (advisory, CLI-136).
 /// The wording reflects what the path resolves to (CLI-145); in a file that does
 /// not expand, the suggestion says the token would not expand there (NS-54).
 pub(super) fn hardcoded_path_findings(
-    item: &CatalogItem,
+    at: &str,
     content: &str,
     ctx: &PathCtx,
     expands: bool,
@@ -269,17 +257,15 @@ pub(super) fn hardcoded_path_findings(
             }
             None => String::new(),
         };
-        let key = item.key();
-        let key = key.as_str();
         let msg = match hp.kind {
             HardcodedKind::OwnResource => format!(
-                "{key}: hardcodes its own resource path '{matched}'; this works but assumes every install lands at that exact agent-home path, so it breaks under a prefix or a second home{suggestion}"
+                "{at}: hardcodes its own resource path '{matched}'; this works but assumes every install lands at that exact agent-home path, so it breaks under a prefix or a second home{suggestion}"
             ),
             HardcodedKind::SharedTool => format!(
-                "{key}: hardcodes a shared tool path '{matched}'; a tool is store-only and never linked into an agent home, so this will not resolve{suggestion}"
+                "{at}: hardcodes a shared tool path '{matched}'; a tool is store-only and never linked into an agent home, so this will not resolve{suggestion}"
             ),
             HardcodedKind::OtherItem => format!(
-                "{key}: hardcoded install path '{matched}'; a literal mind install path is fragile - use a path token to track it dynamically, or if an install hook ([[hooks]]) places the resource at that path the reference is intentional and safe{suggestion}"
+                "{at}: hardcoded install path '{matched}'; a literal mind install path is fragile - use a path token to track it dynamically, or if an install hook ([[hooks]]) places the resource at that path the reference is intentional and safe{suggestion}"
             ),
         };
         f.advisory("hardcoded-path", msg);
@@ -289,12 +275,7 @@ pub(super) fn hardcoded_path_findings(
 /// Check 11: misplaced `{{ns:}}` tokens (CLI-139). In code, a path, or a file
 /// that does not expand: advisory. In the frontmatter `name:` field: hard (an
 /// item must not namespace its own name).
-pub(super) fn misplaced_ns_findings(
-    item: &CatalogItem,
-    content: &str,
-    expands: bool,
-    f: &mut Findings,
-) {
+pub(super) fn misplaced_ns_findings(at: &str, content: &str, expands: bool, f: &mut Findings) {
     for r in crate::namespace::scan_ns_refs(content) {
         // spec: CLI-224 -- the raw referent as typed in prose.
         let name = strip_ansi(&r.name);
@@ -305,13 +286,11 @@ pub(super) fn misplaced_ns_findings(
         } else {
             NsContext::CodeBlock
         };
-        let key = item.key();
-        let key = key.as_str();
         let msg = match context {
             NsContext::Prose => continue,
             // NS-54: never rewritten, so say it will not expand.
             NsContext::CodeBlock if !expands => format!(
-                "{key}: {{{{ns:{name}}}}} will not expand here; tokens expand in markdown only"
+                "{at}: {{{{ns:{name}}}}} will not expand here; tokens expand in markdown only"
             ),
             _ => {
                 let where_ = match context {
@@ -321,7 +300,7 @@ pub(super) fn misplaced_ns_findings(
                     _ => "a code block",
                 };
                 format!(
-                    "{key}: {{{{ns:{name}}}}} in {where_}; a name token belongs in prose (code/paths use {{{{tools:}}}}/{{{{self}}}}/{{{{path:}}}})"
+                    "{at}: {{{{ns:{name}}}}} in {where_}; a name token belongs in prose (code/paths use {{{{tools:}}}}/{{{{self}}}}/{{{{path:}}}})"
                 )
             }
         };
@@ -335,38 +314,25 @@ pub(super) fn misplaced_ns_findings(
 
 /// Check 14: tokens in a file that does not expand are inert (advisory,
 /// CLI-223), even ones that would resolve. Skips the spans other checks already
-/// reported: every `{{ns:}}` (Check 11) and `reported`, the path token Check 8
+/// reported: every `{{ns:}}` (Check 11) and `reported`, the path tokens Check 8
 /// flagged.
-pub(super) fn inert_token_findings(
-    item: &CatalogItem,
-    file: &Path,
-    content: &str,
-    reported: Option<&str>,
-    f: &mut Findings,
-) {
+pub(super) fn inert_token_findings(at: &str, content: &str, reported: &[String], f: &mut Findings) {
     let tokens: Vec<String> = crate::namespace::inert_tokens(content)
         .into_iter()
-        .filter(|tok| !is_ns_token(tok) && Some(tok.as_str()) != reported)
+        .filter(|tok| !is_ns_token(tok) && !reported.contains(tok))
         // spec: CLI-224 -- each token is raw prose text.
         .map(|tok| strip_ansi(&tok))
         .collect();
     if tokens.is_empty() {
         return;
     }
-    let file_name = file
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| file.display().to_string());
-    // spec: CLI-224 -- the file name comes from the source's working tree.
-    let file_name = strip_ansi(&file_name);
     f.advisory(
         "inert-token",
         format!(
-            "{}: {file_name} contains token(s) {} that will never expand there; \
+            "{at}: contains token(s) {} that will never expand there; \
              tokens expand in markdown only, so move the reference into markdown \
              prose, have the script self-locate, or list this file in the item's \
              `expand:` frontmatter to expand it here",
-            item.key().as_str(),
             tokens.join(", ")
         ),
     );

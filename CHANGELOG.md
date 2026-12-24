@@ -41,6 +41,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `introspect` no longer reports those links as missing from the lobe.
 - `introspect` no longer says a melded local directory that is not a git repository has no clone. A deleted clone or directory is one issue, not two.
 - A source whose clone was deleted is reported as that, with `mind sync` as the fix (error kind `no-clone`), instead of "scan root '.' is not a directory in the clone".
+- `review` reports every token that does not resolve, not the first in each file, and names the file when it is not the item's `SKILL.md` or `TOOL.md`. So does the error of an install that such a token stops.
+- `absorb` of an item `mind` installed says that it is managed already (kind `absorb-managed`). It said the item is not installed.
 - `meld` of an empty remote repository says it has no commits (error kind `no-commits`) instead of printing git's output. `meld` of a bare local repository is refused (`bare-repository`). It was registered with no items.
 - `config lobes remove --snapshot` leaves the links in a lobe inside the removed one, and in a directory it shares with another lobe.
 - `--snapshot` on `config lobes add`, `config lobes remove`, and `link-project` changes nothing when a target is occupied or a copy fails. It stopped partway.
