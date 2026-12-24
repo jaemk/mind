@@ -37,6 +37,7 @@ pub(super) fn apply_upgrade(
         version_rows,
         breaking_moves,
         home_moves: _,
+        skipped,
     } = plan;
     let target = item_ref.unwrap_or("all");
     let with_profiles = |mut r: MutationResult| {
@@ -47,6 +48,7 @@ pub(super) fn apply_upgrade(
         r.ignored_new_items = ignored.clone();
         r.sources = version_rows.clone();
         r.breaking = breaking_moves.clone();
+        r.skipped = skipped;
         r
     };
 
@@ -223,7 +225,7 @@ fn report_nothing_pending(target: &str, unchecked: &[String]) -> Option<Mutation
         println!(
             "no pending upgrades among the source(s) that could be checked; {} source(s) could not be checked: {}",
             unchecked.len(),
-            unchecked.join(", ")
+            strip_ansi(&unchecked.join(", "))
         );
         return None;
     }

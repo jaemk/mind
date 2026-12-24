@@ -12,8 +12,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A repo or item link may be given without its `https://` (`meld github.com/owner/repo`), and the SSH form with any login name (`org-12@github.com:owner/repo`), which was read as a GitHub owner.
 - A marketplace plugin in a subdirectory of another repo (`git-subdir`) offers only what is in that directory. A bare plugin path starts from `metadata.pluginRoot`, and `skills` may be one string or name a directory of skills.
 
+- `learn`, `sync`, and `upgrade` with `--json` list each source the managed policy does not allow in `skipped` (reason `source_not_allowed`). `learn` answered `installed` with nothing installed; it is `no-op` now.
+
 ### Changed
 
+- `meld --learn` with several matches, and a curator's `install-items`, install as one batch: one preview, and nothing installs when one of the items is refused. The items ahead of it stayed installed.
 - An `[[items]]` entry whose path is missing or is not what the kind is made of (a file for a skill, a directory for an agent) is skipped with a warning, and the source's other items install. A missing path stopped the install partway, and the others installed as something the harness does not load.
 - An `[[items]]` skill may name its `SKILL.md` as the `path`. It installed as a link to the file, which the harness does not load.
 - `config lobes` and the other commands that change `config.toml` keep your comments and layout. They wrote the whole file again.
@@ -21,6 +24,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `upgrade` and `curate` do not fetch a source the locked managed policy does not allow. They moved it to the newest commit, then skipped its items.
+- `learn` of an item the managed policy does not allow no longer previews or asks about its dependencies.
+- An item with glob characters in its name (`pdf[x]`) installs from `install-items` and from a policy's `auto_meld`. Another item was installed, or none.
+- The command `meld` prints to install a curator's `install-items` later names those items. It installed everything the source offers.
+- `sync --json` and `upgrade --json` print why a source could not be fetched, read, or provisioned on stderr. Only the number of failures was reported.
 - An item whose hook left read-only directories in it (Go's module cache is read-only) can be upgraded and removed. Doing so failed with `Permission denied`, as did every command after it.
 - An old copy that `mind` cannot delete, e.g. because a hook made files in it as another user, is left with a warning that names it. Every later command failed.
 - An item with a read-only file (mode 0444) that contains tokens installs. It failed with `Permission denied`.

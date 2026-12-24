@@ -26,6 +26,8 @@ pub(super) struct UpgradePlan {
     pub(super) version_rows: Vec<SourceVersionJson>,
     pub(super) breaking_moves: Vec<BreakingMoveJson>,
     pub(super) home_moves: Vec<HomeMoveJson>,
+    /// The sources whose items the pass left alone, and why.
+    pub(super) skipped: Vec<SkippedEntry>,
 }
 
 /// The sources whose pending items hooks a plan lists (HOOK-198): the
@@ -130,11 +132,18 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
             .iter()
             .all(|s| s.as_ref().is_none_or(|s| s.contains(name)))
     };
+    // POL-12: a source the policy no longer allows is not moved.
+    let blocked: HashSet<String> = registry
+        .sources
+        .iter()
+        .filter(|s| !policy_admits(policy.as_ref(), s))
+        .map(|s| s.name.clone())
+        .collect();
     // spec: CLI-263 -- a preview lists them, unapplied.
     let breaking_moves = settle_breaking_moves(
         paths,
         &mut registry,
-        &breaking_scope,
+        &|name| breaking_scope(name) && !blocked.contains(name),
         yes,
         !preview && allow_breaking,
         preview,
@@ -265,6 +274,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         pending,
         prunes,
         left_prunes,
+        skipped,
     } = delta.run(&manifest)?;
     warn_apparent_breaks(
         &registry,
@@ -293,6 +303,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         version_rows,
         breaking_moves,
         home_moves,
+        skipped,
     })
 }
 
@@ -307,11 +318,6 @@ fn sources_with_item(
         .filter(|it| matches(it))
         .map(|it| it.source.clone())
         .collect()
-}
-
-/// Whether the managed policy lets this pass touch `source` (POL-12).
-fn policy_admits(policy: Option<&Policy>, source: &Source) -> bool {
-    policy.is_none_or(|p| !p.lock() || p.allow_matches(&source.base_identity()))
 }
 
 /// The sources every scoping mechanism in play admits, or `None` when there is
@@ -389,15 +395,13 @@ fn scan_for_upgrade(
                 continue;
             }
             unscannable.push(s.name.clone());
-            if !out.json {
-                // spec: CLI-279
-                eprintln!(
-                    "{} could not check {}: {}\n  run `mind sync` or `mind introspect` to diagnose",
-                    out.warn(),
-                    s.name,
-                    crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
-                );
-            }
+            // spec: CLI-279 DSC-95
+            eprintln!(
+                "{} could not check {}: {}\n  run `mind sync` or `mind introspect` to diagnose",
+                out.warn(),
+                strip_ansi(&s.name),
+                crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
+            );
         }
     }
     (catalog, unscannable)
@@ -448,6 +452,8 @@ struct Delta {
     /// spec: PROF-39 -- installed items its enabled profiles no longer want, of a
     /// source that declares `prune`.
     left_prunes: Vec<InstalledItem>,
+    /// The sources with an item in scope that is left alone, each once.
+    skipped: Vec<SkippedEntry>,
 }
 
 /// What the item pass reads: the scopes, and the sources as they stand.
@@ -472,7 +478,7 @@ impl ItemScan<'_> {
             std::collections::HashMap::new();
 
         for installed in manifest.items.values() {
-            if !self.considers(installed) {
+            if !self.considers(installed, &mut delta.skipped) {
                 continue;
             }
             // spec: PROF-39 -- a profile leftover is pruned, not upgraded.
@@ -521,11 +527,10 @@ impl ItemScan<'_> {
         Ok(delta)
     }
 
-    /// Whether the pass looks at `installed`, saying why when an in-scope item is
-    /// skipped.
-    fn considers(&self, installed: &InstalledItem) -> bool {
-        let out = crate::render::ctx();
-        let why = match upgrade_item_disposition(
+    /// Whether the pass looks at `installed`. Says why when an in-scope item is
+    /// skipped, and records its source in `skipped`.
+    fn considers(&self, installed: &InstalledItem, skipped: &mut Vec<SkippedEntry>) -> bool {
+        let (why, entry) = match upgrade_item_disposition(
             installed,
             self.filter,
             self.source_scope,
@@ -541,24 +546,25 @@ impl ItemScan<'_> {
             // upgrade never emits skip lines for out-of-scope sources the user
             // never selected.
             UpgradeDisposition::PolicyBlocked => {
-                "source not permitted by the managed policy's allowlist"
+                (NOT_ALLOWED, SkippedEntry::not_allowed(&installed.source))
             }
             // spec: POL-69 -- the item's recorded source isn't registered at all
             // (it was unmelded, or never melded under that name); say so instead
             // of the misleading "not permitted by the allowlist", and point at
             // `introspect` to diagnose the drift.
-            UpgradeDisposition::SourceNotRegistered => {
-                "source is not registered (not currently melded); run `mind introspect` to check for drift"
-            }
+            UpgradeDisposition::SourceNotRegistered => (
+                "source is not registered (not currently melded); run `mind introspect` to check for drift",
+                SkippedEntry::new(&installed.source, "source_not_registered"),
+            ),
         };
-        if !out.json {
-            // spec: DSC-95
-            println!(
-                "{} skipping {} from {}: {why}",
-                out.warn(),
-                installed.display_key(),
-                strip_ansi(&installed.source)
-            );
+        // spec: DSC-95
+        crate::render::warn(format!(
+            "skipping {} from {}: {why}",
+            installed.display_key(),
+            strip_ansi(&installed.source)
+        ));
+        if !skipped.contains(&entry) {
+            skipped.push(entry);
         }
         false
     }

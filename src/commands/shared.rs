@@ -64,6 +64,17 @@ pub fn man() -> Result<()> {
 
 // --- helpers ---------------------------------------------------------------
 
+/// Whether the managed policy lets a verb touch `source` (POL-12).
+pub(super) fn policy_admits(
+    policy: Option<&crate::policy::Policy>,
+    source: &crate::source::Source,
+) -> bool {
+    policy.is_none_or(|p| p.admits(&source.base_identity()))
+}
+
+/// Why a verb leaves a source alone under a locked policy (POL-12).
+pub(super) const NOT_ALLOWED: &str = "source not permitted by the managed policy's allowlist";
+
 /// A source entry that was skipped during meld or sync due to an auth failure
 /// with `on-auth-failure.action = "skip"` (DSC-68, DSC-69).
 #[derive(Serialize, Debug, PartialEq, Eq)]
@@ -88,6 +99,12 @@ impl SkippedEntry {
             source: crate::sanitize::strip_ansi(&source.into()),
             reason: crate::sanitize::strip_ansi(&reason.into()),
         }
+    }
+
+    /// `source` was left alone because a locked policy does not allow it.
+    // spec: POL-12
+    pub(crate) fn not_allowed(source: &str) -> Self {
+        SkippedEntry::new(source, "source_not_allowed")
     }
 
     /// A one-line, ANSI-stripped `source: reason` rendering for text-mode

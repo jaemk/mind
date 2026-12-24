@@ -107,7 +107,10 @@ Shapes:
   `"schema": 1` and at least `action`, `target`, and `outcome`. `forget`,
   `prune`, `upgrade`, and `sync --upgrade` list the keys they removed in
   `removed` (absent when none); an `upgrade` that only pruned (a source declaring `prune = true`)
-  has outcome `pruned`.
+  has outcome `pruned`. `learn`, `sync`, and `upgrade` list the sources they
+  left alone in `skipped`, as `{"source": "...", "reason": "<slug>"}`, e.g.
+  `source_not_allowed` for one the managed policy does not allow. `learn` has
+  outcome `no-op` when that is all it was asked for.
 - `review`: `{"schema": 1, "action": "review", "outcome": "clean|advisory|failed",
   "hard": [...], "advisory": [...], "fixed": [...]}`, each finding being
   `{"kind": "<slug>", "message": "<text>"}`.

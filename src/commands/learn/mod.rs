@@ -20,8 +20,8 @@ use super::init_source::read_item_text;
 use super::link::{link_reconciled, require_link_platform, siblings_of};
 use super::pin::release_version;
 use super::shared::{
-    MutationResult, PlanItems, PlanOutcome, ask_plan, item_install_plan, json_confirmation_action,
-    json_mode, print_json, scan_one, short, single,
+    MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, item_install_plan,
+    json_confirmation_action, json_mode, print_json, scan_one, short, single,
 };
 use super::tracking::record_whole_sources;
 use super::upgrade::{SourceScope, UpgradeOpts, policy_identity, upgrade_pass};
@@ -58,6 +58,8 @@ pub struct LearnPlan {
     /// The catalog items behind `keys`, in the same order: what the plan's
     /// hooks are read from (HOOK-180).
     pub items: Vec<CatalogItem>,
+    /// Selected items a locked policy keeps from installing (POL-12).
+    pub(super) blocked: Vec<CatalogItem>,
 }
 
 impl LearnPlan {
@@ -85,27 +87,6 @@ impl LearnPlan {
         ));
         Ok(plan)
     }
-}
-
-/// The hooks of several plans, each item once: two `--learn` matches can
-/// share a dependency (CLI-236).
-fn union_plan_hooks(
-    paths: &Paths,
-    plans: &[LearnPlan],
-    accept: crate::hook::Accept,
-) -> Result<Vec<crate::hook::consent::PlannedHook>> {
-    let mut seen: HashSet<crate::hook::consent::HookKey> = HashSet::new();
-    let mut hooks = Vec::new();
-    for plan in plans {
-        for h in plan.hooks(paths, accept)? {
-            if seen.insert(h.key.clone()) {
-                hooks.push(h);
-            }
-        }
-    }
-    // spec: HOOK-198 -- items hooks run after every item of the run.
-    hooks.sort_by_key(|h| h.key.item.is_none() && h.key.event == "items");
-    Ok(hooks)
 }
 
 /// One item of one melded source, selected by identity rather than by a ref
@@ -163,7 +144,8 @@ pub(super) enum Selection<'a> {
     Ref(&'a str),
     Exact(&'a LearnTarget),
     /// Several exact targets installed as one closure, so a profile's members
-    /// share one catalog scan and one manifest write (PROF-35).
+    /// (PROF-35) or the `--learn` matches of a `meld` share one catalog scan,
+    /// one plan, and one manifest write.
     ExactMany(&'a [LearnTarget]),
 }
 

@@ -875,6 +875,31 @@ fn auto_meld_install_under_json_emits_one_document() {
 }
 
 #[test]
+fn auto_meld_install_takes_an_item_name_literally() {
+    // spec: POL-58 CLI-236 -- `pdf[x]` was read as a glob, which installs
+    // `pdfx` or, without one, nothing.
+    for json in [&["sync"][..], &["sync", "--json"][..]] {
+        let sb = Sandbox::bare("agents");
+        sb.write_and_commit(
+            "skills/pdf[x]/SKILL.md",
+            "---\ndescription: Glob characters in its name\n---\n# pdf[x]\n",
+        );
+        let policy = sb.write_policy(&format!(
+            "[[sources.auto_meld]]\nrepo = {:?}\ninstall = true\n",
+            sb.source_spec()
+        ));
+        let r = sb.mind_env(json, &[("MIND_POLICY_FILE", policy.as_str())]);
+        assert!(r.success, "{json:?}: {} {}", r.stdout, r.stderr);
+        assert!(
+            sb.claude_home.join("skills/pdf[x]").exists(),
+            "{json:?}: {} {}",
+            r.stdout,
+            r.stderr
+        );
+    }
+}
+
+#[test]
 fn auto_meld_install_in_text_mode_still_narrates_each_item() {
     // The other side of the CLI-217 fix above: the silent install path is
     // reserved for `--json`. An interactive `mind sync` must still print the
@@ -945,21 +970,13 @@ fn auto_meld_install_under_json_records_one_bad_item_and_still_installs_the_rest
         doc.get("error").is_some(),
         "a non-zero exit must answer with the CLI-181 error envelope: {doc:#}"
     );
-    // Pre-existing (not part of this round's diff): the per-item
-    // "auto_meld item install failed" detail line is itself guarded by
-    // `if !out.json { eprintln!(...) }`, so under --json it is dropped
-    // entirely rather than routed to stderr the way CLI-217 routes every
-    // other note/warn. The failure is still counted (the envelope's message
-    // says "1 of 2 source(s)"), but the human-readable detail the message
-    // text ("see the messages above") implies is not actually there under
-    // --json. Documented, not asserted as correct: a JSON caller should not
-    // rely on stderr detail here.
+    // The envelope only counts the failures ("see the messages above"), so the
+    // line naming the item and the reason is on stderr (CLI-217).
     assert!(
-        !r.stderr.contains("auto_meld item install failed"),
-        "if this line starts appearing on stderr under --json, update this \
-         test to assert it (that would be a strict improvement over today's \
-         behavior, not a regression): {} {}",
-        r.stdout,
+        r.stderr.contains("auto_meld item install failed")
+            && r.stderr.contains("skill:aaa-broken")
+            && r.stderr.contains("no-such-sibling"),
+        "stderr must name the item that failed and why: {}",
         r.stderr
     );
 

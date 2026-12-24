@@ -2,19 +2,10 @@
 
 use super::*;
 
+/// `mind learn <item> [--dry-run] [--yes]`: install one item, its intra-source
+/// dependency closure (DEP-30), or many via a glob.
 pub fn learn(paths: &Paths, item_ref: &str, dry_run: bool, flow: InstallFlow) -> Result<()> {
     learn_selected(paths, Selection::Ref(item_ref), dry_run, flow)
-}
-
-/// [`learn`] for an exact, internally composed selection (CLI-236): the item is
-/// found by identity, so nothing about its name can be re-read as a pattern.
-pub(super) fn learn_exact(
-    paths: &Paths,
-    target: &LearnTarget,
-    dry_run: bool,
-    flow: InstallFlow,
-) -> Result<()> {
-    learn_selected(paths, Selection::Exact(target), dry_run, flow)
 }
 
 pub(in crate::commands) fn learn_selected(
@@ -30,15 +21,18 @@ pub(in crate::commands) fn learn_selected(
     } = flow;
     // spec: HOOK-181 -- the plan's answer lasts for this verb only.
     let _answers = crate::hook::consent::scope();
-    // POL-3: load the managed policy once (fail closed on Err; None = inert).
-    let policy = paths.settings().policy()?;
     let out = crate::render::ctx();
     // The selection as text: the `--json` `target` field and the messages
     // below. Read by a human, never re-parsed by mind.
     let item_ref = selection.display();
     let item_ref = item_ref.as_str();
-    let (registry, items, resolution) =
-        resolve_learn(paths, selection).map_err(|e| explain_item_not_found(paths, e))?;
+    let Resolved {
+        registry,
+        items,
+        resolution,
+        blocked,
+    } = resolve_learn(paths, selection).map_err(|e| explain_item_not_found(paths, e))?;
+    let skipped = report_blocked(&blocked);
 
     // The full closure to install, dependency-first (DEP-21, DEP-30), excluding
     // already-installed items (DEP-23).
@@ -52,10 +46,20 @@ pub(in crate::commands) fn learn_selected(
     if closure.is_empty() {
         note_missing_store(paths, resolution.roots().iter().map(|&i| &items[i]))?;
         if !dry_run {
+            let nothing_allowed = !skipped.is_empty();
             if out.json {
-                return print_json(&MutationResult::new("learn", item_ref, "up-to-date"));
+                let outcome = if nothing_allowed {
+                    "no-op"
+                } else {
+                    "up-to-date"
+                };
+                let mut result = MutationResult::new("learn", item_ref, outcome);
+                result.skipped = skipped;
+                return print_json(&result);
             }
-            println!("already installed; nothing to do");
+            if !nothing_allowed {
+                println!("already installed; nothing to do");
+            }
             return Ok(());
         }
     }
@@ -63,23 +67,7 @@ pub(in crate::commands) fn learn_selected(
     // DEP-30: the collision check (CLI-33) runs over the FULL closure, not just
     // the explicit selection, so two items that would clobber each other abort
     // before anything is installed.
-    if let Some((key, sources)) = colliding_install(&closure) {
-        return Err(MindError::AmbiguousItem {
-            query: key,
-            candidates: sources,
-        });
-    }
-
-    let permitted = permitted(policy.as_ref(), &registry, &closure);
-    // spec: LIFE-67
-    refuse_link_conflicts(
-        paths,
-        &Manifest::load(paths)?,
-        permitted.iter().copied(),
-        false,
-    )?;
-    // spec: LIFE-68
-    crate::install::refuse_item_symlinks(permitted)?;
+    check_closure(paths, &closure)?;
 
     // spec: DSC-99 -- name a forged namespace over the whole closure, before the
     // dry-run report as well as the install, so it reaches the user while the
@@ -91,7 +79,7 @@ pub(in crate::commands) fn learn_selected(
     // DEP-32: --dry-run renders the dependency tree (when deps were added) and
     // lists the full closure, installing nothing.
     if dry_run {
-        return report_dry_run(item_ref, &closure, &resolution, &items);
+        return report_dry_run(item_ref, &closure, &resolution, &items, skipped);
     }
 
     // DEP-31: when the closure adds items beyond the explicit selection, show the
@@ -126,42 +114,54 @@ pub(in crate::commands) fn learn_selected(
         PlanOutcome::Abort => return Ok(()),
     }
 
-    let Batch {
-        manifest,
-        failure,
-        installed_keys,
-    } = install_closure(
+    let installed_keys = install_closure(paths, &registry, &items, &closure, clobber, accept)?;
+    if out.json {
+        let mut result = MutationResult::new("learn", item_ref, "installed");
+        // DSC-95: an installed key embeds a source-controlled bare name.
+        result.installed = installed_keys.iter().map(|k| strip_ansi(k)).collect();
+        result.skipped = skipped;
+        return print_json(&result);
+    }
+    Ok(())
+}
+
+/// The checks that refuse a closure before anything in it is installed.
+fn check_closure(paths: &Paths, closure: &[&CatalogItem]) -> Result<()> {
+    if let Some((key, sources)) = colliding_install(closure) {
+        return Err(MindError::AmbiguousItem {
+            query: key,
+            candidates: sources,
+        });
+    }
+    // spec: LIFE-67
+    refuse_link_conflicts(
         paths,
-        &registry,
-        &items,
-        &closure,
-        policy.as_ref(),
-        clobber,
-        accept,
+        &Manifest::load(paths)?,
+        closure.iter().copied(),
+        false,
     )?;
-    manifest.save(paths)?;
-    // spec: WF-24 WF-29 WF-30 WF-31 -- after the manifest is written, so the
-    // warnings read the store copies and the full installed set. Reported even
-    // when the batch failed part-way: the items that did install are on disk.
-    warn_workflows(paths, &manifest, &installed_keys);
-    // spec: LIFE-53 -- a source this install completed is now installed whole.
-    let recorded = record_whole_sources(paths, Some(&items));
-    let failure = failure.or(recorded.err());
-    match failure {
-        Some(e) => Err(e),
-        None => {
-            if out.json {
-                let mut result = MutationResult::new("learn", item_ref, "installed");
-                // DSC-95: an installed key embeds a source-controlled bare name.
-                result.installed = installed_keys
-                    .iter()
-                    .map(|k| crate::sanitize::strip_ansi(k))
-                    .collect();
-                return print_json(&result);
-            }
-            Ok(())
+    // spec: LIFE-68
+    crate::install::refuse_item_symlinks(closure.iter().copied())
+}
+
+/// Name each selected item a locked policy keeps from installing, and return
+/// their sources for the `--json` result's `skipped`, each once.
+// spec: POL-12
+pub(super) fn report_blocked(blocked: &[CatalogItem]) -> Vec<SkippedEntry> {
+    let mut skipped: Vec<SkippedEntry> = Vec::new();
+    for item in blocked {
+        // spec: DSC-95
+        crate::render::warn(format!(
+            "skipping {} from {}: {NOT_ALLOWED}",
+            item.display_key(),
+            strip_ansi(&item.source)
+        ));
+        let entry = SkippedEntry::not_allowed(&item.source);
+        if !skipped.contains(&entry) {
+            skipped.push(entry);
         }
     }
+    skipped
 }
 
 /// Name on stderr each selected item whose name an item of another source is
@@ -188,20 +188,6 @@ fn note_other_sources<'a>(
         }
     }
     Ok(())
-}
-
-/// The items of `closure` a locked policy allowlist lets install (POL-12).
-fn permitted<'a>(
-    policy: Option<&crate::policy::Policy>,
-    registry: &Registry,
-    closure: &[&'a CatalogItem],
-) -> Vec<&'a CatalogItem> {
-    let locked = policy.filter(|p| p.lock());
-    closure
-        .iter()
-        .copied()
-        .filter(|t| locked.is_none_or(|p| p.allow_matches(&policy_identity(registry, &t.source))))
-        .collect()
 }
 
 /// Name on stderr each selected item that is installed but whose store copy is
@@ -252,9 +238,12 @@ fn explain_item_not_found(paths: &Paths, e: MindError) -> MindError {
                 .filter(|name| source_matches(name, query))
                 .collect();
             if let [only] = matching.as_slice() {
+                // spec: DSC-95
                 eprintln!(
-                    "hint: '{query}' names the melded source {only}; run \
-                         `mind learn --all {quoted_query}` to install all of its items"
+                    "hint: '{}' names the melded source {}; run \
+                         `mind learn --all {quoted_query}` to install all of its items",
+                    strip_ansi(query),
+                    strip_ansi(only)
                 );
             }
         }
@@ -269,17 +258,21 @@ fn report_dry_run(
     closure: &[&CatalogItem],
     resolution: &crate::deps::Resolution,
     items: &[CatalogItem],
+    skipped: Vec<SkippedEntry>,
 ) -> Result<()> {
     let out = crate::render::ctx();
     if out.json {
         let mut result = MutationResult::new("learn", item_ref, "dry-run");
+        result.skipped = skipped;
         // spec: DSC-95
         result.installed = closure.iter().map(|t| t.display_key()).collect();
         return print_json(&result);
     }
     // spec: CLI-157
     if closure.is_empty() {
-        println!("already installed; nothing to do");
+        if skipped.is_empty() {
+            println!("already installed; nothing to do");
+        }
         return Ok(());
     }
     if resolution.adds_dependencies() {
@@ -351,48 +344,22 @@ fn confirm_plan(
     ask_plan(paths, items, hooks)
 }
 
-/// What an install loop did: the manifest with every item installed so far,
-/// the keys of those items, and the error that stopped the batch, if any.
-struct Batch {
-    manifest: Manifest,
-    failure: Option<MindError>,
-    installed_keys: Vec<String>,
-}
-
-/// Install each item in dependency-first order. If one fails mid-batch, stop
-/// but still return the items already installed, so the caller can persist a
-/// manifest that matches what is on disk.
+/// Install each item in dependency-first order and return the keys installed.
+/// If one fails mid-batch, stop, record the items already installed so the
+/// manifest matches what is on disk (CLI-34), and return the error.
 fn install_closure(
     paths: &Paths,
     registry: &Registry,
     items: &[CatalogItem],
     closure: &[&CatalogItem],
-    policy: Option<&crate::policy::Policy>,
     clobber: Clobber,
     accept: crate::hook::Accept,
-) -> Result<Batch> {
+) -> Result<Vec<String>> {
     let out = crate::render::ctx();
     let mut manifest = Manifest::load(paths)?;
     let mut failure = None;
     let mut installed_keys: Vec<String> = Vec::new();
     for target in closure {
-        // POL-12: with the allowlist locked, skip (and report) any item whose
-        // source identity is no longer allowed; install from the rest.
-        if let Some(policy) = policy
-            && policy.lock()
-            && !policy.allow_matches(&policy_identity(registry, &target.source))
-        {
-            if !out.json {
-                // spec: DSC-95
-                println!(
-                    "{} skipping {} from {}: source not permitted by the managed policy's allowlist",
-                    out.warn(),
-                    target.display_key(),
-                    crate::sanitize::strip_ansi(&target.source)
-                );
-            }
-            continue;
-        }
         let commit = match registry.find(&target.source) {
             Some(s) => s.commit.clone().unwrap_or_default(),
             None => {
@@ -479,7 +446,7 @@ fn install_closure(
                     println!(
                         "learned {} from {} ({})",
                         installed.display_key(),
-                        installed.source,
+                        strip_ansi(&installed.source),
                         out.green(&short(&installed.commit))
                     );
                 }
@@ -491,22 +458,21 @@ fn install_closure(
             }
         }
     }
-    Ok(Batch {
-        manifest,
-        failure,
-        installed_keys,
-    })
+    manifest.save(paths)?;
+    // spec: WF-24 WF-29 WF-30 WF-31 -- after the manifest is written, so the
+    // warnings read the store copies and the full installed set. Reported even
+    // when the batch failed part-way: the items that did install are on disk.
+    warn_workflows(paths, &manifest, &installed_keys);
+    // spec: LIFE-53 -- a source this install completed is now installed whole.
+    let recorded = record_whole_sources(paths, Some(items));
+    match failure.or(recorded.err()) {
+        Some(e) => Err(e),
+        None => Ok(installed_keys),
+    }
 }
 
-/// Like `learn()` but installs silently and returns the installed keys instead
-/// of emitting a JSON result. Used by `install_source_items` under `--json` so the
-/// meld dispatcher can fold the install outcome into ONE combined JSON object
-/// (CLI-156) rather than letting `learn` emit its own separate result.
-///
-/// Differences from `learn()`:
-/// - `dry_run` is never true (callers always want the real install).
-/// - No JSON is emitted at the end; the caller receives the keys.
-/// - The dep-prompt is skipped (callers always pass `yes=true` here).
+/// [`learn`] for a caller that answers `--json` with its own document (CLI-156,
+/// CLI-217): it emits none, never asks, and returns the installed keys.
 pub(in crate::commands) fn learn_collecting(
     paths: &Paths,
     item_ref: &str,
@@ -515,108 +481,33 @@ pub(in crate::commands) fn learn_collecting(
     learn_collecting_selected(paths, Selection::Ref(item_ref), flow)
 }
 
-/// [`learn_collecting`] for an exact, internally composed selection (CLI-236).
-pub(super) fn learn_collecting_exact(
-    paths: &Paths,
-    target: &LearnTarget,
-    flow: InstallFlow,
-) -> Result<Vec<String>> {
-    learn_collecting_selected(paths, Selection::Exact(target), flow)
-}
-
 pub(in crate::commands) fn learn_collecting_selected(
     paths: &Paths,
     selection: Selection<'_>,
     flow: InstallFlow,
 ) -> Result<Vec<String>> {
-    let InstallFlow {
-        clobber, accept, ..
-    } = flow;
-    let policy = paths.settings().policy()?;
-    let (registry, items, resolution) = resolve_learn(paths, selection)?;
-
-    let order = resolution.install_order();
-    let closure: Vec<&CatalogItem> = order.iter().map(|&i| &items[i]).collect();
-
-    // Already all installed: nothing to collect.
+    let Resolved {
+        registry,
+        items,
+        resolution,
+        blocked,
+    } = resolve_learn(paths, selection)?;
+    report_blocked(&blocked);
+    let closure: Vec<&CatalogItem> = resolution
+        .install_order()
+        .iter()
+        .map(|&i| &items[i])
+        .collect();
     if closure.is_empty() {
-        return Ok(vec![]);
+        return Ok(Vec::new());
     }
-
-    if let Some((key, sources)) = colliding_install(&closure) {
-        return Err(MindError::AmbiguousItem {
-            query: key,
-            candidates: sources,
-        });
-    }
-
-    let mut manifest = Manifest::load(paths)?;
-    // policy-blocked items are silently skipped in collect mode
-    let closure = permitted(policy.as_ref(), &registry, &closure);
-    // spec: LIFE-67
-    refuse_link_conflicts(paths, &manifest, closure.iter().copied(), false)?;
-    // spec: LIFE-68
-    crate::install::refuse_item_symlinks(closure.iter().copied())?;
-    let mut failure = None;
-    let mut installed_keys: Vec<String> = Vec::new();
-    for target in &closure {
-        let commit = match registry.find(&target.source) {
-            Some(s) => s.commit.clone().unwrap_or_default(),
-            None => {
-                failure = Some(MindError::SourceNotFound {
-                    name: target.source.clone(),
-                    near: Vec::new(),
-                });
-                break;
-            }
-        };
-        // spec: LNK-18 -- same link reconciliation as `learn` (the warning it
-        // may print routes to stderr under `--json`, CLI-217).
-        let (reconciled, dropped_requires) = match link_reconciled(paths, &registry, target) {
-            Ok(c) => c,
-            Err(e) => {
-                failure = Some(e);
-                break;
-            }
-        };
-        let target: &CatalogItem = &reconciled;
-        let siblings = siblings_of(&items, &target.source);
-        let force = clobber.overwrites();
-        // The same defensive guard as the `learn` path above: DEP-23 has
-        // already dropped every installed key, so this is false here.
-        let is_update = manifest.items.contains_key(target.key().as_str());
-        let opts = InstallOpts {
-            commit: &commit,
-            siblings: &siblings,
-            force,
-            accept,
-            is_update,
-        };
-        let result = install_item(paths, target, opts);
-        match result {
-            Ok(mut installed) => {
-                // spec: LNK-19
-                installed.dropped_requires = dropped_requires;
-                installed.version = release_version(&registry, &installed);
-                installed_keys.push(installed.key().into());
-                manifest.insert(installed);
-            }
-            Err(e) => {
-                failure = Some(e);
-                break;
-            }
-        }
-    }
-    manifest.save(paths)?;
-    // spec: WF-31 -- the same warnings as the `learn` path above; they route to
-    // stderr, which is where this flow's other advisories go under `--json`
-    // (CLI-217).
-    warn_workflows(paths, &manifest, &installed_keys);
-    // spec: LIFE-53
-    let recorded = record_whole_sources(paths, Some(&items));
-    let failure = failure.or(recorded.err());
-    match failure {
-        Some(e) => Err(e),
-        None => Ok(installed_keys),
-    }
+    check_closure(paths, &closure)?;
+    install_closure(
+        paths,
+        &registry,
+        &items,
+        &closure,
+        flow.clobber,
+        flow.accept,
+    )
 }

@@ -331,9 +331,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   first), and a super-source whose nested sources register as their own sources.
   The source stays melded, as it does whenever an install pass fails.
 
-  *Install.* Each matched item installs through the ordinary `learn` path, so its
-  dependency closure (DEP-30/31) and the collision checks (CLI-33) apply
-  unchanged. The gate around the batch is the CLI-23 meld gate, not `learn`'s:
+  *Install.* The matched items install as one batch through the ordinary `learn`
+  path, so their dependency closure (DEP-30/31), the collision checks (CLI-33),
+  and the refusals made before anything changes (LIFE-67, LIFE-68) apply to the
+  batch as a whole. The gate around the batch is the CLI-23 meld gate, not `learn`'s:
   one preview and one prompt for the whole batch on a TTY, `--yes` installs
   without prompting, and a non-TTY run without `--yes` installs nothing and
   prints how to install later. When every match is already installed, that is
@@ -862,7 +863,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   abort the run: `sync` refreshes each source independently, persists the
   progress made (the recorded commits of the sources that succeeded), reports
   each failure, and exits non-zero (`SyncFailed`). With a failure, the `--upgrade`
-  pass is skipped.
+  pass is skipped. Under `--json` each failure is reported on stderr, since the
+  error envelope only counts them.
 - `CLI-248` `sync` and `upgrade`'s pre-pass fetch (CLI-169) refresh their
   sources in parallel, up to 8 at once (CLI-249). Results are reported and recorded in
   registry order, the same output a one-at-a-time sync produces. While more
@@ -1922,7 +1924,8 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   did. The tokens by verb are: `meld` -> `"melded"`, or `"already-melded"` when the
   source was already registered with nothing new to install, or `"aborted"` when
   the user aborted at an install-hook prompt and nothing was registered; `learn` -> `"installed"`,
-  `"up-to-date"` (already installed), or `"dry-run"` (`--dry-run`); `forget` and
+  `"up-to-date"` (already installed), `"no-op"` (every selected item is of a
+  source the policy does not allow, POL-76), or `"dry-run"` (`--dry-run`); `forget` and
   `unmeld` -> `"removed"`, with `forget --dropped` and `prune` -> `"no-op"` when
   nothing was dropped (CLI-245, CLI-261), `unmeld --keep-items` -> `"unlinked"`, and
   `unmeld` -> `"aborted"` when the user aborted at an uninstall-hook prompt and

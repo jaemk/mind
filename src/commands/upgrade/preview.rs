@@ -25,6 +25,7 @@ pub(super) fn preview_upgrade(
         left_prunes,
         breaking_moves,
         home_moves,
+        skipped,
         ..
     } = plan;
     // spec: PROF-43
@@ -146,7 +147,7 @@ pub(super) fn preview_upgrade(
             "profile_additions": tracking.additions, "profile_departures": tracking.departures,
             "new_items": whole.additions, "ignored_new_items": ignored, "unscannable": unscannable.iter().map(|s| strip_ansi(s)).collect::<Vec<_>>(),
             "dependencies": dependencies, "breaking": breaking_moves, "home_moves": home_moves,
-            "hooks": hook_rows,
+            "hooks": hook_rows, "skipped": skipped,
             "limitations": "No fetch, content diff or build output is predicted."}),
         )?;
     } else {
