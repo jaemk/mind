@@ -245,6 +245,72 @@ fn upgrade_rename_within_batch_collision_is_refused() {
     );
 }
 
+/// Two sources, `x` and `y`, each with a `review` skill installed under the
+/// namespace given (none for `""`), that then drop their namespaces.
+fn sources_that_drop_their_namespace(ns_x: &str, ns_y: &str) -> (Sandbox, Sandbox) {
+    let (x, y) = (Sandbox::bare("x"), Sandbox::bare("y"));
+    for (sb, ns) in [(&x, ns_x), (&y, ns_y)] {
+        sb.write_and_commit(
+            "skills/review/SKILL.md",
+            "---\nname: review\ndescription: r\n---\n# review\n",
+        );
+        if !ns.is_empty() {
+            sb.write_and_commit("mind.toml", &format!("[source]\nnamespace = \"{ns}\"\n"));
+        }
+        let m = x.mind(&["meld", &sb.source_spec(), "--yes"]);
+        assert!(m.success, "{} {}", m.stdout, m.stderr);
+    }
+    for (sb, ns) in [(&x, ns_x), (&y, ns_y)] {
+        if !ns.is_empty() {
+            sb.write_and_commit("mind.toml", "[source]\n");
+        }
+    }
+    (x, y)
+}
+
+#[test]
+fn the_forget_a_rename_collision_names_lets_the_upgrade_through() {
+    // spec: LIFE-46 -- when both items are being renamed, neither is installed
+    // under the target key yet, so `forget <target key>` failed.
+    let (x, _y) = sources_that_drop_their_namespace("jx", "jy");
+    let r = x.mind(&["upgrade", "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    let named = ["skill:jx:review", "skill:jy:review"]
+        .into_iter()
+        .find(|k| r.stderr.contains(&format!("`mind forget '{k}'`")))
+        .unwrap_or_else(|| panic!("names an installed item: {}", r.stderr));
+    let f = x.mind(&["forget", named, "--yes"]);
+    assert!(f.success, "{}", f.stderr);
+    let up = x.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{} {}", up.stdout, up.stderr);
+    assert!(x.claude_home.join("skills/review").exists());
+}
+
+#[test]
+fn the_unmeld_a_rename_collision_names_lets_the_upgrade_through() {
+    // spec: LIFE-46 -- `meld -N <prefix> <repo>` registers a second instance and
+    // leaves the colliding rename in place.
+    let (x, y) = sources_that_drop_their_namespace("", "jy");
+    let r = x.mind(&["upgrade", "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    let source = format!("local/{}/y", y.base_name());
+    assert!(
+        r.stderr.contains(&format!(
+            "`mind unmeld '{source}'` and meld it again with `--namespace <prefix>`"
+        )),
+        "{}",
+        r.stderr
+    );
+    assert!(x.mind(&["unmeld", &source, "--yes"]).success);
+    let m = x.mind(&["meld", &y.source_spec(), "--namespace", "jy", "--yes"]);
+    assert!(m.success, "{} {}", m.stdout, m.stderr);
+    let up = x.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{} {}", up.stdout, up.stderr);
+    for link in ["skills/review", "skills/jy:review"] {
+        assert!(x.claude_home.join(link).exists(), "{link}");
+    }
+}
+
 #[test]
 fn upgrade_rename_collision_and_coincident_links_together_still_refuses_cleanly() {
     // spec: LIFE-46, LIFE-47 -- B2+B3 interaction: a rename that is BOTH a
@@ -564,7 +630,13 @@ fn introspect_reports_namespace_change() {
     sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success);
     let r = sb.mind(&["introspect"]);
-    assert!(r.stdout.contains("namespace changed"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains(
+            "skill:review: its source now names it 'skill:jk:review'; run `mind upgrade`"
+        ),
+        "{}",
+        r.stdout
+    );
 }
 
 #[test]

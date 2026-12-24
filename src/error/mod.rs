@@ -371,18 +371,26 @@ pub enum MindError {
     /// and states both real remedies: forget the item occupying `key`, or
     /// re-namespace the incoming source so its effective name no longer
     /// collides. See [`upgrade_rename_collision_message`] for the CLI-225
-    /// shell-quoting this message applies to `key` inside the runnable
-    /// `mind forget` remedy.
+    /// shell-quoting this message applies inside the runnable remedies.
     #[error(
         "{}",
-        upgrade_rename_collision_message(key, existing_source, incoming, incoming_source)
+        upgrade_rename_collision_message(
+            key,
+            existing,
+            existing_source,
+            incoming,
+            incoming_source
+        )
     )]
     UpgradeRenameCollision {
         /// The colliding target key (`kind:name`, `InstalledItem::key` form).
         key: String,
-        /// The source of the item currently occupying `key` (either a
-        /// pre-existing manifest entry, or the first pending rename in the
-        /// same batch to claim it).
+        /// The key the item claiming `key` is installed under now: `key`
+        /// itself, or an older one when it is being renamed in the same batch.
+        existing: String,
+        /// The source of the item claiming `key` (either a pre-existing
+        /// manifest entry, or the first pending rename in the same batch to
+        /// claim it).
         existing_source: String,
         /// The (pre-rename) key of the item whose rename would also target
         /// `key`.

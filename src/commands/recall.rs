@@ -695,7 +695,14 @@ impl<'a> Status<'a> {
                 Some(m) => {
                     // A commit advance alone does not mark an item outdated.
                     let lag = lags(self.paths, it, m);
-                    let outdated = if lag {
+                    let outdated = if lag && it.effective_name() != m.name {
+                        // The row is keyed by the name the upgrade gives it.
+                        let note = format!(
+                            "(outdated, installed as {}; run mind upgrade)",
+                            m.display_key()
+                        );
+                        format!("  {}", out.yellow(&note))
+                    } else if lag {
                         format!("  {}", out.yellow("(outdated; run mind upgrade)"))
                     } else {
                         String::new()

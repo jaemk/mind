@@ -127,9 +127,9 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   being renamed, `upgrade` refuses with `UpgradeRenameCollision` -- naming the
   colliding key, the existing occupant's source, and the incoming (pre-rename)
   item and its source, plus both real remedies in its own message: `mind forget
-  <key>` to remove the occupant, or re-namespace the incoming source with `mind
-  meld -N <prefix> <repo>` to avoid the collision -- instead of evicting the
-  occupant. `upgrade` ALSO refuses when two items in the SAME batch resolve to
+  <item>` to remove the occupant, named by the key it is installed under now, or
+  `mind unmeld <source>` of the incoming source and a new meld with `--namespace
+  <prefix>` -- instead of evicting the occupant. `upgrade` ALSO refuses when two items in the SAME batch resolve to
   one target key with different identities (e.g. two sources each dropping
   their namespace prefix in one upgrade so both land on the bare key): the
   pre-existing-manifest check alone would pass both, since neither key is
