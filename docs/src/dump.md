@@ -26,7 +26,8 @@ each melded source. Each entry:
   - some: `install-items = ["skill:review", "agent:dev"]`
   - for a source installed through [profiles](choosing-items.md#install-profiles):
     `profiles = [...]` (and `default-profile = false` when `default` is off),
-    plus `install-items` for anything you installed by name on top.
+    plus `install-items` for anything you installed by name on top, or that a
+    profile no longer enabled left installed.
 
 An [item link](item-links.md) source is written back as its URL, so a skill you
 installed from a pasted link reproduces too. An item whose source you dropped

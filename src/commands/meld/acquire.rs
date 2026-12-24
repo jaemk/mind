@@ -200,6 +200,11 @@ fn choose_pin(
         .map(|m| m.source.pin_directive(&toml_path))
         .transpose()?
         .flatten();
+    // The URL's ref is what gets checked out: no curator pin outranks it, and
+    // the consumer named no point of their own.
+    let from_url = layers.curated.is_none()
+        && layers.url.is_some()
+        && matches!(layers.consumer, PinRequest::None | PinRequest::Freeze(None));
     let base_pin = layers.curated.or(layers.url).or(directive_pin);
 
     // spec: VER-50 -- with no pin from any layer, a remote source whose
@@ -237,6 +242,23 @@ fn choose_pin(
     if source.is_local() && (freeze || checkout_pin != Pin::DefaultBranch) {
         git::require_repo_root(Path::new(&source.url))?;
     }
+
+    // spec: LNK-3 -- the ref may name a tag. The branch the clone is on is
+    // known to exist, so the usual link asks the remote nothing.
+    let checkout_pin = match checkout_pin {
+        Pin::FollowBranch(b)
+            if from_url && git::current_branch(&source.url, dir).as_deref() != Some(&b) =>
+        {
+            match resolve_link_ref(&source.url, Pin::FollowBranch(b)) {
+                Ok(pin) => pin,
+                Err(e) => {
+                    remove_clone(source, dir);
+                    return Err(e);
+                }
+            }
+        }
+        other => other,
+    };
 
     // spec: VER-42 -- a version pin resolves now, against the default branch's
     // release-tags (VER-3, VER-4), and fails the meld when nothing is in range.
@@ -699,14 +721,21 @@ fn gate_curated(source: &Source, mindfile: Option<&MindToml>, curated: &CuratedC
         // fewer items than before: point the consumer at applying it
         // themselves.
         let add_root_hint = if curated.add_roots.is_some() {
-            // spec: CLI-225 -- `source.name` is source-influenced (derived
-            // from the repo spec / `--namespace` alias) and lands in a pasteable
-            // `mind meld <name> --add-root <dir>` remedy, so it is
+            // The flag counts only when a source is first melded (CLI-206),
+            // and this meld registers it.
+            // spec: CLI-225 -- `source.name` and `source.url` are
+            // source-influenced and land in a pasteable remedy, so they are
             // shell-quoted before printing.
+            let namespace = source
+                .as_alias
+                .as_deref()
+                .map(|a| format!(" --namespace {}", crate::sanitize::shell_quote(a)))
+                .unwrap_or_default();
             format!(
-                "; to apply add-roots yourself, run `mind meld {} --add-root <dir>` \
-                 (that flag is not gated by a nested mind.toml)",
-                crate::sanitize::shell_quote(&source.name)
+                "; to apply add-roots yourself, run `mind unmeld {} --yes && mind meld \
+                 {}{namespace} --add-root <dir>` (that flag is not gated by a nested mind.toml)",
+                crate::sanitize::shell_quote(&source.name),
+                crate::sanitize::shell_quote(&source.url)
             )
         } else {
             String::new()

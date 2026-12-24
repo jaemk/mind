@@ -246,7 +246,7 @@ impl Planner<'_> {
             let routed = self.plan_profile_installs(curator, registered, &entry);
             self.plan_declared_installs(curator, registered, &entry, routed);
         }
-        self.plan_repin(curator, toml_path, registered, &entry);
+        self.plan_repin(curator, toml_path, registered, &entry, &spec);
     }
 
     /// An entry whose identity is not registered: a namespace change, a
@@ -507,16 +507,44 @@ impl Planner<'_> {
         }
     }
 
-    /// CUR-5: propose a re-pin when the entry's pin directive differs from the
-    /// recorded pin.
+    /// CUR-5: propose a re-pin when the entry's pin directive, or without one
+    /// the ref of its link URL, differs from the recorded pin.
     fn plan_repin(
         &mut self,
         curator: &Source,
         toml_path: &std::path::Path,
         registered: &Source,
         entry: &NestedSource,
+        spec: &Source,
     ) {
         match entry.pin_directive(toml_path) {
+            // spec: CUR-5 LNK-3 -- a branch or a tag is told apart when the
+            // change is applied, so an offline plan still sees it.
+            Ok(None)
+                if spec.item_path.is_some()
+                    && !commands::same_link_ref(&registered.pin, &spec.pin) =>
+            {
+                let named = match &spec.pin {
+                    Pin::FollowBranch(r) | Pin::Ref(r) => r.as_str(),
+                    _ => return,
+                };
+                self.plan.push(Change::new(
+                    "repin",
+                    curator.name.clone(),
+                    registered.name.clone(),
+                    format!(
+                        "{} links to {}; registered as {}",
+                        strip_ansi(&curator.name),
+                        strip_ansi(named),
+                        strip_ansi(&commands::pin_description(&registered.pin))
+                    ),
+                    Action::Repin {
+                        source: registered.name.clone(),
+                        pin: spec.pin.clone(),
+                        url: Some(registered.url.clone()),
+                    },
+                ));
+            }
             // spec: VER-110 -- a version directive is compared by range.
             Ok(Some(pin)) if !commands::same_declared_pin(&registered.pin, &pin) => {
                 // spec: CUR-21 -- a curator may not point the clone at a
@@ -544,6 +572,7 @@ impl Planner<'_> {
                         Action::Repin {
                             source: registered.name.clone(),
                             pin,
+                            url: None,
                         },
                     ));
                 }

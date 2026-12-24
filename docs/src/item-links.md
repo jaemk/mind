@@ -51,11 +51,20 @@ The URL's ref sets the version:
 
 - a branch name (`tree/main/...`) follows that branch; `upgrade` picks up new
   commits.
+- a tag name (`tree/v1.2.0/...`) stays on that tag. A branch with the same name
+  wins.
 - a 40-character commit pins it.
 - `--pin` freezes a branch link at the branch's current commit:
 
 ```
 mind learn https://github.com/owner/repo/tree/main/skills/foo --pin
+```
+
+The ref counts when the link is first registered. The same link with another ref
+changes nothing, and `mind` prints the command that moves it:
+
+```
+mind meld 'github.com/owner/repo#skills/foo' --pin tag=v1.2.0
 ```
 
 `--home <dir>` registers the link in another
@@ -125,6 +134,9 @@ source = "https://github.com/owner/repo/blob/main/vendor/reviewer.md"
 kind = "agent"
 install = true
 ```
+
+Change the ref in the URL to move the link; each consumer's next `mind curate`
+re-pins it.
 
 `mind dump` writes link sources back out as URLs, so a setup that includes them
 reproduces. Spec:

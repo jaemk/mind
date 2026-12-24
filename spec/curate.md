@@ -69,7 +69,9 @@ A *curator* is a registered source that declares `[discover].sources` in its
   from the pin directive its entry declares (DSC-59, authoritative by DSC-65).
   Applying it re-pins the source exactly as `meld --pin` does on a re-meld
   (CLI-209): resolve the pin, re-check-out the clone when the resolved commit
-  differs, record both. An entry with no pin directive proposes nothing: the
+  differs, record both. For an item link entry with no pin directive, the ref
+  in its URL (LNK-3) is what it declares, so a curator moves a link by editing
+  the URL. Any other entry with no pin directive proposes nothing: the
   source keeps whatever pin it has, including a consumer's own. A marketplace
   entry carries no pin directive, so it never proposes a repin.
 - `CUR-6` `upgrade` covers a curated source with at least one installed item that

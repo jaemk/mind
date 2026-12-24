@@ -68,6 +68,61 @@ fn a_curated_item_link_source_is_refreshed_by_curate() {
 }
 
 #[test]
+fn a_curated_links_new_ref_repins_the_link() {
+    // spec: CUR-5 LNK-3 -- the ref is part of the URL, so a curator that moves
+    // its entry from one release to the next declares it nowhere else.
+    let env = Env::new();
+    let lib = env.repo("lib");
+    let mut shas = Vec::new();
+    for (body, tag) in [("one", "v1.0.0"), ("two", "v2.0.0"), ("three", "v3.0.0")] {
+        lib.write_and_commit(
+            "skills/review/SKILL.md",
+            &format!("---\ndescription: Review\n---\n# review\n{body}\n"),
+        );
+        git(&lib.path, &["tag", tag]);
+        shas.push(lib.head());
+    }
+    let curator = env.repo("curator");
+    let list = |r: &str, extra: &str| {
+        curator.curate_list(&[format!(
+            "{{ source = \"file://{}/tree/{r}/skills/review\", install = true{extra} }}",
+            lib.spec()
+        )]);
+    };
+    let installed = || {
+        std::fs::read_to_string(env.claude_home.join("skills/review/SKILL.md")).expect("installed")
+    };
+    list("v1.0.0", "");
+    let m = env.mind(&["meld", &curator.spec(), "--yes"]);
+    assert!(m.success, "meld failed: {} {}", m.stdout, m.stderr);
+    assert!(installed().contains("one"));
+    let clean = env.mind(&["curate", "--check"]);
+    assert!(clean.stdout.contains("up to date"), "{}", clean.stdout);
+
+    // A tag, a commit, a branch; then an entry pin, which outranks the URL.
+    for (r, extra, shown, body) in [
+        ("v2.0.0", "", "v2.0.0", "two"),
+        (shas[0].as_str(), "", shas[0].as_str(), "one"),
+        ("main", "", "main", "three"),
+        ("main", ", pin-tag = \"v2.0.0\"", "tag v2.0.0", "two"),
+    ] {
+        list(r, extra);
+        let plan = env.mind(&["curate", "--check"]);
+        assert!(plan.success, "{} {}", plan.stdout, plan.stderr);
+        assert!(
+            plan.stdout.contains("repin") && plan.stdout.contains(shown),
+            "{r}: {}",
+            plan.stdout
+        );
+        let applied = env.mind(&["curate", "--yes"]);
+        assert!(applied.success, "{} {}", applied.stdout, applied.stderr);
+        assert!(installed().contains(body), "{r}: {}", installed());
+        let again = env.mind(&["curate", "--check"]);
+        assert!(again.stdout.contains("up to date"), "{r}: {}", again.stdout);
+    }
+}
+
+#[test]
 fn an_item_link_a_curator_lists_but_does_not_own_is_left_out_of_the_refresh() {
     // spec: CUR-19 CUR-16 LNK-8
     // The CUR-19 scope is "sources a curator OWNS, plus sources that carry a

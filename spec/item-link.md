@@ -55,14 +55,21 @@ same repo, and a plain meld of that repo, coexist as separate sources.
   `file_link_bad_tail_with_no_repo_ahead_of_marker_is_still_bad_item_link` and
   `github_malformed_owner_repo_wins_over_bad_tail` in `src/source.rs`.
 - `LNK-3` The `<ref>` segment supplies the instance's pin: a 40-hex ref is a
-  commit pin (as `--pin <sha>`), anything else follows that branch (as
-  `--pin branch=<name>`). An explicit consumer pin flag (CLI-17) overrides the
+  commit pin (as `--pin <sha>`), anything else follows the branch with that
+  name (as `--pin branch=<name>`), or the tag (as `--pin tag=<name>`) when the
+  remote has no such branch. A ref that names neither is the CLI-18 `InvalidRef`
+  error. An explicit consumer pin flag (CLI-17) overrides the
   URL's ref; the URL's ref overrides the repo's `[source]` pin directive
   (DSC-41). `learn <url> --pin` (a bare flag on `learn`, CLI-200) freezes the link's
   branch ref to its current commit, so a branch-ref link can be snapshotted in one
   step. The ref is a single path segment: a branch name containing `/` is not
   representable in a link (the first segment after `tree`/`blob` is taken as the
   ref); meld the repo with `--pin branch=<name>` instead.
+- `LNK-24` The ref applies when the instance is first melded. `learn <url>`, or
+  `meld <url>` without `--pin`, of an instance already melded at another point
+  keeps the recorded pin and prints a note: the URL's ref is ignored, what the
+  instance is pinned to, and the `meld <name> --pin` command that moves it
+  (CLI-209, CLI-289). Suppressed under `--json`.
 - `LNK-14` A spec whose path carries a `tree`/`blob` link marker (LNK-1) is
   unambiguously an attempted item link, so once the `owner/repo` portion ahead
   of the marker parses, every failure in its `<ref>/<path>` tail reports

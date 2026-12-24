@@ -56,8 +56,12 @@ pub(super) fn apply(
                     &mut run,
                 )?;
             }
-            Action::Repin { source, pin } => {
-                commands::repin_source(paths, source, PinRequest::Follow(pin.clone()))?;
+            Action::Repin { source, pin, url } => {
+                let pin = match url {
+                    Some(url) => commands::resolve_link_ref(url, pin.clone())?,
+                    None => pin.clone(),
+                };
+                commands::repin_source(paths, source, PinRequest::Follow(pin))?;
                 // spec: CUR-10 -- the repin moved the clone, so the source's
                 // installed items join the upgrade pass even when they were
                 // current at plan time and no `upgrade` change was planned.

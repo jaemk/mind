@@ -149,6 +149,11 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   prints a status of the source's items: each item's effective name, whether it
   is installed, and the commit it was installed from, flagging items whose commit
   lags the source. Items are matched by stable identity (source, kind, bare name).
+- `CLI-289` `meld` also takes the exact name of a registered source
+  (`host/owner/repo`, with its `#<path>` and `@<alias>`), as `recall` shows it
+  and as printed commands use it (VER-82, LNK-24). It is a re-meld (CLI-12) of
+  that source. With a `--namespace` that differs, it melds another instance of
+  the same repo. Any other value is read as a repo spec (CLI-11).
 - `CLI-206` A re-meld (CLI-12) never re-clones or re-registers, so `--root`,
   `--add-root`, `--flat-skills`, and `--install-hook` cannot take effect on it:
   they are discovery/hook-setup flags set only at the meld that first

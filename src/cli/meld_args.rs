@@ -23,6 +23,9 @@ pub struct MeldArgs {
     ///   just that skill. A `blob/.../<file>.md` link does the same for one
     ///   agent, rule, or command (see `--kind`)
     ///
+    /// - A source already melded: its name as `recall --sources` shows it,
+    ///   e.g. to re-pin it with `--pin`
+    ///
     /// Defaults to the current directory (`.`) when omitted.
     pub repo: Option<String>,
 

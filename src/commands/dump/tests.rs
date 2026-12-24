@@ -665,13 +665,15 @@ fn tracked_source_with_default_disabled_emits_default_profile_false() {
 }
 
 #[test]
-fn tracked_source_with_only_default_emits_empty_profiles() {
+fn tracked_source_with_only_default_names_it() {
     // spec: PROF-28
     let s = tracked(&["default"], &["skill:a"]);
     let m = manifest_of(vec![prof_item("a", &["default"], false)]);
     let (_, ns) = emit_tracked(&s, &m);
-    assert_eq!(ns.profiles.as_deref(), Some(&[][..]));
+    assert_eq!(ns.profiles.as_deref(), Some(&["default".to_string()][..]));
     assert_eq!(ns.default_profile, None);
+    ns.validate(std::path::Path::new("mind.toml"))
+        .expect("valid entry");
 }
 
 #[test]
@@ -706,6 +708,25 @@ fn tracked_source_emits_explicit_items_outside_the_snapshot() {
         "{text}"
     );
     assert!(!text.contains("install = true"), "{text}");
+}
+
+#[test]
+fn tracked_source_emits_items_no_enabled_profile_wants() {
+    // spec: PROF-28
+    let s = tracked(&["default"], &["skill:member"]);
+    let m = manifest_of(vec![
+        prof_item("member", &["default"], false),
+        // Installed for a profile that is not enabled now.
+        prof_item("left", &["gone"], false),
+        // One reason is still enabled: a member's dependency, say.
+        prof_item("closure", &["default", "gone"], false),
+    ]);
+    let (text, ns) = emit_tracked(&s, &m);
+    assert_eq!(
+        ns.install_items.as_deref(),
+        Some(&["skill:left".to_string()][..]),
+        "{text}"
+    );
 }
 
 #[test]

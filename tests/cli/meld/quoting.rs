@@ -236,9 +236,9 @@ fn meld_default_non_tty_install_note_shell_quotes_a_metachar_alias() {
 #[test]
 fn curator_add_roots_warning_shell_quotes_a_metachar_nested_source_name() {
     // spec: CLI-225, DSC-60 -- the DSC-60 "apply add-roots yourself" hint
-    // prints `mind meld <nested-source> --add-root <dir>`; the nested
-    // source's identity is source-influenced (its local path's own basename)
-    // and must be shell-quoted.
+    // prints commands holding the nested source's identity and URL, which are
+    // source-influenced (its local path's own basename) and must be
+    // shell-quoted. Run as printed, they reach the added root's item.
     let nested = Sandbox::bare("it's a nested source");
     nested.write_and_commit(
         "skills/base/SKILL.md",
@@ -277,7 +277,7 @@ fn curator_add_roots_warning_shell_quotes_a_metachar_nested_source_name() {
     // Whatever identity the remedy names, it must appear shell-quoted:
     // extract the `mind meld <id> --add-root` command and confirm the
     // fixture's raw quote-carrying basename is not spliced in bare.
-    let start = r.stderr.find("`mind meld ").expect("remedy present") + 1;
+    let start = r.stderr.find("`mind unmeld ").expect("remedy present") + 1;
     let rest = &r.stderr[start..];
     let end = rest.find('`').unwrap_or(rest.len());
     let cmd = &rest[..end];
@@ -286,4 +286,12 @@ fn curator_add_roots_warning_shell_quotes_a_metachar_nested_source_name() {
         "the nested source's quote-carrying name must be shell-quoted \
          (the '\\'' idiom must appear) in: {cmd:?}"
     );
+    for part in cmd.replace("<dir>", "contrib").split("&&") {
+        let argv = crate::shell_split(part.trim());
+        let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        let r = registry.mind(&args);
+        assert!(r.success, "{part}: {} {}", r.stdout, r.stderr);
+    }
+    let probe = registry.mind(&["probe"]).stdout;
+    assert!(probe.contains("skill:addon"), "{probe}");
 }

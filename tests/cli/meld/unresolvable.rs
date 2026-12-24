@@ -301,6 +301,65 @@ fn recall_shows_what_a_source_is_pinned_to() {
 }
 
 #[test]
+fn meld_takes_the_name_of_a_melded_source() {
+    // spec: CLI-289 -- the name `recall` shows is not a repo spec.
+    let (sb, v1, _v2) = make_pinnable_repo("pintest-by-name");
+    let spec = sb.source_spec();
+    let link = format!("file://{spec}/blob/main/agents/dev.md");
+    let bare = format!("local/{}/pintest-by-name", sb.base_name());
+    let r = sb.mind(&["meld", &bare, "--yes"]);
+    assert!(!r.success, "nothing has that name yet: {}", r.stdout);
+    assert!(r.stderr.contains("not a valid repo spec"), "{}", r.stderr);
+
+    for args in [
+        &["meld", spec.as_str()][..],
+        &["meld", spec.as_str(), "--namespace", "ns"][..],
+        &["meld", link.as_str()][..],
+        &["meld", link.as_str(), "--namespace", "ln"][..],
+    ] {
+        let r = sb.mind(&[args, &["--register-only"][..]].concat());
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+    }
+    let names = || -> Vec<(String, serde_json::Value)> {
+        let text = std::fs::read_to_string(sb.mind_home.join("sources.json")).unwrap();
+        let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let sources = doc["sources"].as_array().unwrap();
+        let of = |s: &serde_json::Value| (s["name"].as_str().unwrap().into(), s.clone());
+        sources.iter().map(of).collect()
+    };
+    let before = names();
+    let listed: Vec<&str> = before.iter().map(|(n, _)| n.as_str()).collect();
+    let item = format!("{bare}#agents/dev.md");
+    assert_eq!(
+        listed,
+        [
+            bare.as_str(),
+            &format!("{bare}@ns"),
+            &item,
+            &format!("{item}@ln")
+        ]
+    );
+    for (name, _) in &before {
+        let r = sb.mind(&["meld", name, "--pin", "tag=v1.0", "--register-only"]);
+        assert!(r.success, "{name}: {} {}", r.stdout, r.stderr);
+        let r = sb.mind(&["meld", name, "--register-only"]);
+        assert!(r.success, "{name}: {} {}", r.stdout, r.stderr);
+        assert!(!r.stdout.contains("note:"), "{name}: {}", r.stdout);
+    }
+    let after = names();
+    assert_eq!(after.len(), before.len(), "nothing new is registered");
+    for (name, source) in &after {
+        assert_eq!(source["pin"]["value"], "v1.0", "{name}");
+        assert_eq!(source["commit"], v1.as_str(), "{name}");
+    }
+
+    // Another namespace is another instance of the same repo.
+    let r = sb.mind(&["meld", &bare, "--namespace", "two", "--register-only"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(names().last().unwrap().0, format!("{bare}@two"));
+}
+
+#[test]
 fn pinned_local_meld_hook_failure_leaves_no_orphan_clone() {
     // spec: CLI-18, CLI-27, HOOK-30
     // A pinned local source (`--pin`) is snapshotted into the sources tree

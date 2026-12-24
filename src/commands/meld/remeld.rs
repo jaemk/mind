@@ -5,6 +5,8 @@ use super::*;
 /// What a re-meld was asked to do, besides the install flow.
 pub struct RemeldOpts<'a> {
     pub alias: Option<String>,
+    /// The source was given by name, not by a URL that carries a ref (LNK-24).
+    pub by_name: bool,
     /// `--register-only`: print the status without installing.
     pub link_only: bool,
     pub recursive: bool,
@@ -36,6 +38,7 @@ pub struct RemeldOpts<'a> {
 pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>) -> Result<()> {
     let RemeldOpts {
         alias,
+        by_name,
         link_only,
         recursive,
         ignored_flags,
@@ -51,6 +54,9 @@ pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>
     let source_name = instance_name(repo, alias.as_deref())?;
     if !out.json {
         print_already_melded(&source_name, ignored_flags);
+        if pin == PinRequest::None && !by_name {
+            note_ignored_link_ref(paths, &source_name, repo)?;
+        }
     }
 
     // spec: CLI-209 -- honor `--pin` on a re-meld by re-pinning the source,

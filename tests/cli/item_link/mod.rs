@@ -141,6 +141,7 @@ mod install;
 mod instances;
 mod lifecycle;
 mod nested_remedy;
+mod refs;
 mod remedy;
 mod requires;
 

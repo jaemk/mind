@@ -28,10 +28,11 @@ use super::learn::{
     install_source_items_subset, learn_preview, note_learn_ignores_recursive, set_lobe,
     validate_learn_patterns,
 };
-use super::link::{is_item_link_spec, parse_link_kind};
+use super::link::{is_item_link_spec, note_ignored_link_ref, parse_link_kind};
 use super::pin::{
     PinRequest, default_version_pin, filled_version_pin, fit_min_mind_version, honor_full_history,
-    no_matching_release, parse_pin_flag, repin_source, resolve_checkout_pin, resolve_version,
+    no_matching_release, parse_pin_flag, repin_source, resolve_checkout_pin, resolve_link_ref,
+    resolve_version,
 };
 use super::profiles::{
     MeldProfiles, ProfileInstall, curated_install_item_patterns, curated_profile_selection,

@@ -127,6 +127,27 @@ pub(in crate::commands) fn version_pin_hint(
     ))
 }
 
+/// Is a recorded pin the one a link URL's ref names? The parse reads every ref
+/// but a commit as a branch; the meld records a tag when that is what it names.
+// spec: LNK-3 LNK-24
+pub(crate) fn same_link_ref(recorded: &Pin, url_ref: &Pin) -> bool {
+    match (recorded, url_ref) {
+        (Pin::FollowBranch(a) | Pin::Tag(a), Pin::FollowBranch(b)) => a == b,
+        (Pin::Ref(a), Pin::Ref(b)) => a.eq_ignore_ascii_case(b),
+        _ => false,
+    }
+}
+
+/// The pin a link URL's parsed ref stands for, asking the remote whether a name
+/// is a branch or a tag.
+// spec: LNK-3
+pub(crate) fn resolve_link_ref(url: &str, url_ref: Pin) -> Result<Pin> {
+    match url_ref {
+        Pin::FollowBranch(name) => crate::git::branch_or_tag(url, &name),
+        pin => Ok(pin),
+    }
+}
+
 /// Does a recorded pin match the pin a curator or policy declares? A version
 /// pin is declared by its range alone; the resolution recorded beside it is
 /// not drift (VER-101, VER-110).

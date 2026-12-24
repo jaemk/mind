@@ -91,7 +91,8 @@ struct DumpEntry {
     #[serde(rename = "pin-version", skip_serializing_if = "Option::is_none")]
     pin_version: Option<String>,
 
-    /// A profile-tracked source's enabled profiles minus `default` (PROF-28).
+    /// A profile-tracked source's enabled profiles, `default` only when it is
+    /// the only one (PROF-28).
     /// Never alongside `install = true`.
     #[serde(skip_serializing_if = "Option::is_none")]
     profiles: Option<Vec<String>>,
@@ -330,8 +331,13 @@ fn build_link_entry(
 /// still gets it rewritten to SSH again on re-meld via the same
 /// `prefer_ssh` pass, so nothing is lost by emitting https here.
 fn build_link_url(source: &Source) -> Option<String> {
+    link_url(source, source.commit.as_deref()?)
+}
+
+/// The item link URL of `source` with `at` as its ref segment. `None` when the
+/// source is not a link.
+pub(super) fn link_url(source: &Source, at: &str) -> Option<String> {
     let item_path = source.item_path.as_deref()?;
-    let commit = source.commit.as_deref()?;
     // spec: LNK-23 -- a file link is a blob URL, a skill link a tree URL.
     let marker = if crate::discovery::catalog::is_file_link(item_path) {
         "blob"
@@ -341,13 +347,10 @@ fn build_link_url(source: &Source) -> Option<String> {
     if source.is_local() {
         // A local source's `url` is a bare filesystem path (never rewritten
         // by prefer_ssh), so it is still safe to build from directly here.
-        Some(format!(
-            "file://{}/{marker}/{commit}/{item_path}",
-            source.url
-        ))
+        Some(format!("file://{}/{marker}/{at}/{item_path}", source.url))
     } else {
         Some(format!(
-            "https://{}/{}/{}/{marker}/{commit}/{item_path}",
+            "https://{}/{}/{}/{marker}/{at}/{item_path}",
             source.host, source.owner, source.repo
         ))
     }
@@ -442,22 +445,27 @@ fn dump_home(paths: &Paths, source: &Source) -> Option<String> {
 /// The profile directive for a profile-tracked source (PROF-28):
 /// `(profiles, default_profile, install_items)`.
 ///
-/// `profiles` is the recorded enabled set minus `default`; `default_profile` is
+/// `profiles` is the recorded enabled set minus `default`, unless that leaves
+/// none: an entry with an empty list installs nothing. `default_profile` is
 /// `Some(false)` when `default` is not enabled; `install_items` lists the
-/// source's installed items that are explicit and whose bare `kind:name` is
-/// outside the recorded snapshot (`None` when there are none). Reads only the
-/// recorded state, never the catalog, so it stays pure.
+/// source's installed items whose bare `kind:name` is outside the recorded
+/// snapshot and that are explicit, or were installed only for profiles not
+/// enabled now (`None` when there are none). Reads only the recorded state,
+/// never the catalog, so it stays pure.
 fn profile_directive(
     source: &Source,
     manifest: &Manifest,
 ) -> (Vec<String>, Option<bool>, Option<Vec<String>>) {
     let enabled = source.profiles.as_deref().unwrap_or_default();
     let default_on = enabled.iter().any(|p| p == crate::profile::DEFAULT);
-    let profiles: Vec<String> = enabled
+    let mut profiles: Vec<String> = enabled
         .iter()
         .filter(|p| *p != crate::profile::DEFAULT)
         .cloned()
         .collect();
+    if profiles.is_empty() && default_on {
+        profiles.push(crate::profile::DEFAULT.to_string());
+    }
     let snapshot: BTreeSet<&str> = source
         .profile_snapshot
         .as_deref()
@@ -468,7 +476,8 @@ fn profile_directive(
     let extras: BTreeSet<String> = manifest
         .items
         .values()
-        .filter(|item| item.source == source.name && item.is_explicit())
+        .filter(|item| item.source == source.name)
+        .filter(|item| item.is_explicit() || !item.profiles.iter().any(|p| enabled.contains(p)))
         .map(|item| format!("{}:{}", item.kind.as_str(), item.bare_name))
         .filter(|key| !snapshot.contains(key.as_str()))
         .collect();
