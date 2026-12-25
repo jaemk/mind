@@ -38,7 +38,7 @@ commands, and workflows is `mind`'s convention layout, so the mapping is direct:
 | `agents/<name>.md` | an `agent` |
 | `commands/<name>.md` | a `command` |
 | `workflows/<name>.js` | a `workflow` |
-| `hooks/`, `.mcp.json`, LSP, monitors, themes, output-styles | not installed (no `mind` equivalent) |
+| `hooks/`, `.mcp.json`, LSP, monitors, themes, output-styles, `bin/` | not installed (no `mind` equivalent) |
 
 A plugin has no `rules` or `tools` component, so nothing maps to those kinds. A
 plugin with a `SKILL.md` at its root and no `skills/` is one skill, called by the
@@ -110,8 +110,9 @@ reuses that machinery: each listed plugin becomes a sub-source.
   names. Nothing else of its repo is offered, whatever the `mind.toml` or
   manifest at the root lists. `sync` and `upgrade` follow the entry when the
   plugin moves.
-- A plugin from a package registry (`"source": "npm"`) is skipped with a
-  warning, as is an external one whose repo you cannot read.
+- A plugin that is not in a git repo (`"source"` is `npm`, `archive`, or
+  `command`) is skipped with a warning, as are an external one whose repo you
+  cannot read and an entry that is invalid. The others meld.
 - An entry may [say where the plugin's components
   are](#components-in-other-places). When its `source` is the marketplace's own
   root (`"./"`), its `skills` are the only ones it offers, so several entries can
@@ -120,10 +121,10 @@ reuses that machinery: each listed plugin becomes a sub-source.
 A repo that ships both manifests offers its own plugin's items and those of the
 marketplace's other in-repo plugins.
 
-Each entry's `name` namespaces that plugin's items. An external entry's `version`
-and `description` describe its source, over those in the plugin's own
-`plugin.json` (mirroring Claude's non-strict mode, where the marketplace overrides
-the plugin manifest).
+Each entry's `name` namespaces that plugin's items, also when the plugin's
+`plugin.json` has another name. An external entry's `description` describes its
+source, over the one in the `plugin.json`. Its `version` counts only when the
+`plugin.json` has none, as in Claude.
 
 Two plugins of one catalog may ship items of the same name. `a:setup` and
 `b:setup` install side by side, and `upgrade` and `forget` treat them as separate
@@ -198,8 +199,8 @@ layers](mind-toml.md). A source's own `mind.toml` still wins:
 Manifests are attacker-controlled content shipped by a melded repo and are held
 to the same guards as `mind.toml`:
 
-- They are parsed strictly; a malformed manifest is rejected rather than partially
-  trusted.
+- They are parsed strictly. A malformed `plugin.json` or `marketplace.json` is an
+  error, and an invalid entry of a marketplace is skipped.
 - Every path a manifest contributes (a plugin root, an in-repo plugin path, a
   component path) is validated by the same safe-relative-path rule as `[[items]]`
   `path`/`link`: an absolute path, a leading `~`, a `..` component, or a NUL byte
@@ -273,14 +274,14 @@ in-repo plugin, or a git URL for an external one), plus optional `version` /
 ```
 
 Each in-repo entry's `source` must resolve inside the repo (no `..`, no
-absolute path, no `~`) or `mind` rejects it ([Safety](#safety)). An external
-entry's `version`/`description` override the same fields in that plugin's own
-`plugin.json` if it has one, so a curator can relabel a plugin without editing
-its manifest.
+absolute path, no `~`) or `mind` skips it ([Safety](#safety)). An external
+entry's `description` overrides the one in that plugin's own `plugin.json`, so a
+curator can describe a plugin without editing its manifest.
 
-Validate either shape the same way you'd validate any `mind` source: run
-`mind meld <path-or-repo>` against a local clone and `mind probe` to confirm the
-items and namespacing came out as expected.
+Validate either shape the same way you'd validate any `mind` source: `mind
+review <path>` reports each invalid entry and each declared path with no
+component at it. `mind meld <path-or-repo>` against a local clone and `mind
+probe` show the items and namespacing.
 
 ## Try it
 

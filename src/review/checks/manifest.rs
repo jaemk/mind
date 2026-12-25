@@ -24,6 +24,50 @@ pub(super) fn scan_error_finding(e: &MindError) -> (&'static str, String) {
     }
 }
 
+/// The hard finding for each entry of the source's marketplace that is invalid,
+/// so that its plugin is not offered. Returns whether there is one.
+// spec: CLI-295 MKT-29
+pub(super) fn marketplace_entry_findings(
+    source_dir: &Path,
+    mindfile: Option<&MindToml>,
+    f: &mut Findings,
+) -> bool {
+    use crate::discovery::plugin_manifest::{
+        PluginSource, find_marketplace_manifest, load_marketplace_manifest,
+    };
+    // spec: MKT-2
+    if mindfile.is_some_and(|m| m.is_authoritative()) {
+        return false;
+    }
+    let Some(path) = find_marketplace_manifest(source_dir) else {
+        return false;
+    };
+    let entries = match load_marketplace_manifest(&path) {
+        Ok(manifest) => manifest.into_entries(),
+        // The scan reads none under a scan layout (MKT-15), and `meld` does.
+        Err(e) => {
+            let (kind, msg) = scan_error_finding(&e);
+            f.hard(kind, msg);
+            return false;
+        }
+    };
+    let mut any = false;
+    for entry in entries {
+        if let PluginSource::Invalid { why } = entry.source {
+            any = true;
+            f.hard(
+                "item-not-offered",
+                format!(
+                    "the marketplace entry '{}' is invalid: {}",
+                    strip_ansi(&entry.name),
+                    strip_ansi(&why)
+                ),
+            );
+        }
+    }
+    any
+}
+
 /// Check 2: two `[source]` pin directives are a hard error (CLI-132); an exact
 /// `pin-version` is advisory (VER-53).
 pub(super) fn pin_findings(mf: &MindToml, toml_path: &Path, f: &mut Findings) {

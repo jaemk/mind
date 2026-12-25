@@ -35,8 +35,8 @@ Findings are hard (non-zero exit) or advisory (exit 0):
   exclude it with [`ignore`](mind-toml.md)
 - an item the source declares or ships that is not offered (`item-not-offered`):
   a declared path that is missing or is not what the kind is made of, in
-  `mind.toml` or a [plugin manifest](marketplace.md#components-in-other-places), a
-  broken item `mind.toml`, or an unsafe name
+  `mind.toml` or a [plugin manifest](marketplace.md#components-in-other-places), an
+  invalid marketplace entry, a broken item `mind.toml`, or an unsafe name
 - an invalid install profile, a profile cycle, or a profile member naming no
   item
 

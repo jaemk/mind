@@ -110,6 +110,18 @@ enum Component {
     OutputStyle,
     /// A command whose text a `commands` map holds itself.
     InlineCommand,
+    /// A file in `bin/`, which no key declares.
+    Executable,
+}
+
+/// What a declared path leads to.
+enum Form {
+    /// A JSON document that lists the components.
+    Document,
+    /// One component, or a directory of them, each a file with this extension.
+    Files(&'static str),
+    /// A directory whose executable files are the components.
+    Executables,
 }
 
 impl Component {
@@ -133,6 +145,7 @@ impl Component {
             Component::Theme => "themes",
             Component::OutputStyle => "outputStyles",
             Component::InlineCommand => "commands",
+            Component::Executable => "bin",
         }
     }
 
@@ -146,16 +159,16 @@ impl Component {
             Component::Theme => "themes",
             Component::OutputStyle => "output-styles",
             Component::InlineCommand => "commands",
+            Component::Executable => "bin",
         }
     }
 
-    /// The extension of its files, for a component that is a file of its own
-    /// rather than part of a JSON document.
-    fn extension(self) -> Option<&'static str> {
+    fn form(self) -> Form {
         match self {
-            Component::Theme => Some("json"),
-            Component::OutputStyle => Some("md"),
-            _ => None,
+            Component::Theme => Form::Files("json"),
+            Component::OutputStyle => Form::Files("md"),
+            Component::Executable => Form::Executables,
+            _ => Form::Document,
         }
     }
 }
@@ -179,7 +192,7 @@ impl<'a> Declared<'a> {
             root: root.to_path_buf(),
             found: HashSet::new(),
         };
-        for component in Component::ALL {
+        for component in Component::ALL.into_iter().chain([Component::Executable]) {
             let path = component.default_path();
             if std::fs::symlink_metadata(root.join(path)).is_ok() {
                 declared.add_path(component, path);
@@ -254,7 +267,10 @@ impl<'a> Declared<'a> {
                 }
             }
             Component::Monitor => self.add(component, Value::Object(map.clone()).to_string()),
-            Component::Theme | Component::OutputStyle | Component::InlineCommand => {}
+            Component::Theme
+            | Component::OutputStyle
+            | Component::InlineCommand
+            | Component::Executable => {}
         }
     }
 
@@ -269,20 +285,23 @@ impl<'a> Declared<'a> {
         let Some(inside) = inside else {
             return self.add(component, path.to_string());
         };
-        let Some(extension) = component.extension() else {
+        let form = component.form();
+        if let Form::Document = form {
             return match self.read_json(&inside) {
                 Some(value) => self.add_value(component, &value, false),
                 None => self.add(component, inside.display().to_string()),
             };
-        };
+        }
         let Ok(entries) = std::fs::read_dir(&inside) else {
             return self.add(component, inside.display().to_string());
         };
         for entry in entries.flatten() {
             let file = entry.path();
-            if file.extension().is_some_and(|e| e == extension)
-                && !file_name(&file).starts_with('.')
-            {
+            let counts = match form {
+                Form::Files(extension) => file.extension().is_some_and(|e| e == extension),
+                _ => is_executable(&file),
+            };
+            if counts && !file_name(&file).starts_with('.') {
                 self.add(component, file.display().to_string());
             }
         }
@@ -307,9 +326,16 @@ impl<'a> Declared<'a> {
                 Component::Theme => &mut skipped.themes,
                 Component::OutputStyle => &mut skipped.output_styles,
                 Component::InlineCommand => &mut skipped.inline_commands,
+                Component::Executable => &mut skipped.executables,
             } += 1;
         }
     }
+}
+
+/// Whether `path` is a file its owner may run.
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o100 != 0)
 }
 
 /// `path`, declared by the plugin at `root`, as a path in the repo when it can

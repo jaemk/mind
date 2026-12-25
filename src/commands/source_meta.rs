@@ -69,8 +69,9 @@ pub(super) struct SourceMeta {
 }
 
 impl SourceMeta {
-    /// The metadata of `source`, checked out at `dir`. The marketplace `entry`
-    /// it was melded for wins over the `plugin.json` (MKT-8). The repo's
+    /// The metadata of `source`, checked out at `dir`. The description of the
+    /// marketplace `entry` it was melded for wins over that of the `plugin.json`,
+    /// whose version wins over the entry's, as in Claude (MKT-8). The repo's
     /// `mind.toml` wins over a `plugin.json` that describes the same repo, not
     /// over one in a directory of it (MKT-19). Every string is stripped.
     // spec: MKT-6 MKT-8 MKT-10 MKT-19 MKT-27
@@ -123,7 +124,7 @@ impl SourceMeta {
             description: entry_description
                 .or(own_description)
                 .map(|d| strip_ansi(&d)),
-            plugin_version: entry_version.or(own_version).map(|v| strip_ansi(&v)),
+            plugin_version: own_version.or(entry_version).map(|v| strip_ansi(&v)),
             origin,
             plugin_path,
             plugin_components: match entry {

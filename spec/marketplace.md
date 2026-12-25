@@ -106,7 +106,7 @@ is direct.
   `commands/<name>.md` -> a `command` (MKT-18), `workflows/<name>.js` -> a
   `workflow` (WF-40). A manifest may say that it has them elsewhere (MKT-26).
   Component kinds the native format defines that have no `mind` equivalent -
-  `hooks/`, `.mcp.json`, LSP, monitors, themes, output-styles - are not
+  `hooks/`, `.mcp.json`, LSP, monitors, themes, output-styles, `bin/` - are not
   installed. A plugin has no `rules` or `tools` component, so nothing maps to
   those `mind` kinds from a plugin.
 
@@ -119,15 +119,16 @@ is direct.
   sub-source of an external entry (MKT-7) counts the plugin that entry lists, also
   one without a `plugin.json`, and what the entry itself declares.
 
-  Each hook handler, MCP server, LSP server, monitor, theme, and output style
-  counts, whether the plugin's default file has it (`hooks/hooks.json`,
+  Each executable file in `bin/` counts (Claude puts them on the `PATH` of its
+  shell), and each hook handler, MCP server, LSP server, monitor, theme, and
+  output style, whether the plugin's default file has it (`hooks/hooks.json`,
   `.mcp.json`, `.lsp.json`, `monitors/monitors.json`, `themes/*.json`,
   `output-styles/*.md`), or its `plugin.json` or marketplace entry declares it
   (`hooks`, `mcpServers`, `lspServers`, `monitors`, `themes`, `outputStyles`,
   also under `experimental`), inline or as a path. One declared in two places
-  counts once. A declared path that is missing, does not parse, or is outside the
-  clone (which is not read) counts as one. A command whose text a `commands` map
-  holds itself (`content`) counts as an inline command.
+  counts once. A declared path that is missing, does not parse, or is outside
+  the clone (which is not read) counts as one. A command whose text a `commands`
+  map holds itself (`content`) counts as an inline command.
 
   A mapped `commands/<name>.md` is not counted (MKT-18):
   it is installed, and naming it in the one message whose job is to say what was
@@ -247,11 +248,13 @@ curated super-source, so it reuses that machinery.
 
 - `MKT-8` A marketplace entry's per-plugin `name` namespaces that plugin's items
   per MKT-5. A name that is empty, a kind word (NS-25), or not a safe path
-  component (NS-28) gives no namespace. The `version` and `description` of an
-  external entry are the metadata of its sub-source (MKT-6), over those the
-  plugin's repo declares (it mirrors Claude's `"strict": false` mode where the
-  marketplace overrides the plugin manifest). The plugins of a repo's own
-  marketplace share one source, which has no metadata from their entries.
+  component (NS-28) gives no namespace. The entry's `name` is the namespace also
+  of a plugin whose `plugin.json` has another one, which Claude uses instead.
+  The `description` of an external entry is that of its sub-source (MKT-6), over
+  the one the plugin's repo declares. The sub-source's `version` is that of the
+  plugin's `plugin.json`, else the entry's. Both are as in Claude. The plugins
+  of a repo's own marketplace share one source, which has no metadata from their
+  entries.
 
 - `MKT-14` In-repo marketplace entries (those whose `source` is a string that
   names a path of the repo, MKT-9) are scanned as scan roots within the catalog
@@ -315,14 +318,25 @@ curated super-source, so it reuses that machinery.
   `mind.toml`), and the inventory, profiles, `[discover].sources`, and manifests
   at the repo's root do not apply. `min-mind-version` (DSC-40), the `[source]`
   keys that are not about the layout, and the source's `[[hooks]]` do. A missing
-  `path`, or one MKT-9 refuses, rejects the manifest. A `path` that is not a
-  directory in the clone, or that a symlink takes out of it, is an error of that
-  sub-source (`plugin-directory-missing`).
+  `path`, or one MKT-9 refuses, makes the entry invalid (MKT-29). A `path` that
+  is not a directory in the clone, or that a symlink takes out of it, is an
+  error of that sub-source (`plugin-directory-missing`).
 
-- `MKT-20` A source object of a kind that is not a git repo (`"source": "npm"`),
-  with no `url` or `repo`, does not reject the manifest: `meld` skips the entry
+- `MKT-20` A source object whose own `source` is given, and is not `github`,
+  `url`, `git-subdir`, or `git` is of a kind `mind` cannot fetch (`npm`,
+  `archive`, `command`), whatever its other keys are. `meld` skips the entry
   with a warning naming it and the kind, and reports it in the `--json`
   `skipped[]` with `reason = "unsupported_source"`. The other entries meld.
+
+- `MKT-29` Each entry of a `marketplace.json` is read on its own, as in Claude.
+  One that is invalid (it has no `name`, its `source` is missing, unsafe, or does
+  not parse, its pin is refused, or a key has the wrong type) is not used, and
+  the other entries stand. `meld` skips it with a warning that names it and says
+  why, and reports it in the `--json` `skipped[]` with `reason =
+  "entry_invalid"`; each `sync` does too (DSC-57), and `review` has a finding
+  (CLI-295). To `curate`, a marketplace with such an entry is a list not read in
+  full (CUR-15), since the entry may be that of a source it registered. An entry
+  without a name goes by its place (`plugins[2]`).
 
 - `MKT-21` `metadata.pluginRoot` is the directory a bare in-repo `source` starts
   from: with `"./plugins"`, `"formatter"` names `./plugins/formatter`. A `source`
@@ -383,34 +397,35 @@ apply here, so the curator does not need to re-declare the plugin's own name.
 The manifests are attacker-controlled content shipped by a melded repo and are
 held to the same guards as `mind.toml`.
 
-- `MKT-9` Plugin and marketplace manifests are parsed strictly: unknown required
-  shapes are an error (`MindToml`-class), and a manifest is rejected rather than
-  partially trusted. Every path a manifest contributes - a plugin root, an
-  in-repo plugin path, a component path - is validated by the same
-  safe-relative-path rule as `[[items]]` `path`/`link` (DSC-71..73): a value
-  that is absolute, begins with `~`, contains a `..` component, or contains a
-  NUL byte is rejected, so a melded marketplace cannot read host files outside
-  its clone or place a symlink outside a lobe. A component path is rejected
-  alone: it is not read, and the manifest stands (MKT-26). A string `source` is
-  external when it is a URL (`<scheme>://...`), an scp-style address
+- `MKT-9` Plugin and marketplace manifests are parsed strictly: a document that
+  is not JSON, or lacks a required key, is an error (`MindToml`-class). An entry
+  of a marketplace is refused alone (MKT-29). Every path a manifest contributes
+  (a plugin root, an in-repo plugin path, a component path) is validated by the
+  same safe-relative-path rule as `[[items]]` `path`/`link` (DSC-71..73): a
+  value that is absolute, begins with `~`, contains a `..` component, or
+  contains a NUL byte is rejected, so a melded marketplace cannot read host
+  files outside its clone or place a symlink outside a lobe. A component path is
+  rejected alone: it is not read, and the manifest stands (MKT-26). A string
+  `source` is external when it is a URL (`<scheme>://...`), an scp-style address
   (`git@host:owner/repo`), `github:<owner>/<repo>`, or `<owner>/<repo>` (one
-  `/`, and no leading `.`, `/`, or `~`); any other is an in-repo path. An
-  external plugin `source` is parsed and pinned through the same path as a
+  `/`, and no leading `.`, `/`, or `~`); any other is an in-repo path. Claude
+  has only in-repo paths as strings, each but a bare name with a leading `./`.
+  An external plugin `source` is parsed and pinned through the same path as a
   `[discover].sources` spec, including pin-value validation (DSC-66). A source
   object's pin key pins the sub-source as a curator pin does (DSC-65): `sha` or
   `pin-ref` is a `pin-ref`, `pin-tag` is a `pin-tag`, `follow-branch` or
   `branch` is a `follow-branch`, and `ref` names a branch or a tag (MKT-25).
   `sha` wins over the `ref` beside it. A non-string pin value, or pin keys of
-  two different kinds, rejects the manifest. Names and descriptions taken from a
-  manifest have ANSI escapes and control characters stripped before display
-  (DSC-69 rule), preventing terminal injection from catalog-controlled text.
-  This runs through the one shared `crate::sanitize::strip_ansi` (also backing
-  CLI-224/CLI-186), not a separate copy: a plugin/marketplace description, the
-  collision-prompt item and source names it can carry (NS-44), and every other
-  DSC-69/CLI-224 call site get the same Unicode bidi-override, directional-mark
-  (U+200E/U+200F/U+061C), and zero-width (U+200B/U+2060/U+FEFF) stripping and
-  control-run collapse-to-space behavior, so none of them can lag the others'
-  hardening.
+  two different kinds, makes the entry invalid. Names and descriptions taken
+  from a manifest have ANSI escapes and control characters stripped before
+  display (DSC-69 rule), preventing terminal injection from catalog-controlled
+  text. This runs through the one shared `crate::sanitize::strip_ansi` (also
+  backing CLI-224/CLI-186), not a separate copy: a plugin/marketplace
+  description, the collision-prompt item and source names it can carry (NS-44),
+  and every other DSC-69/CLI-224 call site get the same Unicode bidi-override,
+  directional-mark (U+200E/U+200F/U+061C), and zero-width (U+200B/U+2060/U+FEFF)
+  stripping and control-run collapse-to-space behavior, so none of them can lag
+  the others' hardening.
 
 ## Provenance
 

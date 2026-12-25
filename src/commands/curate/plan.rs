@@ -215,8 +215,12 @@ impl Planner<'_> {
                 // than by `Change::new` (CUR-18).
                 let shown = strip_ansi(&entry.source);
                 warn_skip(&shown, "could not read the entry's source", &e);
-                self.skipped
-                    .push(SkippedEntry::new(shown, "entry_spec_unparseable"));
+                // spec: MKT-29
+                let reason = match e {
+                    MindError::Manifest { .. } => "entry_invalid",
+                    _ => "entry_spec_unparseable",
+                };
+                self.skipped.push(SkippedEntry::new(shown, reason));
                 self.incomplete.insert(curator.name.clone());
                 return;
             }
