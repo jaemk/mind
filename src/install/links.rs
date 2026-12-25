@@ -370,16 +370,18 @@ pub(super) fn is_confined_under_any(path: &Path, roots: &[&Path]) -> bool {
 }
 
 /// Recreate any missing or dangling links for an installed item, pointing at its existing
-/// store copy. Returns the number of links repaired. Used by `introspect --fix`.
-/// If the store copy itself is gone there is nothing to link to, so it repairs
-/// nothing (that is drift for `upgrade`/`learn` to resolve, not a re-link).
+/// store copy. Returns the number of links repaired, and each link that could
+/// not be made with the reason. Used by `introspect --fix`. If the store copy
+/// itself is gone there is nothing to link to, so it repairs nothing (that is
+/// drift for `upgrade`/`learn` to resolve, not a re-link).
 ///
 /// Links belonging to an unreachable lobe (STO-56: the lobe's parent directory
 /// no longer exists) are skipped: a vanished project should not be recreated.
-pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<usize> {
+pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<(usize, Vec<(PathBuf, MindError)>)> {
+    let mut failed = Vec::new();
     let store = paths.mind_home.join(&item.store);
     if !store.exists() {
-        return Ok(0);
+        return Ok((0, failed));
     }
     // spec: STO-56 -- skip links whose lobe parent is gone.
     let agent_homes = paths.agent_homes()?;
@@ -416,11 +418,12 @@ pub fn relink(paths: &Paths, item: &InstalledItem) -> Result<usize> {
                 Err(e) if e.is_unwritable() => {
                     note_unwritable_lobe_once(link.parent().unwrap_or(link));
                 }
-                Err(e) => return Err(e),
+                // spec: CLI-300
+                Err(e) => failed.push((link.to_path_buf(), e)),
             }
         }
     }
-    Ok(fixed)
+    Ok((fixed, failed))
 }
 
 /// Link an already-installed item into one or more new lobes (HARN-7/HARN-8).

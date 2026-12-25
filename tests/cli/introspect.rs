@@ -291,3 +291,66 @@ fn an_item_without_an_upstream_is_told_apart_by_cause() {
     assert!(sb.mind(&["prune", "--yes"]).success);
     assert!(kinds(&sb).is_empty());
 }
+
+#[test]
+fn fix_carries_on_past_a_link_it_cannot_make() {
+    // spec: CLI-300 -- `agents` in the lobe is a file, so the agent's link cannot
+    // be made there; the skill's is.
+    let sb = melded();
+    assert!(sb.mind(&["learn", "review"]).success);
+    assert!(sb.mind(&["learn", "dev"]).success);
+    std::fs::remove_dir_all(sb.claude_home.join("agents")).unwrap();
+    write(&sb.claude_home.join("agents"), "mine\n");
+    let skill = sb.claude_home.join("skills/review");
+    std::fs::remove_file(&skill).unwrap();
+
+    let r = sb.mind(&["introspect", "--fix", "--json"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let doc = parse_json(&r.stdout);
+    assert_eq!(
+        doc["repaired"],
+        serde_json::json!(["skill:review: relinked 1 missing symlink(s)"]),
+        "{doc}"
+    );
+    let issues = doc["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 1, "{doc}");
+    assert_eq!(issues[0]["kind"], "missing-link", "{doc}");
+    assert_eq!(issues[0]["target"], "agent:dev", "{doc}");
+    let message = issues[0]["message"].as_str().unwrap();
+    assert!(message.contains(" ("), "the reason is given: {message}");
+    assert!(std::fs::symlink_metadata(&skill).is_ok());
+    assert_eq!(
+        std::fs::read_to_string(sb.claude_home.join("agents")).unwrap(),
+        "mine\n"
+    );
+
+    // Nothing repaired: no `repaired` key.
+    let doc = parse_json(&sb.mind(&["introspect", "--json"]).stdout);
+    assert!(doc.get("repaired").is_none(), "{doc}");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_item_whose_source_files_cannot_be_read_is_an_issue() {
+    // spec: CLI-301
+    use std::os::unix::fs::PermissionsExt;
+    let sb = melded();
+    let extra = sb.source.join("skills/review/extra.md");
+    write(&extra, "extra\n");
+    assert!(sb.mind(&["learn", "review"]).success);
+    std::fs::set_permissions(&extra, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&extra).is_ok() {
+        return; // root reads it anyway
+    }
+
+    let doc = parse_json(&sb.mind(&["introspect", "--json"]).stdout);
+    std::fs::set_permissions(&extra, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let issues = doc["issues"].as_array().unwrap();
+    assert_eq!(issues.len(), 1, "{doc}");
+    assert_eq!(issues[0]["kind"], "unreadable-upstream", "{doc}");
+    assert_eq!(issues[0]["target"], "skill:review", "{doc}");
+    assert!(
+        issues[0]["message"].as_str().unwrap().contains("extra.md"),
+        "{doc}"
+    );
+}

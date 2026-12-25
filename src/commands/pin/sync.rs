@@ -89,12 +89,14 @@ pub(super) fn sync_clone_to_pin_inner(
     dir: &std::path::Path,
 ) -> Result<(String, Pin)> {
     let pin = source.pin.clone();
-    if !git::has_clone(dir) {
+    let recloned = !git::has_clone(dir);
+    if recloned {
         clone_again(source, dir, &pin)?;
-        return Ok((git::head_commit(&source.url, dir)?, pin));
     }
     let Pin::Version(vp) = &pin else {
-        git::sync_to_pin(&source.url, dir, &pin)?;
+        if !recloned {
+            git::sync_to_pin(&source.url, dir, &pin)?;
+        }
         return Ok((git::head_commit(&source.url, dir)?, pin));
     };
     // spec: VER-3 -- the template and yanked list come from the default
@@ -162,5 +164,20 @@ pub(super) fn sync_clone_to_pin_inner(
             return Ok((git::head_commit(&source.url, dir)?, pin));
         }
     }
-    Ok((git::head_commit(&source.url, dir)?, Pin::Version(next)))
+    // Staying: at the commit on record. The clone is elsewhere when it was made
+    // again after the tag moved, or when a run that moved it stopped before it
+    // recorded that.
+    // spec: VER-44
+    let head = git::head_commit(&source.url, dir)?;
+    let Some(recorded) = source.commit.as_ref().filter(|c| **c != head) else {
+        return Ok((head, Pin::Version(next)));
+    };
+    if let Err(e) = git::sync_to_pin(&source.url, dir, &Pin::Ref(recorded.clone())) {
+        // A new clone at another commit would pass for the recorded one.
+        if recloned {
+            crate::install::remove_path(dir)?;
+        }
+        return Err(e);
+    }
+    Ok((recorded.clone(), Pin::Version(next)))
 }

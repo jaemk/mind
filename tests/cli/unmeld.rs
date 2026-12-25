@@ -515,3 +515,82 @@ fn unmeld_confirm_decline_leaves_source_melded_and_hook_not_run() {
         "source must remain melded after a declined confirm: {sources}"
     );
 }
+
+#[test]
+fn unmeld_glob_json_reports_every_matched_source() {
+    // spec: CLI-299 - one document covers every source the glob matched, and a
+    // glob with one match answers as the source's full name does.
+    let a = Sandbox::named("agents");
+    let b = Sandbox::named("agents");
+    let single = Sandbox::named("other");
+    for spec in [a.source_spec(), b.source_spec(), single.source_spec()] {
+        assert!(a.mind(&["meld", &spec, "--register-only"]).success);
+    }
+    let a_full = format!("local/{}/agents", a.base_name());
+    let b_full = format!("local/{}/agents", b.base_name());
+    assert!(
+        a.mind(&["learn", &format!("{b_full}#skill:review")])
+            .success
+    );
+
+    let r = a.mind(&["--json", "unmeld", "*agents", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(doc["action"], "unmeld", "{doc}");
+    assert_eq!(doc["target"], "*agents", "{doc}");
+    assert_eq!(doc["outcome"], "removed", "{doc}");
+    assert_eq!(doc["count"], 1, "{doc}");
+    assert_eq!(
+        doc["sources"],
+        serde_json::json!([
+            {"source": a_full, "outcome": "removed", "count": 0},
+            {"source": b_full, "outcome": "removed", "count": 1},
+        ]),
+        "{doc}"
+    );
+
+    let r = a.mind(&["--json", "unmeld", "*other", "--yes"]);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(
+        doc["target"],
+        format!("local/{}/other", single.base_name()),
+        "{doc}"
+    );
+    assert!(doc.get("sources").is_none(), "{doc}");
+}
+
+#[cfg(unix)]
+#[test]
+fn unmeld_drops_a_source_whose_clone_cannot_be_deleted() {
+    // spec: CLI-20 - the registry entry goes first, so a clone that cannot be
+    // deleted leaves a warning and not a melded source without its items.
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::named("agents");
+    let url = format!("file://{}", sb.source.display());
+    let r = sb.mind(&["meld", &url, "--pin", "HEAD", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let clones = sb.mind(&["--json", "unmeld", "agents", "--dry-run"]);
+    let doc: serde_json::Value = serde_json::from_str(&clones.stdout).unwrap();
+    let clone = std::path::PathBuf::from(doc["sources"][0]["clone"].as_str().unwrap());
+    let parent = clone.parent().unwrap();
+
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let r = sb.mind(&["unmeld", "agents", "--yes"]);
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("could not delete the clone")
+            && r.stdout.contains(&clone.display().to_string()),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        sb.mind(&["recall", "--sources"])
+            .stdout
+            .contains("no sources melded")
+    );
+    // The directory left behind does not get in the way of melding it again.
+    let r = sb.mind(&["meld", &url, "--pin", "HEAD", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+}
