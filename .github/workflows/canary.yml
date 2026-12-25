@@ -1,7 +1,8 @@
 name: canary
 
-# Daily layout-drift canary: melds jaemk/mind for real and probes the catalog,
-# including the two curated nested sources it discovers.
+# Daily layout-drift canary: melds jaemk/mind for real, probes the catalog of it
+# and its two curated nested sources, installs from two of the three, and
+# requires a clean `introspect`.
 # This job runs independently of the release pipeline; failures are visible
 # (workflow shows red) but do not block releases.
 on:
@@ -20,6 +21,9 @@ jobs:
   flagship-meld:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       # Pinned by rust-toolchain.toml; named here too so the action installs
@@ -37,15 +41,24 @@ jobs:
         run: cargo install cargo-auditable --version 0.7.8 --locked
       - name: build
         run: cargo auditable build --release --locked --bin mind
-      - name: meld jaemk/mind and probe
-        env:
-          MIND_HOME: ${{ runner.temp }}/canary-mind
-          CLAUDE_HOME: ${{ runner.temp }}/canary-claude
+      - name: set up the homes
         run: |
-          mkdir -p "$MIND_HOME" "$CLAUDE_HOME"
-          ./target/release/mind meld jaemk/mind --register-only
+          mkdir -p "$RUNNER_TEMP/canary-mind" "$RUNNER_TEMP/canary-claude"
+          {
+            echo "MIND_HOME=$RUNNER_TEMP/canary-mind"
+            echo "CLAUDE_HOME=$RUNNER_TEMP/canary-claude"
+          } >> "$GITHUB_ENV"
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
+      - name: meld jaemk/mind and probe
+        run: |
+          mind meld jaemk/mind --yes
 
-          sources_json="$(./target/release/mind recall --sources --json)"
+          if [ ! -f "$CLAUDE_HOME/skills/hello-mind/SKILL.md" ]; then
+            echo "canary: meld did not link the hello-mind skill" >&2
+            exit 1
+          fi
+
+          sources_json="$(mind recall --sources --json)"
           echo "$sources_json" | jq -e '[.items[].name] | index("github.com/jaemk/mind")' >/dev/null \
             || { echo "canary: github.com/jaemk/mind not found in recall --sources" >&2; exit 1; }
           # The two curated nested sources mind.toml discovers (DSC-38); if
@@ -58,8 +71,38 @@ jobs:
 
           # A floor, not an exact count: the catalog grows over time, but a
           # collapse to near-zero means discovery broke on one of the sources.
-          item_count="$(./target/release/mind probe --json | jq '.items | length')"
+          item_count="$(mind probe --json | jq '.items | length')"
           if [ "$item_count" -lt 20 ]; then
             echo "canary: probe --json returned only $item_count item(s), expected at least 20" >&2
+            exit 1
+          fi
+      # anthropics/skills is a marketplace whose entries share the repo root and
+      # each list their own `skills` paths (MKT-14, MKT-26).
+      - name: install a marketplace that declares component paths
+        run: |
+          mind learn 'anthropics/skills#*' --yes
+
+          manifest="$MIND_HOME/sources/github.com/anthropics/skills/.claude-plugin/marketplace.json"
+          declared="$(jq -r '[.plugins[].skills // [] | if type == "array" then .[] else . end | sub("/+$"; "") | split("/") | last] | unique[]' "$manifest")"
+          if [ -z "$declared" ]; then
+            echo "canary: $manifest declares no skill paths; pick another marketplace for this step" >&2
+            exit 1
+          fi
+
+          missing=0
+          while IFS= read -r skill; do
+            if ! compgen -G "$CLAUDE_HOME/skills/*:$skill/SKILL.md" >/dev/null; then
+              echo "canary: anthropics/skills declares $skill, which is not linked" >&2
+              missing=1
+            fi
+          done <<< "$declared"
+          exit "$missing"
+      - name: introspect
+        run: |
+          # Exits 0 with issues too, so the report decides.
+          report="$(mind introspect --json)"
+          echo "$report" | jq .
+          if ! echo "$report" | jq -e '.issues == [] and .items > 0' >/dev/null; then
+            echo "canary: introspect reported issues on a fresh install" >&2
             exit 1
           fi
