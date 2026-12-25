@@ -139,7 +139,7 @@ impl Active {
         }
         journal.commit().map_err(|e| self.io(e))?;
         crash_point();
-        empty_trash(&journal.intents).map_err(|e| self.io(e))?;
+        empty_trash(&journal.intents);
         crash_point();
         journal.remove().map_err(|e| self.io(e))
     }

@@ -63,6 +63,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   aside (IGN-10), before changing anything. One refuses the whole batch with
   LIFE-42's error, so no item is installed ahead of the one that would fail.
   `learn --dry-run` and `upgrade --dry-run` refuse too.
+- `LIFE-75` A file of the item that its owner may not write to installs, and
+  keeps its mode, when tokens in it are expanded.
 - `LIFE-52` The recursive item-tree walks (`copy_recursive` and
   `collect_files` in `install.rs`, and the `hash_path` walk in `hash.rs`,
   LIFE-34) are depth-capped at 128 nested directories, far above any real
@@ -390,6 +392,14 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   and a file or directory the user cannot read is passed over. A sync that fails stops the
   command before its commit decision, and the next command rolls the changes
   back (LIFE-61).
+- `LIFE-73` A read-only directory in a store copy or a clone, e.g. one a build
+  hook made (Go's module cache is read-only), does not stop `mind` from replacing
+  or removing it: the owner's access is restored where the system refuses. A
+  store copy that is moved keeps the mode of its top directory. A symlink is not
+  followed.
+- `LIFE-74` What a command replaced and cannot delete after its commit decision,
+  e.g. because a hook made files as another user, is left in the trash with a
+  warning that names it. The command succeeds, and the journal is removed.
 - `LIFE-60` A manifest save inside a transaction is its commit point: every
   changed home's manifest is recorded in the journal, then the commit decision,
   then each manifest is published and the trash is emptied. Before the

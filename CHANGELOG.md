@@ -21,6 +21,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- An item whose hook left read-only directories in it (Go's module cache is read-only) can be upgraded and removed. Doing so failed with `Permission denied`, as did every command after it.
+- An old copy that `mind` cannot delete, e.g. because a hook made files in it as another user, is left with a warning that names it. Every later command failed.
+- An item with a read-only file (mode 0444) that contains tokens installs. It failed with `Permission denied`.
+- `expand: ./run.sh` expands the tokens in `run.sh`. The entry was accepted, and the tokens stayed as written.
 - An item file with very many `{{` and no closing `}}` no longer takes hours to scan. The time grew with the square of the file's size, and `mind` held its lock meanwhile.
 - One marketplace plugin that comes from npm no longer makes the whole marketplace fail to meld. It is skipped with a warning.
 - A plugin that `sync` finds newly listed in a marketplace is registered at the commit, tag, or branch the marketplace pins, with its version and description. It followed the plugin's default branch.

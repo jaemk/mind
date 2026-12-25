@@ -29,7 +29,7 @@ pub fn clone_shallow_at(url: &str, dest: &Path, pin: &Pin) -> Result<()> {
             clone_default(url, dest)?;
             // spec: CLI-285
             if !has_commits(url, dest) {
-                let _ = std::fs::remove_dir_all(dest);
+                let _ = crate::paths::remove_tree(dest);
                 return Err(MindError::NoCommits {
                     url: url.to_string(),
                 });

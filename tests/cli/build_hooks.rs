@@ -181,6 +181,130 @@ fn failing_build_hook_rolls_back_install() {
 }
 
 // ---------------------------------------------------------------------------
+// Read-only directories a hook leaves behind (LIFE-73, LIFE-74)
+// ---------------------------------------------------------------------------
+
+/// A tool with a build hook that leaves its whole tree read-only, as Go does
+/// with its module cache, and then runs `then`.
+#[cfg(unix)]
+fn read_only_tool(name: &str, then: &str) -> Sandbox {
+    let sb = Sandbox::new(name);
+    sb.write_and_commit("tools/ro/TOOL.md", "---\ndescription: ro\n---\n# ro\n");
+    sb.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[[items]]\nkind = \"tool\"\nname = \"ro\"\npath = \"tools/ro\"\n\
+             build = \"mkdir -p mod/lib && touch mod/lib/x && chmod -R a-w .{then}\"\n"
+        ),
+    );
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    sb
+}
+
+#[cfg(unix)]
+impl Sandbox {
+    /// No transaction is pending and none of its trash or staging is left.
+    fn assert_settled(&self) {
+        assert!(!self.mind_home.join(".tx-journal.json").exists());
+        for dir in [".tmp/tx", ".tmp/staging/tool"] {
+            let left: Vec<_> = std::fs::read_dir(self.mind_home.join(dir))
+                .map(|entries| entries.flatten().map(|e| e.path()).collect())
+                .unwrap_or_default();
+            assert!(left.is_empty(), "left in {dir}: {left:?}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_whose_build_left_read_only_directories_can_be_replaced_and_removed() {
+    // spec: LIFE-73
+    use std::os::unix::fs::PermissionsExt;
+    let sb = read_only_tool("ro", "");
+    let ok = |args: &[&str]| {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+        sb.assert_settled();
+    };
+    let store = sb.mind_home.join("store/tool/ro");
+    let mode = || std::fs::metadata(&store).unwrap().permissions().mode() & 0o222;
+
+    ok(&["learn", "tool:ro", "--accept-hooks=build"]);
+    assert!(store.join("mod/lib/x").is_file());
+    assert_eq!(mode(), 0, "the mode the build set is kept");
+
+    sb.write_and_commit("tools/ro/TOOL.md", "---\ndescription: ro 2\n---\n# ro\n");
+    ok(&["upgrade", "--yes", "--accept-hooks=build"]);
+    assert!(
+        std::fs::read_to_string(store.join("TOOL.md"))
+            .unwrap()
+            .contains("ro 2")
+    );
+    assert_eq!(mode(), 0);
+
+    ok(&["forget", "tool:ro", "--yes"]);
+    assert!(!store.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_build_that_left_read_only_directories_leaves_nothing() {
+    // spec: LIFE-73 HOOK-71
+    let sb = read_only_tool("ro-fail", " && exit 3");
+    let r = sb.mind(&["learn", "tool:ro", "--accept-hooks=build"]);
+    assert!(!r.success);
+    assert!(r.stderr.contains("exit 3"), "{}", r.stderr);
+    assert!(!sb.mind_home.join("store/tool/ro").exists());
+    sb.assert_settled();
+}
+
+#[cfg(unix)]
+#[test]
+fn an_old_copy_that_cannot_be_deleted_does_not_block_later_commands() {
+    // spec: LIFE-74
+    // The hook makes the trash directory itself read-only, which stands in for
+    // files another user owns: `mind` cannot delete the old copy in it.
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new("stuck");
+    let hook = "chmod a-w \\\"$MIND_HOME\\\"/.tmp/tx/*";
+    sb.write_and_commit("tools/t/TOOL.md", "---\ndescription: t\n---\n# t\n");
+    sb.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[[items]]\nkind = \"tool\"\nname = \"t\"\npath = \"tools/t\"\n\n\
+             [[items.hooks]]\nevent = \"update\"\nrun = \"{hook}\"\n"
+        ),
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+
+    sb.write_and_commit("tools/t/TOOL.md", "---\ndescription: t 2\n---\n# t\n");
+    let r = sb.mind(&["upgrade", "--yes", "--accept-hooks=update"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("could not delete") && r.stdout.contains("/.tmp/tx/"),
+        "the warning names what is left: {}",
+        r.stdout
+    );
+    let store = sb.mind_home.join("store/tool/t/TOOL.md");
+    assert!(std::fs::read_to_string(store).unwrap().contains("t 2"));
+
+    assert!(!sb.mind_home.join(".tx-journal.json").exists());
+    let r = sb.mind(&["recall"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("could not delete"), "{}", r.stdout);
+
+    // Let the fixture clean up.
+    for dir in std::fs::read_dir(sb.mind_home.join(".tmp/tx")).unwrap() {
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.unwrap().path(), mode).unwrap();
+    }
+}
+
+// ---------------------------------------------------------------------------
 // (c) build hook re-runs on reinstall and upgrade (HOOK-73)
 // ---------------------------------------------------------------------------
 

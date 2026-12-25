@@ -54,20 +54,20 @@ pub(super) fn relocate_clone(
     let moved = (|| {
         let to = clone_dir_checked(paths, source)?;
         if to.exists() {
-            std::fs::remove_dir_all(&to).map_err(|e| MindError::io(&to, e))?;
+            crate::paths::remove_tree(&to).map_err(|e| MindError::io(&to, e))?;
         }
         if let Some(parent) = to.parent() {
             crate::paths::mkdir_p(parent)?;
         }
-        if std::fs::rename(from, &to).is_err()
+        if crate::paths::rename_tree(from, &to).is_err()
             && let Err(e) = git::clone(&source.url, &to)
         {
-            let _ = std::fs::remove_dir_all(&to);
+            let _ = crate::paths::remove_tree(&to);
             return Err(e);
         }
         Ok(to)
     })();
-    let _ = std::fs::remove_dir_all(from);
+    let _ = crate::paths::remove_tree(from);
     moved
 }
 
@@ -493,7 +493,7 @@ fn move_tree(from: &std::path::Path, to: &std::path::Path) -> Result<()> {
     if let Some(parent) = to.parent() {
         crate::paths::mkdir_p(parent)?;
     }
-    if std::fs::rename(from, to).is_ok() {
+    if crate::paths::rename_tree(from, to).is_ok() {
         return Ok(());
     }
     match install::copy_tree_keeping_links(from, to) {

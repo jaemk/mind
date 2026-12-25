@@ -115,7 +115,7 @@ pub(crate) fn remove_path(path: &Path) -> Result<()> {
         Err(e) => return Err(MindError::io(path, e)),
     };
     let res = if meta.is_dir() {
-        std::fs::remove_dir_all(path)
+        crate::paths::remove_tree(path)
     } else {
         std::fs::remove_file(path)
     };

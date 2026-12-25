@@ -615,6 +615,36 @@ fn expand_listed_non_markdown_file_expands_with_absolute_path() {
     let _ = std::fs::remove_dir_all(&staging);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_read_only_file_expands_and_keeps_its_mode() {
+    // spec: LIFE-75
+    use std::os::unix::fs::PermissionsExt;
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    let staging = std::env::temp_dir().join(format!("mind-expand-ro-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&staging).unwrap();
+    let md = staging.join("SKILL.md");
+    std::fs::write(&md, "see {{self}}/x\n").unwrap();
+    std::fs::set_permissions(&md, std::fs::Permissions::from_mode(0o444)).unwrap();
+
+    let item = skill_item_expand("review", "/src/skills/review".into(), Vec::new());
+    expand_references(
+        &staging,
+        &item,
+        std::slice::from_ref(&item),
+        std::path::Path::new("/store"),
+    )
+    .unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(&md).unwrap(),
+        "see /store/skill/review/x\n"
+    );
+    let mode = std::fs::metadata(&md).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o444);
+    std::fs::remove_dir_all(&staging).unwrap();
+}
+
 #[test]
 fn unlisted_non_markdown_file_is_left_literal() {
     // spec: NS-57 NS-53

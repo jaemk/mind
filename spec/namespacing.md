@@ -289,7 +289,8 @@ at runtime. Prefixing changes installed names, so references must be rewritten.
   a caller asking "does a token expand here" answers it in one place.
 - `NS-57` An item may opt specific non-markdown files into expansion with an
   `expand:` frontmatter key: a whitespace-separated list of item-relative file
-  paths (the same scalar form `requires:` uses, DEP-4). At install, each listed
+  paths (the same scalar form `requires:` uses, DEP-4; a leading `./` is
+  dropped). At install, each listed
   file is scanned and expanded exactly as a markdown file is -- all five token
   families (`{{ns:}}`, `{{path:}}`, `{{tools:}}`, `{{resources:}}`, `{{self}}`),
   the same resolver and the same bad-reference rule (NS-11, NS-12) -- overriding the NS-53

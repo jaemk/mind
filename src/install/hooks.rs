@@ -112,9 +112,20 @@ pub(super) fn expand_references(
         };
         let expanded = expand_content(&content, item, &names, &bare_names, path_ctx)
             .map_err(|e| in_file(e, item.locate(root, &file)))?;
-        std::fs::write(&file, expanded).map_err(|e| MindError::io(&file, e))?;
+        replace_staged(&file, &expanded).map_err(|e| MindError::io(&file, e))?;
     }
     Ok(())
+}
+
+/// Give the staged `file` new contents and its old mode. The staged copy has
+/// the source file's mode, which may not let its owner write to it, so the file
+/// is made again.
+// spec: LIFE-75
+fn replace_staged(file: &Path, contents: &str) -> std::io::Result<()> {
+    let mode = std::fs::metadata(file)?.permissions();
+    std::fs::remove_file(file)?;
+    std::fs::write(file, contents)?;
+    std::fs::set_permissions(file, mode)
 }
 
 /// A [`MindError::BadReference`] raised by `item`.
