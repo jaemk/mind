@@ -1,4 +1,4 @@
-//! Implementation of `mind curate` (spec/curate.md, CUR-1..CUR-21).
+//! Implementation of `mind curate` (spec/curate.md).
 //!
 //! One pass over every registered curator: read what each declares now, compare
 //! it against what is registered and installed, report the difference as a plan,

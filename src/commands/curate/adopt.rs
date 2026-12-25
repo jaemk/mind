@@ -3,10 +3,10 @@
 use super::*;
 
 /// `mind curate --adopt <identity>` (CUR-16): stamp `curated_by` on a source
-/// that is registered, unowned, and currently claimed by exactly one curator
-/// whose claim resolves to the same upstream (CUR-20) -- the only state
-/// `--adopt` accepts, so a stale or mistyped identity fails loudly rather than
-/// silently doing nothing.
+/// that is registered, unowned (or given up by the curator recorded for it,
+/// CUR-23), and currently claimed by exactly one curator whose claim resolves
+/// to the same upstream (CUR-20) -- the only state `--adopt` accepts, so a
+/// stale or mistyped identity fails loudly rather than silently doing nothing.
 ///
 /// `check` is the CUR-9 `--check` flag: every validation below still runs (so
 /// a bad, ambiguous, or mismatched identity errors exactly as it would without
@@ -21,13 +21,16 @@ pub(super) fn run_adopt(paths: &Paths, identity: &str, check: bool) -> Result<()
             reason: "no melded source has that identity".to_string(),
         });
     };
-    if let Some(owner) = &registered.curated_by {
+    let (curators_list, unreadable) = curators(paths, &registry)?;
+    if let Some(owner) = &registered.curated_by
+        // spec: CUR-23
+        && !given_up(&registry, &curators_list, &unreadable).contains(identity)
+    {
         return Err(MindError::NotAnAdoptCandidate {
             name: identity.to_string(),
             reason: format!("already curated by {}", strip_ansi(owner)),
         });
     }
-    let (curators_list, _) = curators(paths, &registry)?;
     let claims: Vec<Claim> = curators_list
         .iter()
         .flat_map(|c| entry_claims(c, identity))

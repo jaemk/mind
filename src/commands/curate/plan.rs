@@ -15,8 +15,50 @@ pub(super) struct Curator {
     pub(super) market: Vec<Source>,
 }
 
+impl Curator {
+    /// The identities this curator lists. `None` when an entry's `source` does
+    /// not parse: the list is then read only in part (CUR-15).
+    fn listed(&self) -> Option<HashSet<String>> {
+        self.entries
+            .iter()
+            .map(|e| commands::curated_identity(&e.source, e.namespace.clone()))
+            .chain(self.market.iter().map(|s| Some(s.name.clone())))
+            .collect()
+    }
+}
+
 /// The sources whose curator list could not be read, each with its error.
 pub(super) type Unreadable = Vec<(String, MindError)>;
+
+/// The registered sources their recorded curator (STO-82) gave up: it is no
+/// longer registered, or no longer lists them.
+// spec: CUR-23 -- a list that could not be read in full gives up nothing.
+pub(super) fn given_up(
+    registry: &Registry,
+    curators: &[Curator],
+    unreadable: &Unreadable,
+) -> HashSet<String> {
+    let lists: HashMap<&str, Option<HashSet<String>>> = curators
+        .iter()
+        .map(|c| (c.source.name.as_str(), c.listed()))
+        .chain(unreadable.iter().map(|(name, _)| (name.as_str(), None)))
+        .collect();
+    let gave_up = |curator: &str, source: &str| {
+        registry.find(curator).is_none()
+            || match lists.get(curator) {
+                Some(Some(listed)) => !listed.contains(source),
+                Some(None) => false,
+                // Registered, and curates nothing any more.
+                None => true,
+            }
+    };
+    registry
+        .sources
+        .iter()
+        .filter(|s| s.curated_by.as_deref().is_some_and(|c| gave_up(c, &s.name)))
+        .map(|s| s.name.clone())
+        .collect()
+}
 
 /// Every registered curator, paired with what it declares now: its
 /// `[discover].sources` entries (DSC-38) and the sub-sources of its marketplace
@@ -111,8 +153,10 @@ pub(super) fn build_plan(
         proposed_adopt: HashSet::new(),
         incomplete: HashSet::new(),
         unreadable: HashSet::new(),
+        given_up: HashSet::new(),
     };
     let (curators_list, unreadable) = curators(paths, registry)?;
+    planner.given_up = given_up(registry, &curators_list, &unreadable);
     for (name, e) in &unreadable {
         warn_skip(name, "could not read what it curates", e);
         planner
@@ -159,6 +203,8 @@ struct Planner<'a> {
     /// Sources already reported as unreadable, whose items are not scanned
     /// again to report the same error once more (CUR-15).
     unreadable: HashSet<String>,
+    /// Sources their recorded curator gave up (CUR-23).
+    given_up: HashSet<String>,
 }
 
 impl Planner<'_> {
@@ -233,22 +279,7 @@ impl Planner<'_> {
             return;
         };
         if registered.curated_by.as_deref() != Some(curator.name.as_str()) {
-            // spec: CUR-16 -- an identity no one owns yet is an adopt
-            // candidate: report it, but only `mind curate --adopt` (never
-            // this run, even under --yes) may claim it.
-            if registered.curated_by.is_none()
-                && self
-                    .proposed_adopt
-                    .insert((curator.name.clone(), registered.name.clone()))
-            {
-                self.plan.push(Change::new(
-                    "adopt",
-                    curator.name.clone(),
-                    registered.name.clone(),
-                    adopt_detail(&curator.name, &registered.name),
-                    Action::Advisory,
-                ));
-            }
+            self.plan_adopt(curator, registered);
             return;
         }
         self.curated.push(registered.name.clone());
@@ -627,20 +658,27 @@ impl Planner<'_> {
             // from it, so it must appear in the plan the consumer reads first.
             // Without this line a catalog could take ownership of a source the
             // reviewed plan never mentioned.
-            if registered.curated_by.is_none()
-                && self
-                    .proposed_adopt
-                    .insert((curator.name.clone(), registered.name.clone()))
-            {
-                self.plan.push(Change::new(
-                    "adopt",
-                    curator.name.clone(),
-                    registered.name.clone(),
-                    adopt_detail(&curator.name, &registered.name),
-                    Action::Advisory,
-                ));
-            }
+            self.plan_adopt(curator, registered);
         }
+    }
+
+    /// CUR-16: report `curator`'s claim on a registered source it does not own,
+    /// when no curator owns it. Only `mind curate --adopt` (never this run, even
+    /// under `--yes`) applies it.
+    fn plan_adopt(&mut self, curator: &Source, registered: &Source) {
+        // spec: CUR-23
+        let owned = registered.curated_by.is_some() && !self.given_up.contains(&registered.name);
+        let claim = (curator.name.clone(), registered.name.clone());
+        if owned || !self.proposed_adopt.insert(claim) {
+            return;
+        }
+        self.plan.push(Change::new(
+            "adopt",
+            curator.name.clone(),
+            registered.name.clone(),
+            adopt_detail(curator, registered),
+            Action::Advisory,
+        ));
     }
 
     /// CUR-6: curated sources whose installed items are out of date.
@@ -717,13 +755,17 @@ impl Planner<'_> {
     }
 }
 
-/// The `detail` of an `adopt` line (CUR-16, CUR-20). Shared by the entry loop
-/// and the marketplace loop so a claim reads the same however it was made.
-pub(super) fn adopt_detail(curator: &str, identity: &str) -> String {
+/// The `detail` of an `adopt` line (CUR-16, CUR-20).
+fn adopt_detail(curator: &Source, registered: &Source) -> String {
+    let state = match &registered.curated_by {
+        // spec: CUR-23
+        Some(former) => format!("which {} no longer curates", strip_ansi(former)),
+        None => "which no curator manages".to_string(),
+    };
     format!(
-        "{} lists this source but does not own it; run `mind curate --adopt {}` to let it manage it",
-        strip_ansi(curator),
-        crate::sanitize::shell_quote(&strip_ansi(identity))
+        "{} lists this source, {state}; run `mind curate --adopt {}` to let it manage it",
+        strip_ansi(&curator.name),
+        crate::sanitize::shell_quote(&strip_ansi(&registered.name))
     )
 }
 

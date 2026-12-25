@@ -667,3 +667,124 @@ fn adopt_applies_no_other_change_even_with_prune_and_yes() {
         r.stdout
     );
 }
+
+/// `lib`, melded and installed through `curator`, and a second registered
+/// curator, `successor`, that lists it too.
+fn curated_lib_and_successor(env: &Env) -> (Repo, Repo) {
+    let (lib, curator) = lib_and_curator(env, ", install = true");
+    let successor = env.repo("successor");
+    successor.curate_list(&[format!("{{ source = \"{}\", install = true }}", lib.spec())]);
+    for spec in [curator.spec(), successor.spec()] {
+        let m = env.mind(&["meld", &spec, "--yes"]);
+        assert!(m.success, "meld failed: {} {}", m.stdout, m.stderr);
+    }
+    assert_eq!(
+        curated_by(env, &env.ident("lib")),
+        Some(env.ident("curator")),
+        "the first curator owns it"
+    );
+    (lib, curator)
+}
+
+/// The plan's `adopt` lines, as `(curator, source, detail)`.
+fn adopt_lines(env: &Env) -> Vec<(String, String, String)> {
+    let plan = env.mind(&["curate", "--check", "--json"]);
+    assert!(plan.success, "curate failed: {}", plan.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&plan.stdout).expect("json");
+    let text = |c: &serde_json::Value, key: &str| c[key].as_str().unwrap().to_string();
+    doc["changes"]
+        .as_array()
+        .expect("changes")
+        .iter()
+        .filter(|c| c["kind"] == "adopt")
+        .map(|c| (text(c, "curator"), text(c, "source"), text(c, "detail")))
+        .collect()
+}
+
+#[test]
+fn a_source_whose_curator_was_unmelded_can_be_adopted_by_another() {
+    // spec: CUR-23 CUR-12
+    let env = Env::new();
+    let (lib, _curator) = curated_lib_and_successor(&env);
+    let identity = env.ident("lib");
+    assert_eq!(
+        adopt_lines(&env),
+        [],
+        "a source its curator still lists is not offered"
+    );
+
+    let dropped = env.mind(&["unmeld", &env.ident("curator"), "--yes"]);
+    assert!(dropped.success, "{} {}", dropped.stdout, dropped.stderr);
+    let lines = adopt_lines(&env);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let (claimant, source, detail) = &lines[0];
+    assert_eq!(
+        (claimant, source),
+        (&env.ident("successor"), &identity),
+        "{lines:?}"
+    );
+    assert!(
+        detail.contains(&format!("which {} no longer curates", env.ident("curator")))
+            && detail.contains(&format!("mind curate --adopt '{identity}'")),
+        "{detail}"
+    );
+
+    // Reported only: the successor changes nothing before it owns the source.
+    lib.write_and_commit(
+        "skills/review/SKILL.md",
+        "---\ndescription: Review the diff\n---\n# review v2\n",
+    );
+    let installed = env.claude_home.join("skills/review/SKILL.md");
+    let read = || std::fs::read_to_string(&installed).unwrap();
+    let r = env.mind(&["curate", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!read().contains("v2"), "{}", r.stdout);
+    assert_eq!(curated_by(&env, &identity), Some(env.ident("curator")));
+
+    let adopted = env.mind(&["curate", "--adopt", &identity]);
+    assert!(adopted.success, "{} {}", adopted.stdout, adopted.stderr);
+    assert_eq!(curated_by(&env, &identity), Some(env.ident("successor")));
+    let r = env.mind(&["curate", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(read().contains("v2"), "{}", r.stdout);
+}
+
+#[test]
+fn a_source_its_registered_curator_dropped_can_be_adopted_by_another() {
+    // spec: CUR-23
+    let env = Env::new();
+    let (_lib, curator) = curated_lib_and_successor(&env);
+    let identity = env.ident("lib");
+
+    // Its list names something else, then nothing at all.
+    let other = env.repo("other");
+    curator.curate_list(&[format!("{{ source = \"{}\" }}", other.spec())]);
+    assert_eq!(adopt_lines(&env).len(), 1);
+    curator.write_and_commit("mind.toml", "[source]\ndescription = \"plain\"\n");
+    assert_eq!(adopt_lines(&env).len(), 1);
+
+    let adopted = env.mind(&["curate", "--adopt", &identity]);
+    assert!(adopted.success, "{} {}", adopted.stdout, adopted.stderr);
+    assert_eq!(curated_by(&env, &identity), Some(env.ident("successor")));
+}
+
+#[test]
+fn a_curator_whose_list_cannot_be_read_in_full_gives_nothing_up() {
+    // spec: CUR-23 CUR-15
+    let env = Env::new();
+    let (_lib, curator) = curated_lib_and_successor(&env);
+    let identity = env.ident("lib");
+    let unreadable = "[discover]\nsources = [\n";
+    let bad_entry = "[discover]\nsources = [{ source = \"https://\" }]\n";
+    for list in [unreadable, bad_entry] {
+        curator.write_and_commit("mind.toml", list);
+        assert_eq!(adopt_lines(&env), [], "{list}");
+        let refused = adopt_json_refusal(&env, &identity);
+        assert!(refused.contains("already curated by"), "{list}: {refused}");
+        assert_eq!(
+            curated_by(&env, &identity),
+            Some(env.ident("curator")),
+            "{list}"
+        );
+    }
+}

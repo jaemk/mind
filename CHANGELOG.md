@@ -42,6 +42,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `learn --dry-run` of an item link that is not melded changes nothing. It registered the source, and ran its install hooks under `--accept-hooks`.
 - An item link copied from a browser with `%20` or another escape in its path (`tree/main/skills/my%20skill`) finds the item.
 - `curate --prune` removes what the curators dropped after its upgrades, so one that fails leaves the dropped sources in place. A run that fails names the change it stopped at.
+- `curate` offers a source to another curator that lists it (`adopt`) once the curator that registered it was unmelded or dropped it. It reported nothing, `--adopt` refused it, and the source was never updated again.
 - `absorb` refuses an item whose name is installed already (kind `absorb-name-taken`), and a destination the locked managed policy does not allow. It removed the item from the agent home, installed nothing, and reported success.
 - `absorb --force` that fails to copy or commit puts the destination's old content back. It was deleted, with any uncommitted edits.
 - `absorb --force` works when the destination already holds the same content. `git` had nothing to commit, and `absorb` failed.
