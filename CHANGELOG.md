@@ -14,6 +14,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `learn`, `sync`, and `upgrade` with `--json` list each source the managed policy does not allow in `skipped` (reason `source_not_allowed`). `learn` answered `installed` with nothing installed; it is `no-op` now.
 - `hooks list` shows the `--install-hook` command a source was melded with, and marks the hooks it replaces (`replaced_by` in `--json`).
 - `introspect --fix --json` lists what it repaired in `repaired`.
+- `config show` reports `absorb-to`.
 
 ### Changed
 
@@ -34,6 +35,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `unmeld --json` with a glob that matches several sources reports each of them, in `sources`. It reported only the last one.
 - `unmeld` of a source whose clone cannot be deleted drops the source and names the directory left behind. It failed with the items gone and the source still melded.
 - `hooks run` on an item whose hooks have all run says so, as it does for a source. It printed nothing.
+- `learn --dry-run` of an item link that is not melded changes nothing. It registered the source, and ran its install hooks under `--accept-hooks`.
+- An item link copied from a browser with `%20` or another escape in its path (`tree/main/skills/my%20skill`) finds the item.
+- `curate --prune` removes what the curators dropped after its upgrades, so one that fails leaves the dropped sources in place. A run that fails names the change it stopped at.
 - `absorb` refuses an item whose name is installed already (kind `absorb-name-taken`), and a destination the locked managed policy does not allow. It removed the item from the agent home, installed nothing, and reported success.
 - `absorb --force` that fails to copy or commit puts the destination's old content back. It was deleted, with any uncommitted edits.
 - `absorb --force` works when the destination already holds the same content. `git` had nothing to commit, and `absorb` failed.

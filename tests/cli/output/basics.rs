@@ -114,6 +114,23 @@ fn learn_unknown_item_errors() {
 /// JSON document, config data included) so a future change that adds a line
 /// before the branch is caught by the CLI-217 stdout reservation.
 #[test]
+fn config_show_reports_absorb_to() {
+    // spec: CLI-302
+    let sb = Sandbox::new();
+    let r = sb.mind(&["config", "show"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(!r.stdout.contains("absorb-to"), "unset: {}", r.stdout);
+    let cfg = sb.mind_home.join("config.toml");
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    std::fs::write(&cfg, format!("absorb-to = \"~/lib\"\n{text}")).unwrap();
+    let r = sb.mind(&["config", "show"]);
+    assert!(r.stdout.contains("absorb-to = \"~/lib\""), "{}", r.stdout);
+    let r = sb.mind(&["--json", "config", "show"]);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("json");
+    assert_eq!(doc["absorb_to"], "~/lib", "{doc}");
+}
+
+#[test]
 fn config_show_json_emits_one_document() {
     // spec: CLI-217 CLI-110
     let sb = Sandbox::new();

@@ -7,12 +7,12 @@ use crate::install;
 use crate::kind::ItemKind;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
-use crate::source::{Pin, Registry, parse_spec, parse_spec_quiet};
+use crate::source::{Pin, Registry, Source, parse_spec, parse_spec_quiet};
 
 use super::homes::move_to_home;
-use super::learn::{InstallFlow, learn, set_lobe};
-use super::meld::{is_melded, meld};
-use super::pin::{PinRequest, pin_description, same_link_ref};
+use super::learn::{InstallFlow, learn, learn_unmelded_preview, set_lobe};
+use super::meld::{check_policy, is_melded, meld};
+use super::pin::{PinRequest, pin_description, resolve_link_ref, same_link_ref};
 
 /// Every catalog item belonging to `source`, used to validate and expand an
 /// item's reference tokens at install (the `{{ns:}}` names plus the `{{self}}` /
@@ -516,6 +516,9 @@ pub fn learn_link(
         }
     }
     let melded = is_melded(paths, url, None)?;
+    if !melded && dry_run {
+        return preview_link(paths, spec, item_kind);
+    }
     if melded
         && !dry_run
         && let Some(requested) = &home
@@ -578,6 +581,37 @@ pub fn learn_link(
         set_lobe(paths, &spec.name, lobe, flow.yes, flow.accept)?;
     }
     learn(paths, &format!("{}#*", spec.name), dry_run, flow)
+}
+
+/// `mind learn <url> --dry-run` for a link that is not melded: read the item from
+/// a throwaway clone and list what would be installed. Nothing is registered and
+/// no hook runs.
+// spec: LNK-25
+fn preview_link(paths: &Paths, mut link: Source, item_kind: Option<ItemKind>) -> Result<()> {
+    let settings = paths.settings();
+    link.item_kind = item_kind;
+    link.prefer_ssh(settings.config()?.ssh);
+    if let Some(policy) = settings.policy()? {
+        check_policy(paths, &policy, &link)?;
+    }
+    if link.is_local() && !std::path::Path::new(&link.url).is_dir() {
+        return Err(MindError::NotADirectory {
+            path: link.url.clone(),
+        });
+    }
+    let tree = paths.scratch_tree("learn-preview")?;
+    let pin = resolve_link_ref(&link.url, link.pin.clone())?;
+    crate::git::clone_shallow_at(&link.url, &tree, &pin)?;
+    let mut items: Vec<CatalogItem> = Vec::new();
+    catalog::scan_source_at(&tree, &link, &mut items)?;
+    if !crate::render::ctx().json {
+        println!(
+            "would meld {} from {}",
+            strip_ansi(&link.name),
+            strip_ansi(&link.url)
+        );
+    }
+    learn_unmelded_preview(paths, &format!("{}#*", link.name), &items)
 }
 
 /// Whether `repo` is an item link (spec/item-link.md): a deep tree/blob URL

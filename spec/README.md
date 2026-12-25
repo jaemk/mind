@@ -200,7 +200,7 @@ and verified.
 | Hook consent disclosure adds a commit-pinned version-control browse URL alongside the labeled on-disk clone path | done | HOOK-24 |
 | `mind hooks run` / `hooks list`: run or inspect a source's and items' hooks on demand (rerun skipped/failed/lost hooks); a target matching a registered source identity resolves as a source even when it contains `#`; an item's install hooks already run at the current commit are recorded and filtered from a later run, so a repeat `hooks run` on that item does not re-offer them | done | [install-hooks.md](install-hooks.md) (HOOK-100..105, HOOK-110), STO-75, CLI-194, CLI-195, CLI-196 |
 | `meld --add-root`: compose extra convention roots with a manifest or authoritative source (install items a `marketplace.json` does not list); `dump` round-trips the recorded add-roots | done | DSC-84, DSC-85, DSC-86, DSC-87, MKT-17, STO-55, CLI-197, DUMP-11 |
-| Item links: `learn`/`meld` a deep `tree`/`blob` skill URL as a single-item source instance (`host/owner/repo#path` identity, duplicates coexist); a malformed link tail reports the expected URL shapes | done | [item-link.md](item-link.md) (LNK-1..12, LNK-14, LNK-15, LNK-24) |
+| Item links: `learn`/`meld` a deep `tree`/`blob` skill URL as a single-item source instance (`host/owner/repo#path` identity, duplicates coexist); a malformed link tail reports the expected URL shapes | done | [item-link.md](item-link.md) (LNK-1..12, LNK-14, LNK-15, LNK-24, LNK-26) |
 | Item links in `dump`: emit a link instance as a reconstructed deep-URL source entry | done | LNK-13 |
 | Repo-spec identity parts (`host`, `owner`, `repo`) must each be a single safe path component; refused at parse time before any clone or delete | done | CLI-204 |
 | TUI stdout capture writes to an exclusively created 0600 file in a 0700 temp dir, not a predictable create-and-truncate path | done | TUI-61 |
@@ -271,6 +271,8 @@ and verified.
 | `unmeld --json` with a glob reports every source it matched | done | CLI-299 |
 | `introspect --fix` carries on past a link it cannot recreate, and `--json` lists the repairs | done | CLI-300 |
 | `introspect` reports an item whose source files cannot be read | done | CLI-301 |
+| `config show` reports `absorb-to` | done | CLI-302 |
+| `learn <url> --dry-run` previews an unmelded item link without registering it | done | LNK-25 |
 | Links in a directory that is no longer a lobe: kept by `upgrade`, noted by `introspect` | done | HARN-28, HARN-29, HARN-31 |
 | `config lobes remove --unlink` removes the links in the lobe, or in one removed earlier | done | HARN-30 |
 | Links compared by the directory entry they name, through a respelled or shared lobe | done | HARN-32 |

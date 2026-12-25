@@ -48,6 +48,8 @@ pub fn config_show(paths: &Paths) -> Result<()> {
             "policy_lobes": policy_lobes_json(policy.as_ref()),
             "lobes_locked": policy.as_ref().is_some_and(|p| p.locked),
             "ssh": cfg.ssh,
+            // spec: CLI-302
+            "absorb_to": cfg.absorb_to,
             "max_metadata_size": crate::limits::format_metadata_size(limit),
             // spec: CLI-242 -- every integer mind produces in JSON fits an
             // i64, so a consumer that parses numbers as signed 64-bit does not
@@ -88,6 +90,13 @@ pub fn config_show(paths: &Paths) -> Result<()> {
         out.detail(),
         cfg.ssh
     );
+    // spec: CLI-302
+    if let Some(dest) = &cfg.absorb_to {
+        println!(
+            "  {} absorb-to = {dest:?}  (default destination for `mind absorb`)",
+            out.detail()
+        );
+    }
     println!(
         "  {} max-metadata-size = {}  (cap on every metadata file read from a source)",
         out.detail(),

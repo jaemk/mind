@@ -251,6 +251,28 @@ fn explain_item_not_found(paths: &Paths, e: MindError) -> MindError {
     e
 }
 
+/// The `--dry-run` report for all of `items`, scanned from a source that is not
+/// melded.
+// spec: LNK-25
+pub(in crate::commands) fn learn_unmelded_preview(
+    paths: &Paths,
+    item_ref: &str,
+    items: &[CatalogItem],
+) -> Result<()> {
+    let installed: HashSet<String> = Manifest::load(paths)?.items.into_keys().collect();
+    let all: Vec<usize> = (0..items.len()).collect();
+    let resolution = crate::deps::resolve(items, &all, &installed, read_item_text);
+    let closure: Vec<&CatalogItem> = resolution
+        .install_order()
+        .iter()
+        .map(|&i| &items[i])
+        .collect();
+    note_other_sources(paths, items.iter())?;
+    check_closure(paths, &closure)?;
+    warn_forged_namespaces(closure.iter().copied());
+    report_dry_run(item_ref, &closure, &resolution, items, Vec::new())
+}
+
 /// `--dry-run`: render the closure (and its dependency tree when deps were
 /// added) and install nothing (DEP-32).
 fn report_dry_run(

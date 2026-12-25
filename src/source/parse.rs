@@ -479,7 +479,8 @@ pub(super) fn parse_item_link(
         spec: spec.to_string(),
     };
     let (owner, repo) = split_owner_repo(repo_part).ok_or_else(invalid)?;
-    let (pin, item_path) = parse_link_tail(spec, marker, rest)?;
+    let rest: Vec<String> = rest.split('/').map(percent_decode).collect();
+    let (pin, item_path) = parse_link_tail(spec, marker, &rest.join("/"))?;
     let url = format!("{scheme}://{authority}/{owner}/{}", url_repo(&repo));
     let mut source = make_source(spec, host, &owner, &repo, url)?;
     // spec: LNK-4 -- the extended identity keeps instances from the same repo
@@ -488,6 +489,37 @@ pub(super) fn parse_item_link(
     source.item_path = Some(item_path);
     source.pin = pin;
     Ok(Some(source))
+}
+
+/// Decode the `%XX` escapes of one URL path segment, as a browser's address bar
+/// writes a space or a non-ASCII letter. A segment that is not valid encoding,
+/// or would decode to a `/`, is returned as written.
+// spec: LNK-26
+fn percent_decode(segment: &str) -> String {
+    let decode = || {
+        let mut out: Vec<u8> = Vec::with_capacity(segment.len());
+        let mut bytes = segment.bytes();
+        while let Some(b) = bytes.next() {
+            if b != b'%' {
+                out.push(b);
+                continue;
+            }
+            let hi = char::from(bytes.next()?).to_digit(16)?;
+            let lo = char::from(bytes.next()?).to_digit(16)?;
+            out.push(u8::try_from(hi * 16 + lo).ok()?);
+        }
+        String::from_utf8(out).ok().filter(|s| !s.contains('/'))
+    };
+    decode().unwrap_or_else(|| segment.to_string())
+}
+
+/// Encode what a link URL's path cannot carry as written: `%`, a space, and the
+/// `?` that would start a query. The inverse of [`percent_decode`].
+// spec: LNK-26
+pub(crate) fn percent_encode_path(path: &str) -> String {
+    path.replace('%', "%25")
+        .replace(' ', "%20")
+        .replace('?', "%3F")
 }
 
 /// The last url segment for `repo`. Every spec form strips one trailing

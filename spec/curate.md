@@ -135,7 +135,8 @@ A *curator* is a registered source that declares `[discover].sources` in its
   repinned source joins that pass even when no `upgrade` change was planned
   for it, so its installed items follow the new pin in the same run), and a
   removal never precedes work on the sources that remain. A failure applying one
-  change is reported against that change and stops the run; the changes already
+  change stops the run: a note on stderr names the change's kind and source and
+  how many changes ran before it. The changes already
   applied stay applied (each is an ordinary meld/learn/upgrade/unmeld, each
   individually transactional).
 - `CUR-11` Registering and installing run the ordinary consent-gated lifecycle

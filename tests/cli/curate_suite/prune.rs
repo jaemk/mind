@@ -225,3 +225,76 @@ fn a_prune_run_whose_plan_has_no_unlist_prompts_without_the_destructive_wording(
         r.stdout
     );
 }
+
+/// A curator with two installed entries, one of which it then drops.
+fn one_kept_one_dropped(env: &Env) -> (Repo, Repo) {
+    let kept = env.repo("kept");
+    kept.write_and_commit("skills/one/SKILL.md", "---\ndescription: One\n---\n# one\n");
+    let dropped = env.repo("dropped");
+    dropped.write_and_commit("skills/two/SKILL.md", "---\ndescription: Two\n---\n# two\n");
+    let curator = env.repo("curator");
+    curator.curate_list(&[
+        format!("{{ source = \"{}\", install = true }}", kept.spec()),
+        format!("{{ source = \"{}\", install = true }}", dropped.spec()),
+    ]);
+    let m = env.mind(&["meld", &curator.spec(), "--yes"]);
+    assert!(m.success, "meld failed: {} {}", m.stdout, m.stderr);
+    curator.curate_list(&[format!(
+        "{{ source = \"{}\", install = true }}",
+        kept.spec()
+    )]);
+    (kept, curator)
+}
+
+#[test]
+fn a_failed_upgrade_stops_the_run_before_any_removal() {
+    // spec: CUR-10
+    let env = Env::new();
+    let (kept, _curator) = one_kept_one_dropped(&env);
+    kept.write_and_commit(
+        "skills/one/SKILL.md",
+        "---\ndescription: One\n---\n# one\nsee {{ns:nowhere}}\n",
+    );
+    let r = env.mind(&["curate", "--yes", "--prune"]);
+    assert!(!r.success, "the upgrade must fail: {}", r.stdout);
+    assert!(
+        r.stderr.contains(&format!(
+            "stopped at `upgrade` for {}; 0 change(s) before it stay applied",
+            env.ident("kept")
+        )),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        env.claude_home.join("skills/two").exists()
+            && env.sources_json().contains(&env.ident("dropped")),
+        "the removal comes after the upgrade that failed"
+    );
+}
+
+#[test]
+fn a_failed_change_is_named() {
+    // spec: CUR-10
+    let env = Env::new();
+    let (kept, curator) = one_kept_one_dropped(&env);
+    let added = env.repo("added");
+    added.write_and_commit("skills/new/SKILL.md", "---\ndescription: New\n---\n# new\n");
+    curator.curate_list(&[
+        format!(
+            "{{ source = \"{}\", install = true, pin-tag = \"v9\" }}",
+            kept.spec()
+        ),
+        format!("{{ source = \"{}\", install = true }}", added.spec()),
+    ]);
+    let r = env.mind(&["curate", "--yes", "--json"]);
+    assert!(!r.success, "the re-pin must fail: {}", r.stdout);
+    assert!(
+        r.stderr.contains(&format!(
+            "stopped at `repin` for {}; 1 change(s) before it stay applied",
+            env.ident("kept")
+        )),
+        "{}",
+        r.stderr
+    );
+    assert!(env.claude_home.join("skills/new").exists());
+}

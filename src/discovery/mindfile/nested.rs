@@ -171,10 +171,8 @@ pub struct NestedSource {
     #[serde(default)]
     pub roots: Option<Vec<String>>,
     /// Curator-supplied `--add-root` convention roots (STO-55, DUMP-11): extra
-    /// roots that compose with the nested source's discovery layer. Unlike
-    /// `roots`, these are NOT gated by DSC-60 (add-root always composes, DSC-84);
-    /// they are threaded to the nested meld as the consumer `--add-root` override.
-    /// Emitted by `mind dump` (DUMP-11).
+    /// roots that compose with the nested source's discovery layer (DSC-84).
+    /// Gated by DSC-60 like `roots` (DSC-88). Emitted by `mind dump` (DUMP-11).
     #[serde(rename = "add-roots", default)]
     pub add_roots: Option<Vec<String>>,
     /// Curator-supplied flat skill layout (DSC-77): when true, the nested source

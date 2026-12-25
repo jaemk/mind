@@ -419,3 +419,53 @@ fn the_two_js_link_refusals_carry_distinct_json_kinds() {
     );
     assert_eq!(source_count(&sb), 0, "nothing registered on failure");
 }
+
+/// A dry run of a link that is not melded reads the item from a throwaway
+/// clone: nothing is registered, no hook runs, and the clone is gone after.
+#[test]
+fn a_dry_run_of_an_unmelded_link_registers_nothing() {
+    // spec: LNK-25 CLI-32
+    let sb = Sandbox::new();
+    let marker = sb.base.join("hook-ran");
+    sb.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[[hooks]]\nname = \"setup\"\nevent = \"install\"\nrun = \"touch {}\"\n",
+            marker.display()
+        ),
+    );
+    let url = sb.link("tree/main/skills/review");
+    let r = sb.mind(&["learn", &url, "--dry-run", "--accept-hooks=install"]);
+    assert!(r.success, "dry run failed: {} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("would meld")
+            && r.stdout.contains("would learn 1 item(s)")
+            && r.stdout.contains("skill:review"),
+        "{}",
+        r.stdout
+    );
+    let json = sb.mind(&["learn", &url, "--dry-run", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&json.stdout).expect("json");
+    assert_eq!(doc["outcome"], "dry-run", "{doc}");
+    assert_eq!(doc["installed"], serde_json::json!(["skill:review"]));
+    assert_eq!(
+        doc["target"],
+        format!("{}#*", sb.link_name("skills/review"))
+    );
+
+    assert_eq!(source_count(&sb), 0, "nothing may be registered");
+    assert!(!marker.exists(), "no hook may run");
+    assert!(!sb.claude_home.join("skills/review").exists());
+    let left: Vec<_> = std::fs::read_dir(sb.mind_home.join(".tmp"))
+        .map(|d| d.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "the throwaway clone is left: {left:?}");
+
+    // What the real run would refuse, the preview refuses.
+    let missing = sb.mind(&["learn", &sb.link("tree/main/skills/nope"), "--dry-run"]);
+    assert!(!missing.success);
+    assert!(missing.stderr.contains("SKILL.md"), "{}", missing.stderr);
+
+    assert!(sb.mind(&["learn", &url]).success);
+    assert!(sb.claude_home.join("skills/review").exists());
+}

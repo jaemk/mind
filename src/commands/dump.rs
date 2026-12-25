@@ -14,6 +14,7 @@ use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
 use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
 use crate::source::{Registry, Source};
 
 // ---------------------------------------------------------------------------
@@ -229,7 +230,7 @@ fn build_entries(
                     eprintln!(
                         "note: skipping item link {} (no recorded commit to pin the \
                          reconstructed URL to)",
-                        source.name
+                        strip_ansi(&source.name)
                     );
                 }
             }
@@ -353,8 +354,11 @@ pub(super) fn link_url(source: &Source, at: &str) -> Option<String> {
         Some(format!("file://{}/{marker}/{at}/{item_path}", source.url))
     } else {
         Some(format!(
-            "https://{}/{}/{}/{marker}/{at}/{item_path}",
-            source.host, source.owner, source.repo
+            "https://{}/{}/{}/{marker}/{at}/{}",
+            source.host,
+            source.owner,
+            source.repo,
+            crate::source::percent_encode_path(item_path)
         ))
     }
 }
@@ -579,8 +583,8 @@ fn compute_install_directive(
                     "warning: {}: left out of the dump: {}; only the recorded roots/\
                      add-roots/flat-skills reach them, and the source's own mind.toml makes \
                      a re-meld ignore those (DSC-60)",
-                    source.name,
-                    lost.join(", ")
+                    strip_ansi(&source.name),
+                    strip_ansi(&lost.join(", "))
                 );
             }
             offered
