@@ -96,6 +96,26 @@ fn sync_continues_past_a_failed_source() {
     );
 }
 
+#[test]
+fn sync_json_names_the_failed_source_on_stderr() {
+    // spec: CLI-54 CLI-217 -- the envelope only counts the failures.
+    let a = Sandbox::new();
+    let b = Sandbox::new();
+    assert!(a.mind(&["meld", &a.source_spec()]).success);
+    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    std::fs::remove_dir_all(&b.source).unwrap();
+
+    let r = a.mind(&["sync", "--json"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(parse_json(&r.stdout).get("error").is_some(), "{}", r.stdout);
+    assert!(
+        r.stderr
+            .contains(&format!("local/{}/agents: ", b.base_name())),
+        "stderr must name the source and the reason: {}",
+        r.stderr
+    );
+}
+
 /// HEAD of a sandbox's source repo.
 fn source_head(sb: &Sandbox) -> String {
     let out = Command::new("git")

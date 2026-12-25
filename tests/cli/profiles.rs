@@ -1045,6 +1045,22 @@ fn policy_skipped_member_stays_out_of_the_snapshot() {
     assert!(sb.installed().is_empty(), "{} {}", r.stdout, r.stderr);
     let snap = sb.recorded_snapshot().unwrap_or_default();
     assert!(snap.is_empty(), "skipped members snapshotted: {snap:?}");
+    assert_eq!(sb.recorded_profiles(), None, "nothing was enabled");
+
+    // spec: POL-76 -- `full` has dependencies, which asked for a confirmation.
+    for (extra, outcome) in [(&[][..], "no-op"), (&["--dry-run"][..], "dry-run")] {
+        let mut args = vec!["--json", "learn", "src", "--profile", "full"];
+        args.extend_from_slice(extra);
+        let r = sb.mind_env(&args, &[("MIND_POLICY_FILE", policy.as_str())], None);
+        assert!(r.success, "{} {}", r.stdout, r.stderr);
+        let doc = json_doc(&r);
+        assert_eq!(doc["outcome"], outcome, "{doc:#}");
+        assert_eq!(
+            doc["skipped"],
+            serde_json::json!([{"source": sb.identity(), "reason": "source_not_allowed"}]),
+            "{doc:#}"
+        );
+    }
 }
 
 #[test]

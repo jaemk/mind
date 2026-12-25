@@ -41,16 +41,13 @@ pub(in crate::commands) fn rerun_source_hooks(
         // POL-12: with the allowlist locked, do not re-run the install hook
         // (arbitrary code) for a source whose identity is no longer allowed;
         // report and skip it, exactly as the per-item loop does.
-        if let Some(policy) = policy
-            && policy.lock()
-            && !policy.allow_matches(&source.base_identity())
-        {
-            if !json_mode() {
-                println!(
-                    "skipping {} hook for {}: source not permitted by the managed policy's allowlist",
-                    pending.event, source.name
-                );
-            }
+        // spec: DSC-95
+        let shown = strip_ansi(&source.name);
+        if !policy_admits(policy, source) {
+            crate::render::note(format!(
+                "skipping {} hook for {shown}: {NOT_ALLOWED}",
+                pending.event
+            ));
             continue;
         }
 
@@ -63,21 +60,15 @@ pub(in crate::commands) fn rerun_source_hooks(
         for hook in pending.hooks {
             let run = if accept.event_str(event) {
                 // HOOK-23: re-run without prompting.
-                if !json_mode() {
-                    println!(
-                        "note: running {event} hook for {} without the safety prompt (--accept-hooks)",
-                        source.name
-                    );
-                }
+                crate::render::note(format!(
+                    "note: running {event} hook for {shown} without the safety prompt (--accept-hooks)"
+                ));
                 true
             } else if !crate::hook::is_tty() {
                 // HOOK-22: no TTY; never run silently. Skip the re-run.
-                if !json_mode() {
-                    println!(
-                        "note: skipped the {event} hook for {} (no TTY); its tooling may be out of date until the hook is run",
-                        source.name
-                    );
-                }
+                crate::render::note(format!(
+                    "note: skipped the {event} hook for {shown} (no TTY); its tooling may be out of date until the hook is run"
+                ));
                 false
             } else if let Some(
                 answer @ (crate::hook::consent::Answer::RunAll
@@ -160,9 +151,7 @@ pub(in crate::commands) fn rerun_source_hooks(
                 let ran_at = source.commit.clone();
                 record_install_hook(source, &hook.run, recorded_event, ran_at);
                 changed = true;
-                if !json_mode() {
-                    println!("ran {event} hook for {}", source.name);
-                }
+                crate::render::note(format!("ran {event} hook for {shown}"));
             }
         }
     }
@@ -187,7 +176,7 @@ pub(super) fn source_hooks_plan(
         if in_scope.is_some_and(|scope| !scope.contains(&source.name)) {
             continue;
         }
-        if policy.is_some_and(|p| p.lock() && !p.allow_matches(&source.base_identity())) {
+        if !policy_admits(policy, source) {
             continue;
         }
         let dir = source.clone_dir(paths);

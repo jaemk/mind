@@ -367,6 +367,12 @@ impl Policy {
         self.allow.iter().any(|p| glob_match(p, identity))
     }
 
+    /// Whether a verb may operate on the source with this base identity: always
+    /// with `lock` off, else only when the allowlist matches it (POL-12).
+    pub fn admits(&self, identity: &str) -> bool {
+        !self.lock || self.allow_matches(identity)
+    }
+
     /// Enforce the internal invariants. Every `auto_meld` entry has a tag/ref when
     /// `pinned` (POL-21); every `auto_meld` entry satisfies `allow` when `lock`
     /// (POL-31). Returns `Err(MindError::InvalidPolicy)` naming the problem.

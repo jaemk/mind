@@ -31,8 +31,9 @@ use super::pin::{
 };
 use super::profiles::{apply_profile_plan, manifest_graph, profile_leftovers};
 use super::shared::{
-    MutationResult, PlanItems, PlanOutcome, ask_plan, item_install_plan, item_uninstall_plan,
-    json_confirmation_action, json_mode, multi_source_upgrade_note, print_json, short,
+    MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, item_install_plan,
+    item_uninstall_plan, json_confirmation_action, multi_source_upgrade_note, policy_admits,
+    print_json, short,
 };
 use super::sync::{select_sources, sync_sources_for_upgrade_scoped};
 use super::tracking::{

@@ -85,6 +85,15 @@ pub fn learn_source_profiles(
     flow: InstallFlow,
 ) -> Result<()> {
     let source_name = resolve_profile_source(paths, source_ref)?;
+    if let Some(skipped) = skip_if_not_allowed(paths, &source_name)? {
+        if json_mode() {
+            let outcome = if dry_run { "dry-run" } else { "no-op" };
+            let mut result = MutationResult::new("learn", &source_name, outcome);
+            result.skipped = vec![skipped];
+            return print_json(&result);
+        }
+        return Ok(());
+    }
     let req = ProfileInstall {
         source_name: &source_name,
         selection,
@@ -168,6 +177,25 @@ pub fn learn_source_profiles(
         return print_json(&result("installed", installed));
     }
     Ok(())
+}
+
+/// Report a source a locked policy does not allow, whose profiles `learn`
+/// leaves alone. `None` when it may install.
+// spec: POL-12 POL-76
+fn skip_if_not_allowed(paths: &Paths, source_name: &str) -> Result<Option<SkippedEntry>> {
+    let policy = paths.settings().policy()?;
+    let registry = Registry::load(paths)?;
+    if registry
+        .find(source_name)
+        .is_none_or(|s| policy_admits(policy.as_ref(), s))
+    {
+        return Ok(None);
+    }
+    crate::render::warn(format!(
+        "skipping {}: {NOT_ALLOWED}",
+        strip_ansi(source_name)
+    ));
+    Ok(Some(SkippedEntry::not_allowed(source_name)))
 }
 
 /// The selection a re-meld applies (PROF-16, PROF-40), or `None` to keep the

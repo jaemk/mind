@@ -117,4 +117,53 @@ fn install_items_ref_with_a_source_qualifier_is_an_error() {
     assert!(r.stderr.contains("x#review"), "{}", r.stderr);
 }
 
+#[test]
+fn install_items_ref_installs_the_item_it_names_literally() {
+    // spec: DSC-62 CLI-236 -- the installer read `pdf[x]` as a glob and
+    // installed `pdfx`.
+    let nested = Sandbox::bare("nested");
+    for name in ["pdf[x]", "pdfx"] {
+        nested.write_and_commit(
+            &format!("skills/{name}/SKILL.md"),
+            &format!("---\ndescription: The {name} skill\n---\n# {name}\n"),
+        );
+    }
+    let registry = Sandbox::bare("registry");
+    registry.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[discover]\nsources = [{{ source = {:?}, install-items = [\"skill:pdf[x]\"] }}]\n",
+            nested.source_spec()
+        ),
+    );
+    let r = registry.mind(&["meld", &registry.source_spec(), "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let skills = registry.claude_home.join("skills");
+    assert!(skills.join("pdf[x]").exists(), "{} {}", r.stdout, r.stderr);
+    assert!(!skills.join("pdfx").exists(), "{}", r.stdout);
+}
+
+#[test]
+fn install_items_subset_off_a_tty_names_commands_that_install_the_subset() {
+    // spec: DSC-62 CLI-225 -- with more than one item the printed command
+    // installed everything the source offers.
+    let nested = Sandbox::new("nested");
+    let registry = Sandbox::bare("registry");
+    registry.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[discover]\nsources = [{{ source = {:?}, install-items = [\"skill:review\", \"agent:dev\"] }}]\n",
+            nested.source_spec()
+        ),
+    );
+    let r = registry.mind(&["meld", &registry.source_spec()]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let run = run_printed(&registry, &backticked(&r.stdout));
+    assert!(run.success, "{} {}", run.stdout, run.stderr);
+    let home = &registry.claude_home;
+    assert!(home.join("skills/review").exists(), "{}", run.stdout);
+    assert!(home.join("agents/dev.md").exists(), "{}", run.stdout);
+    assert!(!home.join("rules/style.md").exists(), "{}", run.stdout);
+}
+
 // ----- CLI-236: `meld --learn <glob>` installs only the matching subset -----

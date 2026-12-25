@@ -25,7 +25,9 @@ use super::pin::{
 };
 use super::profiles::MeldProfiles;
 use super::refresh::refresh_sources;
-use super::shared::{MutationResult, SkippedEntry, SourceMeta, print_json, short};
+use super::shared::{
+    MutationResult, NOT_ALLOWED, SkippedEntry, SourceMeta, policy_admits, print_json, short,
+};
 use super::tracking::record_whole_sources;
 use super::upgrade::{NewItems, SourceScope, UpgradeOpts, upgrade_pass};
 
@@ -176,6 +178,7 @@ pub fn sync_with_selector(
 
     let total = selected.as_ref().map_or(registry.sources.len(), Vec::len);
     let fetched = fetch_sources(&env, &mut registry, &in_scope)?;
+    tally.skipped.extend(fetched.skipped);
     // spec: VER-91
     let version_rows = source_versions(&registry, &in_scope);
 
@@ -241,6 +244,11 @@ pub fn sync_with_selector(
             // this run's.
             version_rows = result.sources;
             breaking_moves = result.breaking;
+            for entry in result.skipped {
+                if !tally.skipped.contains(&entry) {
+                    tally.skipped.push(entry);
+                }
+            }
         }
     }
     // spec: CLI-217 -- emitted AFTER the `--upgrade` pass, not before it. The
@@ -302,19 +310,20 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
                 .unwrap_or_default()
         });
 
-    let should_sync = |name: &str| {
-        in_scope.as_ref().is_none_or(|s| s.contains(name)) && names.is_none_or(|s| s.contains(name))
+    // POL-12: a source a locked policy no longer allows is not updated.
+    let policy = paths.settings().policy()?;
+    let should_sync = |source: &crate::source::Source| {
+        in_scope.as_ref().is_none_or(|s| s.contains(&source.name))
+            && names.is_none_or(|s| s.contains(&source.name))
+            && policy_admits(policy.as_ref(), source)
     };
 
     // spec: CLI-248 -- the fetches run in parallel; results apply in order.
-    let to_sync: Vec<&crate::source::Source> = registry
-        .sources
-        .iter()
-        .filter(|s| should_sync(&s.name))
-        .collect();
+    let to_sync: Vec<&crate::source::Source> =
+        registry.sources.iter().filter(|s| should_sync(s)).collect();
     let mut results = refresh_sources(paths, &to_sync).into_iter();
     for source in &mut registry.sources {
-        if !should_sync(&source.name) {
+        if !should_sync(source) {
             continue;
         }
         let Some(refreshed) = results.next() else {
@@ -331,15 +340,13 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
                 }
             }
             Err(e) => {
-                if !out.json {
-                    // spec: CLI-279
-                    eprintln!(
-                        "{} could not sync {}: {}\n  upgrading from the last synced copy",
-                        out.warn(),
-                        strip_ansi(&source.name),
-                        strip_ansi_lines(e.to_string().trim_end())
-                    );
-                }
+                // spec: CLI-279
+                eprintln!(
+                    "{} could not sync {}: {}\n  upgrading from the last synced copy",
+                    out.warn(),
+                    strip_ansi(&source.name),
+                    strip_ansi_lines(e.to_string().trim_end())
+                );
             }
         }
     }

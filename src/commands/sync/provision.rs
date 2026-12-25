@@ -99,13 +99,13 @@ pub(super) fn provision_auto_meld(
                     // spec: POL-35 -- roll back any partial registry push from
                     // this entry so the save below does not persist it.
                     registry.sources.truncate(snapshot_len);
-                    if !out.json {
-                        eprintln!(
-                            "  {} auto_meld provisioning failed for '{}': {e}",
-                            out.warn(),
-                            am.repo
-                        );
-                    }
+                    // spec: CLI-54 -- under `--json` too.
+                    eprintln!(
+                        "  {} auto_meld provisioning failed for '{}': {}",
+                        out.warn(),
+                        strip_ansi(&am.repo),
+                        strip_ansi_lines(e.to_string().trim_end())
+                    );
                     provision_failures.push(am.repo.clone());
                     break 'registered false;
                 }
@@ -125,13 +125,11 @@ pub(super) fn provision_auto_meld(
                 if provisioned > 0 {
                     if let Err(e) = registry.save(paths) {
                         provision_failures.push(am.repo.clone());
-                        if !out.json {
-                            eprintln!(
-                                "  {} auto_meld registry save failed before install for '{}': {e}",
-                                out.warn(),
-                                am.repo
-                            );
-                        }
+                        eprintln!(
+                            "  {} auto_meld registry save failed before install for '{}': {e}",
+                            out.warn(),
+                            strip_ansi(&am.repo)
+                        );
                         provisioned = 0; // reset so we don't double-save
                         continue;
                     }
@@ -146,14 +144,12 @@ pub(super) fn provision_auto_meld(
                 // below instead of each item emitting its own.
                 provisioned_keys.extend(keys);
                 for (key, e) in item_failures {
-                    if !out.json {
-                        eprintln!(
-                            "  {} auto_meld item install failed for '{}' ({}): {e}",
-                            out.warn(),
-                            am.repo,
-                            key,
-                        );
-                    }
+                    eprintln!(
+                        "  {} auto_meld item install failed for '{}' ({key}): {}",
+                        out.warn(),
+                        strip_ansi(&am.repo),
+                        strip_ansi_lines(e.to_string().trim_end())
+                    );
                     provision_failures.push(format!("{}:{}", am.repo, key));
                 }
             }

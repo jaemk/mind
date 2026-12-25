@@ -199,6 +199,135 @@ fn sync_skips_disallowed_source_when_locked() {
     );
 }
 
+/// A locked policy that allows none of the sandbox's sources.
+fn allows_nothing(sb: &Sandbox) -> String {
+    write_policy(
+        sb,
+        "[sources]\nlock = true\nallow = [\"local/*/never-match\"]\n",
+    )
+}
+
+/// The `skipped` a result document must carry for `sb`'s only source.
+fn skipped_source(sb: &Sandbox) -> serde_json::Value {
+    serde_json::json!([{
+        "source": format!("local/{}/agents", sb.base_name()),
+        "reason": "source_not_allowed",
+    }])
+}
+
+#[test]
+fn learn_json_lists_a_source_the_policy_does_not_allow() {
+    // spec: POL-76 POL-12 CLI-153 CLI-217
+    let sb = melded();
+    let policy = allows_nothing(&sb);
+    let envs = [("MIND_POLICY_FILE", policy.as_str())];
+    for (args, outcome) in [
+        (&["learn", "*", "--yes", "--json"][..], "no-op"),
+        (&["learn", "*", "--dry-run", "--json"][..], "dry-run"),
+    ] {
+        let r = sb.mind_env(args, &envs);
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+        let doc = parse_json(&r.stdout);
+        assert_eq!(doc["outcome"], outcome, "{args:?}: {doc:#}");
+        assert_eq!(doc["skipped"], skipped_source(&sb), "{args:?}: {doc:#}");
+        assert!(
+            r.stderr.contains("skipping agent:dev") && r.stderr.contains("not permitted"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    assert!(
+        !sb.mind_home.join("manifest.json").exists(),
+        "nothing may be installed"
+    );
+}
+
+#[test]
+fn learn_of_a_blocked_item_neither_lists_nor_counts_its_dependencies() {
+    // spec: POL-76 -- the closure of an item that will not install added its
+    // dependency to the preview, and `--json` refused the batch for want of a
+    // confirmation of it.
+    let sb = Sandbox::new();
+    sb.write_and_commit(
+        "skills/lead/SKILL.md",
+        "---\ndescription: Needs dev\nrequires: agent:dev\n---\n# lead\n",
+    );
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let policy = allows_nothing(&sb);
+    let envs = [("MIND_POLICY_FILE", policy.as_str())];
+    let r = sb.mind_env(&["learn", "lead", "--json"], &envs);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(parse_json(&r.stdout)["outcome"], "no-op", "{}", r.stdout);
+    let r = sb.mind_env(&["learn", "lead", "--dry-run"], &envs);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("agent:dev"), "{}", r.stdout);
+    assert!(r.stdout.contains("skipping skill:lead"), "{}", r.stdout);
+}
+
+#[test]
+fn sync_json_lists_a_source_the_policy_does_not_allow() {
+    // spec: POL-76 POL-12 CLI-217
+    let sb = melded();
+    let policy = allows_nothing(&sb);
+    let before = read_source_commit(&sb);
+    sb.edit_source();
+    let r = sb.mind_env(
+        &["sync", "--upgrade", "--yes", "--json"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["skipped"], skipped_source(&sb), "{doc:#}");
+    assert!(
+        r.stderr.contains("skipping") && r.stderr.contains("not permitted"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(read_source_commit(&sb), before);
+}
+
+#[test]
+fn upgrade_leaves_a_source_the_policy_does_not_allow_at_its_commit() {
+    // spec: POL-76 POL-12 CLI-169 -- `upgrade` fetched it first, which moved its
+    // recorded commit.
+    let sb = melded();
+    let r = sb.mind(&["learn", "skill:review"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let before = read_source_commit(&sb);
+    sb.edit_source();
+
+    let policy = allows_nothing(&sb);
+    let envs = [("MIND_POLICY_FILE", policy.as_str())];
+    for args in [
+        &["upgrade", "--yes", "--json"][..],
+        &["upgrade", "--dry-run", "--json"][..],
+    ] {
+        let r = sb.mind_env(args, &envs);
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+        let doc = parse_json(&r.stdout);
+        assert_eq!(doc["skipped"], skipped_source(&sb), "{args:?}: {doc:#}");
+        assert!(
+            r.stderr.contains("skipping skill:review") && r.stderr.contains("not permitted"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    assert_eq!(read_source_commit(&sb), before, "nothing may be fetched");
+
+    // Without the policy the same change is fetched and applied.
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(
+        r.stdout.contains("upgraded skill:review"),
+        "{} {}",
+        r.stdout,
+        r.stderr
+    );
+    assert_ne!(read_source_commit(&sb), before);
+}
+
 #[test]
 fn sync_provisions_auto_meld_and_is_idempotent() {
     // spec: POL-32

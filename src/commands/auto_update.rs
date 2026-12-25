@@ -15,7 +15,7 @@ use crate::source::{Pin, Registry, parse_spec_quiet};
 
 use super::homes::{clone_dir_checked, home_family, move_would_skip_build};
 use super::pin::{BreakingMoveJson, recommended_for_breaking, sync_clone_to_pin};
-use super::shared::{MutationResult, confirm, confirm_default_yes, print_json};
+use super::shared::{MutationResult, confirm, confirm_default_yes, policy_admits, print_json};
 use super::upgrade::{SourceScope, UpgradeOpts, pending_update_hooks, upgrade_pass};
 
 /// The auto-update level in `recall`'s source header (AUP-11):
@@ -434,10 +434,7 @@ fn run_unattended(paths: &Paths, json: bool) -> Result<()> {
         }
         allowed = true;
         // POL-12: a source the locked allowlist no longer admits is not moved.
-        if let Some(p) = policy.as_ref()
-            && p.lock()
-            && !p.allow_matches(&source.base_identity())
-        {
+        if !policy_admits(policy.as_ref(), source) {
             continue;
         }
         let shown = strip_ansi(&source.name);

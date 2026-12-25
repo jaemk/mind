@@ -562,6 +562,35 @@ fn meld_learn_pattern_does_not_reach_a_nested_sources_item() {
 }
 
 #[test]
+fn meld_learn_checks_the_whole_batch_before_installing_any_of_it() {
+    // spec: CLI-236 LIFE-68 -- each match was installed on its own, so the ones
+    // ahead of a refused item stayed installed.
+    let sb = Sandbox::new("lib");
+    sb.write_and_commit(
+        "skills/zzz/SKILL.md",
+        "---\ndescription: Holds a symlink\n---\n# zzz\n",
+    );
+    std::os::unix::fs::symlink("../review/SKILL.md", sb.source.join("skills/zzz/shared.md"))
+        .unwrap();
+    sb.write_and_commit("skills/zzz/notes.md", "notes\n");
+    for json in [&[][..], &["--json"][..]] {
+        let spec = sb.source_spec();
+        let mut args = vec![
+            "meld", &spec, "--learn", "review", "--learn", "zzz", "--yes",
+        ];
+        args.extend_from_slice(json);
+        let r = sb.mind(&args);
+        assert!(!r.success, "{json:?}: {} {}", r.stdout, r.stderr);
+        assert!(
+            !sb.claude_home.join("skills/review").exists(),
+            "{json:?}: nothing of a refused batch may install: {} {}",
+            r.stdout,
+            r.stderr
+        );
+    }
+}
+
+#[test]
 fn meld_learn_json_folds_installed_keys_into_the_one_object() {
     // spec: CLI-236 CLI-156 -- under --json with --yes the installed keys ride
     // in the single meld object.

@@ -100,6 +100,15 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   only on sources whose identity matches `allow`. A source already in the registry
   that is no longer allowed is reported and skipped, not updated or installed from.
   With `lock` off, `allow` is advisory and these verbs are not restricted.
+- `POL-76` The skip of POL-12 covers the whole of what the verb does. The fetch
+  before `upgrade` (CLI-169) leaves a source that is not allowed at its recorded
+  commit, and no breaking release of it is offered. `learn` leaves the source's
+  items out before it resolves dependencies, so nothing is previewed, counted,
+  or prompted for on their account. Under `--json` the report goes to stderr, and
+  the result (and the document of `learn --dry-run` and `upgrade --dry-run`)
+  lists each such source once in `skipped`, as `{"source": "<identity>",
+  "reason": "source_not_allowed"}`; the field is absent when it is empty, except
+  in the `upgrade --dry-run` document.
 - `POL-72` When `lock` is true, `hooks run` on a target that includes a source
   whose identity does not match `allow` is refused (`SourceNotAllowed`, with the
   POL-37 hint) before any hook runs: such a source runs no hook on demand

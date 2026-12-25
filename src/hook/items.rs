@@ -535,7 +535,7 @@ pub fn planned<S: AsRef<str>>(
 /// Whether the managed policy lets `source`'s hooks run: a locked allowlist
 /// that no longer matches it does not (POL-12).
 fn policy_permits(policy: Option<&crate::policy::Policy>, source: &Source) -> bool {
-    !policy.is_some_and(|p| p.lock() && !p.allow_matches(&source.base_identity()))
+    policy.is_none_or(|p| p.admits(&source.base_identity()))
 }
 
 /// Which sources an end-of-command settle considers (HOOK-191).

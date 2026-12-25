@@ -2,8 +2,6 @@
 
 use super::*;
 
-/// `mind learn <item> [--dry-run] [--yes]` — install one item, its
-/// intra-source dependency closure (DEP-30), or many via a glob.
 /// How to handle a link target that already exists and is not mind's own
 /// (the clobber guard, LIFE-41), encountered during install.
 #[derive(Clone, Copy, PartialEq, Eq)]

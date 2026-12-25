@@ -78,14 +78,20 @@ pub fn install_provisioned_items(
         if installed.contains(key.as_str()) {
             continue; // already installed; no-op
         }
-        let item_ref = format!("{source_name}#{}", key.as_str());
+        // spec: CLI-236 -- by identity: a name may hold glob characters or `#`.
+        let target = LearnTarget {
+            source: source_name.to_string(),
+            key: key.as_str().to_string(),
+        };
+        let selection = Selection::Exact(&target);
         // spec: CLI-217 -- silent under `--json` (keys are returned instead of
         // a per-item document); the ordinary `learn` in text mode, so an
         // interactive `mind sync` still narrates what it installed.
         let outcome = if json {
-            learn_collecting(paths, &item_ref, flow).map(|keys| installed_keys.extend(keys))
+            learn_collecting_selected(paths, selection, flow)
+                .map(|keys| installed_keys.extend(keys))
         } else {
-            learn(paths, &item_ref, false, flow)
+            learn_selected(paths, selection, false, flow)
         };
         if let Err(e) = outcome {
             // spec: DSC-95 -- `key` is source-controlled; sanitize before it
