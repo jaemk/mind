@@ -330,7 +330,8 @@ sources = [
 ]
 ```
 
-The equivalent table-array form is also valid:
+The equivalent table-array form is also valid. A file uses one form or the
+other; TOML does not allow both:
 
 ```toml
 [[discover.sources]]

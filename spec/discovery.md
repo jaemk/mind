@@ -36,8 +36,8 @@ super-source on top of the manifest (MKT-15, MKT-16). See
 - `DSC-14` A command is a file `commands/<name>.md`; its name is the file stem.
   The scan is flat, as for agents and rules (commands.md CMD-1, CMD-2).
 - `DSC-13` A missing `skills/`, `agents/`, `rules/`, `commands/`, `workflows/`,
-  or `tools/` directory yields no items (not an error), and so does a file of
-  that name.
+  `tools/`, or `resources/` directory yields no items (not an error), and so
+  does a file of that name.
 - `DSC-108` The scan classifies every entry by symlink metadata, not by
   following the link, so a symlink cannot make an absent file appear present, an
   unrelated file's size be reported, or an unrelated file's metadata be
@@ -56,7 +56,7 @@ super-source on top of the manifest (MKT-15, MKT-16). See
   - the same components read from a Claude plugin or a marketplace entry's
     in-repo plugin (marketplace.md MKT-3, MKT-14, MKT-18, workflows.md WF-40),
     including a leaf skill directory an entry's `skills` array names directly;
-  - a `[discover]` glob match (DSC-80), which matches by name and so would
+  - a `[discover]` glob match (DSC-33), which matches by name and so would
     otherwise be a second route to the same answers. Such a match is dropped
     silently, as the convention scan drops such an entry; a match whose link
     resolves outside the repo root remains DSC-81's hard error, which takes
@@ -77,7 +77,7 @@ super-source on top of the manifest (MKT-15, MKT-16). See
   depth-capped (LIFE-52). A symlink cycle therefore cannot make the walk
   unbounded, a link to a directory outside the source cannot make its files
   read, and `review --fix` cannot write through a link. Install still refuses
-  such a link (LIFE-42). A `[discover]` glob (DSC-80) is expanded by the same
+  such a link (LIFE-42). A `[discover]` glob (DSC-33) is expanded by the same
   kind of walk: a symlinked directory, including one named by the pattern's
   literal leading components, is not descended, while a symlink entry the
   pattern matches is still judged by DSC-81 and DSC-108.
@@ -169,7 +169,8 @@ follow-branch = "main"       # optional; pin directive, one of
                              #   follow-branch / pin-tag / pin-ref (DSC-41)
 
 [[items]]                     # explicit inventory (authoritative)
-kind = "skill"               # skill | agent | rule | command | workflow | tool
+kind = "skill"               # skill | agent | rule | command | workflow | tool |
+                             #   resource
 name = "review"
 path = "skills/review"       # relative to repo root; a dir for skills
 link = "rules/x.md"          # optional; link target relative to ~/.claude
@@ -185,8 +186,9 @@ sources = [
   { source = "github:foo/bar", namespace = "fb" }, # impose a namespace on the nested source
   { source = "owner/recommended", install = true } # offer this one for install on meld
 ]
-# Adopt an un-onboarded source: supply config it lacks (applied only when it has
-# no mind.toml of its own). The array-of-tables form carries hooks:
+# Adopt an un-onboarded source: supply config it lacks (applied only while its
+# own mind.toml, if any, declares no discovery or hooks, DSC-60). This form takes
+# the place of the inline list above; TOML does not allow both in one file.
 [[discover.sources]]
 source = "owner/unonboarded"
 on-auth-failure = { action = "skip", message = "..." } # optional; skip if auth fails (DSC-68)
@@ -429,14 +431,14 @@ run = "make build"
 - `DSC-32` An item's description is its `mind.toml` `description` if given, else
   its frontmatter description.
 - `DSC-33` Each `[discover]` kind (`skills`, `agents`, `rules`, `commands`,
-  `workflows`, `tools`) is a table with
-  `include` and optional `exclude` glob lists, relative to the repo root; a
-  plain list of globs is an error that shows the table form. A skill
-  glob matches a `SKILL.md` (the item is its parent directory); agent, rule,
-  command, and workflow globs match the item FILE directly; a tool glob matches
-  the tool directory (TOOL-7). Every kind's globs count equally: any non-empty
-  `include` list makes the file authoritative (DSC-3) and every pattern is
-  confinement-checked at load (DSC-81).
+  `workflows`, `tools`, `resources`) is a table with `include` and optional
+  `exclude` glob lists, relative to the repo root; a plain list of globs is an
+  error that shows the table form. A skill glob matches a `SKILL.md` (the item
+  is its parent directory); agent, rule, command, and workflow globs match the
+  item FILE directly; a tool glob matches the tool directory (TOOL-7), and a
+  resource glob the entry itself (RES-4). Every kind's globs count equally: any
+  non-empty `include` list makes the file authoritative (DSC-3) and every
+  pattern is confinement-checked at load (DSC-81).
 - `DSC-34` `[[items]]` and `[discover]` may both appear; their results are unioned.
 - `DSC-130` The `(kind, name)` uniqueness of DSC-53 covers the whole union: a
   glob match with the kind and name of a declared entry or of another match is
@@ -737,12 +739,12 @@ By default convention discovery (DSC-10..12) scans the repo root. A monorepo, or
 a repo whose agent tooling lives in a subtree, can point the scan at one or more
 subdirectories instead.
 
-- `DSC-50` `[source].roots` is an optional list of repo-root-relative directories.
-  When set, convention discovery scans for `skills/`, `agents/`, `rules/` under
-  *each* listed root rather than at the repo root. Unset means a single implicit
-  root of the repo root (the DSC-10..13 behavior, unchanged). An explicitly empty
-  list (`roots = []`) is distinct from unset: it scans zero roots and so
-  discovers nothing.
+- `DSC-50` `[source].roots` is an optional list of repo-root-relative
+  directories. When set, convention discovery scans for the kind directories
+  under *each* listed root rather than at the repo root. Unset means a single
+  implicit root of the repo root (the DSC-10..13 behavior, unchanged). An
+  explicitly empty list (`roots = []`) is distinct from unset: it scans zero
+  roots and so discovers nothing.
 - `DSC-51` `meld --root <dir>` (repeatable) overrides `[source].roots` entirely:
   convention discovery scans only the consumer-specified roots, letting a consumer
   narrow a broad source to exactly the subtree they want. The override is persisted
@@ -869,11 +871,10 @@ can opt into flat skill discovery instead of having to spell out a
   that a nested source uses the flat skill layout, alongside the other
   curator-supplied configuration a source would normally declare in its own
   `mind.toml` (`roots`, hooks, a pin; DSC-59). Like `roots` and hooks, it is
-  applied only when the nested source ships no `mind.toml` of its own; when the
-  nested source has a `mind.toml`, that file is authoritative and the
-  curator-supplied `flat-skills` is ignored with a warning (the DSC-60 gate). This
-  lets a curator adopt a flat-layout source that has not onboarded itself without
-  forking it.
+  applied only while the nested source's own `mind.toml`, if any, declares no
+  discovery or hooks, and is otherwise ignored with a warning (the DSC-60 gate).
+  This lets a curator adopt a flat-layout source that has not onboarded itself
+  without forking it.
 
 - `DSC-78` `namespace` is the only key that names the alias a `[discover].sources`
   entry imposes on its nested source, at meld and at sync. `dump` emits it. Its
@@ -948,7 +949,7 @@ field lets the curator opt in to named handling.
   arrives: a registered entry cloned successfully, so the failure originates from
   a deeper level. The same scoping applies during `sync` re-walk.
 
-- `DSC-79` — A `[discover].sources` entry whose clone fails for a non-auth reason (network
+- `DSC-79` A `[discover].sources` entry whose clone fails for a non-auth reason (network
   error, not-found, etc.) is skipped with a stderr warning rather than hard-failing the meld;
   the primary source and every successfully-cloned nested source remain registered. The skip is
   surfaced in the `SkippedEntry` list (`--json` `skipped[]`) with `reason = "clone_failure"`.
@@ -957,7 +958,7 @@ field lets the curator opt in to named handling.
   re-walk. An entry skipped for another reason (its `mind.toml` does not parse, the managed
   policy refuses it) has the same `reason`, and the warning gives its error without calling it
   a failed clone.
-- `DSC-80` — When the primary source is exclusively a curator (a catalog scan of its own
+- `DSC-80` When the primary source is exclusively a curator (a catalog scan of its own
   directory yields zero items) and every nested `[discover].sources` entry fails to register,
   the meld hard-fails: registering a source with zero discoverable items is not useful. A
   primary source with at least one of its own items, or with at least one nested source that
@@ -984,20 +985,18 @@ field lets the curator opt in to named handling.
 ## Metadata size cap
 
 - `DSC-91` Every read of a source-controlled **metadata** file is size-capped at
-  a ceiling that defaults to 8 MiB (`METADATA_SIZE_LIMIT` in `src/error.rs`) and
-  is configurable per invocation (DSC-103),
-  shared by every metadata reader through one helper
-  (`error::read_capped_metadata`) so the limit and the refusal are defined
-  exactly once. "Metadata" here means the hand-authored files a maintainer
-  edits directly to describe a source or an item, not the item's own content:
-  `mind.toml` (`mindfile::MindToml::load`), an item's frontmatter block read
-  from `SKILL.md`/`TOOL.md`/an agent or rule `.md` file
-  (`frontmatter::description_capped`/`file_field_capped`, used by
-  `catalog::build_item` for every field it derives from an item's meta file:
-  description, `install`/`uninstall`, `bin`/`build`, `requires`), and a Claude
-  plugin manifest (`.claude-plugin/plugin.json` /
-  `.claude-plugin/marketplace.json`, `plugin_manifest::load_plugin_manifest` /
-  `load_marketplace_manifest`).
+  a ceiling that defaults to 8 MiB (`METADATA_SIZE_LIMIT` in `src/limits.rs`)
+  and is configurable per invocation (DSC-103), shared by every metadata reader
+  through one helper (`limits::read_capped_metadata`) so the limit and the
+  refusal are defined exactly once. "Metadata" here means the hand-authored
+  files a maintainer edits directly to describe a source or an item, not the
+  item's own content: `mind.toml` (`mindfile::MindToml::load`), an item's
+  frontmatter block read from `SKILL.md`/`TOOL.md`/an agent or rule `.md` file
+  (`frontmatter::text_capped`, used by `catalog::build_item` for every field it
+  derives from an item's meta file: description, `install`/`uninstall`,
+  `bin`/`build`, `requires`), and a Claude plugin manifest
+  (`.claude-plugin/plugin.json` / `.claude-plugin/marketplace.json`,
+  `plugin_manifest::load_plugin_manifest` / `load_marketplace_manifest`).
 
   The read is refused, with `MindError::MetadataTooLarge` naming the file and
   the limit, before the file is read in full: the underlying helper reads at

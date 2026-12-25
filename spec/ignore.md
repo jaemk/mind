@@ -8,13 +8,11 @@ more than the item itself.
 
 An item's path names a directory (a skill or tool) whose entire tree is copied
 into the store at install and walked to compute the content hash that drives
-drift and `upgrade` (LIFE-15). Today that tree is taken whole: `install.rs`'s
-`copy_recursive` and `hash.rs`'s `collect_files_at` both walk every entry with
-no exclusions.
+drift and `upgrade` (LIFE-15).
 
-That is fine while an item's directory holds only the item. It breaks as soon as
-the item's path IS the repo root, which a source declares to ship a top-level
-`SKILL.md`:
+Taking that tree whole is fine while an item's directory holds only the item. It
+is wrong when the item's path IS the repo root, which a source declares to ship a
+top-level `SKILL.md`:
 
 ```toml
 [[items]]
@@ -23,14 +21,15 @@ name = "root-skill"
 path = "."
 ```
 
-The store copy then contains `.git/`, and the hash covers it, so the item reads
-as drifted after any local commit, fetch, or even a `git gc` in the source
-clone. `upgrade` offers a change that is not a change to the skill.
+The store copy would then contain `.git/`, and the hash would cover it, so the
+item would read as drifted after any local commit, fetch, or even a `git gc` in
+the source clone, and `upgrade` would offer a change that is not a change to the
+skill.
 
-The fix is an ignore mechanism with one rule shared by both walks: what is not
-installed is not hashed. Ignores are source truth, declared in `mind.toml`, so
-the hash of an item is a property of the source and not of the machine that
-computed it.
+So files can be ignored, with one rule shared by the install copy and the hash:
+what is not installed is not hashed. Ignores are source truth, declared in
+`mind.toml`, so the hash of an item is a property of the source and not of the
+machine that computed it.
 
 ## What is ignored
 
@@ -78,11 +77,9 @@ computed it.
 - `IGN-4` An ignore entry is a safe relative path pattern: not absolute, not
   `~`-rooted, no `..` component, no NUL (the DSC-71..73 rule applied to a
   pattern). A violation is a hard `mind.toml` error at scan, named like the
-  other malformed-declaration errors, rather than a silently inert entry. A
-  malformed `ignore` arriving on a `sync` therefore fails every command for
-  every source, not just the offending one: `catalog::scan` degrades
-  gracefully only for `LinkedSourceGone`. This is the deliberate inherited
-  default already shared with `DuplicateItem` and `InvalidRoot`.
+  other malformed-declaration errors, rather than a silently inert entry. When
+  one arrives on a `sync`, the source cannot be scanned until it is fixed; the
+  other sources are unaffected (CLI-283).
 - `IGN-6` An ignore entry whose first character is `!` is refused at scan,
   the same as an IGN-4 violation. Ignore patterns have no negation: in
   gitignore a leading `!` re-includes a path, but as a glob it is a literal

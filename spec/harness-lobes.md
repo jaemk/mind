@@ -47,11 +47,12 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
 
 ## Requirements
 
-- `HARN-1` A lobe may carry a `kinds` filter (a subset of `skill`, `agent`,
-  `rule`, `tool`). Only items of a listed kind are linked into that lobe; an absent
-  filter means all kinds (the current behavior, so existing config is unchanged).
-  Linking an item into a lobe whose `kinds` excludes its kind is a no-op for that
-  lobe, not an error.
+- `HARN-1` A lobe may carry a `kinds` filter (a subset of the item kinds:
+  `skill`, `agent`, `rule`, `command`, `workflow`, `tool`, `resource`). Only
+  items of a listed kind are linked into that lobe; an absent filter means all
+  kinds (the current behavior, so existing config is unchanged). Linking an item
+  into a lobe whose `kinds` excludes its kind is a no-op for that lobe, not an
+  error.
 - `HARN-2` An item's manifest `links` (STO-21) records only the lobes that
   actually received a link, i.e. lobes whose `kinds` admit the item's kind.
   `forget`, `upgrade`, and `introspect` operate on the recorded links, so a
@@ -88,18 +89,16 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
 
 - `HARN-7` After `config lobes add` (including `--preset`) or `config lobes
   detect` successfully adds one or more lobes, mind backfills already-installed
-  items into the new lobe(s). For a lobe registered in fan-out mode (today's only
-  mode; HARN-19 records a planned selective mode), this backfill is
-  unconditional in every invocation mode -- see HARN-17 for the exact guarantee
-  and its foreign-target safety. The backfill is the same per-item link
-  operation as `learn`, subject to the same `kinds` filter (HARN-1) and manifest
-  update (HARN-2). A lobe that was already present before the command runs is
-  not backfilled (only newly-added lobes receive the offer); items that fail to
-  link into a new lobe are reported individually and do not abort the rest of
-  the backfill. The link path in the new lobe mirrors the item's recorded link
+  items into the new lobe(s). The backfill is unconditional in every invocation
+  mode: see HARN-17 for the exact guarantee and its foreign-target safety. The
+  backfill is the same per-item link operation as `learn`, subject to the same
+  `kinds` filter (HARN-1) and manifest update (HARN-2). A lobe that was already
+  present before the command runs is not backfilled; items that fail to link
+  into a new lobe are reported individually and do not abort the rest of the
+  backfill. The link path in the new lobe mirrors the item's recorded link
   relative to an existing lobe only when that relative path is made of plain
-  components; a recorded link spelled with `..` falls back to the kind's
-  default link path, so the backfill never writes outside the new lobe.
+  components; a recorded link spelled with `..` falls back to the kind's default
+  link path, so the backfill never writes outside the new lobe.
 
 - `HARN-8` `introspect --fix` (CLI-91) also repairs missing lobe coverage: for
   each installed item and each configured lobe whose `kinds` admits the item's
@@ -123,7 +122,7 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   `agent_homes()` continues to return `claude_home` alongside the new lobes, and
   new installs continue to reach `~/.claude`. The auto-preserved entry is silent
   (no separate confirmation or output line). It is excluded from the HARN-7
-  backfill offer because it was already the effective home before the command ran;
+  backfill because it was already the effective home before the command ran;
   only the newly-configured lobes receive the backfill.
 
 - `HARN-10` `config lobes add` accepts an optional positional base directory
@@ -135,12 +134,11 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   and no preset and no subdir returns `LobeTargetRequired`.
 
 - `HARN-11` `link-project [dir] [--preset <name>] [--subdir <rel>] [--snapshot]
-  [--force]` is a shorthand for `config lobes add` targeting a project directory.
-  `dir` defaults to cwd; `--preset` defaults to `devin` (HARN-24). For a managed
-  (non-snapshot) add the same HARN-7 backfill contract applies: `--yes` backfills
-  immediately, non-TTY without `--yes` prints the `introspect --fix` note. Gitignore
-  guidance is printed for a newly added project lobe (the skills dir contains
-  symlinks into `~/.mind/store` and should be gitignored).
+  [--force]` is a shorthand for `config lobes add` targeting a project
+  directory. `dir` defaults to cwd; `--preset` defaults to `devin` (HARN-24).
+  For a managed (non-snapshot) add the same backfill applies (HARN-7, HARN-17).
+  Gitignore guidance is printed for a newly added project lobe (the skills dir
+  contains symlinks into `~/.mind/store` and should be gitignored).
 
 - `HARN-12` `--snapshot` on `config lobes add` (or `link-project`) writes frozen
   real-file copies of installed items whose kind the resolved lobe admits, instead of
@@ -234,16 +232,15 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   item, so a multi-item `learn` or `meld` with several affected items does not
   repeat it.
 
-- `HARN-17` For a lobe registered in fan-out mode (today's only mode; HARN-19
-  records a planned selective mode), the HARN-7 backfill of already-installed
-  items runs unconditionally in every invocation mode: `--yes`, an interactive
-  TTY, a non-interactive non-TTY context, and `--json`. It never prompts and
-  never defers to `introspect --fix`. A pre-existing foreign file at a backfill
-  target is never clobbered: the same `ensure_unoccupied` guard used at install
-  time (LIFE-41) applies unless the caller passes `force`; a blocked target is
-  reported as an ordinary failure (the `LinkOccupied` error, naming the `--force`
-  remedy) in the same per-item failed list already printed as a warning, so a
-  clobber-prone backfill does not silently overwrite user content.
+- `HARN-17` The HARN-7 backfill of already-installed items runs unconditionally
+  in every invocation mode: `--yes`, an interactive TTY, a non-interactive
+  non-TTY context, and `--json`. It never prompts and never defers to
+  `introspect --fix`. A pre-existing foreign file at a backfill target is never
+  clobbered: the same `ensure_unoccupied` guard used at install time (LIFE-41)
+  applies unless the caller passes `force`; a blocked target is reported as an
+  ordinary failure (the `LinkOccupied` error, naming the `--force` remedy) in
+  the same per-item failed list already printed as a warning, so a clobber-prone
+  backfill does not silently overwrite user content.
 
 - `HARN-18` `introspect --fix`'s exit summary counts only issues that remain
   after the fix pass: a `vanished-lobe` finding (HARN-13) that was pruned in the
@@ -363,32 +360,3 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   naming `mind config lobes remove <path> --snapshot`, with or without `--force`,
   and changes nothing. That command also takes a directory that is no longer
   configured and still holds recorded links, as `--unlink` does (HARN-30).
-
-## Documentation map
-
-Places that explain lobes / agent homes and reference this feature.
-
-- `spec/storage.md` (STO-2, STO-14): note the `kinds` filter on a lobe and that
-  the skill/agent layouts double as the cross-tool conventions. `spec/cli.md`: the
-  `config lobes add --preset` flag and the auto-detect-and-prompt behavior, under
-  the existing `config lobes` section (CLI-110..113).
-- `docs/src/configuration.md` "Agent homes (lobes)": the canonical user-facing
-  explanation. Add the preset list with the per-harness path table, the `kinds`
-  filter, and the auto-detect prompt. This is the primary doc; others point here.
-- `docs/src/commands.md`: extend the `config lobes` row with `--preset` and the
-  detected-home prompt.
-- `docs/src/quickstart.md` and `README.md`: the "install one into each agent home"
-  lines should mention that homes can be Gemini/Codex/Devin/Antigravity, not just Claude.
-- `docs/src/introduction.md` (mental model) and `docs/src/troubleshooting.md`: a
-  note on cross-harness homes and the rules-are-Claude-only / frontmatter-portability
-  caveats (HARN-3, HARN-6).
-- `docs/landing/index.html`: the landing page, if lobes/agent homes are described
-  there.
-- `examples/multi-lobe/`: extend (or add a sibling example) to show a non-Claude
-  preset lobe with a `kinds` filter.
-- Generated artifacts (regenerate, do not hand-edit): the man page and shell
-  completions (CLI-120, CLI-121) from the clap surface in `src/cli.rs`; the mdBook
-  under `docs/book/` from `docs/src/`. `CHANGELOG.md` gets an entry at release.
-- Project meta: `CLAUDE.md` and the root doc comment in `src/paths.rs` describe
-  `Paths::agent_homes` and the default `~/.claude`; update both to mention the
-  `kinds` filter and presets.

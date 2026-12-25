@@ -64,9 +64,9 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
 - `POL-3` When a policy is in effect it is authoritative over user configuration
   (`~/.mind/config.toml`) and the user's registry: a user cannot widen what the
   policy restricts.
-- `POL-4` With no policy file present, `mind` is unmanaged and behaves exactly as
-  it does today. Every control below is opt-in and absent unless the policy sets
-  it, so the feature is inert by default.
+- `POL-4` With no policy file present, `mind` is unmanaged and none of this
+  document applies. Every control below is opt-in and absent unless the policy
+  sets it, so the feature is inert by default.
 - `POL-5` A policy file that does not parse, has unknown keys, or violates an
   internal rule (e.g. POL-21) is a hard error on every command (fail closed),
   naming the problem; `mind` does not silently fall back to unmanaged. Validate a

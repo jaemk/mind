@@ -239,7 +239,7 @@ A *curator* is a registered source that declares `[discover].sources` in its
   restriction is on curator-sourced pins only, because `curate` re-applies a
   curator's directive on every run: a consumer's own `meld --pin`, the DSC-57
   re-walk, and managed policy pins are the user's one-time choice and keep the
-  wider `git.rs` ref validation.
+  wider `git::validate_ref_value` check.
 - `CUR-18` Every field of a `Change` that can carry curator-controlled text --
   `curator` (the curator's identity), `source` (the acted-on identity), and
   `detail` (an `install-items` list, a pin directive's value, a namespace, a
