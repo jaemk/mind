@@ -74,7 +74,8 @@ An *entry* below is either: an external plugin stands for the
   in its URL (LNK-3) is what it declares, so a curator moves a link by editing
   the URL. Any other entry with no pin directive proposes nothing: the
   source keeps whatever pin it has, including a consumer's own. The pin of a
-  marketplace's plugin is the pin key of its source object (MKT-9).
+  marketplace's plugin is the pin key of its source object (MKT-9), and its
+  `ref` (MKT-25) counts as the ref of a link.
 - `CUR-6` `upgrade` covers a curated source with at least one installed item that
   is out of date by the CLI-75 test (source content hash changed, or effective
   name changed). Applying it runs the ordinary upgrade pass (CLI-53) scoped to

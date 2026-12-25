@@ -313,7 +313,7 @@ pub(super) fn fetch_all_history(url: &str, dir: &Path) -> Result<()> {
 }
 
 /// Whether `rev` is a full commit sha (40 hex digits, or 64 for SHA-256).
-pub(super) fn is_full_sha(rev: &str) -> bool {
+pub fn is_full_sha(rev: &str) -> bool {
     matches!(rev.len(), 40 | 64) && rev.bytes().all(|b| b.is_ascii_hexdigit())
 }
 

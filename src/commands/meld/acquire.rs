@@ -60,10 +60,9 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     // read back by `curate` to tell an unlisted source from a directly melded
     // one (curate.md CUR-7).
     source.curated_by = curated_by;
-    // spec: MKT-19 STO-102
-    if let Some(plugin_manifest::PluginSource::External { subdir, .. }) = plugin.map(|p| &p.source)
-    {
-        source.plugin_path = subdir.clone();
+    // spec: MKT-19 MKT-25 STO-102
+    if let Some(plugin) = plugin {
+        plugin.apply_to(&mut source);
     }
     // NS-25: reject a reserved-kind-word prefix at the chokepoint where any alias
     // (top-level `--namespace`, or a nested source's `as =`) is applied. An empty alias
@@ -81,14 +80,12 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     // before the cycle guard so the recorded URL is the one we actually clone.
     source.prefer_ssh(st.prefer_ssh);
 
-    // spec: LNK-3 -- an item link carries its pin in the URL ref; lift it so
-    // the standard pin resolution below can layer a consumer flag over it and
-    // the pre-pin code sees the default (a link is never a linked local tree).
-    let url_pin = if source.item_path.is_some() && source.pin != Pin::DefaultBranch {
-        Some(std::mem::replace(&mut source.pin, Pin::DefaultBranch))
-    } else {
-        None
-    };
+    // spec: LNK-3 MKT-25 -- an item link carries its pin in the URL ref, and a
+    // marketplace's plugin in its `ref`; lift it so the standard pin resolution
+    // below can layer a consumer flag over it and the pre-pin code sees the
+    // default (neither is ever a linked local tree).
+    let url_pin = Some(std::mem::replace(&mut source.pin, Pin::DefaultBranch))
+        .filter(|pin| *pin != Pin::DefaultBranch);
 
     if is_already_melded(st, &source, top_level)? {
         return Ok(None);
@@ -230,7 +227,7 @@ fn settle_tree(
 struct PinLayers {
     /// The curator's (DSC-65).
     curated: Option<Pin>,
-    /// The item-link URL ref (LNK-3).
+    /// The item-link URL's ref (LNK-3), or a marketplace plugin's (MKT-25).
     url: Option<Pin>,
     /// The consumer's `--pin`.
     consumer: PinRequest,
@@ -254,8 +251,8 @@ fn choose_pin(
         .map(|m| m.source.pin_directive(&toml_path))
         .transpose()?
         .flatten();
-    // The URL's ref is what gets checked out: no curator pin outranks it, and
-    // the consumer named no point of their own.
+    // The ref is what gets checked out: no curator pin outranks it, and the
+    // consumer named no point of their own.
     let from_url = layers.curated.is_none()
         && layers.url.is_some()
         && matches!(layers.consumer, PinRequest::None | PinRequest::Freeze(None));
@@ -293,8 +290,8 @@ fn choose_pin(
         git::require_repo_root(Path::new(&source.url))?;
     }
 
-    // spec: LNK-3 -- the ref may name a tag. The branch the clone is on is
-    // known to exist, so the usual link asks the remote nothing.
+    // spec: LNK-3 MKT-25 -- the ref may name a tag. The branch the clone is on
+    // is known to exist, so the usual link asks the remote nothing.
     let checkout_pin = match checkout_pin {
         Pin::FollowBranch(b)
             if from_url && git::current_branch(&source.url, dir).as_deref() != Some(&b) =>

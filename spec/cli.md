@@ -888,11 +888,12 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   recorded commit; a `pin-tag` source re-fetches but stays at the pinned tag, so
   its recorded commit moves only if the upstream tag was moved (a moved tag is
   reset to); a `pin-ref` source stays at its commit, fetching it only when the
-  clone lacks it (DSC-119). A version pin re-resolves its range
-  (VER-43). `sync` never changes the pin itself (cf.
-  CLI-52 for aliases). `upgrade` and `introspect` operate on the synced (pinned)
-  content, so a `pin-tag` source does not report drift as upstream's default
-  branch advances past the tag.
+  clone lacks it (DSC-119). A `pin-ref` that names a branch or a tag is resolved
+  once, and the source stays at that commit. A version pin re-resolves its range
+  (VER-43). `sync` never changes the pin itself (cf. CLI-52 for aliases).
+  `upgrade` and `introspect` operate on the synced (pinned) content, so a
+  `pin-tag` source does not report drift as upstream's default branch advances
+  past the tag.
 
 ## upgrade
 

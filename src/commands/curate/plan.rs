@@ -532,10 +532,10 @@ impl Planner<'_> {
         spec: &Source,
     ) {
         match listed.entry.pin_directive(&listed.manifest) {
-            // spec: CUR-5 LNK-3 -- a branch or a tag is told apart when the
-            // change is applied, so an offline plan still sees it.
+            // spec: CUR-5 LNK-3 MKT-25 -- a branch or a tag is told apart when
+            // the change is applied, so an offline plan still sees it.
             Ok(None)
-                if spec.item_path.is_some()
+                if spec.pin != Pin::DefaultBranch
                     && !commands::same_link_ref(&registered.pin, &spec.pin) =>
             {
                 let named = match &spec.pin {
@@ -547,7 +547,7 @@ impl Planner<'_> {
                     curator.name.clone(),
                     registered.name.clone(),
                     format!(
-                        "{} links to {}; registered as {}",
+                        "{} lists it at {}; registered as {}",
                         strip_ansi(&curator.name),
                         strip_ansi(named),
                         strip_ansi(&commands::pin_description(&registered.pin))

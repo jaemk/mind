@@ -573,7 +573,7 @@ fn marketplace_object_source_valid_ref_pin_is_accepted() {
         m.entries()[0].source,
         PluginSource::External {
             spec: "https://github.com/owner/repo".into(),
-            pin: Some(crate::source::Pin::Ref("v1.2.3".into())),
+            pin: Some(PluginPin::Named("v1.2.3".into())),
             subdir: None,
         },
         "the ref is carried as the entry's pin, not dropped"
@@ -583,20 +583,25 @@ fn marketplace_object_source_valid_ref_pin_is_accepted() {
 
 #[test]
 fn marketplace_object_source_pin_keys_map_to_pins() {
-    // spec: MKT-9
-    use crate::source::Pin;
-    let cases: &[(&str, Option<Pin>)] = &[
-        (r#""pin-tag":"v2""#, Some(Pin::Tag("v2".into()))),
-        (r#""branch":"dev""#, Some(Pin::FollowBranch("dev".into()))),
-        (
-            r#""follow-branch":"dev""#,
-            Some(Pin::FollowBranch("dev".into())),
-        ),
-        (r#""pin-ref":"abc1234""#, Some(Pin::Ref("abc1234".into()))),
-        (
-            r#""ref":"main","sha":"abc1234""#,
-            Some(Pin::Ref("abc1234".into())),
-        ),
+    // spec: MKT-9 MKT-25
+    use PluginPin::{Exact, Named};
+    const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+    let full_sha = format!(r#""ref":"{SHA}""#);
+    let commit = |c: &str| Some(Exact(Pin::Ref(c.into())));
+    let branch = |b: &str| Some(Exact(Pin::FollowBranch(b.into())));
+    let tag = |t: &str| Some(Exact(Pin::Tag(t.into())));
+    let cases: &[(&str, Option<PluginPin>)] = &[
+        (r#""pin-tag":"v2""#, tag("v2")),
+        (r#""branch":"dev""#, branch("dev")),
+        (r#""follow-branch":"dev""#, branch("dev")),
+        (r#""pin-ref":"abc1234""#, commit("abc1234")),
+        (r#""ref":"main","sha":"abc1234""#, commit("abc1234")),
+        (r#""ref":"main""#, Some(Named("main".into()))),
+        (r#""ref":"2024""#, Some(Named("2024".into()))),
+        (r#""ref":"refs/heads/main""#, branch("main")),
+        (r#""ref":"refs/tags/v1""#, tag("v1")),
+        (r#""ref":"refs/pull/1/head""#, commit("refs/pull/1/head")),
+        (&full_sha, commit(SHA)),
         ("", None),
     ];
     for (i, (keys, want)) in cases.iter().enumerate() {
@@ -656,7 +661,7 @@ fn marketplace_git_subdir_source_names_the_plugin_directory() {
         m.entries()[0].source,
         PluginSource::External {
             spec: "https://github.com/o/r".into(),
-            pin: Some(crate::source::Pin::Ref("v1".into())),
+            pin: Some(PluginPin::Named("v1".into())),
             subdir: Some("tools/p".into()),
         }
     );
@@ -983,7 +988,6 @@ fn skipped_all_kinds_renders_all() {
 // spec: MKT-7 MKT-8 MKT-9
 #[test]
 fn an_external_entry_is_the_nested_source_it_registers() {
-    use crate::source::Pin;
     let entry = |source: &str| {
         let json = format!(r#"{{"name":"m","plugins":[{{"name":"kit","source":{source}}}]}}"#);
         let path = write_temp(&json, "as-nested");
@@ -999,9 +1003,17 @@ fn an_external_entry_is_the_nested_source_it_registers() {
             r#","branch":"next""#,
             Some(Pin::FollowBranch("next".into())),
         ),
+        // spec: MKT-25 -- not a directive: the source has it, as from a link.
+        (r#","ref":"next""#, None),
     ] {
-        let source = format!(r#"{{"source":"github","repo":"acme/kit"{keys}}}"#);
-        let nested = entry(&source).as_nested().expect("an external plugin");
+        let entry = entry(&format!(r#"{{"source":"github","repo":"acme/kit"{keys}}}"#));
+        let mut source = crate::source::parse_spec_quiet("acme/kit").unwrap();
+        entry.apply_to(&mut source);
+        let named = keys
+            .contains("ref")
+            .then(|| Pin::FollowBranch("next".into()));
+        assert_eq!(source.pin, named.unwrap_or_default(), "{keys}");
+        let nested = entry.as_nested().expect("an external plugin");
         assert_eq!(nested.source, "acme/kit");
         assert_eq!(nested.namespace.as_deref(), Some("kit"));
         assert_eq!(nested.pin_directive(Path::new("m")).unwrap(), pin, "{keys}");

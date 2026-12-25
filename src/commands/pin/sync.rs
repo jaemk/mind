@@ -89,13 +89,20 @@ pub(super) fn sync_clone_to_pin_inner(
     dir: &std::path::Path,
 ) -> Result<(String, Pin)> {
     let pin = source.pin.clone();
+    // A `pin-ref` may name a branch or a tag. It was resolved once, so the
+    // commit on record is what the source stays at.
+    // spec: CLI-55
+    let target = match (&pin, &source.commit) {
+        (Pin::Ref(name), Some(commit)) if !git::is_full_sha(name) => Pin::Ref(commit.clone()),
+        _ => pin.clone(),
+    };
     let recloned = !git::has_clone(dir);
     if recloned {
-        clone_again(source, dir, &pin)?;
+        clone_again(source, dir, &target)?;
     }
     let Pin::Version(vp) = &pin else {
         if !recloned {
-            git::sync_to_pin(&source.url, dir, &pin)?;
+            git::sync_to_pin(&source.url, dir, &target)?;
         }
         return Ok((git::head_commit(&source.url, dir)?, pin));
     };

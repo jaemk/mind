@@ -47,17 +47,17 @@ impl ListedSource {
         })
     }
 
-    /// The source the entry registers.
+    /// The source the entry registers. Its pin is the one an item link's URL, or
+    /// a plugin's `ref`, names; the entry's own directive is
+    /// [`NestedSource::pin_directive`].
     // spec: STO-58 DSC-78 MKT-19
     // spec: CLI-216 -- quiet: naming the source an entry stands for is a
     // question, not a decision to clone.
     pub(crate) fn source(&self) -> Result<Source> {
         let mut source = parse_spec_quiet(&self.entry.source)?;
         source.apply_alias(self.entry.namespace.clone());
-        if let Some(plugin_manifest::PluginSource::External { subdir, .. }) =
-            self.plugin.as_ref().map(|p| &p.source)
-        {
-            source.plugin_path = subdir.clone();
+        if let Some(plugin) = &self.plugin {
+            plugin.apply_to(&mut source);
         }
         Ok(source)
     }

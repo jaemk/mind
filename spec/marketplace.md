@@ -296,6 +296,13 @@ curated super-source, so it reuses that machinery.
   follow its entry at every `sync`, `upgrade` pre-sync, and re-pin. A new
   directory applies once the sub-source's checkout has it.
 
+- `MKT-25` A source object's `ref` is a branch or a tag, read as an item link's
+  ref is (LNK-3): the sub-source follows the branch of that name, or the tag
+  when the remote has no such branch. One it has neither of is an `InvalidRef`
+  error of that sub-source, which is skipped (DSC-79). `refs/heads/<branch>` and
+  `refs/tags/<tag>` name one or the other, and a full commit sha is a `pin-ref`.
+  An abbreviated one is not a `ref`; `sha` and `pin-ref` take it (DSC-122).
+
 ## Plugin repos as nested sources
 
 A `[discover].sources` entry in a curator's `mind.toml` may point to a repo that
@@ -332,24 +339,25 @@ held to the same guards as `mind.toml`.
 
 - `MKT-9` Plugin and marketplace manifests are parsed strictly: unknown required
   shapes are an error (`MindToml`-class), and a manifest is rejected rather than
-  partially trusted. Every path a manifest contributes - a plugin root, an in-repo
-  plugin path, a component path, a link target - is validated by the same
-  safe-relative-path rule as `[[items]]` `path`/`link` (DSC-71..73): a value that
-  is absolute, begins with `~`, contains a `..` component, or contains a NUL byte
-  is rejected, so a melded marketplace cannot read host files outside its clone or
-  place a symlink outside a lobe. An external plugin `source` is parsed and pinned
-  through the same path as a `[discover].sources` spec, including pin-value
-  validation (DSC-66). A source object's pin key pins the sub-source as a
-  curator pin does (DSC-65): `sha`, `ref` or `pin-ref` is a `pin-ref` (`sha`
-  wins when paired with `ref`), `pin-tag` is a `pin-tag`, and `follow-branch`
-  or `branch` is a `follow-branch`. A non-string pin value, or pin keys of two
-  different kinds, rejects the manifest. Names and descriptions taken from a manifest have ANSI
-  escapes and control characters stripped before display (DSC-69 rule), preventing
-  terminal injection from catalog-controlled text. This runs through the one
-  shared `crate::sanitize::strip_ansi` (also backing CLI-224/CLI-186), not a
-  separate copy: a plugin/marketplace description, the collision-prompt item
-  and source names it can carry (NS-44), and every other DSC-69/CLI-224 call
-  site get the same Unicode bidi-override, directional-mark (U+200E/U+200F/
+  partially trusted. Every path a manifest contributes - a plugin root, an
+  in-repo plugin path, a component path, a link target - is validated by the
+  same safe-relative-path rule as `[[items]]` `path`/`link` (DSC-71..73): a
+  value that is absolute, begins with `~`, contains a `..` component, or
+  contains a NUL byte is rejected, so a melded marketplace cannot read host
+  files outside its clone or place a symlink outside a lobe. An external plugin
+  `source` is parsed and pinned through the same path as a `[discover].sources`
+  spec, including pin-value validation (DSC-66). A source object's pin key pins
+  the sub-source as a curator pin does (DSC-65): `sha` or `pin-ref` is a
+  `pin-ref`, `pin-tag` is a `pin-tag`, `follow-branch` or `branch` is a
+  `follow-branch`, and `ref` names a branch or a tag (MKT-25). `sha` wins over
+  the `ref` beside it. A non-string pin value, or pin keys of two different
+  kinds, rejects the manifest. Names and descriptions taken from a manifest have
+  ANSI escapes and control characters stripped before display (DSC-69 rule),
+  preventing terminal injection from catalog-controlled text. This runs through
+  the one shared `crate::sanitize::strip_ansi` (also backing CLI-224/CLI-186),
+  not a separate copy: a plugin/marketplace description, the collision-prompt
+  item and source names it can carry (NS-44), and every other DSC-69/CLI-224
+  call site get the same Unicode bidi-override, directional-mark (U+200E/U+200F/
   U+061C), and zero-width (U+200B/U+2060/U+FEFF) stripping and control-run
   collapse-to-space behavior, so none of them can lag the others' hardening.
 

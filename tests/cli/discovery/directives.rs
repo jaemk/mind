@@ -142,6 +142,36 @@ fn source_directive_pin_ref_applies_when_no_consumer_flag() {
     );
 }
 
+// spec: CLI-55 POL-20
+// A `pin-ref` is a point, also when it names one: it does not follow the branch,
+// which a policy that wants every source pinned would not allow.
+#[test]
+fn a_pin_ref_that_names_a_branch_or_a_tag_stays_at_its_commit() {
+    for name in ["main", "stable", "v1.0"] {
+        let (sb, _, _) = make_pinnable_repo(&format!("pintest-named-{name}"));
+        sb.write_and_commit("mind.toml", &format!("[source]\npin-ref = \"{name}\"\n"));
+        let r = sb.mind(&["meld", &sb.source_spec()]);
+        assert!(r.success, "{name}: {} {}", r.stdout, r.stderr);
+        let melded = read_source_commit(&sb);
+
+        sb.write_and_commit("agents/dev.md", "---\nname: dev\ndescription: v3\n---\n");
+        git(&sb.source, &["branch", "-f", "stable", "main"]);
+        git(&sb.source, &["tag", "-f", "v1.0", "main"]);
+        let r = sb.mind(&["sync"]);
+        assert!(r.success, "{name}: {} {}", r.stdout, r.stderr);
+        assert_eq!(read_source_commit(&sb), melded, "{name}");
+        assert!(
+            read_source_pin_json(&sb).contains(name),
+            "the pin is as declared"
+        );
+
+        std::fs::remove_dir_all(sb.mind_home.join("sources")).unwrap();
+        let r = sb.mind(&["sync"]);
+        assert!(r.success, "{name}: {} {}", r.stdout, r.stderr);
+        assert_eq!(read_source_commit(&sb), melded, "{name}: cloned again");
+    }
+}
+
 #[test]
 fn consumer_pin_ref_overrides_follow_branch_directive() {
     // spec: DSC-41, CLI-17 - a consumer flag of a DIFFERENT kind overrides the

@@ -102,9 +102,45 @@ fn a_marketplace_entrys_new_pin_is_applied() {
     let store = std::fs::read_to_string(env.claude_home.join("skills/kit:kit/SKILL.md"));
     assert!(store.expect("installed").contains("# two"));
 
+    assert_eq!(
+        moved["pin"],
+        serde_json::json!({"kind": "tag", "value": "v2"})
+    );
+
     // The recorded pin is the one the entry declares.
     let again = ok(env.mind(&["curate", "--check"]));
     assert!(again.stdout.contains("up to date"), "{}", again.stdout);
+}
+
+// spec: CUR-5 MKT-25
+// A version of mind that took `ref` for a commit recorded it as one, and the
+// plugin never moved again.
+#[test]
+fn a_plugin_frozen_at_its_branch_follows_it_again() {
+    let env = Env::new();
+    let (kit, _) = moved_repo(&env, "kit");
+    let catalog = env.repo("catalog");
+    list_plugins(&catalog, &[plugin("kit", &kit, r#","ref":"main""#)]);
+    ok(env.mind(&["meld", &catalog.spec(), "--yes"]));
+    let identity = format!("{}@kit", env.ident("kit"));
+    let clean = ok(env.mind(&["curate", "--check"]));
+    assert!(clean.stdout.contains("up to date"), "{}", clean.stdout);
+
+    super::pins::set_recorded_pin(&env, &identity, "main");
+    let check = ok(env.mind(&["curate", "--check"]));
+    assert!(
+        check
+            .stdout
+            .contains("lists it at main; registered as ref main"),
+        "{}",
+        check.stdout
+    );
+    ok(env.mind(&["curate", "--yes"]));
+    let pin = source(&env, &identity).expect("registered")["pin"].clone();
+    assert_eq!(
+        pin,
+        serde_json::json!({"kind": "follow-branch", "value": "main"})
+    );
 }
 
 // spec: CUR-4 CUR-3 MKT-19
