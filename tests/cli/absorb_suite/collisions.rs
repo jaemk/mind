@@ -365,6 +365,18 @@ fn abs10_meld_failure_after_copy_leaves_lobe_intact() {
         "lobe entry must be intact after a meld failure: {lobe_path:?}"
     );
 
+    // spec: ABS-12 -- the commit stays, named in a warning, and so does its file:
+    // the repo was left with the file deleted and no word of the commit.
+    assert!(sb.dest.join("rules/meldfail.md").exists());
+    assert_eq!(git_status(&sb.dest), "");
+    assert!(
+        r.stdout
+            .contains("absorb left commit 'absorb rule:meldfail'"),
+        "{} {}",
+        r.stdout,
+        r.stderr
+    );
+
     // The manifest must not have a rule:meldfail entry.
     let recall = sb.mind(&["recall", "rule:meldfail"]);
     assert!(

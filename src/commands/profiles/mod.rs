@@ -19,7 +19,7 @@ use super::forget::{KeptRow, ProfilePreview, preview_removals};
 use super::hooks::meld_hook_env;
 use super::init_source::read_item_text;
 use super::learn::{
-    InstallFlow, LearnTarget, Selection, learn_collecting_selected, learn_plans, learn_selected,
+    InstallFlow, LearnTarget, Selection, learn_collecting, learn_plans, learn_selected,
     learn_targets, uninstall_item,
 };
 use super::shared::{

@@ -55,6 +55,7 @@ mod scan;
 mod status;
 mod verb;
 
+pub(super) use acquire::check_policy;
 use acquire::*;
 pub(crate) use curated::*;
 pub(super) use diagnostics::*;

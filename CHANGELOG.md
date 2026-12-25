@@ -24,6 +24,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `absorb` refuses an item whose name is installed already (kind `absorb-name-taken`), and a destination the locked managed policy does not allow. It removed the item from the agent home, installed nothing, and reported success.
+- `absorb --force` that fails to copy or commit puts the destination's old content back. It was deleted, with any uncommitted edits.
+- `absorb --force` works when the destination already holds the same content. `git` had nothing to commit, and `absorb` failed.
+- `absorb` whose `meld` step fails leaves the destination repo clean and names the commit it made. The working tree was left with the file deleted.
 - `upgrade` and `curate` do not fetch a source the locked managed policy does not allow. They moved it to the newest commit, then skipped its items.
 - `learn` of an item the managed policy does not allow no longer previews or asks about its dependencies.
 - An item with glob characters in its name (`pdf[x]`) installs from `install-items` and from a policy's `auto_meld`. Another item was installed, or none.

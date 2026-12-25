@@ -88,8 +88,7 @@ pub fn install_provisioned_items(
         // a per-item document); the ordinary `learn` in text mode, so an
         // interactive `mind sync` still narrates what it installed.
         let outcome = if json {
-            learn_collecting_selected(paths, selection, flow)
-                .map(|keys| installed_keys.extend(keys))
+            learn_collecting(paths, selection, flow).map(|keys| installed_keys.extend(keys))
         } else {
             learn_selected(paths, selection, false, flow)
         };

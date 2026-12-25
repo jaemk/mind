@@ -258,18 +258,26 @@ pub fn is_tracked(repo: &Path, file: &Path) -> bool {
 }
 
 /// Stage and commit only `path` (relative to `dir`) with `message`, leaving any
-/// other staged or unstaged change in the repo as it was (ABS-13). Errors when
-/// `path` has nothing to commit.
-pub fn commit_path(dir: &Path, path: &Path, message: &str) -> Result<()> {
+/// other staged or unstaged change in the repo as it was (ABS-13). Returns
+/// whether there was anything to commit.
+pub fn commit_path(dir: &Path, path: &Path, message: &str) -> Result<bool> {
     let rel = path.to_string_lossy();
     let label = dir.to_string_lossy();
     run(&label, Some(dir), &["add", "-A", "--", &rel])?;
+    if run(&label, Some(dir), &["status", "--porcelain", "--", &rel])?.is_empty() {
+        return Ok(false);
+    }
     // With a pathspec, `git commit` records only those paths (`--only`), so
     // whatever else the user had staged stays staged and uncommitted.
-    run(
+    let committed = run(
         &label,
         Some(dir),
         &["commit", "-m", message, "--only", "--", &rel],
-    )?;
-    Ok(())
+    );
+    if let Err(e) = committed {
+        // The files are about to be put back as they were.
+        let _ = run(&label, Some(dir), &["reset", "-q", "--", &rel]);
+        return Err(e);
+    }
+    Ok(true)
 }

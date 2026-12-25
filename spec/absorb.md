@@ -71,7 +71,8 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   `absorb_to` path that is not a git repository is an error. After moving the item
   in, `absorb` stages and commits it in the destination repo with a default
   message (`absorb <kind>:<name>`) so the source has a clean recorded commit before
-  it is melded or synced.
+  it is melded or synced. When the destination has the same content committed
+  already, there is nothing to commit, and `absorb` goes on.
 - `ABS-16` When the destination is already a source linked to that directory, its
   recorded commit becomes the one `absorb` made, so the item is recorded at the
   commit that holds it.
@@ -95,10 +96,20 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   prompts `[y/N]` once before acting. `--yes` (`-y`) skips the prompt; a non-TTY
   run without `--yes` refuses with `ConfirmationRequired` and changes nothing. On
   decline nothing is moved or deleted.
+- `ABS-17` What would keep the `learn` step from installing the item is refused
+  before anything is changed: a destination the locked managed policy does not
+  allow (`SourceNotAllowed`, POL-11, POL-12), and an item whose name from the
+  destination is installed already, from whatever source (`AbsorbNameTaken`,
+  naming that source and the `mind forget` that clears the way), since `learn`
+  leaves an installed item alone (CLI-275).
 - `ABS-10` `absorb` is transactional in spirit: a failure before the `learn`
   completes (a bad destination, a collision without `--force`, a declined prompt,
   a commit or meld error) leaves the original lobe entry in place and the manifest
-  unchanged, so a failed absorb never loses the user's file.
+  unchanged, so a failed absorb never loses the user's file. When the copy or
+  the commit fails, the destination is put back too: what `--force` was to
+  overwrite is as it was, uncommitted edits included, and nothing stays staged.
+  A file that cannot be put back stays under the mind home, in a place a warning
+  names.
   A destination `mind.toml` that cannot be read or parsed is reported before
   any item files are changed or any commit is made.
 - `ABS-11` Under `--json`, `absorb --yes` emits exactly one structured result
@@ -107,11 +118,12 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   the item is now managed under. Without `--yes`, `absorb --json` refuses with
   `ConfirmationRequired` (json mode is non-interactive, ABS-7) and writes
   nothing to stdout.
-- `ABS-12` When the `learn` step itself fails, `absorb` restores the original
+- `ABS-12` When the meld or the `learn` step fails, `absorb` restores the original
   lobe entry from its backup (ABS-10), exactly as it was (a symlink entry is
   restored as the same symlink, not a copy of its target), and additionally unwinds what it can of
   the earlier steps: a destination source that was melded by this absorb call
   (rather than already registered) is unregistered again, best-effort. The
   destination commit (ABS-5) is never reverted, because the destination repo
   belongs to the user; instead the commit is named in a warning so the residue
-  is visible rather than silent. The learn error itself is what propagates.
+  is visible rather than silent. The error of the step that failed is what
+  propagates.

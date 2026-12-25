@@ -14,7 +14,7 @@ use crate::sanitize::strip_ansi;
 use crate::source::Registry;
 
 use super::learn::{
-    Clobber, InstallFlow, LearnTarget, Selection, learn_collecting_selected, learn_selected,
+    Clobber, InstallFlow, LearnTarget, Selection, learn_collecting, learn_selected,
 };
 use super::profiles::{
     ProfileInstall, ProfileMember, ProfilePlan, apply_profile_plan, plan_profile_install,
@@ -551,7 +551,7 @@ pub(super) fn apply_whole_additions(
     for (source_name, targets) in &tracking.targets {
         let before: HashSet<String> = Manifest::load(paths)?.items.keys().cloned().collect();
         let result = if collect {
-            learn_collecting_selected(paths, Selection::ExactMany(targets), flow).map(drop)
+            learn_collecting(paths, Selection::ExactMany(targets), flow).map(drop)
         } else {
             learn_selected(paths, Selection::ExactMany(targets), false, flow)
         };

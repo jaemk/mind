@@ -72,7 +72,12 @@ files you own. `--yes` skips the question; a non-interactive run without `--yes`
 changes nothing.
 
 A failure before the install finishes leaves the original file in place and
-nothing recorded. `absorb` never loses the file.
+nothing recorded. `absorb` never loses the file. If the copy or the commit
+fails, the destination is put back as it was too, including what `--force` was
+about to overwrite.
+
+`absorb` refuses an item whose name is installed already, from any source, and a
+destination your organization's [policy](policy.md) does not allow.
 
 After absorbing, the item's name follows the destination source's namespace, if
 it has one.

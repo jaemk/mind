@@ -2,6 +2,7 @@
 //! put the source's tree on disk.
 
 use super::*;
+use crate::commands::shared::refuse_not_allowed;
 use crate::source::Source;
 use std::path::{Path, PathBuf};
 
@@ -533,7 +534,11 @@ fn settle_home(
 // creation occurs for a refused source (E14). The pinned check (POL-20) stays
 // post-clone because it needs the effective pin, which may come from the
 // source's mind.toml.
-fn check_policy(paths: &Paths, policy: &crate::policy::Policy, source: &Source) -> Result<()> {
+pub(in crate::commands) fn check_policy(
+    paths: &Paths,
+    policy: &crate::policy::Policy,
+    source: &Source,
+) -> Result<()> {
     // spec: LNK-11 -- allowlist matching uses the base repo identity, so a
     // policy that allows the repo allows links into it.
     let identity = source.base_identity();
@@ -568,8 +573,7 @@ fn check_policy(paths: &Paths, policy: &crate::policy::Policy, source: &Source) 
     let allowed = policy.allow_matches(&identity);
     if policy.lock() && !allowed {
         // spec: POL-11, POL-36 -- refused before any clone or dir creation.
-        hint();
-        return Err(MindError::SourceNotAllowed { identity });
+        return Err(refuse_not_allowed(paths, identity));
     }
     if !policy.lock() && !allowed {
         // POL-13: with lock off, allow is advisory; warn but proceed.

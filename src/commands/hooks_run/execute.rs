@@ -87,8 +87,7 @@ pub(super) fn resolve_hook_target(paths: &Paths, target: &str) -> Result<HookTar
 /// the run reports it.
 // spec: POL-72 POL-12
 pub(super) fn refuse_locked_out(paths: &Paths, target: &HookTarget) -> Result<()> {
-    let settings = paths.settings();
-    let Some(policy) = settings.policy()?.filter(|p| p.lock()) else {
+    let Some(policy) = paths.settings().policy()?.filter(|p| p.lock()) else {
         return Ok(());
     };
     let registry = Registry::load(paths)?;
@@ -107,11 +106,7 @@ pub(super) fn refuse_locked_out(paths: &Paths, target: &HookTarget) -> Result<()
     for source in sources {
         let identity = crate::commands::policy_identity(&registry, &source);
         if !policy.allow_matches(&identity) {
-            if let Some(path) = settings.policy_path() {
-                // spec: POL-37
-                eprintln!("hint: managed policy at {}", path.display());
-            }
-            return Err(MindError::SourceNotAllowed { identity });
+            return Err(crate::commands::shared::refuse_not_allowed(paths, identity));
         }
     }
     Ok(())
