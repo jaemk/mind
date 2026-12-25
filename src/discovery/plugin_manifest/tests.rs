@@ -344,6 +344,27 @@ fn make_marketplace(plugins_json: &str) -> String {
     format!(r#"{{"name":"Test Market","plugins":[{plugins_json}]}}"#)
 }
 
+/// The name of `entry` and why it is invalid. The entry beside it stands.
+fn why_invalid(entry: &str) -> (String, String) {
+    let json = make_marketplace(&format!(r#"{entry},{{"name":"good","source":"./good"}}"#));
+    let path = write_temp(&json, "mkt-invalid");
+    let entries = load_marketplace_manifest(&path)
+        .expect("the manifest stands")
+        .into_entries();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    assert_eq!(
+        entries[1].source,
+        PluginSource::InRepo {
+            path: "./good".into()
+        }
+    );
+    match &entries[0].source {
+        PluginSource::Invalid { why } => (entries[0].name.clone(), why.clone()),
+        other => panic!("{entry} must be invalid, got {other:?}"),
+    }
+}
+
 #[test]
 fn marketplace_in_repo_dotslash_string_source() {
     let json = make_marketplace(r#"{"name":"p1","source":"./plugins/p1"}"#);
@@ -442,50 +463,55 @@ fn marketplace_external_object_form_with_repo() {
     let _ = std::fs::remove_file(&path);
 }
 
+// spec: MKT-9 MKT-29
 #[test]
-fn marketplace_unsafe_in_repo_path_is_rejected() {
-    // ../escape starts with '.' -> classified in-repo, then fails safety check.
-    let json = make_marketplace(r#"{"name":"bad","source":"../escape"}"#);
-    let path = write_temp(&json, "mkt-unsafe");
-    let err = load_marketplace_manifest(&path).unwrap_err();
-    match err {
-        MindError::Manifest { msg, .. } => {
-            assert!(
-                msg.contains("in-repo plugin path \"../escape\" is unsafe"),
-                "error must describe the safety violation: {msg}"
-            );
-        }
-        other => panic!("expected MindToml for unsafe path, got: {other:?}"),
+fn an_invalid_marketplace_entry_costs_only_itself() {
+    for (keys, want) in [
+        // It starts with '.' or '/', so it is a path of the repo.
+        (
+            r#""source":"../escape""#,
+            r#"in-repo plugin path "../escape" is unsafe"#,
+        ),
+        (
+            r#""source":"/absolute/path""#,
+            r#"in-repo plugin path "/absolute/path" is unsafe"#,
+        ),
+        (r#""source":"github:badspec""#, "github:badspec"),
+        (r#""version":"1.0""#, "missing field `source`"),
+        (
+            r#""source":["./p"]"#,
+            r#"'source' must be a string or an object, not ["./p"]"#,
+        ),
+        (r#""source":"./p","version":2"#, "invalid type: integer `2`"),
+        // An object with neither key names no repo.
+        (
+            r#""source":{"kind":"git"}"#,
+            "must have a 'url' or 'repo' field",
+        ),
+    ] {
+        let (name, why) = why_invalid(&format!(r#"{{"name":"bad",{keys}}}"#));
+        assert_eq!(name, "bad");
+        assert!(why.contains(want), "{keys}: {why}");
+        assert!(!why.contains("mkt-invalid"), "names no temp file: {why}");
     }
-    let _ = std::fs::remove_file(&path);
+    let (name, why) = why_invalid(r#""just a string""#);
+    assert_eq!(name, "plugins[0]");
+    assert!(why.contains("invalid type"), "{why}");
 }
 
+// spec: MKT-9 MKT-29
+// What is wrong with more than one entry is wrong with the marketplace.
 #[test]
-fn marketplace_absolute_in_repo_path_is_rejected() {
-    // /absolute starts with '/' -> is_external_string returns false,
-    // then is_safe_manifest_path returns false (absolute path).
-    let json = make_marketplace(r#"{"name":"bad","source":"/absolute/path"}"#);
-    let path = write_temp(&json, "mkt-abs");
-    let err = load_marketplace_manifest(&path).unwrap_err();
-    assert!(
-        matches!(err, MindError::Manifest { .. }),
-        "absolute in-repo path must be MindToml error: {err:?}"
-    );
-    let _ = std::fs::remove_file(&path);
-}
-
-#[test]
-fn marketplace_garbage_external_spec_is_error() {
-    // "github:badspec" starts with "github:" -> External, then parse_spec
-    // returns InvalidRepoSpec because "badspec" has no '/'.
-    let json = make_marketplace(r#"{"name":"bad","source":"github:badspec"}"#);
-    let path = write_temp(&json, "mkt-garbage");
-    let err = load_marketplace_manifest(&path).unwrap_err();
-    assert!(
-        matches!(err, MindError::InvalidRepoSpec { .. }),
-        "garbage spec must bubble InvalidRepoSpec: {err:?}"
-    );
-    let _ = std::fs::remove_file(&path);
+fn a_document_that_is_no_marketplace_is_refused() {
+    for json in [
+        r#"{"plugins":[]}"#,
+        r#"{"name":"m","plugins":{"name":"p","source":"./p"}}"#,
+    ] {
+        let path = write_temp(json, "mkt-shape");
+        let err = load_marketplace_manifest(&path).unwrap_err();
+        assert!(matches!(err, MindError::Manifest { .. }), "{json}: {err:?}");
+        let _ = std::fs::remove_file(&path);
+    }
 }
 
 #[test]
@@ -526,17 +552,9 @@ fn marketplace_object_source_bad_ref_pin_is_rejected() {
     // spec: MKT-9
     // DSC-66: a pin/ref value embedded in an external source OBJECT is run
     // through git::validate_ref_value. A `..` (ambiguous git range) must be
-    // rejected so a melded marketplace cannot smuggle a dangerous ref. The
-    // existing suite only covers a bad *string* spec (github:badspec); the
-    // object-form pin-validation path was untested.
-    let json = make_marketplace(r#"{"name":"p","source":{"url":"https://x/y.git","ref":"a..b"}}"#);
-    let path = write_temp(&json, "mkt-obj-badref");
-    let err = load_marketplace_manifest(&path).unwrap_err();
-    assert!(
-        matches!(err, MindError::InvalidRef { .. }),
-        "an object source with a '..'-bearing ref must bubble InvalidRef: {err:?}"
-    );
-    let _ = std::fs::remove_file(&path);
+    // rejected so a melded marketplace cannot smuggle a dangerous ref.
+    let (_, why) = why_invalid(r#"{"name":"p","source":{"url":"https://x/y.git","ref":"a..b"}}"#);
+    assert!(why.contains("a..b"), "{why}");
 }
 
 #[test]
@@ -546,15 +564,8 @@ fn marketplace_object_source_leading_dash_branch_is_rejected() {
     // must be rejected by validate_object_pins, not passed through to a git
     // invocation. Covers a different pin key ("branch") and reject reason
     // than the `..` case above.
-    let json =
-        make_marketplace(r#"{"name":"p","source":{"repo":"owner/plugin","branch":"-evil"}}"#);
-    let path = write_temp(&json, "mkt-obj-dashbranch");
-    let err = load_marketplace_manifest(&path).unwrap_err();
-    assert!(
-        matches!(err, MindError::InvalidRef { .. }),
-        "a branch beginning with '-' must bubble InvalidRef: {err:?}"
-    );
-    let _ = std::fs::remove_file(&path);
+    let (_, why) = why_invalid(r#"{"name":"p","source":{"repo":"owner/plugin","branch":"-evil"}}"#);
+    assert!(why.contains("-evil"), "{why}");
 }
 
 #[test]
@@ -622,31 +633,18 @@ fn marketplace_object_source_pin_keys_map_to_pins() {
 #[test]
 fn marketplace_object_source_conflicting_or_non_string_pin_is_error() {
     // spec: MKT-9
-    for (i, keys) in [r#""ref":"main","pin-tag":"v1""#, r#""ref":5"#]
-        .iter()
-        .enumerate()
-    {
-        let json = make_marketplace(&format!(
+    for (keys, want) in [
+        (
+            r#""ref":"main","pin-tag":"v1""#,
+            "conflicting source pins: ref, pin-tag",
+        ),
+        (r#""ref":5"#, "source 'ref' must be a string"),
+    ] {
+        let (_, why) = why_invalid(&format!(
             r#"{{"name":"p","source":{{"repo":"owner/plugin",{keys}}}}}"#
         ));
-        let path = write_temp(&json, &format!("mkt-obj-badpin-{i}"));
-        let err = load_marketplace_manifest(&path).unwrap_err();
-        assert!(matches!(err, MindError::Manifest { .. }), "{keys}: {err:?}");
-        let _ = std::fs::remove_file(&path);
+        assert_eq!(why, want);
     }
-}
-
-#[test]
-fn marketplace_object_source_missing_url_and_repo_is_error() {
-    // An object without "url" or "repo" has no usable spec.
-    let json = make_marketplace(r#"{"name":"p","source":{"kind":"git"}}"#);
-    let path = write_temp(&json, "mkt-obj-bad");
-    let err = load_marketplace_manifest(&path).unwrap_err();
-    assert!(
-        matches!(err, MindError::Manifest { .. }),
-        "object source without url/repo must be MindToml: {err:?}"
-    );
-    let _ = std::fs::remove_file(&path);
 }
 
 // spec: MKT-19
@@ -666,32 +664,48 @@ fn marketplace_git_subdir_source_names_the_plugin_directory() {
         }
     );
     let _ = std::fs::remove_file(&path);
-    for (i, bad) in [r#","path":"../x""#, r#","path":5"#, ""].iter().enumerate() {
-        let json = make_marketplace(&format!(
+    for bad in [r#","path":"../x""#, r#","path":5"#, ""] {
+        let (_, why) = why_invalid(&format!(
             r#"{{"name":"p","source":{{"source":"git-subdir","url":"https://github.com/o/r"{bad}}}}}"#
         ));
-        let path = write_temp(&json, &format!("mkt-subdir-bad-{i}"));
-        let err = load_marketplace_manifest(&path).unwrap_err();
-        assert!(matches!(err, MindError::Manifest { .. }), "{bad}: {err:?}");
-        let _ = std::fs::remove_file(&path);
+        assert!(why.contains("needs a 'path'"), "{bad}: {why}");
     }
 }
 
 // spec: MKT-20
 #[test]
 fn marketplace_source_of_another_kind_costs_only_its_entry() {
+    let sources = [
+        ("npm", r#""package":"@acme/p""#),
+        // A zip, for all that it has a `url`.
+        ("archive", r#""url":"https://x.test/p.zip","sha256":"0""#),
+        ("command", r#""command":"make-plugin""#),
+    ];
+    for (kind, keys) in sources {
+        let json = make_marketplace(&format!(
+            r#"{{"name":"n","source":{{"source":"{kind}",{keys}}}}},{{"name":"p","source":"./p"}}"#
+        ));
+        let path = write_temp(&json, "mkt-kind");
+        let m = load_marketplace_manifest(&path).expect("should parse");
+        assert_eq!(
+            m.entries()[0].source,
+            PluginSource::Unsupported { kind: kind.into() }
+        );
+        assert_eq!(
+            m.entries()[1].source,
+            PluginSource::InRepo { path: "./p".into() }
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+    // Not one of Claude's for a plugin, but it says what it is.
     let json = make_marketplace(
-        r#"{"name":"n","source":{"source":"npm","package":"@acme/p"}},{"name":"p","source":"./p"}"#,
+        r#"{"name":"g","source":{"source":"git","url":"https://x.test/o/r.git"}}"#,
     );
-    let path = write_temp(&json, "mkt-npm");
+    let path = write_temp(&json, "mkt-kind");
     let m = load_marketplace_manifest(&path).expect("should parse");
-    assert_eq!(
-        m.entries()[0].source,
-        PluginSource::Unsupported { kind: "npm".into() }
-    );
-    assert_eq!(
-        m.entries()[1].source,
-        PluginSource::InRepo { path: "./p".into() }
+    assert!(
+        matches!(m.entries()[0].source, PluginSource::External { .. }),
+        "{m:?}"
     );
     let _ = std::fs::remove_file(&path);
 }
@@ -746,41 +760,15 @@ fn marketplace_into_entries_consumes() {
     let _ = std::fs::remove_file(&path);
 }
 
-// spec: MKT-9
-// A marketplace entry with an empty name must be rejected with MindToml,
-// matching the same guard applied by load_plugin_manifest. A valid sibling
-// entry in the same list does not suppress the error.
+// spec: MKT-9 MKT-29
+// The guard of load_plugin_manifest. An entry without a name goes by its place.
 #[test]
-fn marketplace_entry_empty_name_is_rejected() {
-    let json = format!(
-        r#"{{"name":"Test Market","plugins":[{},{}]}}"#,
-        r#"{"name":"good","source":"./good"}"#, r#"{"name":"","source":"./bad"}"#,
-    );
-    let path = write_temp(&json, "mkt-emptyname");
-    let err = load_marketplace_manifest(&path).unwrap_err();
-    match err {
-        MindError::Manifest { msg, .. } => {
-            assert!(msg.contains("name"), "error must mention 'name': {msg}");
-        }
-        other => panic!("expected MindToml for empty entry name, got: {other:?}"),
+fn a_marketplace_entry_without_a_name_is_invalid() {
+    for name in [r#""name":"","#, r#""name":"  ","#, ""] {
+        let (shown, why) = why_invalid(&format!(r#"{{{name}"source":"./p"}}"#));
+        assert_eq!(shown, "plugins[0]");
+        assert!(why.contains("name"), "{why}");
     }
-    let _ = std::fs::remove_file(&path);
-}
-
-// spec: MKT-9
-// A marketplace entry whose name is whitespace-only (e.g. "  ") must also be
-// rejected; the trim() guard catches this case just as it does in
-// load_plugin_manifest.
-#[test]
-fn marketplace_entry_whitespace_name_is_rejected() {
-    let json = make_marketplace(r#"{"name":"  ","source":"./p"}"#);
-    let path = write_temp(&json, "mkt-wsname");
-    let err = load_marketplace_manifest(&path).unwrap_err();
-    assert!(
-        matches!(err, MindError::Manifest { .. }),
-        "whitespace-only entry name must be MindToml error: {err:?}"
-    );
-    let _ = std::fs::remove_file(&path);
 }
 
 // ---------------------------------------------------------------------------

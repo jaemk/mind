@@ -208,7 +208,10 @@ pub fn maybe_probe_hint(paths: &Paths, source_name: &str) -> Result<()> {
     let Some(source) = registry.find(source_name) else {
         return Ok(());
     };
-    if !listed_sources(paths, source)?.is_empty() {
+    if listed_sources(paths, source)?
+        .iter()
+        .any(|listed| listed.source().is_ok())
+    {
         println!(
             "note: this source curates other sources; run `mind probe` to browse and search what is available"
         );

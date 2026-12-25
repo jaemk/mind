@@ -29,7 +29,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An `[[items]]` skill may name its `SKILL.md` as the `path`. It installed as a link to the file, which the harness does not load.
 - A plugin whose `plugin.json` has an `agents`, `commands`, or `workflows` key offers what the key lists in place of the default directory, as in Claude. Items only the default directory has are no longer offered: `upgrade` warns about the installed ones, and `mind prune` removes them.
 - The `skills` of an in-repo marketplace entry add to the plugin's `skills/` directory. They limit the plugin to those skills only when its `source` is the marketplace's own root, where several plugins can share one `skills/`.
-- A marketplace entry with an unsafe `skills` path (`../x`) no longer makes the marketplace fail to meld. The path is not read, and `meld` names it.
+- An invalid entry of a marketplace (an unsafe `source` or `skills` path, a pin that is refused, no `name`) no longer makes the whole marketplace fail to meld. The entry, or the path, is skipped with a warning, and `review` reports it.
+- The version shown for a plugin that a marketplace lists in another repo is the one in its `plugin.json`, as in Claude. The marketplace entry's applies when there is none; it won before.
 - `config lobes` and the other commands that change `config.toml` keep your comments and layout. They wrote the whole file again.
 - The TUI lists the items a suggested source offers before it asks to meld it. It gave only their number.
 - The TUI closes the confirm and shows `Working...` while an action runs. The confirm stayed on screen, as if `y` had done nothing.
@@ -72,16 +73,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An item with a read-only file (mode 0444) that contains tokens installs. It failed with `Permission denied`.
 - `expand: ./run.sh` expands the tokens in `run.sh`. The entry was accepted, and the tokens stayed as written.
 - An item file with very many `{{` and no closing `}}` no longer takes hours to scan. The time grew with the square of the file's size, and `mind` held its lock meanwhile.
-- One marketplace plugin that comes from npm no longer makes the whole marketplace fail to meld. It is skipped with a warning.
+- One marketplace plugin that comes from npm, a zip archive, or a command no longer makes the whole marketplace fail to meld. It is skipped with a warning.
 - A marketplace plugin whose `ref` is a branch or a tag is recorded as following that branch or pinned to that tag. It was recorded as pinned to a commit: `sync` did not move one that names the repo's default branch, and a policy with `pinned = true` let a branch pass. Run `mind curate` for the ones melded before. A `ref` that is an abbreviated commit is refused, and the plugin skipped; `sha` takes one.
 - A source whose `pin-ref` names a branch stays at the commit it was melded at. `sync` moved it, unless the branch was the repo's default.
 - A plugin that `sync` finds newly listed in a marketplace is registered at the commit, tag, or branch the marketplace pins, with its version and description. It followed the plugin's default branch.
-- The description of a plugin that a marketplace lists in another repo survives `sync` and `upgrade`, and follows the marketplace's entry, as its version does. The first `sync` dropped the description, and the version stayed the first one.
+- The description and version of a plugin that a marketplace lists in another repo survive `sync` and `upgrade`, and follow the marketplace's entry and the plugin's `plugin.json`. The first `sync` dropped the description, and the version stayed the first one.
 - `sync` and `upgrade` record the label, version, and description of a `plugin.json` a source gained, and drop those of one it lost. They kept what `meld` had recorded.
 - Two in-repo plugins of one marketplace can have items of the same name (`a:setup` and `b:setup`). Only the first plugin's was installed, and `recall` called the other outdated, with nothing for `upgrade` to do. Agents of one name share a link, so `meld` installs the first and names the one it skips.
 - A file that several entries of a marketplace share is offered once, by the first. It was listed under each.
 - A reference token or `requires` entry in a marketplace plugin's item names the item of its own plugin, else that of the only other plugin that has one, under that plugin's namespace. `{{ns:lint}}` in plugin `b` became `b:lint` when only `a` has a `lint`, `{{path:skill:setup}}` failed as ambiguous when both have a `setup`, and `learn` installed the `setup` of both.
-- `meld` counts everything a Claude plugin declares that `mind` does not install: each hook, MCP and LSP server, monitor, theme, and output style, also for the plugins in a marketplace. It counted at most one hook and one MCP server, and said nothing for a marketplace.
+- `meld` counts everything a Claude plugin declares that `mind` does not install: each hook, MCP and LSP server, monitor, theme, output style, and executable in `bin/`, also for the plugins in a marketplace. It counted at most one hook and one MCP server, and said nothing for a marketplace.
 - A repo with both a `plugin.json` and a `marketplace.json` offers the items of the marketplace's other in-repo plugins too. Only its own plugin's were offered, without a message.
 - `review` checks the items of a Claude plugin under the plugin's name, their namespace. It reported no bare mention of a sibling there (`unguarded-reference`).
 - `review` and `init-source` no longer report a bare mention of a sibling agent. An agent keeps its name under a namespace.

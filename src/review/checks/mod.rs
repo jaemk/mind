@@ -163,7 +163,7 @@ pub(super) fn run_checks(
         scan_source_reporting(source_dir, &source, &mut items)
     });
     // spec: CLI-295
-    let any_dropped = !dropped.is_empty();
+    let mut any_dropped = !dropped.is_empty();
     for message in dropped {
         f.hard("item-not-offered", message);
     }
@@ -175,6 +175,8 @@ pub(super) fn run_checks(
             return Ok(f.into_result(Vec::new()));
         }
     };
+
+    any_dropped |= marketplace_entry_findings(source_dir, mindfile.as_ref(), &mut f);
 
     // The scan has already reported the manifests this reads again.
     let (skipped, _) = crate::discovery::catalog::collecting_dropped(|| {

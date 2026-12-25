@@ -536,6 +536,32 @@ fn skipped_components_counts_what_the_plugin_manifest_declares() {
     );
 }
 
+// The files Claude puts on its shell's PATH. One that cannot run is not one.
+#[cfg(unix)]
+#[test]
+fn skipped_components_counts_the_executables_of_a_plugin() {
+    // spec: MKT-4
+    use std::os::unix::fs::PermissionsExt as _;
+    let tmp = TmpDir::new();
+    let plugin_root = tmp.path().join("my-plugin");
+    write_file(&plugin_root.join(".claude-plugin/plugin.json"), ACME);
+    for (name, mode) in [
+        ("fmt", 0o755),
+        ("lint.sh", 0o755),
+        (".hidden", 0o755),
+        ("README.md", 0o644),
+        ("lib/helper", 0o755),
+    ] {
+        let file = plugin_root.join("bin").join(name);
+        write_file(&file, "#!/bin/sh\n");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+    assert_eq!(
+        skipped_in(&plugin_root).summary().unwrap(),
+        "2 executables not installed (no mind equivalent)"
+    );
+}
+
 // What cannot be read is one component, and nothing outside the repo is read.
 #[cfg(unix)]
 #[test]

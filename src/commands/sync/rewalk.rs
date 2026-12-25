@@ -19,7 +19,8 @@ pub(super) fn rewalk_nested(
         .iter()
         .flat_map(|curator| {
             let entries = discover_sources(env.paths, curator).unwrap_or_default();
-            // spec: MKT-20 -- the meld reported an entry mind cannot fetch.
+            // spec: MKT-20 -- the meld reported an entry mind cannot fetch. An
+            // invalid one is here, for the check below.
             let plugins = marketplace_sources(env.paths, curator).unwrap_or_default();
             entries
                 .into_iter()

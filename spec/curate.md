@@ -175,6 +175,10 @@ An *entry* below is either: an external plugin stands for the
     `unlist` for every source that curator owns; "could not be read" proposes
     nothing about them at all, applying the same absent-provenance reasoning
     CUR-7 already uses for a source no binary ever stamped.
+  - A marketplace entry that is invalid (MKT-29) is skipped with reason
+    `entry_invalid`, and an entry whose `source` does not parse with reason
+    `entry_spec_unparseable`. The curator's list is then read only in part, so
+    nothing is `unlist`ed from it.
   - A curated entry whose pin directive is invalid, or whose catalog scan
     fails (a renamed upstream file, an oversized manifest), skips only the
     `install`/`repin`/`upgrade` change that one failure would have produced;

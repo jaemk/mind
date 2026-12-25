@@ -58,10 +58,20 @@ pub(super) fn register_and_walk(
         // after the sources the `mind.toml` lists.
         if !is_authoritative && let Some(path) = plugin_manifest::find_marketplace_manifest(&dir) {
             for plugin in plugin_manifest::load_marketplace_manifest(&path)?.into_entries() {
-                if let plugin_manifest::PluginSource::Unsupported { kind } = &plugin.source {
-                    skip_unsupported(st, &plugin.name, kind);
+                match &plugin.source {
+                    // spec: MKT-20
+                    plugin_manifest::PluginSource::Unsupported { kind } => {
+                        let why = format!(
+                            "mind cannot fetch a plugin from '{kind}', only from a git repo"
+                        );
+                        skip_plugin(st, &plugin.name, &why, "unsupported_source");
+                    }
+                    // spec: MKT-29
+                    plugin_manifest::PluginSource::Invalid { why } => {
+                        skip_plugin(st, &plugin.name, why, "entry_invalid");
+                    }
+                    _ => listed.extend(ListedSource::from_plugin(plugin, &path)),
                 }
-                listed.extend(ListedSource::from_plugin(plugin, &path));
             }
         }
     }
@@ -277,17 +287,11 @@ pub(crate) fn unoffered_install_items(
         .collect())
 }
 
-/// Report a marketplace entry whose source kind mind cannot fetch, and go on.
-// spec: MKT-20
-fn skip_unsupported(st: &mut MeldState<'_>, name: &str, kind: &str) {
+/// Report a marketplace entry that mind cannot use, and go on.
+fn skip_plugin(st: &mut MeldState<'_>, name: &str, why: &str, reason: &'static str) {
     let name = strip_ansi(name);
-    eprintln!(
-        "warning: skipping plugin '{name}': mind cannot fetch a plugin from '{}', only from a git \
-         repo",
-        strip_ansi(kind)
-    );
-    st.skipped
-        .push(SkippedEntry::new(name, "unsupported_source"));
+    eprintln!("warning: skipping plugin '{name}': {}", strip_ansi(why));
+    st.skipped.push(SkippedEntry::new(name, reason));
 }
 
 /// DSC-80: when the primary source is exclusively a curator (a catalog scan of

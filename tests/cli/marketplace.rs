@@ -749,25 +749,59 @@ fn marketplace_entry_name_wins_over_plugin_json_name() {
     );
 }
 
+// spec: MKT-9 MKT-29 CLI-295 DSC-57
+// An in-repo path that leaves the repo is not read, and costs no other plugin.
 #[test]
-fn marketplace_unsafe_in_repo_path_fails_meld() {
-    // spec: MKT-9
-    // An in-repo source path of "../escape" contains ".." and must be rejected
-    // at meld time before any filesystem traversal happens.
+fn an_invalid_marketplace_entry_is_skipped() {
     let catalog = Sandbox::bare("unsafe-mkt");
+    let outside = catalog.base.join("escape/skills/secret/SKILL.md");
+    std::fs::create_dir_all(outside.parent().unwrap()).unwrap();
+    std::fs::write(&outside, "---\ndescription: not the repo's\n---\n").unwrap();
+    catalog.write_and_commit(
+        "good/skills/fine/SKILL.md",
+        "---\nname: fine\ndescription: d\n---\n",
+    );
     catalog.write_and_commit(
         ".claude-plugin/marketplace.json",
-        r#"{"name":"bad","plugins":[{"name":"evil","source":"../escape"}]}"#,
+        r#"{"name":"m","plugins":[
+            {"name":"evil","source":"../escape"},
+            {"source":"./good"},
+            {"name":"good","source":"./good"}]}"#,
     );
-
+    let expect = |run: Run, warning: &str| {
+        assert!(run.success, "{} {}", run.stdout, run.stderr);
+        assert!(
+            run.stderr.contains(warning) && run.stderr.contains(r#""../escape" is unsafe"#),
+            "{}",
+            run.stderr
+        );
+        assert_eq!(
+            parse_json(&run.stdout)["skipped"],
+            serde_json::json!([
+                {"source": "evil", "reason": "entry_invalid"},
+                {"source": "plugins[1]", "reason": "entry_invalid"}
+            ])
+        );
+    };
     let spec = catalog.source_spec();
-    let r = catalog.mind(&["meld", &spec]);
-    assert!(!r.success, "unsafe path must cause meld to fail");
-    assert!(
-        r.stderr
-            .contains("marketplace.json: in-repo plugin path \"../escape\" is unsafe"),
-        "error must describe the path safety violation: {}",
-        r.stderr
+    let meld = catalog.mind(&["meld", &spec, "--yes", "--json"]);
+    expect(meld, "skipping plugin 'evil'");
+    assert_eq!(installed_keys(&catalog), ["skill:good:fine"]);
+    expect(catalog.mind(&["sync", "--json"]), "skipping 'evil'");
+
+    let review = catalog.mind(&["review", &spec]);
+    assert!(!review.success, "{}", review.stderr);
+    for want in [
+        r#"the marketplace entry 'evil' is invalid: in-repo plugin path "../escape""#,
+        "the marketplace entry 'plugins[1]' is invalid: missing field `name`",
+    ] {
+        assert!(review.stderr.contains(want), "{want}: {}", review.stderr);
+    }
+    assert_eq!(
+        review.stderr.matches("item-not-offered").count(),
+        2,
+        "{}",
+        review.stderr
     );
 }
 

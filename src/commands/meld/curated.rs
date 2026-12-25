@@ -35,13 +35,22 @@ impl ListedSource {
     }
 
     /// The source a marketplace entry at `path` lists, `None` for one that is
-    /// not an external plugin.
+    /// not an external plugin. An invalid one may be, so it is one that
+    /// [`Self::source`] refuses.
+    // spec: MKT-29
     pub(super) fn from_plugin(
         plugin: plugin_manifest::MarketplaceEntry,
         path: &Path,
     ) -> Option<ListedSource> {
+        let entry = match &plugin.source {
+            plugin_manifest::PluginSource::Invalid { .. } => NestedSource {
+                source: plugin.name.clone(),
+                ..NestedSource::default()
+            },
+            _ => plugin.as_nested()?,
+        };
         Some(ListedSource {
-            entry: plugin.as_nested()?,
+            entry,
             plugin: Some(plugin),
             manifest: path.to_path_buf(),
         })
@@ -54,6 +63,7 @@ impl ListedSource {
     // spec: CLI-216 -- quiet: naming the source an entry stands for is a
     // question, not a decision to clone.
     pub(crate) fn source(&self) -> Result<Source> {
+        self.refuse_invalid()?;
         let mut source = parse_spec_quiet(&self.entry.source)?;
         source.apply_alias(self.entry.namespace.clone());
         if let Some(plugin) = &self.plugin {
@@ -62,10 +72,22 @@ impl ListedSource {
         Ok(source)
     }
 
+    /// Refuse a marketplace entry that is invalid.
+    fn refuse_invalid(&self) -> Result<()> {
+        match self.plugin.as_ref().map(|p| &p.source) {
+            Some(plugin_manifest::PluginSource::Invalid { why }) => Err(MindError::Manifest {
+                path: self.manifest.clone(),
+                msg: why.clone(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
     /// Refuse an entry that contradicts itself or has a value `mind` cannot
     /// read.
-    // spec: DSC-64 DSC-100 DSC-41 HOOK-3
+    // spec: DSC-64 DSC-100 DSC-41 HOOK-3 MKT-29
     pub(crate) fn check(&self) -> Result<()> {
+        self.refuse_invalid()?;
         self.entry.validate(&self.manifest)?;
         self.entry.item_kind(&self.manifest)?;
         curated_config_for(&self.entry, &self.manifest)?;
@@ -101,8 +123,9 @@ pub(crate) fn discover_sources(paths: &Paths, source: &Source) -> Result<Vec<Lis
     ))
 }
 
-/// The external plugins the marketplace of `source` lists (MKT-7). The in-repo
-/// ones are items of the source itself (MKT-14). Empty when the source has no
+/// The external plugins the marketplace of `source` lists (MKT-7), and its
+/// invalid entries. The in-repo ones are items of the source itself (MKT-14).
+/// Empty when the source has no
 /// marketplace manifest, or an authoritative `mind.toml` suppresses it (MKT-2).
 pub(crate) fn marketplace_sources(paths: &Paths, source: &Source) -> Result<Vec<ListedSource>> {
     // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.

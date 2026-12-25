@@ -99,9 +99,16 @@ fn monorepo(name: &str) -> Sandbox {
 }
 
 // spec: MKT-6 MKT-8 MKT-10
+// As in Claude, the entry's description wins, and the plugin's own version.
 #[test]
 fn an_entrys_metadata_outlives_every_reread() {
     let ext = described_plugin("described-ext");
+    let own = |version: &str| {
+        ext.write_and_commit(
+            ".claude-plugin/plugin.json",
+            &format!(r#"{{"name":"own"{version},"description":"its own words"}}"#),
+        );
+    };
     let catalog = Sandbox::bare("described-catalog");
     let source = repo_source(&ext);
     list_ext(
@@ -115,9 +122,11 @@ fn an_entrys_metadata_outlives_every_reread() {
         assert_eq!(sub["plugin_version"], version, "{after}: {sub}");
         assert_eq!(sub["origin"], "claude-marketplace", "{after}: {sub}");
     };
-    expect("2.0", "the entry's words", "meld");
+    expect("1.0", "the entry's words", "meld");
+    own(r#","version":"1.1""#);
     ok(catalog.mind(&["sync"]));
-    expect("2.0", "the entry's words", "sync");
+    expect("1.1", "the entry's words", "sync");
+    own("");
     ok(catalog.mind(&["upgrade", "--yes"]));
     expect("2.0", "the entry's words", "upgrade");
 

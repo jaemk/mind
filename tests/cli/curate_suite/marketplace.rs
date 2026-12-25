@@ -361,6 +361,37 @@ fn an_entry_the_curator_got_wrong_costs_only_itself() {
     assert!(source(&env, &env.ident("kit")).is_none());
 }
 
+// spec: CUR-15 CUR-23 MKT-29
+// The entry may still be that of a source it registered, so nothing is dropped.
+#[test]
+fn an_invalid_marketplace_entry_gives_up_nothing() {
+    let env = Env::new();
+    let (kit, _) = moved_repo(&env, "kit");
+    let (gear, _) = moved_repo(&env, "gear");
+    let catalog = env.repo("catalog");
+    list_plugins(&catalog, &[plugin("kit", &kit, "")]);
+    ok(env.mind(&["meld", &catalog.spec(), "--recursive", "--yes"]));
+    let installed = env.claude_home.join("skills/kit:kit");
+    assert!(installed.exists());
+
+    list_plugins(
+        &catalog,
+        &[
+            plugin("kit", &kit, r#","ref":"a..b""#),
+            plugin("gear", &gear, ""),
+        ],
+    );
+    let doc = curate_json(&env, &["--yes", "--prune"], &[]);
+    let gear = format!("{}@gear", env.ident("gear"));
+    assert_eq!(changes(&doc), [format!("register:{gear}")]);
+    assert_eq!(
+        doc["skipped"],
+        serde_json::json!([{"source": "kit", "reason": "entry_invalid"}])
+    );
+    assert!(installed.exists());
+    assert!(source(&env, &gear).is_some());
+}
+
 // spec: CUR-20 MKT-19
 #[test]
 fn a_claim_on_another_directory_of_the_repo_is_refused() {

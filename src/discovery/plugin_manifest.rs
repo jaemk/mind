@@ -9,11 +9,10 @@
 //! (catalog/commands) applies `strip_ansi` at display time (MKT-9). This module
 //! does not depend on `commands::strip_ansi`.
 
-use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::discovery::mindfile::{AuthFailureAction, NestedSource, OnAuthFailure};
 use crate::error::{MindError, Result};
@@ -171,8 +170,8 @@ fn parse_plugin_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 /// Counts unsupported component kinds found at a plugin root (MKT-4).
 ///
 /// Claude plugin components that have no `mind` equivalent — `hooks/`,
-/// `.mcp.json`/`mcpServers`, LSP servers, monitors, themes, and output-styles
-/// — are not installed. This struct holds counts per kind so the caller can
+/// `.mcp.json`/`mcpServers`, LSP servers, monitors, themes, output-styles, and
+/// `bin/` — are not installed. This struct holds counts per kind so the caller can
 /// render an informative message rather than silently dropping them.
 ///
 /// A `commands/<name>.md` file is NOT a skipped component: it maps to the
@@ -197,6 +196,8 @@ pub struct SkippedComponents {
     pub monitors: u32,
     pub themes: u32,
     pub output_styles: u32,
+    /// Executable files in `bin/`, which Claude puts on its shell's `PATH`.
+    pub executables: u32,
     /// Commands whose text is in the manifest rather than in a file.
     pub inline_commands: u32,
     /// `agents/` entries the flat `.md` scan did not map (MKT-4).
@@ -222,6 +223,7 @@ impl SkippedComponents {
             + self.monitors
             + self.themes
             + self.output_styles
+            + self.executables
             + self.inline_commands
             + self.agents
             + self.commands
@@ -247,6 +249,7 @@ impl SkippedComponents {
             "output style",
             "output styles",
         );
+        Self::push_part(&mut parts, self.executables, "executable", "executables");
         Self::push_part(
             &mut parts,
             self.inline_commands,
@@ -356,6 +359,8 @@ pub enum PluginSource {
     },
     /// A source kind that is not a git repo, e.g. `npm` (MKT-20).
     Unsupported { kind: String },
+    /// None: the entry is invalid, and says no more than its name (MKT-29).
+    Invalid { why: String },
 }
 
 /// One entry in a marketplace catalog, resolved and validated.
@@ -375,6 +380,16 @@ pub struct MarketplaceEntry {
 }
 
 impl MarketplaceEntry {
+    fn invalid(name: String, why: String) -> Self {
+        MarketplaceEntry {
+            name,
+            source: PluginSource::Invalid { why },
+            version: None,
+            description: None,
+            declared: Map::new(),
+        }
+    }
+
     /// The component paths the entry declares.
     // spec: MKT-26
     pub fn components(&self) -> ComponentPaths {
@@ -441,12 +456,12 @@ pub struct MarketplaceManifest {
 }
 
 impl MarketplaceManifest {
-    /// Consume and return the validated plugin entries.
+    /// Consume and return the plugin entries.
     pub fn into_entries(self) -> Vec<MarketplaceEntry> {
         self.entries
     }
 
-    /// Borrow the validated plugin entries. Test-only: production consumes the
+    /// Borrow the plugin entries. Test-only: production consumes the
     /// manifest via [`into_entries`](Self::into_entries).
     #[cfg(test)]
     pub fn entries(&self) -> &[MarketplaceEntry] {
@@ -463,7 +478,7 @@ impl MarketplaceManifest {
 struct RawMarketplace {
     name: String,
     #[serde(default)]
-    plugins: Vec<RawPluginEntry>,
+    plugins: Vec<Value>,
     /// Free-form, but for `pluginRoot` (MKT-21).
     #[serde(default)]
     metadata: Value,
@@ -473,7 +488,8 @@ struct RawMarketplace {
 #[derive(Deserialize)]
 struct RawPluginEntry {
     name: String,
-    source: RawSource,
+    /// A string or an object.
+    source: Value,
     #[serde(default)]
     version: Option<String>,
     #[serde(default)]
@@ -482,29 +498,15 @@ struct RawPluginEntry {
     declared: serde_json::Map<String, Value>,
 }
 
-/// The `source` field in a marketplace entry: a string or a JSON object.
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawSource {
-    Str(String),
-    Obj(HashMap<String, Value>),
-}
-
 // ---------------------------------------------------------------------------
 // load_marketplace_manifest
 // ---------------------------------------------------------------------------
 
 /// Load and validate `.claude-plugin/marketplace.json` from `path`.
 ///
-/// Validates every entry:
-/// - In-repo paths are checked by `is_safe_manifest_path` (MKT-9/DSC-72).
-/// - External specs are round-tripped through `source::parse_spec`; its error
-///   is bubbled directly (MKT-9/DSC-66).
-/// - Any pin/ref value found in an external source object is checked by
-///   `git::validate_ref_value` (MKT-9/DSC-66).
-///
-/// Returns `MindError::Manifest` (or a bubbled variant) on any validation
-/// failure. I/O failures return `MindError::Io`.
+/// Returns `MindError::Manifest` when the document is not a marketplace, and
+/// `MindError::Io` for an I/O failure. An entry that is not valid
+/// ([`read_entry`]) is an entry with [`PluginSource::Invalid`].
 pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
     // spec: DSC-91 -- size-capped read, matching load_plugin_manifest.
     let text = read_manifest(path)?;
@@ -528,26 +530,25 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
         }
     };
 
-    let mut entries = Vec::with_capacity(raw.plugins.len());
-    for entry in raw.plugins {
-        // spec: MKT-9 — a marketplace entry's name is required and must be
-        // non-empty; an absent or whitespace-only name disables namespacing and
-        // is rejected with the same Manifest class as load_plugin_manifest uses.
-        if entry.name.trim().is_empty() {
-            return Err(MindError::Manifest {
-                path: path.to_path_buf(),
-                msg: "marketplace.json: entry 'name' must be a non-empty string".to_string(),
-            });
-        }
-        let source = resolve_source(entry.source, plugin_root, path)?;
-        entries.push(MarketplaceEntry {
-            name: entry.name,
-            source,
-            version: entry.version,
-            description: entry.description,
-            declared: entry.declared,
-        });
-    }
+    // spec: MKT-29 -- an invalid entry costs only itself.
+    let entries = raw
+        .plugins
+        .into_iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let name = match entry.get("name").and_then(Value::as_str) {
+                Some(name) if !name.trim().is_empty() => name.to_string(),
+                _ => format!("plugins[{i}]"),
+            };
+            read_entry(entry, plugin_root, path).unwrap_or_else(|e| {
+                let why = match e {
+                    MindError::Manifest { msg, .. } => msg,
+                    e => e.to_string(),
+                };
+                MarketplaceEntry::invalid(name, why)
+            })
+        })
+        .collect();
 
     Ok(MarketplaceManifest {
         name: raw.name,
@@ -555,21 +556,51 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
     })
 }
 
+/// Read and validate one entry:
+/// - In-repo paths are checked by `is_safe_manifest_path` (MKT-9/DSC-72).
+/// - External specs are round-tripped through `source::parse_spec`
+///   (MKT-9/DSC-66).
+/// - Any pin/ref value found in an external source object is checked by
+///   `git::validate_ref_value` (MKT-9/DSC-66).
+fn read_entry(
+    entry: Value,
+    plugin_root: Option<&str>,
+    manifest_path: &Path,
+) -> Result<MarketplaceEntry> {
+    let bad = |msg: String| MindError::Manifest {
+        path: manifest_path.to_path_buf(),
+        msg,
+    };
+    let entry: RawPluginEntry = serde_json::from_value(entry).map_err(|e| bad(e.to_string()))?;
+    // spec: MKT-9 -- as load_plugin_manifest has it.
+    if entry.name.trim().is_empty() {
+        return Err(bad("'name' must be a non-empty string".to_string()));
+    }
+    Ok(MarketplaceEntry {
+        name: entry.name,
+        source: resolve_source(entry.source, plugin_root, manifest_path)?,
+        version: entry.version,
+        description: entry.description,
+        declared: entry.declared,
+    })
+}
+
+/// The values of a source object's own `source` that name a git repo. `git` is
+/// not one of Claude's, which has it for a marketplace alone.
+const GIT_SOURCES: [&str; 4] = ["github", "url", "git-subdir", "git"];
+
 /// Resolve a raw `source` field to a validated `PluginSource`.
 fn resolve_source(
-    raw: RawSource,
+    raw: Value,
     plugin_root: Option<&str>,
     manifest_path: &Path,
 ) -> Result<PluginSource> {
     match raw {
-        RawSource::Str(s) => resolve_string_source(s, plugin_root, manifest_path),
-        RawSource::Obj(obj) => {
-            // spec: MKT-20 -- a well-formed source of a kind mind cannot fetch
-            // costs only its own entry.
+        Value::String(s) => resolve_string_source(s, plugin_root, manifest_path),
+        Value::Object(obj) => {
+            // spec: MKT-20 -- whatever its other keys: an `archive` has a `url`.
             if let Some(Value::String(kind)) = obj.get("source")
-                && !obj.contains_key("url")
-                && !obj.contains_key("repo")
-                && !["github", "url", "git-subdir"].contains(&kind.as_str())
+                && !GIT_SOURCES.contains(&kind.as_str())
             {
                 return Ok(PluginSource::Unsupported { kind: kind.clone() });
             }
@@ -581,11 +612,15 @@ fn resolve_source(
             crate::source::parse_spec_quiet(&spec)?;
             Ok(PluginSource::External { spec, pin, subdir })
         }
+        other => Err(MindError::Manifest {
+            path: manifest_path.to_path_buf(),
+            msg: format!("'source' must be a string or an object, not {other}"),
+        }),
     }
 }
 
 /// The plugin's directory in a `git-subdir` source (MKT-19).
-fn object_subdir(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<Option<String>> {
+fn object_subdir(obj: &Map<String, Value>, manifest_path: &Path) -> Result<Option<String>> {
     if obj.get("source").and_then(Value::as_str) != Some("git-subdir") {
         return Ok(None);
     }
@@ -594,8 +629,8 @@ fn object_subdir(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<O
         other => Err(MindError::Manifest {
             path: manifest_path.to_path_buf(),
             msg: format!(
-                "marketplace.json: a git-subdir source needs a 'path' that is a relative path \
-                 inside its repo, not {}",
+                "a git-subdir source needs a 'path' that is a relative path inside its repo, not \
+                 {}",
                 other.unwrap_or(&Value::Null)
             ),
         }),
@@ -631,9 +666,8 @@ fn resolve_string_source(
         return Err(MindError::Manifest {
             path: manifest_path.to_path_buf(),
             msg: format!(
-                "marketplace.json: in-repo plugin path {:?} is unsafe (absolute, \
-                 ~-rooted, contains .., or contains NUL)",
-                s
+                "in-repo plugin path {s:?} is unsafe (absolute, ~-rooted, contains .., or \
+                 contains NUL)"
             ),
         });
     }
@@ -682,7 +716,7 @@ fn is_external_string(s: &str) -> bool {
 ///
 /// Priority: `url` field > `repo` field (treated as owner/repo shorthand).
 /// Returns `MindError::Manifest` if neither key is present or has a string value.
-fn extract_external_spec(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<String> {
+fn extract_external_spec(obj: &Map<String, Value>, manifest_path: &Path) -> Result<String> {
     if let Some(Value::String(url)) = obj.get("url") {
         return Ok(url.clone());
     }
@@ -691,8 +725,7 @@ fn extract_external_spec(obj: &HashMap<String, Value>, manifest_path: &Path) -> 
     }
     Err(MindError::Manifest {
         path: manifest_path.to_path_buf(),
-        msg: "marketplace.json: external source object must have a 'url' or 'repo' field"
-            .to_string(),
+        msg: "external source object must have a 'url' or 'repo' field".to_string(),
     })
 }
 
@@ -702,10 +735,10 @@ fn extract_external_spec(obj: &HashMap<String, Value>, manifest_path: &Path) -> 
 /// pairs it with `ref`; `pin-tag` pins a tag; `follow-branch` and `branch`
 /// follow a branch. A non-string value, or keys of two different pin kinds,
 /// is a manifest error.
-fn object_pin(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<Option<PluginPin>> {
+fn object_pin(obj: &Map<String, Value>, manifest_path: &Path) -> Result<Option<PluginPin>> {
     let bad = |msg: String| MindError::Manifest {
         path: manifest_path.to_path_buf(),
-        msg: format!("marketplace.json: {msg}"),
+        msg,
     };
     // Each key's kind of pin, then the pin.
     let mut found: Vec<(&str, u8, PluginPin)> = Vec::new();
