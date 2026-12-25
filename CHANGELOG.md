@@ -64,6 +64,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Two in-repo plugins of one marketplace can have items of the same name (`a:setup` and `b:setup`). Only the first plugin's was installed, and `recall` called the other outdated, with nothing for `upgrade` to do. Agents of one name share a link, so `meld` installs the first and names the one it skips.
 - A file that several entries of a marketplace share is offered once, by the first. It was listed under each.
 - A reference token or `requires` entry in a marketplace plugin's item names the item of its own plugin, else that of the only other plugin that has one, under that plugin's namespace. `{{ns:lint}}` in plugin `b` became `b:lint` when only `a` has a `lint`, `{{path:skill:setup}}` failed as ambiguous when both have a `setup`, and `learn` installed the `setup` of both.
+- `meld` counts everything a Claude plugin declares that `mind` does not install: each hook, MCP and LSP server, monitor, theme, and output style, also for the plugins in a marketplace. It counted at most one hook and one MCP server, and said nothing for a marketplace.
+- A repo with both a `plugin.json` and a `marketplace.json` offers the items of the marketplace's other in-repo plugins too. Only its own plugin's were offered, without a message.
 - `review` checks the items of a Claude plugin under the plugin's name, their namespace. It reported no bare mention of a sibling there (`unguarded-reference`).
 - `review` and `init-source` no longer report a bare mention of a sibling agent. An agent keeps its name under a namespace.
 - `ssh = true` works for a repo whose https URL has a port. The port ended up in the SSH path.

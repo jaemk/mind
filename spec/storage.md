@@ -327,8 +327,8 @@ The on-disk layout and the two persisted JSON files.
 
 - `STO-20` The manifest maps `kind:effective_name` to an installed item.
 - `STO-21` Each installed item records: `kind`, `name` (effective), `bare_name`,
-  `source`, `plugin` (MKT-23: the marketplace entry it is from, omitted for any
-  other item), `commit`, `hash` (of source content), `store` (path relative to the
+  `source`, `plugin` (MKT-23: the plugin of a marketplace repo it is from,
+  omitted for any other item), `commit`, `hash` (of source content), `store` (path relative to the
   mind root), `links` (absolute symlink paths, one per agent home; a relative
   lobe is resolved to absolute first, see STO-16), `description`,
   `install_hooks` (STO-75, HOOK-110), and `dropped_requires` (LNK-19: empty and

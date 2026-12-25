@@ -15,7 +15,8 @@ Layout mirrors a real Claude plugin:
   natively by the harness should keep a literal `meta.name`.
 - `elsewhere/workflows/release.js` - a second workflow, at the path the manifest's
   `workflows` key names instead of the conventional `workflows/` directory
-- `hooks/` - an unsupported component kind; `mind` reports a skipped count (MKT-4)
+- `hooks/hooks.json` - a hook, an unsupported component; `mind` reports how many
+  it skips (MKT-4)
 
 The manifest's `workflows` key points at `./elsewhere/workflows`, not the
 conventional `workflows/` directory, and `mind` ignores it as it ignores every
@@ -24,8 +25,7 @@ files: the real Claude harness loads `release` from the declared
 `elsewhere/workflows/`, while `mind` loads only `deploy` from the conventional
 `workflows/` directory it always scans. `release` is invisible to `mind`
 entirely -- not installed, and not counted in the skipped-component total
-either, since that count is for entries under the directory `mind` actually
-scans. Setting the key is not harmless: it silently splits what the harness
+either. Setting the key is not harmless: it silently splits what the harness
 offers from what `mind` manages.
 
 Used by `Sandbox::from_example("marketplace-plugin")` in `tests/cli/`.

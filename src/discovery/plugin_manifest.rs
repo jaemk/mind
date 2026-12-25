@@ -117,7 +117,7 @@ pub struct PluginManifest {
     /// Declared plugin version (informational, MKT-6).
     #[serde(default)]
     pub version: Option<String>,
-    /// Plugin description (overrides per-item frontmatter per DSC-32, MKT-6).
+    /// Plugin description, shown as the source's (MKT-6).
     #[serde(default)]
     pub description: Option<String>,
 }
@@ -173,8 +173,8 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest> {
 /// the `workflow` kind and is installed, and what that scan leaves behind is
 /// counted in `workflows`.
 ///
-/// Populated by the consumer (catalog, commands) from what it finds on disk
-/// and in the manifest. This module owns the type and its rendering only.
+/// Filled in by `catalog::skipped_components`. This module owns the type and
+/// its rendering only.
 #[derive(Debug, Default)]
 pub struct SkippedComponents {
     pub hooks: u32,
@@ -301,6 +301,9 @@ pub struct MarketplaceEntry {
     pub description: Option<String>,
     /// Explicit skill paths declared by the entry (MKT-9).
     pub skills: Vec<String>,
+    /// Its other keys, as written: the components it declares (MKT-4), and
+    /// metadata `mind` does not read.
+    pub declared: serde_json::Map<String, Value>,
 }
 
 /// Deserialized and validated `.claude-plugin/marketplace.json`.
@@ -357,6 +360,8 @@ struct RawPluginEntry {
     description: Option<String>,
     #[serde(default)]
     skills: OneOrMany,
+    #[serde(flatten)]
+    declared: serde_json::Map<String, Value>,
 }
 
 /// A path list the format also allows as one bare string (MKT-14).
@@ -460,6 +465,7 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
             version: entry.version,
             description: entry.description,
             skills,
+            declared: entry.declared,
         });
     }
 

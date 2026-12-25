@@ -357,6 +357,7 @@ fn marketplace_entry_spec_external_passes_spec_through() {
         version: None,
         description: None,
         skills: vec![],
+        declared: Default::default(),
     };
     let clone_dir = std::path::Path::new("/some/catalog/clone");
     let spec = marketplace_entry_spec(&entry, clone_dir);
@@ -377,6 +378,7 @@ fn marketplace_entry_spec_in_repo_joins_onto_clone_dir() {
         version: None,
         description: None,
         skills: vec![],
+        declared: Default::default(),
     };
     let clone_dir = std::path::Path::new("/home/user/.mind/sources/local/owner/catalog");
     let spec = marketplace_entry_spec(&entry, clone_dir);
@@ -399,6 +401,7 @@ fn marketplace_entry_spec_in_repo_dotslash_prefix() {
         version: None,
         description: None,
         skills: vec![],
+        declared: Default::default(),
     };
     let clone_dir = std::path::Path::new("/repo");
     let spec = marketplace_entry_spec(&entry, clone_dir);

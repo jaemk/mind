@@ -39,7 +39,7 @@ pub struct InstalledItem {
     pub bare_name: String,
     /// The source `name` this item came from.
     pub source: String,
-    /// The marketplace entry that offers the item, for an in-repo plugin of a
+    /// The plugin that offers the item, for a plugin in the repo of a
     /// marketplace. Omitted for any other item, and absent for items installed
     /// before it was recorded.
     // spec: MKT-23 STO-21
