@@ -164,14 +164,15 @@ is direct.
   (namespacing.md) for that plugin's items, mirroring Claude's mandatory
   `plugin:skill` namespacing. Unlike the native system the prefix stays optional
   and consumer-overridable: `meld --namespace <p>` (CLI-159) overrides it, and a
-  consumer may clear it. The prefix keeps two marketplaces that each ship a `review`
-  skill from colliding. It does not reach agents: per NS-40 an agent links under its
-  bare frontmatter `name` regardless of the prefix, and a same-named agent from
-  another source is a detected collision (NS-41), since a flat-installed agent is
-  keyed by the harness on its frontmatter `name`, not on the plugin scope it carried
-  in Claude's plugin system. So melding a marketplace namespaces its skills and
-  flattens its agents to bare names, with collisions surfaced rather than silently
-  resolved.
+  consumer may clear it. In a marketplace, `<p>` goes in front of each entry's
+  own namespace instead (MKT-13). The prefix keeps two marketplaces that each
+  ship a `review` skill from colliding. It does not reach agents: per NS-40 an
+  agent links under its bare frontmatter `name` regardless of the prefix, and a
+  same-named agent from another source is a detected collision (NS-41), since a
+  flat-installed agent is keyed by the harness on its frontmatter `name`, not on
+  the plugin scope it carried in Claude's plugin system. So melding a
+  marketplace namespaces its skills and flattens its agents to bare names, with
+  collisions surfaced rather than silently resolved.
 
 - `MKT-6` A plugin's `version` and `description` are read as the metadata of its
   source: the `description` when the repo's `mind.toml` gives none, the
@@ -205,25 +206,26 @@ curated super-source, so it reuses that machinery.
   key for it: the other plugins meld.
 
 - `MKT-8` A marketplace entry's per-plugin `name` namespaces that plugin's items
-  per MKT-5. The `version` and `description` of an external entry are the metadata
-  of its sub-source (MKT-6), over those the plugin's repo declares (it mirrors
-  Claude's `"strict": false` mode where the marketplace overrides the plugin
-  manifest). The plugins of a repo's own marketplace share one source, which has
-  no metadata from their entries.
+  per MKT-5. A name that is empty, a kind word (NS-25), or not a safe path
+  component (NS-28) gives no namespace. The `version` and `description` of an
+  external entry are the metadata of its sub-source (MKT-6), over those the
+  plugin's repo declares (it mirrors Claude's `"strict": false` mode where the
+  marketplace overrides the plugin manifest). The plugins of a repo's own
+  marketplace share one source, which has no metadata from their entries.
 
-- `MKT-14` In-repo marketplace entries (those whose `source` field resolves to a
-  repo-relative path) are scanned as scan roots within the catalog repo, handled
-  directly in `catalog/` without sub-melding. When an entry declares a non-empty
-  `skills` array, each element is a path relative to the plugin root: a skill's
-  own directory, with its `SKILL.md`, or a directory of such directories; only
-  those explicit paths are scanned for skills. `skills` may also be one string.
-  When the `skills` array is absent or empty, the plugin root's
-  `skills/` directory is scanned conventionally per DSC-10. Agents are always
-  scanned conventionally from the plugin root's `agents/` directory (DSC-11). A
-  `marketplace.json` is authoritative for its source: when found, convention
-  discovery is skipped (same as a `plugin.json` per MKT-2). A repo that ships both
-  manifests offers its own plugin's items (MKT-3, under the MKT-5 namespace), then
-  those of the in-repo entries. External entries in the
+- `MKT-14` In-repo marketplace entries (those whose `source` is a string that
+  names a path of the repo, MKT-9) are scanned as scan roots within the catalog
+  repo, handled directly in `catalog/` without sub-melding. When an entry
+  declares a non-empty `skills` array, each element is a path relative to the
+  plugin root: a skill's own directory, with its `SKILL.md`, or a directory of
+  such directories; only those explicit paths are scanned for skills. `skills`
+  may also be one string. When the `skills` array is absent or empty, the plugin
+  root's `skills/` directory is scanned conventionally per DSC-10. Agents are
+  always scanned conventionally from the plugin root's `agents/` directory
+  (DSC-11). A `marketplace.json` is authoritative for its source: when found,
+  convention discovery is skipped (same as a `plugin.json` per MKT-2). A repo
+  that ships both manifests offers its own plugin's items (MKT-3, under the
+  MKT-5 namespace), then those of the in-repo entries. External entries in the
   marketplace are not scanned by `catalog/`; they are sub-melded by `commands/`.
   A plugin root, and each explicit `skills` path, whose canonical path (symlinks
   resolved) falls outside the clone is skipped without error.
@@ -327,11 +329,11 @@ apply here, so the curator does not need to re-declare the plugin's own name.
   discovered items come from a `marketplace.json` rather than a `plugin.json`
   (MKT-7), the per-plugin `name` field in each marketplace entry namespaces that
   plugin's items per MKT-8, regardless of whether the super-source set `namespace`
-  on the entry. A `namespace` on the entry imposes an additional outer prefix on
-  the nested source as a whole (over and above the per-plugin namespace MKT-8
-  assigns each plugin), unless the curator intends to flatten the marketplace's own
-  scoping -- an empty `namespace = ""` suppresses the per-entry outer prefix while
-  leaving per-plugin namespacing intact.
+  on the entry. A `namespace` on the entry is an outer prefix of the nested
+  source as a whole: an item of plugin `e` installs as `<namespace>:<e>:<name>`,
+  or as `<namespace>:<name>` when `e` is not a safe path component. An empty
+  `namespace = ""` adds no outer prefix and leaves the per-plugin ones. `meld
+  --namespace` of a marketplace works the same way.
 
 ## Safety
 
@@ -345,22 +347,26 @@ held to the same guards as `mind.toml`.
   same safe-relative-path rule as `[[items]]` `path`/`link` (DSC-71..73): a
   value that is absolute, begins with `~`, contains a `..` component, or
   contains a NUL byte is rejected, so a melded marketplace cannot read host
-  files outside its clone or place a symlink outside a lobe. An external plugin
-  `source` is parsed and pinned through the same path as a `[discover].sources`
-  spec, including pin-value validation (DSC-66). A source object's pin key pins
-  the sub-source as a curator pin does (DSC-65): `sha` or `pin-ref` is a
-  `pin-ref`, `pin-tag` is a `pin-tag`, `follow-branch` or `branch` is a
-  `follow-branch`, and `ref` names a branch or a tag (MKT-25). `sha` wins over
-  the `ref` beside it. A non-string pin value, or pin keys of two different
-  kinds, rejects the manifest. Names and descriptions taken from a manifest have
-  ANSI escapes and control characters stripped before display (DSC-69 rule),
-  preventing terminal injection from catalog-controlled text. This runs through
-  the one shared `crate::sanitize::strip_ansi` (also backing CLI-224/CLI-186),
-  not a separate copy: a plugin/marketplace description, the collision-prompt
-  item and source names it can carry (NS-44), and every other DSC-69/CLI-224
-  call site get the same Unicode bidi-override, directional-mark (U+200E/U+200F/
-  U+061C), and zero-width (U+200B/U+2060/U+FEFF) stripping and control-run
-  collapse-to-space behavior, so none of them can lag the others' hardening.
+  files outside its clone or place a symlink outside a lobe. A string `source`
+  is external when it is a URL (`<scheme>://...`), an scp-style address
+  (`git@host:owner/repo`), `github:<owner>/<repo>`, or `<owner>/<repo>` (one
+  `/`, and no leading `.`, `/`, or `~`); any other is an in-repo path. An
+  external plugin `source` is parsed and pinned through the same path as a
+  `[discover].sources` spec, including pin-value validation (DSC-66). A source
+  object's pin key pins the sub-source as a curator pin does (DSC-65): `sha` or
+  `pin-ref` is a `pin-ref`, `pin-tag` is a `pin-tag`, `follow-branch` or
+  `branch` is a `follow-branch`, and `ref` names a branch or a tag (MKT-25).
+  `sha` wins over the `ref` beside it. A non-string pin value, or pin keys of
+  two different kinds, rejects the manifest. Names and descriptions taken from a
+  manifest have ANSI escapes and control characters stripped before display
+  (DSC-69 rule), preventing terminal injection from catalog-controlled text.
+  This runs through the one shared `crate::sanitize::strip_ansi` (also backing
+  CLI-224/CLI-186), not a separate copy: a plugin/marketplace description, the
+  collision-prompt item and source names it can carry (NS-44), and every other
+  DSC-69/CLI-224 call site get the same Unicode bidi-override, directional-mark
+  (U+200E/U+200F/U+061C), and zero-width (U+200B/U+2060/U+FEFF) stripping and
+  control-run collapse-to-space behavior, so none of them can lag the others'
+  hardening.
 
 ## Provenance
 

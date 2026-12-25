@@ -17,7 +17,9 @@ The prefix is an install-time transform, not part of an item's identity. The
 catalog holds bare names; the prefix is applied when an item is installed, so its
 effective name, store path, symlink, and ref all use it. An item's stable
 identity stays `(source, kind, bare_name)`, so a later prefix change reads as a
-rename of the same item rather than a new one (see lifecycle.md).
+rename of the same item rather than a new one (see lifecycle.md). An item of a
+marketplace's in-repo plugin has the plugin in its identity too (MKT-23); the
+statements below leave that part out.
 
 Prefixing breaks references between items in the same source: the Claude harness
 resolves a skill by its directory name, so "the dev skill" no longer resolves once
@@ -26,12 +28,13 @@ instead. Agents are the exception. The harness keys an agent by its frontmatter
 `name`, not its filename, so a prefix on the link does not change the resolved
 name and mind does not prefix an agent's harness identity at all (it links under
 the bare name and detects collisions; see "Agent identity" below). The token rules
-here therefore govern skill references; an agent reference stays bare. On install, each token is expanded to the
-referent's effective name (bare when unprefixed, `<prefix>:name` when prefixed)
-and validated against the source's siblings. Expansion happens in the staging
-copy during the transactional install, so a bad reference fails before the live
-install is touched. The recorded content hash is of the source (token) form, not
-the expanded copy, so drift detection compares source with source.
+here therefore govern skill references; an agent reference stays bare. On
+install, each token is expanded to the referent's effective name (bare when
+unprefixed, `<prefix>:name` when prefixed) and validated against the source's
+siblings. Expansion happens in the staging copy during the transactional install,
+so a bad reference fails before the live install is touched. The recorded content
+hash is of the source (token) form, not the expanded copy, so drift detection
+compares source with source.
 
 In practice most sources give their items unique, descriptive names and are never
 prefixed, so the token machinery below does not come up: an unprefixed source's
@@ -144,16 +147,16 @@ The rest of this document states these rules normatively.
 ## Collision-triggered namespace prompt
 
 - `NS-43` At `meld`, after catalog discovery and before install, mind checks the
-  incoming source's effective items (skills, rules, and tools -- agents are handled
-  separately by NS-41) against all already-installed items from other sources. An
+  incoming source's effective items (every kind but agents, which NS-41 handles
+  separately) against all already-installed items from other sources. An
   incoming item whose effective `(kind, name)` pair matches an already-installed
   item from a different source is a cross-source collision. The check uses the
   effective names that would result from the incoming source's current alias, if
-  any; it does not pre-apply a namespace. A source that already has a namespace in
-  effect (from `--namespace` or `mind.toml`) whose effective names do not collide
-  is not prompted. This check is distinct from the same-invocation check at
-  CLI-33 (two items in one `learn` call) and from NS-41 (agent collisions by bare
-  name).
+  any; it does not pre-apply a namespace. A source that already has a namespace
+  in effect (from `--namespace` or `mind.toml`) whose effective names do not
+  collide is not prompted. This check is distinct from the same-invocation check
+  at CLI-33 (two items in one `learn` call) and from NS-41 (agent collisions by
+  bare name).
 
 - `NS-44` When one or more cross-source collisions are detected (NS-43) in an
   interactive session (TTY and no `--yes`), `meld` pauses and prompts the user

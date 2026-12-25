@@ -4,24 +4,26 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 
 | command | role |
 |---------|------|
-| `probe [query] [--no-tui]` | interactive browser (default); catalog listing with `--no-tui`/`--json` |
-| `meld [<repo>] [--register-only] [--learn <NAME\|GLOB>] [--yes] [-N\|--namespace <prefix>] [--root <dir>] [--flat-skills] [--pin <HEAD\|ref\|branch=NAME\|tag=NAME>]` | connect a source (default `.`), then install its items (`--learn` narrows to the matching subset) |
+| `probe [query] [--kind K] [--source S] [--no-tui]` (alias: `search`) | interactive browser (default); catalog listing with `--no-tui`/`--json` |
+| `meld [<repo>] [--register-only] [--learn <NAME\|GLOB>] [--yes] [-N\|--namespace <prefix>] [--root <dir>] [--flat-skills] [--pin <HEAD\|ref\|branch=NAME\|tag=NAME>]` (alias: `add`) | connect a source (default `.`), then install its items (`--learn` narrows to the matching subset) |
 | `init-source [<path>] [--template] [--marketplace] [--flat-skills] [-N\|--namespace <prefix>]` | scaffold `mind.toml` + detect references (maintainer) |
 | `unmeld <name\|glob> [--keep-items] [--yes] [--uninstall-hook <cmd>] [--accept-hooks[=<events>]]` (alias: `remove`/`rm`) | disconnect a source (or all sources matching a glob) and uninstall its items (`--keep-items` leaves them) |
 | `learn <item> [--accept-hooks[=<events>]]` (alias: `install`) | install |
 | `forget <item> [--accept-hooks[=<events>]]` (aliases: `unlearn`, `uninstall`) | uninstall |
+| `prune [source] [--dry-run]` | uninstall the items no longer part of a melded source (CLI-261) |
 | `sync [source] [--upgrade [--skip-new \| --ignore-new]]` (alias: `update`) | refresh sources (all, or one matching `[source]`) |
 | `upgrade [--yes] [--no-sync] [--skip-new \| --ignore-new] [item]` | upgrade installed and install items new to sources installed whole (LIFE-54); syncs first by default |
 | `recall [item] [--sources] [--kind K] [--source S] [--json]` (aliases: `status`, `list`) | status: sources with their items (install state marked); `--sources` narrows to sources |
 | `review [<target>] [-N\|--namespace <prefix>]` (default `.`) / `review --policy <path>` | validate a source / a policy file |
 | `introspect` (alias: `doctor`) | diagnose |
 | `evolve [--check] [--yes] [--to <v>]` (alias: `self-update`) | upgrade the `mind` binary itself |
-| `hooks run <target> [--event E] [--force\|--rerun]` / `hooks list <target>` | run or list a source's or item's hooks on demand |
+| `hooks run <target> [--event E] [--force\|--rerun]` / `hooks list <target>` / `hooks history [target]` | run or list a source's or item's hooks on demand; show past results |
 | `link-project [dir] [--preset <name>] [--subdir <rel>] [--snapshot] [--force]` | shorthand: link installed skills into a project's harness skills directory |
 | `absorb <item> [--to <path>]` | claim an unmanaged lobe item into a managed source |
 | `curate [--check] [--yes] [--prune] [--no-sync] [--adopt <identity>]` (alias: `reconcile`) | apply what your curators now declare: register/install newly listed sources, re-pin, upgrade, report unlisted; `--adopt` claims a pre-existing source a curator lists but does not yet own |
 | `dump [--whole-sources] [--output <path>]` | write a super-source `mind.toml` reproducing the melded + installed state |
-| `config show` / `config lobes ...` | view/edit config |
+| `config show` / `config lobes ...` / `config auto-update <on\|off>` | view/edit config |
+| `auto-update run` | update the version-pinned sources that were granted a level (auto-update.md) |
 | `completions <shell>` | print a shell completion script |
 | `man` | print the roff man page |
 
@@ -36,11 +38,12 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 
 ## Item refs
 
-- `CLI-1` An item ref is one of: `name`, `skill:name`, `agent:name`, `rule:name`,
-  or `owner/repo#name` (source-qualified). `name` is the effective (installed)
-  name, so a namespaced item is referenced as `<prefix>:<bare>`. Because the same
-  `:` separates a kind from a name, the pre-colon token is read as a kind only
-  when it is a reserved kind word (NS-26).
+- `CLI-1` An item ref is one of: `name`, `<kind>:name` (`skill:name`, and so on
+  for each item kind), or `owner/repo#name` (source-qualified, also
+  `owner/repo#<kind>:name`). `name` is the effective (installed) name, so a
+  namespaced item is referenced as `<prefix>:<bare>`. Because the same `:`
+  separates a kind from a name, the pre-colon token is read as a kind only when
+  it is a reserved kind word (NS-26).
 - `CLI-2` A bare `name` matches across kinds; a `kind:` prefix narrows to one kind.
 - `CLI-3` A ref that matches no catalog item is an error (`ItemNotFound`). A ref
   that matches more than one is an error (`AmbiguousItem`) listing the candidates.
@@ -81,16 +84,16 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   glyph and an explicit guidance line instead of a `melded <repo> (0 item(s))`
   line that reads identically to a legitimate empty source. The guidance names
   the convention paths (`skills/<name>/SKILL.md`, `agents/<name>.md`,
-  `rules/<name>.md`, `commands/<name>.md`, `tools/<name>/`) and the three
-  escapes (`--root <dir>`, `--add-root <dir>`, `--flat-skills`), matching
-  `init-source`'s zero-item message. Suppressed for: a nested/curated meld
-  (not the caller's decision to act on), an authoritative `mind.toml`
-  (`--root`/`--add-root`/`--flat-skills` either don't apply or are ignored
-  there, DSC-52/DSC-76), a pure super-source that only curates other sources
-  via `[discover].sources` (zero own items is expected, not a discovery
-  failure), and a `.claude-plugin/` plugin or marketplace manifest source
-  (which has its own guidance path, MKT-15). Suppressed under `--json`; the
-  JSON result shape is unchanged.
+  `rules/<name>.md`, `commands/<name>.md`, `workflows/<name>.js`,
+  `tools/<name>/`) and the three escapes (`--root <dir>`, `--add-root <dir>`,
+  `--flat-skills`), matching `init-source`'s zero-item message. Suppressed for:
+  a nested/curated meld (not the caller's decision to act on), an authoritative
+  `mind.toml` (`--root`/`--add-root`/`--flat-skills` either don't apply or are
+  ignored there, DSC-52/DSC-76), a pure super-source that only curates other
+  sources via `[discover].sources` (zero own items is expected, not a discovery
+  failure), and a `.claude-plugin/` plugin or marketplace manifest source (which
+  has its own guidance path, MKT-15). Suppressed under `--json`; the JSON result
+  shape is unchanged.
 - `CLI-11` Accepted repo specs: `owner/repo` and `github:owner/repo` (github.com),
   a full git URL (`https://host/owner/repo[.git]`), an SSH form
   (`git@host:owner/repo[.git]`), and a local path or `file://` URL. A spec that
@@ -169,13 +172,13 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   the same repo. Any other value is read as a repo spec (CLI-11).
 - `CLI-206` A re-meld (CLI-12) never re-clones or re-registers, so `--root`,
   `--add-root`, `--flat-skills`, and `--install-hook` cannot take effect on it:
-  they are discovery/hook-setup flags set only at the meld that first
-  registers a source (DSC-51/STO-17, DSC-84/STO-55, DSC-75/STO-44, HOOK-20).
-  `--pin` is NOT in this list (see CLI-209: a re-meld honors it). When any of
-  these remaining flags is given against an already-melded source, a one-line
-  stderr-suppressed-under-`--json` note lists exactly which flags were ignored
-  and directs the user to `mind unmeld <source>` then `mind meld` again to
-  apply them, so the drop is not silent. Follows the CLI-203 note pattern.
+  they are discovery/hook-setup flags set only at the meld that first registers
+  a source (DSC-51/STO-17, DSC-84/STO-55, DSC-75/STO-44, HOOK-20). `--pin` is
+  NOT in this list (see CLI-209: a re-meld honors it). When any of these
+  remaining flags is given against an already-melded source, a one-line note
+  (not printed under `--json`) lists exactly which flags were ignored and
+  directs the user to `mind unmeld <source>` then `mind meld` again to apply
+  them, so the drop is not silent. Follows the CLI-203 note pattern.
 - `CLI-209` A re-meld (CLI-12) carrying `--pin` re-pins the already-registered
   source, unlike the CLI-206 discovery/hook flags: it resolves the pin request
   (CLI-200/CLI-201) against the source's currently recorded pin (the base
@@ -224,12 +227,12 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   the clone is `InvalidRoot`.
 - `CLI-158` `meld --flat-skills` force-enables flat skill discovery for the
   source: skills are bare-name directories at a scan root, with no `skills/`
-  container (DSC-74). The flag is one-directional (no `--no-flat-skills`): it turns
-  the layout on for a source that did not declare `[source].flat-skills`, but
-  cannot disable a source's declared flat layout (DSC-75). It applies to the skill
-  kind only; agent, rule, and tool discovery are unaffected. It is persisted on the
-  source (STO-44). For an authoritative `mind.toml` it is ignored with a note
-  (DSC-76).
+  container (DSC-74). The flag is one-directional (no `--no-flat-skills`): it
+  turns the layout on for a source that did not declare `[source].flat-skills`,
+  but cannot disable a source's declared flat layout (DSC-75). It applies to the
+  skill kind only; the discovery of every other kind is unaffected. It is
+  persisted on the source (STO-44). For an authoritative `mind.toml` it is
+  ignored with a note (DSC-76).
 - `CLI-17` `meld` takes one pin flag, `--pin`, with a required value. Giving it
   twice is a usage error. The chosen pin is persisted on the source
   (STO-18). With no pin flag, the source's `[source]` pin directive (DSC-41)
@@ -420,14 +423,14 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   under a new prefix, `meld` it with a different `--namespace` (CLI-13), which registers
   a separate `@<alias>` instance.
 - Cross-source collision detection (namespacing.md NS-43/44/45): after catalog
-  discovery and before install, `meld` checks incoming skills, rules, and tools
-  against already-installed items from other sources. An incoming item whose
-  effective `(kind, name)` pair matches an installed item from a different source
-  is a cross-source collision (distinct from the same-invocation check at CLI-33
-  and from NS-41 for agents). In an interactive session (TTY, no `--yes`), `meld`
-  pauses and prompts for a namespace prefix, pre-populated with the repo name
-  (NS-44). In a non-interactive session (no TTY or `--yes`), `meld` exits
-  non-zero, lists the conflicts, and suggests re-running with `--namespace
+  discovery and before install, `meld` checks incoming items of every kind but
+  agents against already-installed items from other sources. An incoming item
+  whose effective `(kind, name)` pair matches an installed item from a different
+  source is a cross-source collision (distinct from the same-invocation check at
+  CLI-33 and from NS-41 for agents). In an interactive session (TTY, no
+  `--yes`), `meld` pauses and prompts for a namespace prefix, suggesting the
+  repo name (NS-44). In a non-interactive session (no TTY or `--yes`), `meld`
+  exits non-zero, lists the conflicts, and suggests re-running with `--namespace
   <repo-name>` (NS-45). A source already carrying a namespace whose effective
   names do not collide is not affected.
 - `CLI-177` When the top-level `meld` command fails to clone a remote source due
@@ -621,8 +624,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 
 - `CLI-30` `learn <item>` with an exact ref installs the single matching item:
   it copies the item into the store and links it into every configured agent
-  home (see lifecycle.md, STO-14), except a store-only tool, which installs to
-  the store with no link (tooling.md TOOL-3). It records the item in the
+  home (see lifecycle.md, STO-14), except a store-only tool or resource, which
+  installs to the store with no link (TOOL-3, RES-6). It records the item in the
   manifest; a ref matching none is `ItemNotFound` and one matching several is
   `AmbiguousItem`.
 - `CLI-31` When the ref name is a glob (`*`, `?`, `[`), `learn` installs every
@@ -703,12 +706,12 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 
 ## forget
 
-- `CLI-40` `forget <item>` (alias: `unlearn`) removes an installed item using its
-  file registry and deletes its manifest entry. The ref is matched against the
-  manifest by effective name, honoring a `kind:` prefix and an `owner/repo#`
-  source qualifier; a bare name that matches more than one installed item (e.g.
-  a skill and an agent of the same name) is `AmbiguousItem`, and one matching
-  none is `NotInstalled`.
+- `CLI-40` `forget <item>` (aliases: `unlearn`, `uninstall`) removes an
+  installed item using its file registry and deletes its manifest entry. The ref
+  is matched against the manifest by effective name, honoring a `kind:` prefix
+  and an `owner/repo#` source qualifier; a bare name that matches more than one
+  installed item (e.g. a skill and an agent of the same name) is
+  `AmbiguousItem`, and one matching none is `NotInstalled`.
 - `CLI-41` When the ref name is a glob, `forget` uninstalls every matching
   installed item, mirroring `learn`'s glob selection (CLI-31). The kind prefix
   and source qualifier compose with the glob. A glob matching no installed item
@@ -766,24 +769,23 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   <source>` fetches every melded source whose name matches it -- exactly
   (`host/owner/repo`), by trailing suffix (e.g. `repo` or `owner/repo`), or by
   glob -- leaving every other source untouched. A `sync` filter is a
-  deliberately different concept from `unmeld`'s/`upgrade`'s **ref** (CLI-5,
-  CLI-20): a filter is NOT required to be unambiguous, and is not an error
-  when it is not. A suffix shared by more than one melded source (e.g. two
-  sources both ending in `/tools`) matches and syncs all of them rather than
-  erroring, the same way a glob does -- appropriate because `sync` is a
-  non-destructive refresh, unlike `unmeld` (destroys) or `upgrade` (mutates a
-  specific identity), which both refuse to guess. A filter that matches no
-  melded source (against a non-empty registry) is a `SourceNotFound` error,
-  so a typo is reported rather than silently syncing nothing; a malformed
-  glob is an `InvalidPattern` error.
-  With a filter, two whole-registry passes are skipped: the managed-policy
-  auto-meld provisioning (POL-32) and the `[discover].sources`/marketplace
-  nested-source re-walk (DSC-57) run only for a full `sync`. This does NOT
-  extend to the `--upgrade` pass (CLI-53): see `CLI-232`, which scopes that
-  pass to the same filter rather than leaving it global, and `CLI-233`, which
-  names the filter's matches in the confirmation when it matched more than
-  one. With no filter, every source is fetched (CLI-50, the unchanged
-  default).
+  deliberately different concept from `unmeld`'s **ref** (CLI-20): a filter is
+  NOT required to be unambiguous, and is not an error when it is not. A suffix
+  shared by more than one melded source (e.g. two sources both ending in
+  `/tools`) matches and syncs all of them rather than erroring, the same way a
+  glob does -- appropriate because `sync` is a non-destructive refresh, unlike
+  `unmeld`, which destroys and refuses to guess. `upgrade --source` (CLI-244)
+  and `prune` (CLI-261) take the same filter. A filter that matches no melded
+  source (against a non-empty registry) is a `SourceNotFound` error, so a typo
+  is reported rather than silently syncing nothing; a malformed glob is an
+  `InvalidPattern` error. With a filter, two whole-registry passes are skipped:
+  the managed-policy auto-meld provisioning (POL-32) and the
+  `[discover].sources`/marketplace nested-source re-walk (DSC-57) run only for a
+  full `sync`. This does NOT extend to the `--upgrade` pass (CLI-53): see
+  `CLI-232`, which scopes that pass to the same filter rather than leaving it
+  global, and `CLI-233`, which names the filter's matches in the confirmation
+  when it matched more than one. With no filter, every source is fetched
+  (CLI-50, the unchanged default).
 - `CLI-51` With no sources melded, `sync` reports that and exits successfully.
 - `CLI-52` `sync` does not change consumer aliases.
 - `CLI-53` `sync --upgrade` runs an `upgrade` pass after refreshing sources
@@ -1086,12 +1088,13 @@ The `mind` command surface. Verbs use a knowledge metaphor.
       {
         "source": "<source name>",
         "hooks": [
-          {"event": "install|uninstall", "required": true,
+          {"event": "install|update|uninstall|items", "required": true,
            "command": "<run>", "status": "<CLI-196 status text>"}
         ],
         "items": [
           {"item": "<kind:name>", "hooks": [
-            {"event": "install|uninstall", "required": true, "command": "<run>"}
+            {"event": "install|update|uninstall|build", "required": true,
+             "command": "<run>"}
           ]}
         ]
       }
@@ -1102,24 +1105,25 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   }
   ```
 
-  `sources` is populated when `<target>` resolved as a source (HOOK-104's
-  source branch, possibly several under a glob); the top-level `items` is
-  populated instead when it resolved as an item ref, one entry per matched
-  item, each carrying its own `source`. The two are mutually exclusive (a
-  target resolves one way or the other, CLI-194) and whichever is empty is
-  omitted rather than serialized as `[]`. That elision applies ONLY to the
-  top-level `sources`/`items` pair: a nested `hooks` or `items` array is
-  always present, empty when the source declares no hooks or has no installed
-  items with hooks. `status` is present only for a recorded source install or
-  update hook (mirrors the text mode's pending/last-ran report, HOOK-55,
-  HOOK-124); an uninstall hook and every item-level hook carry no `status`. A
-  source hook that a consumer's override replaces carries the override's command
-  as `replaced_by` (HOOK-206). A
-  source's nested installed items are objects (an `item` name plus its own
-  `hooks` array), not bare strings, so a later addition (e.g. a per-item
-  install/uninstall disclosure record) has somewhere to go without a
-  breaking shape change. Any hook entry, source or item, also carries `last`,
-  its newest hook history record (HOOK-168), when the history holds one.
+  `sources` is populated when `<target>` resolved as a source (HOOK-104's source
+  branch, possibly several under a glob); the top-level `items` is populated
+  instead when it resolved as an item ref, one entry per matched item, each
+  carrying its own `source`. The two are mutually exclusive (a target resolves
+  one way or the other, CLI-194) and whichever is empty is omitted rather than
+  serialized as `[]`. That elision applies ONLY to the top-level
+  `sources`/`items` pair: a nested `hooks` or `items` array is always present,
+  empty when the source declares no hooks or has no installed items with hooks.
+  `status` is present for a source's install and update hooks (it mirrors the
+  text mode's pending/last-ran report, HOOK-55, HOOK-124) and its `items` hooks
+  (HOOK-196); an uninstall hook and every item-level hook carry no `status`. A
+  source hook that a consumer's override replaces has the status `replaced by
+  --install-hook` and carries the override's command as `replaced_by`
+  (HOOK-206). A matched source that could not be read is named in a top-level
+  `errors` array (HOOK-204). A source's nested installed items are objects (an
+  `item` name plus its own `hooks` array), not bare strings, so a later addition
+  (e.g. a per-item install/uninstall disclosure record) has somewhere to go
+  without a breaking shape change. Any hook entry, source or item, also carries
+  `last`, its newest hook history record (HOOK-168), when the history holds one.
 - `CLI-253` `mind hooks history [target] [--failed] [--limit N]` prints recent
   hook results from the hook history (HOOK-167), oldest first, one line each:
   time, outcome, event, target, label (a source hook's only, since an item
@@ -1155,7 +1159,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
     "schema": 1,
     "action": "hooks-run",
     "target": "<target as typed>",
-    "event": "install|uninstall|build",
+    "event": "install|update|uninstall|build|items",
     "existed": 0,
     "ran": 0,
     "skipped": 0
@@ -1190,9 +1194,11 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   manifest by effective name, honoring a `kind:` prefix and an `owner/repo#`
   source qualifier; an ambiguous bare name is `AmbiguousItem` and one matching
   none is `NotInstalled`.
-- `CLI-72` `recall --sources` narrows the status view to the source list only
-  (name, url, short commit, alias, install-hook token, description), without the
-  nested items.
+- `CLI-72` `recall --sources` narrows the status view to the source list only,
+  without the nested items: each source's name, url, and description, and in
+  brackets its short commit, pin (CLI-278), auto-update level (AUP-11),
+  namespace, install-hook token (HOOK-58), manifest origin and plugin version
+  (MKT-10), home (HOME-11), and lobe (LOBE-9), each only when it has one.
 - `CLI-303` `recall --sources <filter>`, or `--sources --source <filter>`, lists
   only the sources the filter matches: exactly, by trailing suffix, or by glob,
   as `sync <source>` does (CLI-231). Given both, a source must match both. A
@@ -1248,12 +1254,13 @@ define the non-interactive catalog listing, which `probe` prints instead when
 - `CLI-82` List outputs (`probe`, `recall`) left-align columns padded to the
   widest value in each column, so rows stay aligned regardless of item-name
   length.
-- `CLI-83` `probe` and `recall` accept `--kind <skill|agent|rule|command|workflow|tool>` and
-  `--source <selector>` filters that narrow the listing, composing with `probe`'s
-  substring query. For `recall` they apply to the installed-items listing, not to
-  a single-item lookup (use a `kind:` / `owner/repo#` ref there); passing them
-  with `--tree` or a single item, or `--kind` with `--sources`, prints a note
-  that they are ignored. `--source` with `--sources` is CLI-303.
+- `CLI-83` `probe` and `recall` accept `--kind
+  <skill|agent|rule|command|workflow|tool|resource>` and `--source <selector>`
+  filters that narrow the listing, composing with `probe`'s substring query. For
+  `recall` they apply to the installed-items listing, not to a single-item
+  lookup (use a `kind:` / `owner/repo#` ref there); passing them with `--tree`
+  or a single item, or `--kind` with `--sources`, prints a note that they are
+  ignored. `--source` with `--sources` is CLI-303.
 - `CLI-84` `probe --json` emits the rows on stdout instead of the table, wrapped
   in the envelope introduced by CLI-167; each row carries the installed flag,
   kind, effective name, source, content hash, and description.
@@ -2050,13 +2057,14 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   independent: any one of them alone is sufficient to disable color and Unicode
   glyphs.
 
-- `CLI-155` In the `recall` status views (the default forest and `recall <source>`),
-  an installed-but-out-of-date item (CLI-75) uses a distinct left-edge marker from a
-  current install: the stale glyph (Unicode `↑` in yellow, ASCII `^`) rather than the
-  installed glyph (Unicode `✓` in green, ASCII `+`). This marks a third state
-  between installed-and-current and not-installed, so the out-of-date condition is
-  visible from the marker alone and not only from the trailing `(outdated)` text.
-  The marker is a human-view concern; the JSON output is unchanged.
+- `CLI-155` In the `recall` status view (narrowed with `--source` or not), an
+  installed-but-out-of-date item (CLI-75) uses a distinct left-edge marker from
+  a current install: the stale glyph (Unicode `↑` in yellow, ASCII `^`) rather
+  than the installed glyph (Unicode `✓` in green, ASCII `+`). This marks a third
+  state between installed-and-current and not-installed, so the out-of-date
+  condition is visible from the marker alone and not only from the trailing
+  `(outdated)` text. The marker is a human-view concern; the JSON output is
+  unchanged.
 
 - `CLI-162` `--verbose` (short `-v`) is a global flag accepted before or after the
   verb, resolved at the top level like `--json`, `--yes`, and `--ascii` (CLI-150).
@@ -2204,15 +2212,15 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   abort, `hook-aborted`; hooks skipped for want of consent, `hooks-not-run`)
   stay at 1.
 - `CLI-181` Under `--json`, when a `MindError` occurs the process emits a JSON
-  error envelope on stdout and exits with the error's code (CLI-175). The envelope shape
-  is `{"schema": 1, "error": {"kind": "<slug>", "message": "<display-text>"}}`.
-  The `schema` field matches the success-envelope version (currently 1). The
-  `message` field is the full `Display` text of the error. Nothing is written to
-  stderr in this path. In non-json mode the existing behavior is unchanged: the
-  error message and its source chain (without a cause the line above it already
-  quotes) are printed to stderr and the process exits
-  1. In both modes a hook failure or interruption exits with its CLI-255 code
-  instead.
+  error envelope on stdout and exits with the error's code (CLI-175). The
+  envelope shape is `{"schema": 1, "error": {"kind": "<slug>", "message":
+  "<display-text>"}}`. The `schema` field matches the success-envelope version
+  (currently 1). The `message` field is the full `Display` text of the error.
+  The error is not also written to stderr, where notes and warnings still go
+  (CLI-217). In non-json mode the existing behavior is unchanged: the error
+  message and its source chain (without a cause the line above it already
+  quotes) are printed to stderr and the process exits 1. In both modes a hook
+  failure or interruption exits with its CLI-255 code instead.
 - `CLI-182` The `kind` field in the JSON error envelope (CLI-181) is a stable
   kebab-case slug assigned once per `MindError` variant and never changed. Scripts
   may branch on `kind` to handle specific failures. Example slugs: `ItemNotFound`
@@ -2230,7 +2238,8 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   picture on the non-zero exit, not just the CLI-182 `kind` slug and a prose
   `message`.
 - `CLI-183` Clap argument-parse failures (exit code 2) are not JSON-enveloped.
-  They occur before flag parsing settles and are rendered by clap as plain text to
-  stderr. Scripts may treat exit 2 as a usage error without inspecting stdout.
-  Only the post-parse `MindError` path (exit 1) emits the envelope.
+  They occur before flag parsing settles and are rendered by clap as plain text
+  to stderr. Scripts may treat exit 2 as a usage error without inspecting
+  stdout. Only the post-parse `MindError` path (exit 1, or a CLI-255 code) emits
+  the envelope.
 

@@ -9,11 +9,11 @@ skills, agents, and commands are the same sources that will ship workflows, and
 without this kind a melded repo's workflows are left behind, outside the store,
 the manifest, and `upgrade`.
 
-`workflow` is a sixth item kind alongside skill, agent, rule, command, and tool.
-It is an ordinary linked kind: discovered by convention, copied into the store,
-symlinked into every agent home that admits it, namespaced, upgraded, and removed
-as the other kinds are. This document states only what is specific to it;
-everything else follows the general rules in discovery.md, storage.md,
+`workflow` is an item kind alongside skill, agent, rule, command, tool, and
+resource. It is an ordinary linked kind: discovered by convention, copied into
+the store, symlinked into every agent home that admits it, namespaced, upgraded,
+and removed as the other kinds are. This document states only what is specific
+to it; everything else follows the general rules in discovery.md, storage.md,
 lifecycle.md, and namespacing.md.
 
 The harness behavior recorded here was read from the Claude Code 2.1.236 bundle,
@@ -497,7 +497,7 @@ posture: state the assumption, do not defend it.
 
   This section holds only IDs in the WF-50 range. The reporting requirements
   continue at WF-53 under "Reporting a workflow the harness will not load"
-  above, which is where WF-53..WF-60 live.
+  above, which is where WF-53..WF-63 live.
 
   A workflow's hooks can come only from a root `mind.toml` `[[items]]` entry.
   The frontmatter scalars (HOOK-130) need frontmatter, which a `.js` file has
@@ -524,18 +524,13 @@ posture: state the assumption, do not defend it.
   all. No other kind has a second description field; a workflow without one is
   unaffected.
 
-  The appending is done once, at the one accessor every display surface reads,
-  `--json` included. `whenToUse` is in no persisted file, so a JSON consumer
-  given the bare description would have no remaining way to see it.
+  The appending is done once, at the one accessor `probe`'s text and TUI
+  listings read. `--json` output keeps the two apart (WF-62).
 
-  `recall` does not show it. `recall` reports INSTALLED items and reads them
-  from the manifest, which is where the description it prints was captured at
-  install time; it does not scan the catalog, so there is no `whenToUse` in
-  hand at that point. Surfacing it there would mean recording it in the
-  manifest -- persisting a display string, for one kind, that nothing else
-  reads -- and that is a worse trade than the omission. `probe`, which scans,
-  is the browsing surface the harness's own workflow list corresponds to.
+  `recall`'s text output does not show it. The description `recall <item>`
+  prints is the one the manifest recorded at install time. `probe` is the
+  browsing surface the harness's own workflow list corresponds to.
 - `WF-52` `workflow` becomes a reserved namespace prefix, appended to the NS-29
-  list, which is append-only for exactly this case. A source whose `[source]
-  .prefix` is the literal string `workflow` is refused from that point on, with
-  the same `ReservedPrefix` error the other kind words produce.
+  list, which is append-only for exactly this case. A source whose
+  `[source].namespace` is the literal string `workflow` is refused from that point
+  on, with the same `ReservedPrefix` error the other kind words produce.

@@ -6,12 +6,20 @@ The on-disk layout and the two persisted JSON files.
 
 ```
 ~/.mind/
+  config.toml                   configuration (STO-14, STO-15)
   sources.json                  source registry
   manifest.json                 installed-item manifest
-  sources/<host>/<owner>/<repo> clone of each melded repo
-  store/<kind>/<name>/          installed copy of each item (name is effective)
-  .tmp/staging|tx/...            scratch for transactional installs (LIFE-59)
-  .tx-journal.json               an unfinished command transaction's journal
+  sources/<host>/<owner>/<repo> clone of each melded repo; the leaf may end in
+                                #<item path> and @<alias> (STO-70)
+  store/<kind>/<name>           installed copy of each item (name is effective)
+  personal/                     the default `absorb` destination, once used (ABS-3)
+  hooks/history.jsonl           hook results (HOOK-160)
+  hooks/logs/                   saved hook output (HOOK-165)
+  auto-update.json              automatic updates: last run, reports (AUP-21)
+  auto-update.log               what the automatic updates did (AUP-21)
+  .tmp/staging|tx/...           scratch for transactional installs (LIFE-59)
+  .tx-journal.json              an unfinished command transaction's journal
+  .manifest-journal.json        an unfinished manifest save (STO-87)
   .lock                         global advisory lock (STO-40)
   .lock.holder                  who holds .lock exclusively (STO-84)
 
@@ -20,6 +28,7 @@ The on-disk layout and the two persisted JSON files.
   agents/<name>.md   -> store/agent/<name>
   rules/<name>.md    -> store/rule/<name>
   commands/<name>.md -> store/command/<name>
+  workflows/<name>.js -> store/workflow/<name>
 ```
 
 - `STO-1` The mind root is `$MIND_HOME` if set, else `~/.mind`. The claude root is
@@ -28,10 +37,12 @@ The on-disk layout and the two persisted JSON files.
   overrides are honored everywhere.
 - `STO-2` The default link target for an item, relative to an agent home, is
   `skills/<name>` (skill), `agents/<name>.md` (agent), `rules/<name>.md` (rule),
-  or `commands/<name>.md` (command, commands.md CMD-5), where `<name>` is the
-  effective name. A tool has no default link
-  target: it is store-only (tooling.md TOOL-3). A `mind.toml` item may override
-  the link target (applied in every home), which is how a tool opts into a link.
+  `commands/<name>.md` (command, commands.md CMD-5), or `workflows/<name>.js`
+  (workflow, workflows.md WF-10), where `<name>` is the effective name (an agent's
+  is its bare one, NS-40). A tool has no default link target: it is store-only
+  (tooling.md TOOL-3). A `mind.toml` item may override the link target (applied in
+  every home), which is how a tool opts into a link. A resource is store-only and
+  cannot (RES-6).
   Note: the `skills/<name>` and `agents/<name>.md` layouts are also the
   cross-tool conventions for Gemini CLI, Codex CLI, and Antigravity, so mind
   links into those homes with no content transform (HARN-3; see
@@ -267,10 +278,12 @@ The on-disk layout and the two persisted JSON files.
   every existing consumer, since `curated_by` and `curate` both ship in the same
   release) is fully invisible to `curate` until `curate --adopt <identity>`
   (CUR-16) claims it on a curator's behalf.
-- `STO-18` A source records its `pin`: the kind (`follow-branch` | `tag` | `ref`
-  | `version`, VER-30) and value (see DSC-41, CLI-17). Persisted at meld and not changed by `sync`. The
-  implicit default when unset is `follow-branch` tracking the remote default
-  branch.
+- `STO-18` A source records its `pin` as `{"kind": ..., "value": ...}`:
+  `default-branch` (no value; also what an absent `pin` means), `follow-branch`,
+  `tag`, or `ref` with the branch, tag, or commit, or `version` with the range
+  and the release it resolved to (VER-30). See DSC-41 and CLI-17. It is set at
+  meld or by a re-pin (CLI-209, CUR-5, POL-55); refreshing the source changes
+  only what a `version` pin resolved to.
 - `STO-67` `ssh://` userinfo handling in the URL form of `parse_spec` (CLI-19):
   the authority (the segment between `scheme://` and the first `/`) may carry a
   userinfo prefix, `user@host`. It is split on the LAST `@`, not the first, so a
@@ -333,11 +346,13 @@ The on-disk layout and the two persisted JSON files.
 - `STO-20` The manifest maps `kind:effective_name` to an installed item.
 - `STO-21` Each installed item records: `kind`, `name` (effective), `bare_name`,
   `source`, `plugin` (MKT-23: the plugin of a marketplace repo it is from,
-  omitted for any other item), `commit`, `hash` (of source content), `store` (path relative to the
-  mind root), `links` (absolute symlink paths, one per agent home; a relative
-  lobe is resolved to absolute first, see STO-16), `description`,
-  `install_hooks` (STO-75, HOOK-110), and `dropped_requires` (LNK-19: empty and
-  omitted for an ordinary install; re-derived on every install and upgrade).
+  omitted for any other item), `commit`, `hash` (of source content), `store`
+  (path relative to the mind root), `links` (absolute symlink paths, one per
+  agent home; a relative lobe is resolved to absolute first, see STO-16),
+  `description`, `install_hooks` (STO-75, HOOK-110), `dropped_requires` (LNK-19:
+  empty and omitted for an ordinary install; re-derived on every install and
+  upgrade), `profiles` and `explicit` (PROF-20), `version` (VER-60), and `lobe`
+  (LOBE-5). The last four are omitted when they do not apply.
 - `STO-22` `(source, kind, bare_name)`, with `plugin` for an item of a
   marketplace, is the item's stable identity (see lifecycle.md). `store` and
   `links` are its file registry, used by uninstall.
@@ -371,14 +386,20 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   cannot share the `.tmp/staging|tx` scratch). The lock lives under the mind
   root, so a `MIND_HOME` override (e.g. a test's temp home) gets its own isolated
   lock.
-- `STO-41` The lock is acquired exclusively by mutating commands (`meld`, `unmeld`,
-  `learn`, `forget`, `sync`, `upgrade`, `introspect --fix`, `config lobes add` /
-  `remove`) and shared by read-only commands (`recall`, `probe`, `introspect`,
-  `config show`). An exclusive holder excludes all others; multiple shared readers
-  proceed concurrently but never observe a writer mid-update, so each reader gets a
-  consistent cross-file snapshot of the registry and manifest. First-use creation
-  of the default `config.toml` (STO-15) is idempotent and written atomically
-  (STO-43), so it is safe even when triggered from a shared-lock command.
+- `STO-41` The lock is acquired exclusively by mutating commands (`meld`,
+  `unmeld`, `learn`, `forget`, `prune`, `sync`, `upgrade`, `curate`, `absorb`,
+  `introspect --fix`, `hooks run`, `link-project`, `config lobes add` / `remove`
+  / `detect`, `config auto-update`) and shared by read-only commands (`recall`,
+  `probe`, `review`, `introspect`, `dump`, `hooks list` / `history`, `config
+  show`, `config lobes list`, and `upgrade`, `unmeld`, `forget`, or `prune` with
+  `--dry-run`). `init-source`, `completions`, and `man` read no state and take
+  no lock; `evolve` (STO-48), `auto-update run` (AUP-18), and the `probe` TUI
+  (TUI-25) take it themselves. An exclusive holder excludes all others; multiple
+  shared readers proceed concurrently but never observe a writer mid-update, so
+  each reader gets a consistent cross-file snapshot of the registry and
+  manifest. First-use creation of the default `config.toml` (STO-15) is
+  idempotent and written atomically (STO-43), so it is safe even when triggered
+  from a shared-lock command.
 - `STO-42` Lock acquisition blocks until the lock is available. The lock is
   advisory (it constrains only mind, which always takes it) and is released when
   the holding process exits, including on crash, so an aborted run never wedges the
