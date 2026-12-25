@@ -1,6 +1,6 @@
 use super::*;
 
-// spec: CLI-263
+// spec: CLI-153 CLI-263
 #[test]
 fn upgrade_preview_reports_drift_and_hooks_without_mutating_or_running_them() {
     let sb = Sandbox::new("preview");
@@ -25,7 +25,8 @@ fn upgrade_preview_reports_drift_and_hooks_without_mutating_or_running_them() {
     let r = sb.mind(&["upgrade", "--dry-run", "--json", "--accept-hooks"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let result: Value = serde_json::from_str(&r.stdout).unwrap();
-    assert_eq!(result["outcome"], "preview");
+    assert_eq!(result["target"], "*");
+    assert_eq!(result["outcome"], "dry-run");
     assert_eq!(result["upgrades"][0]["key"], "agent:dev");
     assert!(
         result["hooks"]
@@ -109,14 +110,20 @@ fn removal_previews_show_managed_and_unmanaged_items_without_removing_them() {
     let r = sb.mind(&["forget", "agent:manual", "--dry-run", "--json"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let value: Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(value["target"], "agent:manual", "{value}");
+    assert_eq!(value["outcome"], "dry-run", "{value}");
     assert_eq!(value["items"], unmanaged_items, "exact preview: {value}");
     assert_eq!(std::fs::read_to_string(&unmanaged).unwrap(), manual);
     let keys: Vec<&String> = value.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["schema", "action", "outcome", "items", "hooks"]);
+    assert_eq!(
+        keys,
+        ["schema", "action", "target", "outcome", "items", "hooks"]
+    );
 
     let r = sb.mind(&["forget", "--unmanaged", "--dry-run", "--json"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let value: Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(value["target"], "*", "{value}");
     assert_eq!(
         value["items"], unmanaged_items,
         "bulk preview must list the unmanaged item: {value}"
@@ -133,6 +140,7 @@ fn removal_previews_show_managed_and_unmanaged_items_without_removing_them() {
         [
             "schema",
             "action",
+            "target",
             "outcome",
             "items",
             "hooks",
@@ -168,6 +176,8 @@ fn profile_and_unmeld_previews_keep_state_and_report_the_selected_plan() {
     ]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let result: Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(result["target"], sb.identity());
+    assert_eq!(result["outcome"], "dry-run");
     assert_eq!(result["profile"]["name"], "default");
     assert_eq!(result["profile"]["enabled"], true);
     assert_eq!(result["items"][0]["key"], "agent:dev");

@@ -13,12 +13,7 @@ pub(super) fn apply_upgrade(
     plan: UpgradePlan,
 ) -> Result<Option<MutationResult>> {
     let out = crate::render::ctx();
-    let UpgradeOpts {
-        yes,
-        item_ref,
-        accept,
-        ..
-    } = *opts;
+    let UpgradeOpts { yes, accept, .. } = *opts;
     let UpgradePlan {
         policy,
         mut registry,
@@ -39,7 +34,7 @@ pub(super) fn apply_upgrade(
         home_moves: _,
         skipped,
     } = plan;
-    let target = item_ref.unwrap_or("all");
+    let target = opts.target();
     let with_profiles = |mut r: MutationResult| {
         r.profile_additions = tracking.additions.clone();
         r.profile_departures = tracking.departures.clone();

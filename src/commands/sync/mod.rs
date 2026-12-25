@@ -106,6 +106,8 @@ pub fn sync_with_selector(
     accept: crate::hook::Accept,
 ) -> Result<()> {
     let out = crate::render::ctx();
+    // spec: CLI-153
+    let target = source_selector.unwrap_or("*");
     // spec: CLI-231 -- a `[source]` selector narrows the sync to matching
     // sources; validate a glob selector up front so a malformed pattern reports
     // cleanly rather than silently matching nothing.
@@ -145,7 +147,7 @@ pub fn sync_with_selector(
     // are collected and the command exits non-zero.
     if registry.sources.is_empty() && tally.provision_failures.is_empty() {
         if out.json {
-            return print_json(&MutationResult::new("sync", "", "no-op"));
+            return print_json(&MutationResult::new("sync", target, "no-op"));
         }
         // spec: CLI-187
         println!("no sources melded; run `mind meld <owner/repo>` to add one");
@@ -245,7 +247,7 @@ pub fn sync_with_selector(
     // (two documents, which no single-value JSON parse accepts), and a failing
     // pass left sync's result on stdout ahead of the CLI-181 error envelope.
     if out.json {
-        let mut result = MutationResult::new("sync", "", "synced");
+        let mut result = MutationResult::new("sync", target, "synced");
         result.count = Some(fetched.synced);
         result.skipped = tally.skipped;
         // Everything this run installed or re-installed: the POL-58 auto_meld

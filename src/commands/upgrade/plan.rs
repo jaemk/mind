@@ -69,17 +69,16 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
     }
     let mut registry = Registry::load(paths)?;
 
-    let (source_scope, source_filter_desc): (Option<HashSet<String>>, Option<&str>) =
-        match source_scope {
-            SourceScope::All => (None, None),
-            SourceScope::Names(names, desc) => (Some(names.iter().cloned().collect()), desc),
-            // spec: CLI-244 -- the same filter `sync <source>` takes (CLI-231).
-            SourceScope::Filter(sel) => {
-                crate::resolve::validate_source_selector(sel)?;
-                let names = select_sources(&registry, sel)?;
-                (Some(names.into_iter().collect()), Some(sel))
-            }
-        };
+    let source_filter_desc = source_scope.filter();
+    let source_scope: Option<HashSet<String>> = match source_scope {
+        SourceScope::All => None,
+        SourceScope::Names(names, _) => Some(names.iter().cloned().collect()),
+        // spec: CLI-244 -- the same filter `sync <source>` takes (CLI-231).
+        SourceScope::Filter(sel) => {
+            crate::resolve::validate_source_selector(sel)?;
+            Some(select_sources(&registry, sel)?.into_iter().collect())
+        }
+    };
 
     // spec: CLI-169 - sync each involved source before computing deltas, unless
     // --no-sync is given. Per-source failures are reported and skipped (CLI-54);

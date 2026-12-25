@@ -175,6 +175,17 @@ pub(crate) enum SourceScope<'a> {
     Filter(&'a str),
 }
 
+impl<'a> SourceScope<'a> {
+    /// The filter text that chose the sources, when there is one.
+    fn filter(self) -> Option<&'a str> {
+        match self {
+            SourceScope::All => None,
+            SourceScope::Names(_, text) => text,
+            SourceScope::Filter(text) => Some(text),
+        }
+    }
+}
+
 /// How one upgrade pass runs. `sources` restricts the pre-pass fetch, the
 /// per-item delta loop, AND the HOOK-11 install-hook re-run to the scoped
 /// sources (CLI-232, CLI-244), so `sync <source> --upgrade` or `upgrade
@@ -231,6 +242,13 @@ impl<'a> UpgradeOpts<'a> {
             new_items: NewItems::Install,
         }
     }
+
+    /// What the pass was asked to upgrade, as the `--json` `target`: the item
+    /// filter, else the source filter, else `*`.
+    // spec: CLI-153
+    fn target(&self) -> &'a str {
+        self.item_ref.or(self.sources.filter()).unwrap_or("*")
+    }
 }
 
 /// The upgrade pass: [`plan_upgrade`] computes what is pending, then
@@ -246,7 +264,7 @@ pub(super) fn upgrade_pass(paths: &Paths, opts: UpgradeOpts<'_>) -> Result<Optio
     // tracking routines in the plan compute the same selections without
     // saving them.
     if opts.preview {
-        preview_upgrade(paths, opts.accept, plan)?;
+        preview_upgrade(paths, &opts, plan)?;
         return Ok(None);
     }
     apply_upgrade(paths, &opts, plan)

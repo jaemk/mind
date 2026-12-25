@@ -6,10 +6,11 @@ use super::*;
 /// pass would run and install (CLI-263). Changes nothing.
 pub(super) fn preview_upgrade(
     paths: &Paths,
-    accept: crate::hook::Accept,
+    opts: &UpgradeOpts<'_>,
     plan: UpgradePlan,
 ) -> Result<()> {
     let out = crate::render::ctx();
+    let accept = opts.accept;
     let UpgradePlan {
         registry,
         manifest,
@@ -141,8 +142,8 @@ pub(super) fn preview_upgrade(
         })).collect();
         let hook_rows: Vec<_> = hooks.iter().map(|h| h.preview_row()).collect();
         print_json(
-            &serde_json::json!({"schema": 1, "action": "upgrade", "outcome": "preview",
-            "basis": "current checkouts", "upgrades": items,
+            &serde_json::json!({"schema": 1, "action": "upgrade", "target": opts.target(),
+            "outcome": "dry-run", "basis": "current checkouts", "upgrades": items,
             "prunes": prunes.iter().chain(&left_prunes).map(|i| i.display_key()).collect::<Vec<_>>(),
             "profile_additions": tracking.additions, "profile_departures": tracking.departures,
             "new_items": whole.additions, "ignored_new_items": ignored, "unscannable": unscannable.iter().map(|s| strip_ansi(s)).collect::<Vec<_>>(),

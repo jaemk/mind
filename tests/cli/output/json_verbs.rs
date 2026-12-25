@@ -190,6 +190,7 @@ fn json_sync_no_op_on_empty_registry() {
     let v = parse_json(&r.stdout);
     assert_eq!(v["action"], "sync", "{}", r.stdout);
     assert_eq!(v["outcome"], "no-op", "{}", r.stdout);
+    assert_eq!(v["target"], "*", "{}", r.stdout);
     assert!(
         !r.stdout.contains("no sources"),
         "no-op prose must not appear under --json: {}",
@@ -329,6 +330,49 @@ fn json_learn_dry_run_lists_nothing_installed_as_prose() {
         !sb.mind(&["recall"]).stdout.contains("installed @"),
         "dry-run must not install anything"
     );
+}
+
+#[test]
+fn json_target_is_the_ref_or_filter_given_else_a_star() {
+    // spec: CLI-153
+    let sb = melded();
+    assert!(sb.mind(&["learn", "skill:review"]).success);
+    let full = format!("local/{}/agents", sb.base_name());
+    for (args, target, outcome) in [
+        (&["sync"][..], "*", "synced"),
+        (&["sync", "agents"], "agents", "synced"),
+        (&["sync", "*agents", "--upgrade"], "*agents", "synced"),
+        (&["upgrade"], "*", "up-to-date"),
+        (&["upgrade", "skill:review"], "skill:review", "up-to-date"),
+        (&["upgrade", "--source", "agents"], "agents", "up-to-date"),
+        // CLI-262: a positional that names only a source is its filter.
+        (&["upgrade", "agents"], "agents", "up-to-date"),
+        (
+            &["upgrade", "skill:review", "--source", "agents"],
+            "skill:review",
+            "up-to-date",
+        ),
+        (&["forget", "--dropped"], "*", "no-op"),
+        (&["forget", "--dropped", "skill:*"], "skill:*", "no-op"),
+        (&["prune"], "*", "no-op"),
+        (&["prune", "agents"], "agents", "no-op"),
+        (&["upgrade", "-n"], "*", "dry-run"),
+        (&["upgrade", "review", "-n"], "review", "dry-run"),
+        (&["upgrade", "agents", "-n"], "agents", "dry-run"),
+        (&["forget", "review", "-n"], "review", "dry-run"),
+        (&["forget", "--dropped", "-n"], "*", "dry-run"),
+        (&["prune", "-n"], "*", "dry-run"),
+        (&["prune", "agents", "-n"], "agents", "dry-run"),
+        (&["unmeld", "agents", "-n"], full.as_str(), "dry-run"),
+    ] {
+        let r = sb.mind(&[args, &["--json"]].concat());
+        assert!(r.success, "{args:?}: {} {}", r.stdout, r.stderr);
+        let v = parse_json(&r.stdout);
+        assert_eq!(v["schema"], 1, "{args:?}: {v}");
+        assert_eq!(v["action"], args[0], "{args:?}: {v}");
+        assert_eq!(v["target"], target, "{args:?}: {v}");
+        assert_eq!(v["outcome"], outcome, "{args:?}: {v}");
+    }
 }
 
 #[test]

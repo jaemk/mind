@@ -940,26 +940,28 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   also previews unmanaged entries, including an exact unmanaged fallback;
   `--profile` reports the profile disable plan, retained dependents, and the
   profiles that would remain. `unmeld` uses the same source selection and
-  hook plan as removal and honors `--keep-items`. A JSON hook row here and in
+  hook plan as removal and honors `--keep-items`. The JSON document has the
+  outcome `dry-run` (CLI-153). A JSON hook row here and in
   `upgrade --dry-run` (CLI-263) carries the hook's `label` (HOOK-51) and its
   `command`, shown as HOOK-199 shows it. The normal shared-lock
   initialization may create the mind home and lock file.
 - `CLI-64` With nothing pending, `upgrade` reports up to date and changes nothing.
 - `CLI-263` `upgrade --dry-run` previews the current local checkouts without
-  fetching, recording tracking changes, applying upgrades, or running hooks.
-  It honors item and source filters, reports pending upgrades, tracked additions,
-  removals, ignored additions and hooks for existing items and sources, and names in-scope sources
-  that could not be scanned. It also reports each in-scope breaking release
-  as not applied (VER-61), each source move a newly declared `mind-home` would
-  make (HOME-15), including the curated sources that follow it (HOME-5), the
-  dependencies the additions would install beyond
+  fetching, recording tracking changes, applying upgrades, or running hooks. It
+  honors item and source filters, reports pending upgrades, tracked additions,
+  removals, ignored additions and hooks for existing items and sources, and
+  names in-scope sources that could not be scanned. It also reports each
+  in-scope breaking release as not applied (VER-61), each source move a newly
+  declared `mind-home` would make (HOME-15), including the curated sources that
+  follow it (HOME-5), the dependencies the additions would install beyond
   themselves, and the install hooks of every addition and dependency. JSON
-  reports these as structured arrays (`breaking`, `home_moves`,
-  `dependencies`, `hooks`). Preview rejects the same rename and link collisions
-  (LIFE-46, LIFE-67) as the application pass. It discloses that content diffs and build output are not
-  predicted, and in text mode says `everything is up to date` when nothing
-  would change; `--allow-breaking` cannot be combined with the preview. As with other shared-lock commands, the mind home
-  and lock file may be created when absent.
+  reports these as structured arrays (`breaking`, `home_moves`, `dependencies`,
+  `hooks`), with the outcome `dry-run` (CLI-153). Preview rejects the same
+  rename and link collisions (LIFE-46, LIFE-67) as the application pass. It
+  discloses that content diffs and build output are not predicted, and in text
+  mode says `everything is up to date` when nothing would change;
+  `--allow-breaking` cannot be combined with the preview. As with other
+  shared-lock commands, the mind home and lock file may be created when absent.
 - `CLI-262` An `upgrade` positional that matches no installed item under
   CLI-63/CLI-65 but does match a melded source under `sync`'s filter
   (CLI-231) is read as `--source <filter>` (CLI-244): `mind upgrade
@@ -1925,48 +1927,59 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   without terminal support.
 
 - `CLI-153` Every mutating verb (`meld`, `learn`, `forget`, `prune`, `sync`, `upgrade`,
-  `unmeld`, and `config lobes add`/`remove`) emits a structured JSON result object
-  on stdout under `--json` and writes nothing else on stdout. The stable fields of
-  this object are:
+  `unmeld`, `absorb`, `config lobes add`/`remove`, and `link-project`) emits one
+  JSON result object on stdout under `--json` and writes nothing else there. Its
+  stable fields are:
 
   ```json
   {
+    "schema":  1,
     "action":  "<verb>",
-    "target":  "<item-or-source ref>",
-    "outcome": "<short verb-specific token; see below>"
+    "target":  "<what the verb acted on>",
+    "outcome": "<token>"
   }
   ```
 
   `action` is the CLI verb (e.g. `"learn"`, `"forget"`, `"meld"`); `config lobes
-  add`/`remove` report `action` as `"lobe-add"`/`"lobe-remove"`. `target` is the
-  effective name of the item or source the verb acted on (e.g. `"skill:review"`,
-  `"github.com/owner/repo"`). `outcome` is a short token describing what the verb
-  did. The tokens by verb are: `meld` -> `"melded"`, or `"already-melded"` when the
-  source was already registered with nothing new to install, or `"aborted"` when
-  the user aborted at an install-hook prompt and nothing was registered; `learn` -> `"installed"`,
-  `"up-to-date"` (already installed), `"no-op"` (every selected item is of a
-  source the policy does not allow, POL-76), or `"dry-run"` (`--dry-run`); `forget` and
-  `unmeld` -> `"removed"`, with `forget --dropped` and `prune` -> `"no-op"` when
-  nothing was dropped (CLI-245, CLI-261), `unmeld --keep-items` -> `"unlinked"`, and
-  `unmeld` -> `"aborted"` when the user aborted at an uninstall-hook prompt and
-  the source stays melded (`count` is the items already removed); `sync` ->
-  `"synced"`, or `"no-op"` when there are no sources; `upgrade` -> `"upgraded"`,
-  `"renamed"`, `"pruned"` (it only removed items a pruning source dropped,
-  LIFE-58), or `"up-to-date"`; `absorb` -> `"absorbed"`; `config lobes add`/`remove`
-  -> `"added"`/`"removed"`, or `"no-op"` when the lobe was already in the desired
-  state. `"up-to-date"` means the verb completed successfully but every item was
-  already at the requested state; `"no-op"` means it completed successfully but had
-  nothing to act on. A verb MAY add extra fields where it
-  genuinely returns more data (for example, `learn` MAY include an `"installed"`
-  array listing the effective names of all items installed in that call, including
-  dependency-closure items, and `forget`, `prune`, `upgrade`, and `sync
-  --upgrade` include a `"removed"` array of the keys they removed, omitted when
-  they removed none). The read-only verbs (`recall`, `probe`, `introspect`)
-  keep their existing JSON shapes (CLI-73, CLI-84, CLI-92) and are not affected by
-  CLI-153. `absorb` is also a mutating verb covered by CLI-153; see ABS-11 for its
-  specific extra field. `hooks run` is a mutating verb too (HOOK-101/HOOK-103) but
-  its result is a count-based tally rather than an `action`/`target`/`outcome`
-  object; see CLI-222 for its distinct shape.
+  add`/`remove` and `link-project` report `"lobe-add"`/`"lobe-remove"`.
+
+  `target` is the item ref, source ref, or filter the verb was given, and `"*"`
+  for a run that takes one and got none (`sync`, `upgrade`, `prune`, `forget
+  --dropped`, `forget --unmanaged`). An `upgrade` given both an item and
+  `--source` has the item. A verb that acts on one source names its full
+  identity: `meld`, an `unmeld` that matched one source (CLI-299), and `learn
+  --profile`. `learn <url>` has the `<identity>#*` it installs, and a lobe verb
+  the lobe's path.
+
+  `outcome` is a short token for what the verb did:
+
+  | action | outcomes |
+  |--------|----------|
+  | `meld` | `melded`; `already-melded` when the source was registered already; `aborted` when the user aborted at an install-hook prompt and nothing was registered |
+  | `learn` | `installed`; `up-to-date` (installed already); `no-op` (every selected item is of a source the policy does not allow, POL-76) |
+  | `forget` | `removed`; `no-op` (`--dropped` with nothing dropped, CLI-245, or `--profile` with a profile that is not enabled); `disabled` (`--profile`, PROF-25) |
+  | `prune` | `removed`; `no-op` with nothing to remove (CLI-261) |
+  | `unmeld` | `removed`; `unlinked` (`--keep-items`); `aborted` when the user aborted at an uninstall-hook prompt and the source stays melded (`count` is the items already removed) |
+  | `sync` | `synced`; `no-op` when no source is melded |
+  | `upgrade` | `upgraded`; `renamed`; `pruned` when it only removed items (LIFE-58); `up-to-date`; `incomplete` when nothing is pending but a source could not be checked (CLI-211) |
+  | `absorb` | `absorbed` |
+  | `lobe-add` | `added`; `snapshot` (`--snapshot`, HARN-14); `no-op` when the lobe was configured already or there was nothing to copy |
+  | `lobe-remove` | `removed`; `detached` (`--snapshot`, HARN-14); `unlinked` (`--unlink`, HARN-30) |
+
+  With `--dry-run`, `learn`, `forget`, `prune`, `unmeld`, and `upgrade` have the
+  outcome `dry-run`, and the `target` of the real run.
+
+  A verb MAY add extra fields where it genuinely returns more data (for example,
+  `learn` MAY include an `"installed"` array listing the effective names of all
+  items installed in that call, including dependency-closure items, and
+  `forget`, `prune`, `upgrade`, and `sync --upgrade` include a `"removed"` array
+  of the keys they removed, omitted when they removed none). The read-only verbs
+  (`recall`, `probe`, `introspect`) keep their own shapes (CLI-73, CLI-84,
+  CLI-92). See ABS-11 for `absorb`'s extra field, CUR-13 for `curate`, and
+  AUP-13 and AUP-20 for `auto-update run` and `config auto-update`. `hooks
+  run` is a mutating verb too (HOOK-101/HOOK-103), but its result is a
+  count-based tally rather than an `action`/`target`/`outcome` object; see
+  CLI-222 for its distinct shape.
 
 - `CLI-217` Under `--json`, stdout carries exactly one JSON document and nothing
   else, and that document answers the verb the user INVOKED. Two failure modes

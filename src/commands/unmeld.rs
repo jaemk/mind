@@ -158,7 +158,7 @@ pub fn unmeld_preview(
         accept,
         uninstall_hook: uninstall_hook.as_deref(),
     };
-    preview_matched(paths, &registry, &matched, &opts)
+    preview_matched(paths, &registry, name, &matched, &opts)
 }
 
 /// The indices of the registry sources `name` selects.
@@ -223,20 +223,24 @@ struct PreviewSource {
 }
 
 /// The `--json` document of an unmeld preview.
+// spec: CLI-153 CLI-264
 #[derive(serde::Serialize)]
 struct Preview<'a> {
     schema: u32,
     action: &'static str,
+    target: &'a str,
     outcome: &'static str,
     sources: &'a [PreviewSource],
     hooks: Vec<crate::hook::consent::PreviewRow>,
     keep_items: bool,
 }
 
-/// `--preview`: report what removing `matched` would do, removing nothing.
+/// `--dry-run`: report what removing `matched` (what `selector` named) would
+/// do, removing nothing.
 fn preview_matched(
     paths: &Paths,
     registry: &Registry,
+    selector: &str,
     matched: &[usize],
     opts: &Opts<'_>,
 ) -> Result<()> {
@@ -281,7 +285,11 @@ fn preview_matched(
         return print_json(&Preview {
             schema: 1,
             action: "unmeld",
-            outcome: "preview",
+            target: match rows.as_slice() {
+                [only] => &only.source,
+                _ => selector,
+            },
+            outcome: "dry-run",
             sources: &rows,
             hooks: hook_rows,
             keep_items: opts.unlink_only,
