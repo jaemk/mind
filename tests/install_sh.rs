@@ -794,6 +794,8 @@ fn install_sh_falls_back_over_wget_when_curl_is_absent() {
         !stdout.contains("build provenance"),
         "with no gh on PATH the provenance step must be skipped silently: {stdout}"
     );
+    // bash as `sh` reports a background job that a signal ended.
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
 }
 
 #[test]
@@ -1658,16 +1660,9 @@ fn install_sh_terminates_wget_at_wall_clock_deadline() {
     let fx = Fixture::new("wget-deadline", "9.9.9");
     link_real_tools(&fx.bin_dir, REAL_TOOLS);
     write_fake_uname_linux_x86_64(&fx.bin_dir);
-    // Accelerate only the watchdog's 600-second sleep; the fake transfer
-    // continues producing bytes throughout that interval.
-    std::fs::remove_file(fx.bin_dir.join("sleep")).unwrap();
-    write_exec(
-        &fx.bin_dir.join("sleep"),
-        &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$1\" > {:?}\nexec /bin/sleep 0.2\n",
-            fx.dir.join("sleep-args")
-        ),
-    );
+    // Accelerate only the watchdog's seconds; the fake transfer continues
+    // producing bytes throughout them.
+    let sleeps = log_sleeps(&fx, "exit 0");
     write_exec(
         &fx.bin_dir.join("wget"),
         "#!/bin/sh\n[ \"$1\" != --version ] || exit 0\nwhile :; do printf x; /bin/sleep 0.02; done\n",
@@ -1681,13 +1676,59 @@ fn install_sh_terminates_wget_at_wall_clock_deadline() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("metadata"));
-    assert_eq!(
-        std::fs::read_to_string(fx.dir.join("sleep-args"))
-            .unwrap()
-            .trim(),
-        "600"
-    );
+    let sleeps = std::fs::read_to_string(sleeps).unwrap();
+    let seconds: Vec<u32> = sleeps.lines().map(|s| s.parse().unwrap()).collect();
+    assert_eq!(seconds.iter().sum::<u32>(), 600);
+    assert_eq!(seconds.iter().max(), Some(&1));
     assert!(!fx.install_dir.exists());
+}
+
+/// Replace the fixture's `sleep` with one that logs the duration asked for and
+/// then runs `then`. Returns the log.
+fn log_sleeps(fx: &Fixture, then: &str) -> PathBuf {
+    let log = fx.dir.join("sleep-args");
+    // A link to the real tool, which writing would go through.
+    std::fs::remove_file(fx.bin_dir.join("sleep")).unwrap();
+    write_exec(
+        &fx.bin_dir.join("sleep"),
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$1\" >> {log:?}\n{then}\n"),
+    );
+    log
+}
+
+#[test]
+// spec: STO-52
+fn install_sh_does_not_wait_for_a_watchdog_that_missed_its_stop_signal() {
+    // A subshell loses a TERM that arrives before it has reset the traps it
+    // was forked with. `kill` here drops every plain TERM, so the watchdog has
+    // to see for itself that the download is over.
+    let fx = Fixture::new("wget-lost-term", "9.9.9");
+    link_real_tools(&fx.bin_dir, REAL_TOOLS);
+    write_fake_uname_linux_x86_64(&fx.bin_dir);
+    write_fake_wget(&fx.bin_dir, &fx.dir, &fx.log_path);
+    let sleeps = log_sleeps(&fx, "exec /bin/sleep 0.05");
+    let musl = fx.publish("x86_64-unknown-linux-musl", b"MUSL");
+    fx.publish_sums(&[&musl]);
+
+    let out = Command::new(which("sh").unwrap())
+        .arg("-c")
+        .arg("kill() { case \"$1\" in -*) command kill \"$@\" ;; esac; }; . \"$0\"")
+        .arg(install_sh_path())
+        .env("PATH", &fx.bin_dir)
+        .env("MIND_INSTALL_DIR", &fx.install_dir)
+        .env_remove("MIND_VERSION")
+        .locked_output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let sleeps = std::fs::read_to_string(sleeps).unwrap();
+    assert!(
+        sleeps.lines().all(|s| s == "1"),
+        "the longest sleep is how long the installer can stall: {sleeps:?}"
+    );
 }
 
 /// A fixture with a `gh` stub that exits `gh_exit`, run with

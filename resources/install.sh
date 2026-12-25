@@ -28,16 +28,21 @@ CONNECT_TIMEOUT=15
 MAX_TIME=600
 
 # wget has no total-transfer timeout. A watchdog enforces the same wall-clock
-# limit as curl, including transfers that keep making slow progress.
+# limit as curl, including transfers that keep making slow progress. It checks
+# every second that the download is still there, because the TERM that stops it
+# can get lost: one that arrives before a subshell has reset the traps it was
+# forked with does nothing.
 wget_deadline() {
 	wget "$@" &
 	download_pid=$!
 	(
-		sleeper=
-		trap '[ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null || :; exit' TERM
-		sleep "$MAX_TIME" &
-		sleeper=$!
-		wait "$sleeper" && kill -KILL "$download_pid" 2>/dev/null || :
+		left=$MAX_TIME
+		while [ "$left" -gt 0 ]; do
+			sleep 1
+			kill -0 "$download_pid" || exit 0
+			left=$((left - 1))
+		done
+		kill -KILL "$download_pid"
 	) </dev/null >/dev/null 2>&1 &
 	watchdog_pid=$!
 	trap 'kill "$download_pid" "$watchdog_pid" 2>/dev/null || :; wait "$download_pid" "$watchdog_pid" 2>/dev/null || :; exit 1' HUP INT TERM
