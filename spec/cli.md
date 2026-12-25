@@ -1415,21 +1415,24 @@ only appear at meld or install time. It is read-only and installs nothing.
   recognizes the three install layouts (`.mind/store/<kind>/...`, the agent-home
   `.claude/<kinddir>/...`, and `.agents/<kinddir>/...`) under any home-root
   spelling: a leading `~`, `$HOME`, `${HOME}`, or an absolute `/home/<user>` or
-  `/Users/<user>` path. When the path maps confidently to a token (the item's own
-  dir -> `{{self}}`, a sibling tool's entrypoint -> `{{tools:name}}`, another
-  sibling -> `{{path:kind:name}}`) the finding names the suggested token. The
-  item name in the path may carry the source's own prefix (`jk:review`, the
-  installed name), and punctuation ending the sentence (`.`, `:`, `!`, `?`) is
-  not part of the path. The
-  message reflects what the path resolves to at runtime (CLI-145). Advisory, not
-  hard: `--fix` rewrites the confidently-mapped ones, but only in a markdown file
-  (CLI-138, NS-54); the identical finding in a non-markdown file is reported and
-  left unrewritten. It is
-  non-prescriptive about resources an item bundles: keeping a helper in the item's
-  own directory, or having an install hook place it at a fixed location and
-  referencing it there, are equally valid; the advisory points out only that a
-  literal mind install path is fragile, not that tokens are required. (CLI-146
-  adds the install-hook-safe note to the message.)
+  `/Users/<user>` path. When the path maps confidently to a token (the item's
+  own dir -> `{{self}}`, a sibling tool's entrypoint -> `{{tools:name}}`,
+  another sibling -> `{{path:kind:name}}`) the finding names the suggested
+  token. A path that names no item is not a finding: the harness's own files
+  (`~/.claude/settings.json`), a whole kind directory (`~/.claude/skills/`), and
+  one with a pattern or placeholder for the name (`~/.mind/store/**`,
+  `~/.claude/skills/<name>/`). The same path is reported once per file. The item
+  name in the path may carry the source's own prefix (`jk:review`, the installed
+  name), and punctuation ending the sentence (`.`, `:`, `!`, `?`) is not part of
+  the path. The message reflects what the path resolves to at runtime (CLI-145).
+  Advisory, not hard: `--fix` rewrites the confidently-mapped ones, but only in
+  a markdown file (CLI-138, NS-54); the identical finding in a non-markdown file
+  is reported and left unrewritten. It is non-prescriptive about resources an
+  item bundles: keeping a helper in the item's own directory, or having an
+  install hook place it at a fixed location and referencing it there, are
+  equally valid; the advisory points out only that a literal mind install path
+  is fragile, not that tokens are required. (CLI-146 adds the install-hook-safe
+  note to the message.)
 - `CLI-137` `review` reports, as an advisory `bare-tool-reference` finding, a
   sibling tool named in an item's prose without a token. Unlike the unguarded
   sibling-reference scan (CLI-131), which only matters under a prefix, a bare tool
@@ -1439,21 +1442,21 @@ only appear at meld or install time. It is read-only and installs nothing.
   location via an install hook and calling it there, are equally valid; the
   advisory only flags a `tool` item named by bare name where a token would be
   needed. (CLI-146 adds the install-hook-safe note to the message.)
-- `CLI-138` `review --fix` rewrites the source in place and is the sole exception
-  to `review` being read-only (CLI-132). It applies only to a local-path target;
-  a registry selector or a repo spec (whose clone is a discarded temp) refuses
-  `--fix` and changes nothing. For each markdown item file (NS-53, NS-54) it
-  rewrites confidently recognized hardcoded install paths into the matching
-  token (CLI-136), un-wraps misplaced `{{ns:}}` tokens (CLI-139) back to the
-  bare name, and templatizes bare sibling names into `{{ns:}}` (the
-  `init-source --template` transform, INIT-5; an item's own name in its own text
-  is left alone, NS-21), then reports each file it
-  changed. A non-markdown item file is never rewritten, even one whose tokens
-  do expand (a workflow's own `.js`, WF-25): the rewrite gate stays on the
-  markdown-extension test alone, not on whether a token there would actually
-  expand (NS-54). A finding there is still reported by the CLI-135..139
-  checks, which scan every text file regardless of extension; it is just left
-  unrewritten.
+- `CLI-138` `review --fix` rewrites the source in place and is the sole
+  exception to `review` being read-only (CLI-132). It applies only to a
+  local-path target; a registry selector or a repo spec (whose clone is a
+  discarded temp) refuses `--fix` and changes nothing. For each markdown item
+  file (NS-53, NS-54) it rewrites confidently recognized hardcoded install paths
+  into the matching token (CLI-136), un-wraps misplaced `{{ns:}}` tokens
+  (CLI-139) back to the bare name, and templatizes bare sibling names into
+  `{{ns:}}` (the `init-source --template` transform, INIT-5; an item's own name
+  in its own text is left alone, NS-21, and so is a name only a tool or resource
+  has, CLI-192), then reports each file it changed. A non-markdown item file is
+  never rewritten, even one whose tokens do expand (a workflow's own `.js`,
+  WF-25): the rewrite gate stays on the markdown-extension test alone, not on
+  whether a token there would actually expand (NS-54). A finding there is still
+  reported by the CLI-135..139 checks, which scan every text file regardless of
+  extension; it is just left unrewritten.
 - `CLI-139` `review` flags a misplaced `{{ns:}}` token -- one in a non-prose
   context (NS-24) where name-substitution is wrong. A token inside a fenced code
   block, an inline code span, or adjacent to a path separator is an advisory
@@ -1542,38 +1545,52 @@ only appear at meld or install time. It is read-only and installs nothing.
   for a source that deliberately installs to a fixed location. The `{{self}}`
   self-resource case (CLI-145), which a hook does not populate, keeps its
   fragile-not-broken wording.
-- `CLI-190` `review` reports, as an advisory `unshipped-tooling` finding, a `tool`
-  whose entrypoint resolves in the author's working tree only through a file git
-  does not track, so the tool ships without that file and `{{tools:name}}`
-  references to it break on a clone/remote meld though they resolve locally. It
-  checks the resolved entrypoint script and, when present, the tool's `TOOL.md`
-  (which declares the `bin`), and names each untracked file. It applies only to a
-  local working-tree target that is a git repository: a remote/clone target
-  already contains only what ships, so the discrepancy cannot arise there (a
-  genuinely-missing entrypoint is a plain `bad-reference`, CLI-135), and a non-repo
-  local dir cannot be assessed for shippability. A tool with a per-item build hook
-  (HOOK-70) is skipped -- its entrypoint is generated in staging, so its absence
-  from git is intentional. Advisory, and `--fix` never touches it: committing the
-  file or adding a build hook is the author's decision. This is the working-tree
-  counterpart of the install-time entrypoint `BadReference` (tooling.md TOOL-17),
-  caught before a push rather than at a consumer's meld.
+- `CLI-190` `review` reports, as an advisory `unshipped-tooling` finding, a
+  `tool` whose entrypoint resolves in the author's working tree only through a
+  file git does not track, so the tool ships without that file and
+  `{{tools:name}}` references to it break on a clone/remote meld though they
+  resolve locally. It checks the resolved entrypoint script and, when present,
+  the tool's `TOOL.md` (which declares the `bin`), and names each untracked
+  file. It applies only to a local working-tree target that is a git repository:
+  a remote/clone target already contains only what ships, so the discrepancy
+  cannot arise there (a missing entrypoint is a `missing-file`, CLI-304, or, for
+  a tool that declares no `bin`, a `bad-reference`, CLI-135), and a non-repo
+  local dir cannot be assessed for shippability. A tool with a per-item build
+  hook (HOOK-70) is skipped -- its entrypoint is generated in staging, so its
+  absence from git is intentional. Advisory, and `--fix` never touches it:
+  committing the file or adding a build hook is the author's decision. This is
+  the working-tree counterpart of the install-time entrypoint `BadReference`
+  (tooling.md TOOL-17), caught before a push rather than at a consumer's meld.
 - `CLI-191` `review` extends the `unshipped-tooling` advisory (CLI-190) to any
   item's bundled files, not just a tool's entrypoint: a file addressed by a
-  `{{self}}/...` or `{{path:[kind:]name}}/...` reference (tooling.md TOOL-10/TOOL-11)
-  that is present in the author's working tree but git does not track is flagged,
-  because the whole item directory is copied on a local meld (picking up the
-  gitignored file) while a clone contains only tracked files, so the reference
-  resolves locally and breaks on a remote meld. It names the untracked file and
-  the token that addresses it. A token with no `/`-path remainder addresses the
-  item directory itself, not a specific file, and is not checked. Local
-  working-tree git target only and `--fix` never touches it, exactly as CLI-190.
-  A file that does not exist at all is a plain `bad-reference` handled elsewhere,
-  not this advisory.
-- `CLI-266` The path remainder of a `{{self}}/...` or `{{path:...}}/...`
-  reference that CLI-191 checks is used only when it is relative and has no
-  `..` component; any other remainder is not resolved, so prose in a reviewed
-  source cannot make `review` report whether an arbitrary file on the machine
-  exists.
+  `{{self}}/...`, `{{path:[kind:]name}}/...`, or `{{resources:name}}/...`
+  reference (TOOL-10, TOOL-11, RES-10) that is present in the author's working
+  tree but git does not track is flagged, because the whole item directory is
+  copied on a local meld (picking up the gitignored file) while a clone contains
+  only tracked files, so the reference resolves locally and breaks on a remote
+  meld. It names the untracked file and the token that addresses it. A token
+  with no `/`-path remainder addresses the item directory itself, not a specific
+  file, and is not checked. Local working-tree git target only and `--fix` never
+  touches it, exactly as CLI-190. A file that does not exist at all is CLI-304's
+  finding, not this one.
+- `CLI-266` The path remainder of a reference that CLI-191 and CLI-304 check is
+  used only when it is relative and has no `..` component; any other remainder
+  is not resolved, so prose in a reviewed source cannot make `review` report
+  whether an arbitrary file on the machine exists. For the same reason CLI-304
+  follows no symlink on the way. The remainder ends before a `#section`. One
+  with a pattern or a placeholder in it (`*.sh`, `<name>.sh`, `$NAME`) names no
+  one file and is not resolved either.
+- `CLI-304` `review` reports, as an advisory `missing-file` finding, a path that
+  names nothing once installed: the remainder of a `{{self}}/...`,
+  `{{path:[kind:]name}}/...`, or `{{resources:name}}/...` reference (CLI-266), in
+  a file whose tokens expand (TOOL-19), that is neither a file nor a directory of
+  the item it points into, and a tool's declared `bin` (TOOL-5) that the tool
+  does not have. The install does not fail on either, since a reference is
+  resolved to its item only. Each path is reported once per item. Nothing is
+  reported where an install step can make the file: the item it points into has a
+  `build` (HOOK-70) or install hook (HOOK-81), or the source has an install hook
+  (HOOK-50), nor for a path the item ignores (IGN-11). It applies to every
+  target, local or not.
 - `CLI-268` Every `git` child `mind` runs has `core.fsmonitor` turned off, so a
   local working tree given to `review` (or any repo `mind` runs git in) cannot
   make a read-only call such as `ls-files` run a command named in that repo's
@@ -1595,15 +1612,17 @@ only appear at meld or install time. It is read-only and installs nothing.
   are not passed on. Git exports them to its own hooks, so `mind upgrade` in a
   `post-merge` hook would otherwise write to the user's repository.
 - `CLI-192` `review` reports, as an advisory `ns-tool-reference` finding, a
-  `{{ns:name}}` reference (namespacing.md) whose only matching sibling is a `tool`.
-  A tool is store-only (tooling.md TOOL-3), reached by `{{tools:name}}` for its
-  entrypoint or `{{path:tool:name}}` for its directory; its bare name is not a
-  runnable path and is never linked into an agent home, so a `{{ns:tool}}` expands
-  to a name that resolves to nothing at runtime -- the silent failure mode of a
-  `{{tools:}}` mistyped or "fixed" into a `{{ns:}}`. It fires only when the name
-  matches no non-tool sibling, so a genuine skill/agent/rule reference that merely
-  shares a name with a tool is not flagged. It applies to any target (a
-  wrong-token content smell, not a shippability check).
+  `{{ns:name}}` reference (namespacing.md) whose only matching siblings are
+  store-only, a `tool` or a `resource` (reached by `{{resources:name}}`,
+  RES-10). A tool is store-only (tooling.md TOOL-3), reached by `{{tools:name}}`
+  for its entrypoint or `{{path:tool:name}}` for its directory; its bare name is
+  not a runnable path and is never linked into an agent home, so a `{{ns:tool}}`
+  expands to a name that resolves to nothing at runtime -- the silent failure
+  mode of a `{{tools:}}` mistyped or "fixed" into a `{{ns:}}`. It fires only
+  when the name matches no sibling of another kind, so a genuine
+  skill/agent/rule reference that merely shares a name with a tool is not
+  flagged. It applies to any target (a wrong-token content smell, not a
+  shippability check).
 - `CLI-193` `review` reports, as an advisory `unshipped-tooling` finding, an
   authoritative `mind.toml` (one declaring `[[items]]` or `[discover]` globs, so it
   turns off convention scanning) that git does not track. A linked local source

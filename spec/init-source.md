@@ -48,28 +48,29 @@ namespacing.md.
   so the two commands' findings read identically. The advisory fires only when an
   effective prefix is in force, since bare mentions only break at runtime under a
   prefix (INIT-9).
-- `INIT-5` With `--template`, `init-source` rewrites each bare whole-word sibling
-  mention in an item's text to its `{{ns:name}}` token (NS-10), writes the changed
-  files, and reports each rewrite. Text already inside a `{{ns:}}` token is left
-  untouched, and so are non-prose positions (NS-24): a bare name inside a fenced
-  code block, an inline code span, a path, or a frontmatter structured field is
-  not wrapped, so the rewrite never turns a keyword, a path component, the
-  item's own identity, or a field mind itself parses (`requires:`, `build:`)
-  into a token. The frontmatter `description:` value is the one exception: it is
-  free prose, so a bare mention in it IS wrapped, the same as one in the
-  markdown body (NS-56). The rewrite is still heuristic in prose (a sibling name
-  can be an ordinary word), so it is opt-in and the maintainer reviews the
-  result (e.g. via `git diff`). The per-file gate is `namespace::is_markdown`
-  (NS-53's extension test: `.md`, `.markdown`, `.mdown`, `.mkd`,
-  case-insensitive): a non-markdown file in an item's tree (a shell script, a
-  data file) is skipped entirely, not just left unwrapped at non-prose
-  positions. This is narrower than the set install expands tokens in overall
-  (NS-53 also grants a workflow's `.js`): `--template`'s word-boundary matching
-  treats a workflow's code as code, not prose, the same reason `review --fix`
-  leaves a workflow file's tokens alone (NS-54) -- rewriting a sibling name
-  found as a bare word in JavaScript risks corrupting working code, a narrower
-  and more specific hazard than "install doesn't expand there" (install does
-  expand there now, WF-25).
+- `INIT-5` With `--template`, `init-source` rewrites each bare whole-word
+  sibling mention in an item's text to its `{{ns:name}}` token (NS-10), writes
+  the changed files, and reports each rewrite. A name that only a tool or a
+  resource has is not wrapped, since `{{ns:}}` does not reach one (CLI-192).
+  Text already inside a `{{ns:}}` token is left untouched, and so are non-prose
+  positions (NS-24): a bare name inside a fenced code block, an inline code
+  span, a path, or a frontmatter structured field is not wrapped, so the rewrite
+  never turns a keyword, a path component, the item's own identity, or a field
+  mind itself parses (`requires:`, `build:`) into a token. The frontmatter
+  `description:` value is the one exception: it is free prose, so a bare mention
+  in it IS wrapped, the same as one in the markdown body (NS-56). The rewrite is
+  still heuristic in prose (a sibling name can be an ordinary word), so it is
+  opt-in and the maintainer reviews the result (e.g. via `git diff`). The
+  per-file gate is `namespace::is_markdown` (NS-53's extension test: `.md`,
+  `.markdown`, `.mdown`, `.mkd`, case-insensitive): a non-markdown file in an
+  item's tree (a shell script, a data file) is skipped entirely, not just left
+  unwrapped at non-prose positions. This is narrower than the set install
+  expands tokens in overall (NS-53 also grants a workflow's `.js`):
+  `--template`'s word-boundary matching treats a workflow's code as code, not
+  prose, the same reason `review --fix` leaves a workflow file's tokens alone
+  (NS-54) -- rewriting a sibling name found as a bare word in JavaScript risks
+  corrupting working code, a narrower and more specific hazard than "install
+  doesn't expand there" (install does expand there now, WF-25).
 - `INIT-6` `init-source` makes no network calls and does not read or write the
   store or any agent home; it edits only the target repo. Without `--template` it
   is read-only except for creating an absent `mind.toml` (INIT-3).

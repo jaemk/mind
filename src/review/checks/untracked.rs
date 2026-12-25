@@ -1,4 +1,4 @@
-//! Untracked-file and workflow findings.
+//! Untracked-file, missing-file, and workflow findings.
 
 use super::*;
 
@@ -92,9 +92,106 @@ pub(super) fn untracked_reference_findings(scan: &Scan, f: &mut Findings) {
     }
 }
 
-/// Check 15: a `{{ns:name}}` whose only matching sibling is a tool (advisory,
-/// CLI-192): a tool's bare name resolves to nothing runnable, so this is almost
-/// always a mistyped `{{tools:}}`.
+/// Whether the item at `root` has something at `rel`. A symlink on the way is
+/// not followed (CLI-266) and counts as there: it is a finding of its own
+/// (CLI-286). So does what cannot be looked at.
+fn holds(root: &Path, rel: &Path) -> bool {
+    use std::io::ErrorKind;
+    use std::path::Component;
+    let mut at = root.to_path_buf();
+    for part in rel.components() {
+        match part {
+            Component::CurDir => continue,
+            Component::Normal(name) => at.push(name),
+            _ => return false,
+        }
+        match std::fs::symlink_metadata(&at) {
+            Ok(meta) if meta.is_symlink() => return true,
+            Ok(_) => {}
+            Err(e) => return !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+        }
+    }
+    true
+}
+
+/// Check 14 (existence): a file an item names that the item owning it does not
+/// have: the path after a token that expands, or a tool's declared `bin`
+/// (advisory). The install succeeds, and the path names nothing.
+///
+/// A file an install step can make is not reported: the owner has a `build` or
+/// install hook, or the source has an install hook, which runs in the clone
+/// before the items are copied.
+// spec: CLI-304
+pub(super) fn missing_file_findings(scan: &Scan, f: &mut Findings) {
+    let source_installs = scan.mindfile.is_some_and(|mf| {
+        mf.resolved_hooks(&scan.source_dir.join("mind.toml"))
+            .is_ok_and(|hooks| {
+                hooks
+                    .iter()
+                    .any(|h| h.event == crate::discovery::mindfile::HookEvent::Install)
+            })
+    });
+    if source_installs {
+        return;
+    }
+    let made_at_install =
+        |owner: &CatalogItem| owner.build.is_some() || !owner.install_hooks().is_empty();
+    for item in scan.items {
+        let key = item.key();
+        let key = key.as_str();
+        if let Some(bin) = &item.bin
+            && !made_at_install(item)
+            && !holds(&item.path, Path::new(bin))
+        {
+            // spec: CLI-224 -- `bin` is free-text frontmatter.
+            let bin = strip_ansi(bin);
+            f.advisory(
+                "missing-file",
+                format!(
+                    "{key}: its `bin` '{bin}' is not a file of the tool, so {{{{tools:{}}}}} names nothing. Correct `bin`, add the file, or make it with a `build` hook.",
+                    item.name
+                ),
+            );
+        }
+        let mut seen: HashSet<PathBuf> = HashSet::new();
+        for file in review_item_files(item) {
+            if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
+                continue;
+            }
+            let Ok(content) = crate::limits::read_text_capped(&file) else {
+                continue;
+            };
+            for (token, target, owner) in referenced_source_files(&content, item, &scan.own) {
+                let rel = target.strip_prefix(&owner.path).unwrap_or(&target);
+                if holds(&owner.path, rel) || made_at_install(owner) {
+                    continue;
+                }
+                // spec: IGN-11 -- the owning item's ignore set decides.
+                let ignore = owner
+                    .ignore_set()
+                    .unwrap_or_else(|_| crate::ignore::IgnoreSet::builtin());
+                if ignore.is_under_ignored(rel) || !seen.insert(target.clone()) {
+                    continue;
+                }
+                // spec: CLI-224 -- all are source-derived.
+                let token = strip_ansi(&token);
+                let rel = strip_ansi(&rel.to_string_lossy());
+                let owner = owner.key();
+                f.advisory(
+                    "missing-file",
+                    format!(
+                        "{key}: {token} names nothing: {} has no '{rel}'. Correct the path or add the file.",
+                        owner.as_str()
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// Check 15: a `{{ns:name}}` whose only matching siblings are store-only: a tool
+/// or a resource (advisory, CLI-192). The harness finds neither by name, so this
+/// is almost always a mistyped `{{tools:}}` or `{{resources:}}`.
 pub(super) fn ns_tool_reference_findings(scan: &Scan, f: &mut Findings) {
     for item in scan.items {
         let mut flagged: HashSet<String> = HashSet::new();
@@ -103,19 +200,27 @@ pub(super) fn ns_tool_reference_findings(scan: &Scan, f: &mut Findings) {
                 continue;
             };
             for name in crate::namespace::referenced_names(&content) {
-                let only_tool = scan
-                    .scope(item)
-                    .named(&name, None)
-                    .is_ok_and(|named| named.iter().all(|s| s.kind == ItemKind::Tool));
-                if only_tool && flagged.insert(name.clone()) {
-                    f.advisory(
-                        "ns-tool-reference",
-                        format!(
-                            "{}: {{{{ns:{name}}}}} names the tool '{name}' by its bare name; a tool is store-only and its bare name resolves to nothing runnable -- use {{{{tools:{name}}}}} for its entrypoint or {{{{path:tool:{name}}}}} for its directory.",
-                            item.key().as_str(),
-                        ),
-                    );
+                let scope = scan.scope(item);
+                let Ok(named) = scope.named(&name, None) else {
+                    continue;
+                };
+                if named.iter().any(|s| ItemKind::LINKABLE.contains(&s.kind))
+                    || !flagged.insert(name.clone())
+                {
+                    continue;
                 }
+                let key = item.key();
+                let key = key.as_str();
+                let message = if named.iter().any(|s| s.kind == ItemKind::Tool) {
+                    format!(
+                        "{key}: {{{{ns:{name}}}}} names the tool '{name}' by its bare name; a tool is store-only and its bare name resolves to nothing runnable -- use {{{{tools:{name}}}}} for its entrypoint or {{{{path:tool:{name}}}}} for its directory."
+                    )
+                } else {
+                    format!(
+                        "{key}: {{{{ns:{name}}}}} names the resource '{name}' by its bare name; a resource is store-only and its bare name resolves to nothing -- use {{{{resources:{name}}}}} for its path."
+                    )
+                };
+                f.advisory("ns-tool-reference", message);
             }
         }
     }

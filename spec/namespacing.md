@@ -215,7 +215,9 @@ that rewrite, so a prefix cannot transparently namespace an agent.
   positive); the warning and the `{{ns:}}` token machinery apply to references
   whose referent is prefixed (a sibling skill). A `{{ns:}}` token naming a
   sibling agent still expands (to the bare name) and is not an error, so an
-  over-cautious author who tokenizes an agent reference is not penalized.
+  over-cautious author who tokenizes an agent reference is not penalized. An
+  agent that shares its name with a tool or a resource alone still has the bare
+  name; one that shares it with an item of another kind has that item's name.
 
 ## Namespace mutability
 
@@ -332,7 +334,10 @@ at runtime. Prefixing changes installed names, so references must be rewritten.
   file is still worth flagging (the author may move it into markdown, or add a
   reference doc later), even though it is inert either way.
 - `NS-21` Matching is whole-word (alphanumeric, `_`, and `-` are word
-  characters); an item's own name is not reported against itself.
+  characters); an item's own name is not reported against itself. A name that
+  only a tool or a resource has is not reported either: a `{{ns:}}` token does
+  not reach one (CLI-192). `review` reports a bare tool name on its own terms
+  (CLI-137).
 - `NS-22` The warning is advisory and heuristic: it does not fail `meld`, does not
   rewrite anything, and is only emitted under `--verbose` (CLI-162).
 - `NS-23` No warning is emitted when no prefix is in effect, since bare references

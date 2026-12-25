@@ -184,22 +184,27 @@ fn misplaced_ns_wording_follows_whether_the_file_expands() {
 
 // spec: CLI-192
 #[test]
-fn ns_tool_reference_needs_a_tool_and_no_other_kind() {
+fn ns_tool_reference_needs_a_store_only_item_and_no_other_kind() {
     let tmp = TmpDir::new();
     let items = vec![
         rule(
             &tmp,
             "r",
-            "{{ns:onlytool}} and {{ns:shared}} and {{ns:onlytool}}",
+            "{{ns:onlytool}} and {{ns:shared}} and {{ns:onlytool}} and {{ns:data}}",
         ),
+        item(ItemKind::Resource, "data", tmp.0.join("data")),
         item(ItemKind::Tool, "onlytool", tmp.0.join("onlytool")),
         item(ItemKind::Tool, "shared", tmp.0.join("shared")),
         item(ItemKind::Agent, "shared", tmp.0.join("shared.md")),
     ];
     let mut f = Findings::default();
     ns_tool_reference_findings(&scan(&items), &mut f);
-    assert_eq!(kinds(&f.advisory), ["ns-tool-reference"]);
+    assert_eq!(
+        kinds(&f.advisory),
+        ["ns-tool-reference", "ns-tool-reference"]
+    );
     assert!(f.advisory[0].message.contains("'onlytool'"));
+    assert!(f.advisory[1].message.contains("{{resources:data}}"));
 }
 
 // spec: CLI-133

@@ -165,7 +165,11 @@ fn referenced_source_files_stays_inside_the_owning_item() {
     let content = "run {{self}}/scripts/ok.sh, \
                        {{self}}/../../../etc/passwd, \
                        {{self}}//etc/passwd, \
-                       {{self}}/a/../../x";
+                       {{self}}/a/../../x, \
+                       {{self}}/scripts/*.sh, \
+                       {{self}}/scripts/<name>.sh, \
+                       {{self}}/scripts/run-{a,b}.sh, \
+                       {{self}}/scripts/$NAME";
     let got: Vec<PathBuf> = referenced_source_files(content, &item, &[])
         .into_iter()
         .map(|(_, p, _)| p)
@@ -214,6 +218,153 @@ fn referenced_source_files_resolves_path_tokens_by_name_and_kind() {
     assert!(resolve("{{path:agent:a}}/f.sh").is_empty());
     assert!(resolve("{{path:zzz}}/f.sh").is_empty());
     assert!(resolve("{{other}}/f.sh").is_empty());
+    // A resource is named by its own token too (RES-10).
+    let data = named(ItemKind::Resource, "data.d", "/s/data.d");
+    let got = referenced_source_files("{{resources:data.d}}/f.md#top", &me, &[&a, &data]);
+    let got: Vec<PathBuf> = got.into_iter().map(|(_, p, _)| p).collect();
+    assert_eq!(got, vec![PathBuf::from("/s/data.d/f.md")]);
+}
+
+/// The `missing-file` messages of a review of `files`.
+fn missing_files(files: &[(&str, &str)]) -> Vec<String> {
+    let tmp = TmpDir::new();
+    let source_dir = tmp.path().join("src");
+    for (path, text) in files {
+        write_file(&source_dir.join(path), text);
+    }
+    let paths = paths_for(tmp.path());
+    let result = run_checks(&paths, &source_dir, None, false, true).unwrap();
+    assert!(result.hard.is_empty(), "{:?}", result.hard);
+    result
+        .advisory
+        .into_iter()
+        .filter(|f| f.kind == "missing-file")
+        .map(|f| f.message)
+        .collect()
+}
+
+const DETECT: (&str, &str) = ("tools/detect/detect", "#!/bin/sh\n");
+
+/// spec: CLI-304
+#[test]
+fn a_path_after_a_token_that_names_no_file_is_reported() {
+    let skill = "---\ndescription: s\n---\n\
+        Run `{{self}}/scripts/gone.sh`, then {{self}}/scripts/gone.sh again,\n\
+        . {{path:tool:detect}}/lib/none.sh, and {{resources:data}}/no.json.\n\
+        Fine: {{self}}/scripts/here.sh, {{self}}/scripts/, {{self}}/scripts/*.py,\n\
+        {{path:tool:detect}}/detect, {{resources:data}}/a.json, {{tools:detect}}.\n";
+    let got = missing_files(&[
+        ("skills/s/SKILL.md", skill),
+        ("skills/s/scripts/here.sh", "x\n"),
+        DETECT,
+        ("resources/data/a.json", "{}\n"),
+    ]);
+    assert_eq!(
+        got,
+        [
+            "skill:s: {{self}}/scripts/gone.sh names nothing: skill:s has no 'scripts/gone.sh'. \
+             Correct the path or add the file.",
+            "skill:s: {{path:tool:detect}}/lib/none.sh names nothing: tool:detect has no \
+             'lib/none.sh'. Correct the path or add the file.",
+            "skill:s: {{resources:data}}/no.json names nothing: resource:data has no 'no.json'. \
+             Correct the path or add the file.",
+        ]
+    );
+}
+
+/// spec: CLI-304
+#[test]
+fn a_declared_bin_the_tool_does_not_have_is_reported() {
+    let tool_md = |bin: &str| format!("---\ndescription: d\nbin: {bin}\n---\n");
+    let got = missing_files(&[
+        ("tools/detect/TOOL.md", &tool_md("detcet.sh")),
+        ("tools/detect/detect.sh", "x\n"),
+        ("tools/ok/TOOL.md", &tool_md("bin/ok.sh")),
+        ("tools/ok/bin/ok.sh", "x\n"),
+        ("tools/away/TOOL.md", &tool_md("../ok/bin/ok.sh")),
+    ]);
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(
+        got[0].starts_with("tool:away: its `bin` '../ok/bin/ok.sh' is not a file of the tool"),
+        "{got:?}"
+    );
+    assert!(
+        got[1].starts_with("tool:detect: its `bin` 'detcet.sh' is not a file of the tool")
+            && got[1].contains("{{tools:detect}} names nothing"),
+        "{got:?}"
+    );
+}
+
+/// spec: CLI-304
+#[test]
+fn a_file_an_install_step_can_make_is_not_reported_missing() {
+    let skill = (
+        "skills/s/SKILL.md",
+        "---\ndescription: s\n---\nRun {{path:tool:detect}}/out/run.\n",
+    );
+    let built = "---\ndescription: d\nbin: out/run\nbuild: make\n---\n";
+    assert_eq!(
+        missing_files(&[skill, ("tools/detect/TOOL.md", built)]),
+        Vec::<String>::new(),
+        "a build hook makes it in staging"
+    );
+    let installs = "---\ndescription: d\nbin: out/run\ninstall: make\n---\n";
+    assert_eq!(
+        missing_files(&[skill, ("tools/detect/TOOL.md", installs)]),
+        Vec::<String>::new(),
+        "an install hook makes it in the store"
+    );
+    let plain = (
+        "tools/detect/TOOL.md",
+        "---\ndescription: d\nbin: out/run\n---\n",
+    );
+    assert_eq!(missing_files(&[skill, plain]).len(), 2);
+    assert_eq!(
+        missing_files(&[skill, plain, ("mind.toml", "[[hooks]]\nrun = \"make\"\n")]),
+        Vec::<String>::new(),
+        "the source's install hook makes it in the clone"
+    );
+    let removes = "[[hooks]]\nrun = \"make clean\"\nevent = \"uninstall\"\n";
+    assert_eq!(
+        missing_files(&[skill, plain, ("mind.toml", removes)]).len(),
+        2
+    );
+}
+
+/// spec: CLI-304 IGN-11
+#[test]
+fn an_ignored_path_or_a_token_that_stays_as_written_is_not_reported_missing() {
+    let got = missing_files(&[
+        ("mind.toml", "[source]\nignore = [\"state/\"]\n"),
+        (
+            "skills/s/SKILL.md",
+            "---\ndescription: s\n---\nKeeps notes in {{self}}/state/notes.md.\n",
+        ),
+        ("skills/s/run.sh", "cat {{self}}/gone.md\n"),
+    ]);
+    assert_eq!(got, Vec::<String>::new());
+}
+
+/// spec: CLI-266
+#[cfg(unix)]
+#[test]
+fn the_missing_file_check_does_not_follow_a_symlink() {
+    let tmp = TmpDir::new();
+    let source_dir = tmp.path().join("src");
+    write_file(
+        &source_dir.join("skills/s/SKILL.md"),
+        "---\ndescription: s\n---\nRead {{self}}/out/there and {{self}}/out/gone.\n",
+    );
+    write_file(&tmp.path().join("outside/there"), "x");
+    std::os::unix::fs::symlink(tmp.path().join("outside"), source_dir.join("skills/s/out"))
+        .unwrap();
+    let result = run_checks(&paths_for(tmp.path()), &source_dir, None, false, true).unwrap();
+    assert!(result.hard.iter().any(|f| f.kind == "item-symlink"));
+    assert!(
+        result.advisory.iter().all(|f| f.kind != "missing-file"),
+        "neither is told apart: {:?}",
+        result.advisory
+    );
 }
 
 // --- build_source identity ---
@@ -2320,6 +2471,38 @@ fn fix_rewrites_local_source() {
     assert!(
         rewritten.contains("{{ns:dev}}"),
         "bare sibling name must be templatized: {rewritten}"
+    );
+}
+
+/// `--fix` leaves the name of a tool or resource as written: `{{ns:}}` reaches
+/// neither, and `review` reports a token that names one.
+/// spec: CLI-138 CLI-192
+#[test]
+fn fix_does_not_wrap_the_name_of_a_store_only_item() {
+    let tmp = TmpDir::new();
+    let source_dir = tmp.path().join("src");
+    let skill = source_dir.join("skills/review/SKILL.md");
+    let text = "---\ndescription: review\n---\n\
+        Run detect against palette ({{resources:palette}}), then ask dev.\n";
+    write_file(&skill, text);
+    write_file(&source_dir.join(DETECT.0), DETECT.1);
+    write_file(&source_dir.join("resources/palette/a.json"), "{}\n");
+    write_file(
+        &source_dir.join("agents/dev.md"),
+        "---\ndescription: dev\n---\n# dev\n",
+    );
+    let paths = paths_for(tmp.path());
+
+    run_checks(&paths, &source_dir, None, true, true).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&skill).unwrap(),
+        text.replace("ask dev", "ask {{ns:dev}}")
+    );
+    let after = run_checks(&paths, &source_dir, None, false, true).unwrap();
+    assert!(
+        after.advisory.iter().all(|f| f.kind != "ns-tool-reference"),
+        "{:?}",
+        after.advisory
     );
 }
 

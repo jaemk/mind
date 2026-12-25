@@ -126,17 +126,24 @@ impl<'a> Scope<'a> {
     }
 
     /// What `{{ns:name}}` expands to: the effective name, which is bare for an
-    /// agent, unless an item of another kind has the name too (NS-42).
+    /// agent, unless another item the harness finds by name has the name too
+    /// (NS-42).
     // spec: NS-11 NS-42
     pub fn ns_name(&self, name: &str) -> Result<String, BadRefReason> {
         let named = self.named(name, None)?;
-        Ok(match named.iter().find(|s| s.kind != ItemKind::Agent) {
+        let mut found = named.iter().filter(|s| found_by_name(s)).peekable();
+        if found.peek().is_none() {
+            return Ok(apply(name, &named[0].prefix));
+        }
+        Ok(match found.find(|s| s.kind != ItemKind::Agent) {
             Some(s) => apply(name, &s.prefix),
             None => name.to_string(),
         })
     }
 
-    /// The names a `{{ns:}}` may use.
+    /// The names a mention in prose may be wrapped in `{{ns:}}` for: not those
+    /// of a tool or resource alone, which only a path token reaches (CLI-192).
+    // spec: CLI-138 INIT-5
     pub fn names(&self) -> HashSet<String> {
         self.names_where(|_, _| true)
     }
@@ -152,8 +159,18 @@ impl<'a> Scope<'a> {
         self.siblings
             .by_name
             .keys()
-            .filter(|n| self.ns_name(n).is_ok_and(|expanded| keep(n, &expanded)))
+            .filter(|n| {
+                self.named(n, None)
+                    .is_ok_and(|named| named.iter().any(|s| found_by_name(s)))
+                    && self.ns_name(n).is_ok_and(|expanded| keep(n, &expanded))
+            })
             .cloned()
             .collect()
     }
+}
+
+/// Whether the harness can find `item` by its name: a tool or resource is
+/// store-only (TOOL-3, RES-6).
+fn found_by_name(item: &Sibling) -> bool {
+    ItemKind::LINKABLE.contains(&item.kind)
 }

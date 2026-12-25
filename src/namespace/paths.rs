@@ -273,7 +273,8 @@ pub(super) fn is_path_terminator(c: char) -> bool {
 /// Parse a hardcoded install path into `(kind, bare_name, rest)`, where `rest`
 /// is the remainder after the item name (no leading slash). Recognizes the
 /// `~/.mind/store/<kind>/...`, `~/.claude/<kinddir>/...`, and `~/.agents/<kinddir>/...`
-/// layouts. Returns `None` for anything that does not name a kind + item.
+/// layouts. Returns `None` for anything that does not name a kind + item, a
+/// pattern or placeholder (`*`, `$NAME`, `{name}`) in place of the name included.
 pub(super) fn parse_install_path(path: &str) -> Option<(ItemKind, String, String)> {
     let after_kind = if let Some(rest) = path.strip_prefix("~/.mind/store/") {
         let mut it = rest.splitn(2, '/');
@@ -302,7 +303,7 @@ pub(super) fn parse_install_path(path: &str) -> Option<(ItemKind, String, String
         ItemKind::Workflow => first.strip_suffix(".js").unwrap_or(first).to_string(),
         _ => first.to_string(),
     };
-    if name.is_empty() {
+    if name.is_empty() || name.contains(['*', '?', '$', '{']) {
         return None;
     }
     Some((kind, name, rest))
@@ -390,9 +391,11 @@ pub(super) fn classify_path(canonical: &str, ctx: &PathCtx) -> (HardcodedKind, O
 
 /// Find every hardcoded install path in `content`, in order, as
 /// `(start, end, HardcodedPath)` byte spans. A candidate is a [`HOME_MARKERS`]
-/// span that reduces to an install layout via [`canonical_install_path`]; other
-/// uses of those markers (an ordinary `/home/<user>/projects/...` path) are
-/// skipped.
+/// span that reduces to an install layout via [`canonical_install_path`] and
+/// names an item there; other uses of those markers (an ordinary
+/// `/home/<user>/projects/...` path, the harness's own `~/.claude/settings.json`)
+/// are skipped.
+// spec: CLI-136
 pub(super) fn scan_hardcoded(content: &str, ctx: &PathCtx) -> Vec<(usize, usize, HardcodedPath)> {
     let mut out = Vec::new();
     // Where each marker next occurs, searched for again only once the scan has
@@ -429,7 +432,9 @@ pub(super) fn scan_hardcoded(content: &str, ctx: &PathCtx) -> Vec<(usize, usize,
                 .trim_end_matches(['.', ':', '!', '?'])
                 .len();
         let matched = content[start..end].to_string();
-        if let Some(canonical) = canonical_install_path(&matched) {
+        if let Some(canonical) =
+            canonical_install_path(&matched).filter(|c| parse_install_path(c).is_some())
+        {
             let (kind, suggestion) = classify_path(&canonical, ctx);
             out.push((
                 start,
