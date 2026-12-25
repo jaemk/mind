@@ -226,8 +226,8 @@ fn review_hardcoded_path_own_resource_wording_unchanged() {
 // ---------------------------------------------------------------------------
 
 /// The hardcoded-path SharedTool advisory fires when a skill references a
-/// store-only tool path (`~/.mind/store/tool/<name>/...`) that names a real
-/// sibling tool. Its message states the tool is store-only and never linked
+/// sibling tool through an agent home (`~/.claude/tools/<name>/...`). Its
+/// message states the tool is store-only and never linked
 /// into an agent home. It does NOT carry the install-hook-safe note that
 /// OtherItem advisories carry, because no install hook can place a file at an
 /// agent-home path for a tool that is never linked there.
@@ -240,13 +240,12 @@ fn review_hardcoded_path_own_resource_wording_unchanged() {
 #[test]
 fn review_hardcoded_path_shared_tool_wording_distinct_from_other_item() {
     let sb = Sandbox::new("agents");
-    // A sibling tool `detect` alongside a skill that hardcodes its store path.
-    // The skill references the tool via its mind-store absolute path, which
-    // classify_path sees as SharedTool (a real sibling tool, store-only).
+    // A sibling tool `detect` alongside a skill that hardcodes an agent-home
+    // path for it, which classify_path sees as SharedTool.
     write(&sb.source.join("tools/detect/detect"), "#!/bin/sh\n");
     write(
         &sb.source.join("skills/review/SKILL.md"),
-        "---\ndescription: review\n---\nrun ~/.mind/store/tool/detect/detect to analyze\n",
+        "---\ndescription: review\n---\nrun ~/.claude/tools/detect/detect to analyze\n",
     );
 
     let target = sb.source_spec();

@@ -225,20 +225,31 @@ pub(super) fn resolve_token(inner: &str, ctx: &PathCtx) -> Token {
 /// `${HOME}/` the env-var spellings, and `/home/` / `/Users/` an absolute home.
 pub(super) const HOME_MARKERS: [&str; 5] = ["~/", "$HOME/", "${HOME}/", "/home/", "/Users/"];
 
-/// What a hardcoded install path resolves to at runtime, which sets the
-/// advisory's severity wording (CLI-145).
+/// What a hardcoded install path names, which sets the advisory's wording
+/// (CLI-145).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HardcodedKind {
-    /// The item's own resources (`{{self}}`). Resolves through the symlink mind
-    /// links into each agent home, so it works until a prefix renames the item
-    /// or a second home is configured.
-    OwnResource,
-    /// A sibling `tool`. A tool is store-only and never linked into an agent
-    /// home (TOOL-3), so a hardcoded reference to it does not resolve.
-    SharedTool,
+    /// The item's own resources (`{{self}}`).
+    OwnResource(Reach),
+    /// A sibling `tool`.
+    SharedTool(Reach),
     /// Any other recognized install path (a sibling item, or a foreign/unparsed
     /// name): reached by a token, not by a literal install path.
     OtherItem,
+}
+
+/// Where a hardcoded path to an installed item resolves (CLI-145).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// Through the link in an agent home, until a prefix renames the item or a
+    /// second home is configured.
+    AgentHome,
+    /// In the store of the default mind home, until a prefix renames the item
+    /// or `MIND_HOME` names another one.
+    Store,
+    /// Nowhere: an agent-home path of a kind that is not linked there (TOOL-3,
+    /// RES-6).
+    Nowhere(crate::kind::ItemKind),
 }
 
 /// One hardcoded install-path occurrence found in an item's text.
@@ -395,12 +406,19 @@ pub(super) fn classify_path(canonical: &str, ctx: &PathCtx) -> (HardcodedKind, O
     let suggestion = token_for_path(canonical, ctx);
     let kind = match parse_ctx_path(canonical, ctx) {
         Some((k, name, _)) => {
+            let reach = if canonical.starts_with("~/.mind/store/") {
+                Reach::Store
+            } else if crate::kind::ItemKind::LINKABLE.contains(&k) {
+                Reach::AgentHome
+            } else {
+                Reach::Nowhere(k)
+            };
             if k == ctx.self_kind && name == ctx.self_name {
-                HardcodedKind::OwnResource
+                HardcodedKind::OwnResource(reach)
             } else if k == crate::kind::ItemKind::Tool
                 && ctx.siblings.iter().any(|s| s.kind == k && s.name == name)
             {
-                HardcodedKind::SharedTool
+                HardcodedKind::SharedTool(reach)
             } else {
                 HardcodedKind::OtherItem
             }

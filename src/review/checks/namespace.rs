@@ -242,7 +242,19 @@ pub(super) fn hardcoded_path_findings(
     expands: bool,
     f: &mut Findings,
 ) {
-    use crate::namespace::HardcodedKind;
+    use crate::namespace::{HardcodedKind, Reach};
+    let resolves = |reach| match reach {
+        Reach::AgentHome => "this works but assumes every install lands at that exact \
+                             agent-home path, so it breaks under a prefix or a second home"
+            .to_string(),
+        Reach::Store => "this works but assumes the default mind home, so it breaks under a \
+                         prefix or another MIND_HOME"
+            .to_string(),
+        Reach::Nowhere(kind) => format!(
+            "a {} is store-only and never linked into an agent home, so this will not resolve",
+            kind.as_str()
+        ),
+    };
     for hp in crate::namespace::detect_hardcoded_paths(content, ctx) {
         // spec: CLI-224 -- both strings derive from unvalidated prose.
         let matched = strip_ansi(&hp.matched);
@@ -258,11 +270,13 @@ pub(super) fn hardcoded_path_findings(
             None => String::new(),
         };
         let msg = match hp.kind {
-            HardcodedKind::OwnResource => format!(
-                "{at}: hardcodes its own resource path '{matched}'; this works but assumes every install lands at that exact agent-home path, so it breaks under a prefix or a second home{suggestion}"
+            HardcodedKind::OwnResource(reach) => format!(
+                "{at}: hardcodes its own resource path '{matched}'; {}{suggestion}",
+                resolves(reach)
             ),
-            HardcodedKind::SharedTool => format!(
-                "{at}: hardcodes a shared tool path '{matched}'; a tool is store-only and never linked into an agent home, so this will not resolve{suggestion}"
+            HardcodedKind::SharedTool(reach) => format!(
+                "{at}: hardcodes a shared tool path '{matched}'; {}{suggestion}",
+                resolves(reach)
             ),
             HardcodedKind::OtherItem => format!(
                 "{at}: hardcoded install path '{matched}'; a literal mind install path is fragile - use a path token to track it dynamically, or if an install hook ([[hooks]]) places the resource at that path the reference is intentional and safe{suggestion}"

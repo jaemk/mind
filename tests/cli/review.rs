@@ -752,7 +752,8 @@ fn review_hardcoded_path_classifies_and_detects_env_forms() {
         &sb.source.join("skills/review/SKILL.md"),
         "---\nname: review\ndescription: review\n---\n\
          own ~/.claude/skills/review/resources/pr.py\n\
-         tool $HOME/.mind/store/tool/detect/detect run\n",
+         tool $HOME/.mind/store/tool/detect/detect run\n\
+         or ~/.claude/tools/detect/detect run\n",
     );
     let target = sb.source_spec();
     let r = sb.mind(&["review", &target]);
@@ -770,15 +771,24 @@ fn review_hardcoded_path_classifies_and_detects_env_forms() {
         "own-resource classification: {}",
         r.stdout
     );
-    // Shared-tool reference, written with the $HOME spelling: store-only wording
-    // + {{tools:}} suggestion, proving the extended form is detected too.
-    assert!(
-        r.stdout.contains("hardcodes a shared tool path")
-            && r.stdout.contains("will not resolve")
-            && r.stdout.contains("{{tools:detect}}"),
-        "shared-tool classification via $HOME form: {}",
-        r.stdout
-    );
+    // Shared-tool reference, written with the $HOME spelling: the store is where
+    // a tool is, in the default mind home. Through an agent home it is nowhere.
+    for (path, why) in [
+        (
+            "$HOME/.mind/store/tool/detect/detect",
+            "this works but assumes the default mind home",
+        ),
+        ("~/.claude/tools/detect/detect", "will not resolve"),
+    ] {
+        let finding = format!("hardcodes a shared tool path '{path}'; ");
+        assert!(
+            r.stdout.lines().any(|l| l.contains(&finding)
+                && l.contains(why)
+                && l.ends_with("; use {{tools:detect}}")),
+            "{path}: {}",
+            r.stdout
+        );
+    }
 }
 
 #[test]
