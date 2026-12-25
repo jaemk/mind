@@ -216,6 +216,7 @@ pub fn harness_name_with_bare(
 /// A workflow with no readable name does not diverge: it is unloadable, which
 /// [`skip_reasons`] already reports, and saying it also answers to the wrong
 /// name would be a second complaint about the same defect.
+///
 /// The remedy clause names the BARE name, not the effective one: `{{ns:}}`
 /// resolves against an item's bare sibling names (NS-11), so `{{ns:jk:review}}`
 /// under a `jk` prefix names no sibling at all and the install that followed

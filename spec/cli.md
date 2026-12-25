@@ -1190,6 +1190,11 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-72` `recall --sources` narrows the status view to the source list only
   (name, url, short commit, alias, install-hook token, description), without the
   nested items.
+- `CLI-303` `recall --sources <filter>`, or `--sources --source <filter>`, lists
+  only the sources the filter matches: exactly, by trailing suffix, or by glob,
+  as `sync <source>` does (CLI-231). Given both, a source must match both. A
+  filter that matches no source is the CLI-292 note, and an empty list says that
+  no sources match. `--json` is narrowed the same way.
 - `CLI-73` `recall --json` emits the data as JSON on stdout instead of the table:
   the default view emits the sources each with their nested items (carrying the
   installed flag and, when installed, the commit); a lookup emits the single item
@@ -1243,9 +1248,9 @@ define the non-interactive catalog listing, which `probe` prints instead when
 - `CLI-83` `probe` and `recall` accept `--kind <skill|agent|rule|command|workflow|tool>` and
   `--source <selector>` filters that narrow the listing, composing with `probe`'s
   substring query. For `recall` they apply to the installed-items listing, not to
-  `--sources` or a single-item lookup (use a `kind:` / `owner/repo#` ref there);
-  passing them with `--sources`, `--tree`, or a single item prints a note that
-  they are ignored.
+  a single-item lookup (use a `kind:` / `owner/repo#` ref there); passing them
+  with `--tree` or a single item, or `--kind` with `--sources`, prints a note
+  that they are ignored. `--source` with `--sources` is CLI-303.
 - `CLI-84` `probe --json` emits the rows on stdout instead of the table, wrapped
   in the envelope introduced by CLI-167; each row carries the installed flag,
   kind, effective name, source, content hash, and description.

@@ -10,10 +10,10 @@ use super::*;
 ///
 /// `installed` contains the effective keys installed in this call.
 /// `pending` is non-zero when `--yes` was absent and items remain to install.
-// spec: CLI-153 CLI-156
 ///
 /// `profiles` is the enabled profile set when the install went through
 /// profiles (PROF-18), `None` otherwise.
+// spec: CLI-153 CLI-156
 pub(crate) fn emit_meld_json_result(
     summary: MeldSummary,
     installed: Vec<String>,

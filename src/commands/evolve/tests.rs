@@ -25,11 +25,9 @@ fn run_paths() -> crate::paths::Paths {
 fn run_refuses_an_explicit_to_target_with_path_segments_with_no_network_call() {
     // An explicit `--to` value bypasses the network entirely for target
     // resolution (no `latest` lookup), so a malicious value must still be
-    // refused purely from local validation -- no PATH stub needed; if
-    // `run` somehow tried to shell out despite there being no curl/wget
-    // stub on PATH, it would fail with a `DownloadFailed`/`Io` error
-    // instead of `SelfUpdateInvalidTarget`, and the assertion below would
-    // catch that misbehavior.
+    // refused purely from local validation: a `run` that got as far as a
+    // request would fail with `DownloadFailed` instead of
+    // `SelfUpdateInvalidTarget`, which the assertion below would catch.
     let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let orig_policy_file = std::env::var("MIND_POLICY_FILE").ok();
     // SAFETY: ENV_LOCK is held for the duration of the mutation and the
@@ -78,12 +76,10 @@ fn run_accepts_an_explicit_prerelease_to_target_and_reaches_decision_end_to_end(
     // regression at the validation site upstream of it): a prerelease
     // `--to` value must pass the STO-76 validation, reach `decision()`,
     // and (since the target is built numerically ABOVE the running
-    // version) come back `Decision::Update`. No network call is possible
-    // here at all (no curl/wget stub is put on PATH), so reaching the
-    // `!yes` confirmation gate -- rather than a `DownloadFailed`/`Io`
-    // error from an attempted shell-out, or a `SelfUpdateInvalidTarget`
-    // "not a plausible" refusal -- proves both that validation accepted
-    // the value AND that `decision()` classified it as an update,
+    // version) come back `Decision::Update`. The `!yes` confirmation gate
+    // comes before any request, so reaching it -- rather than a
+    // `SelfUpdateInvalidTarget` refusal -- proves both that validation
+    // accepted the value and that `decision()` classified it as an update,
     // end-to-end through production code.
     //
     // L8: the target is DERIVED from `CARGO_PKG_VERSION` (bumping the
@@ -147,9 +143,8 @@ fn run_refuses_traversal_smuggled_inside_an_explicit_prerelease_suffix() {
     // A `-`-prefixed suffix of dots and slashes must not become an escape
     // hatch around the STO-76 URL-path-segment check just because a
     // legitimate prerelease suffix is now accepted. Exercised through the
-    // real `run()` entry path with no curl/wget stub on PATH, so any
-    // attempt to shell out before validation would surface as a
-    // DownloadFailed/Io error instead, which the match below would catch.
+    // real `run()` entry path: a request made before validation would
+    // surface as `DownloadFailed` instead, which the match below would catch.
     let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let orig_policy_file = std::env::var("MIND_POLICY_FILE").ok();
     // SAFETY: ENV_LOCK is held for the duration of the mutation and the
@@ -237,9 +232,9 @@ fn run_refuses_a_pure_dot_run_smuggled_inside_an_explicit_prerelease_suffix() {
 #[test]
 // spec: STO-52
 fn http_timeout_zero_clamped_to_default() {
-    // MIND_HTTP_TIMEOUT_SECS=0 means "no limit" in both curl (--connect-timeout 0)
-    // and wget (--timeout=0), silently defeating the knob. clamp_http_timeout
-    // must treat 0 the same as a missing value and return the 15-second default.
+    // MIND_HTTP_TIMEOUT_SECS=0 would leave a request no time at all (and means
+    // "no limit" to other tools). clamp_http_timeout must treat 0 the same as a
+    // missing value and return the 15-second default.
     assert_eq!(
         clamp_http_timeout(Some(0)),
         15,
@@ -265,8 +260,8 @@ fn http_timeout_zero_clamped_to_default() {
 #[test]
 // spec: STO-54
 fn maybe_proxy_hint_strips_ansi_and_bidi_from_reason() {
-    // The reason text comes from curl/wget stderr, which a MITM'd or hostile
-    // endpoint controls. maybe_proxy_hint must strip ANSI escapes and bidi
+    // The reason text can quote what a MITM'd or hostile endpoint
+    // sent. maybe_proxy_hint must strip ANSI escapes and bidi
     // override characters before embedding the reason in DownloadFailed.reason.
     let ansi_reason = "download error \x1b[31mred\x1b[0m text";
     let result = maybe_proxy_hint(ansi_reason);

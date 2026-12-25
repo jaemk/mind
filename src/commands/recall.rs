@@ -28,8 +28,9 @@ use super::warnings::{insert_when_to_use, installed_when_to_use, workflow_detail
 
 /// `mind recall [--sources] [item] [--kind K] [--source S] [--json] [--tree]`. The
 /// `--kind` and `--source` filters narrow the installed-items listing; they do
-/// not apply to `--sources` or to a single-item lookup (use a `kind:`/
-/// `owner/repo#` ref there). `--json` emits the data as JSON on stdout.
+/// not apply to a single-item lookup (use a `kind:`/`owner/repo#` ref there).
+/// With `--sources`, `item` and `--source` are both filters on the source list.
+/// `--json` emits the data as JSON on stdout.
 /// `--tree` renders the installed dependency forest (DEP-61).
 pub fn recall(
     paths: &Paths,
@@ -40,11 +41,15 @@ pub fn recall(
     json: bool,
     tree: bool,
 ) -> Result<()> {
-    // The listing filters are meaningless for --sources or a single-item lookup;
-    // say so rather than silently ignoring them.
-    if (sources || tree || item.is_some()) && (kind.is_some() || source.is_some()) {
+    // The listing filters are meaningless for a single-item lookup, and a kind
+    // is for a list of sources; say so rather than silently ignoring them.
+    if sources {
+        if kind.is_some() {
+            eprintln!("note: --kind filters items; ignored with --sources");
+        }
+    } else if (tree || item.is_some()) && (kind.is_some() || source.is_some()) {
         eprintln!(
-            "note: --kind/--source filter the item listing; ignored with --sources, --tree, or a single item"
+            "note: --kind/--source filter the item listing; ignored with --tree or a single item"
         );
     }
     // --tree is meaningless with --sources; note and ignore.
@@ -63,7 +68,8 @@ pub fn recall(
     }
 
     if sources {
-        return recall_sources(paths, json);
+        let filters: Vec<&str> = item.into_iter().chain(source).collect();
+        return recall_sources(paths, &filters, json);
     }
     match item {
         Some(item_ref) => recall_item(paths, item_ref, json),
@@ -162,9 +168,22 @@ fn recall_tree(paths: &Paths, item: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
-/// `recall --sources`: the melded sources.
-fn recall_sources(paths: &Paths, json: bool) -> Result<()> {
-    let registry = Registry::load(paths)?;
+/// `recall --sources`: the melded sources that match every filter.
+// spec: CLI-303
+fn recall_sources(paths: &Paths, filters: &[&str], json: bool) -> Result<()> {
+    let mut registry = Registry::load(paths)?;
+    let any_melded = !registry.sources.is_empty();
+    let matches = |s: &Source, filter: &str| source_matches_glob(&s.name, filter);
+    for filter in filters {
+        crate::resolve::validate_source_selector(filter)?;
+        // spec: CLI-292
+        if !registry.sources.iter().any(|s| matches(s, filter)) {
+            note_unknown_source(&registry, filter);
+        }
+    }
+    registry
+        .sources
+        .retain(|s| filters.iter().all(|filter| matches(s, filter)));
     let policy = policy_for_display(paths);
     if json {
         let docs = registry
@@ -174,6 +193,10 @@ fn recall_sources(paths: &Paths, json: bool) -> Result<()> {
             .collect::<Result<Vec<_>>>()?;
         // spec: CLI-167 - array wrapped in versioned envelope.
         return print_json_envelope(&docs);
+    }
+    if registry.sources.is_empty() && any_melded {
+        println!("no sources match the filter");
+        return Ok(());
     }
     if registry.sources.is_empty() {
         // spec: CLI-187

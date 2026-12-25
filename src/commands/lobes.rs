@@ -630,6 +630,30 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
         false
     };
 
+    if do_add {
+        // spec: HARN-9
+        if cfg.lobes.is_empty() {
+            let ch = paths.claude_home.to_string_lossy().into_owned();
+            if !global_candidates
+                .iter()
+                .any(|(_, e)| e.path() == ch.as_str())
+            {
+                cfg.lobes.push(crate::config::LobeEntry::bare(&ch));
+            }
+        }
+        cfg.lobes
+            .extend(global_candidates.iter().map(|(_, e)| e.clone()));
+        paths.settings().save_config(&cfg)?;
+        if !out.json {
+            for (name, entry) in &global_candidates {
+                println!("{} added {name} lobe {}", out.ok(), format_lobe(entry));
+            }
+        }
+        // HARN-17: unconditional backfill; no --force plumbing for `detect`, so a
+        // foreign target is reported (never clobbered).
+        backfill_new_lobes(paths, &candidates_to_lobes(&global_candidates), false)?;
+    }
+
     if out.json {
         let detected_json: Vec<serde_json::Value> = global_candidates
             .iter()
@@ -644,26 +668,6 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
                 })
             })
             .collect();
-        if do_add {
-            // spec: HARN-9
-            if cfg.lobes.is_empty() {
-                let ch = paths.claude_home.to_string_lossy().into_owned();
-                if !global_candidates
-                    .iter()
-                    .any(|(_, e)| e.path() == ch.as_str())
-                {
-                    cfg.lobes.push(crate::config::LobeEntry::bare(&ch));
-                }
-            }
-            for (_, entry) in &global_candidates {
-                cfg.lobes.push(entry.clone());
-            }
-            paths.settings().save_config(&cfg)?;
-            let new_lobes = candidates_to_lobes(&global_candidates);
-            // HARN-17: unconditional backfill; no --force plumbing for `detect`,
-            // so a foreign target is reported (never clobbered).
-            backfill_new_lobes(paths, &new_lobes, false)?;
-        }
         return print_json(&serde_json::json!({
             "schema": 1,
             "action": "lobe-detect",
@@ -674,30 +678,7 @@ pub fn lobe_detect(paths: &Paths, yes: bool) -> Result<()> {
 
     if global_candidates.is_empty() {
         println!("{} no new agent homes (lobes) detected", out.bullet());
-        return Ok(());
-    }
-
-    if do_add {
-        // spec: HARN-9
-        if cfg.lobes.is_empty() {
-            let ch = paths.claude_home.to_string_lossy().into_owned();
-            if !global_candidates
-                .iter()
-                .any(|(_, e)| e.path() == ch.as_str())
-            {
-                cfg.lobes.push(crate::config::LobeEntry::bare(&ch));
-            }
-        }
-        for (name, entry) in &global_candidates {
-            cfg.lobes.push(entry.clone());
-            println!("{} added {name} lobe {}", out.ok(), format_lobe(entry));
-        }
-        paths.settings().save_config(&cfg)?;
-        let new_lobes = candidates_to_lobes(&global_candidates);
-        // HARN-17: unconditional backfill; no --force plumbing for `detect`, so a
-        // foreign target is reported (never clobbered).
-        backfill_new_lobes(paths, &new_lobes, false)?;
-    } else if !global_candidates.is_empty() {
+    } else if !do_add {
         println!("{} detected agent home(s) (lobes):", out.bullet());
         for (name, entry) in &global_candidates {
             println!("  {} {name}: {}", out.detail(), format_lobe(entry));

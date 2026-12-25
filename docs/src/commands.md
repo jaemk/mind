@@ -276,13 +276,13 @@ followed by unmanaged items. With `ITEM`, show that item's details. Alias
 
 | flag | effect |
 |------|--------|
-| `--sources` | list sources instead, with their hooks and profiles |
+| `--sources` | list sources instead, with their hooks and profiles; `ITEM` and `--source` are then source filters |
 | `--profiles [SOURCE]` | list each source's profiles (or one source's): members, enabled, installed count, and the `learn` command to enable it |
 | `--kind <KIND>` | only items of this kind |
 | `--source <FILTER>` | only items from matching sources |
 | `--tree` | installed items as a dependency forest (scoped to `ITEM` if given) |
 
-`--kind` and `--source` apply to the item listing only.
+`--kind` and `--source` have no effect with `--tree` or one item.
 
 ## probe
 
