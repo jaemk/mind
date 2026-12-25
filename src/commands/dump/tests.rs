@@ -23,6 +23,7 @@ fn make_source(name: &str, url: &str, commit: Option<&str>) -> Source {
         full_history: false,
         add_roots: None,
         item_path: None,
+        plugin_path: None,
         item_kind: None,
         curated_by: None,
         origin: None,

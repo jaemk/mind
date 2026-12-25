@@ -1,6 +1,7 @@
 //! Re-pinning a registered source.
 
 use super::*;
+use crate::commands::source_meta::{Listings, SourceMeta};
 
 /// Re-pin an already-registered source (CLI-209): resolve the caller's
 /// `--pin` request against the source's currently recorded pin (the base
@@ -171,6 +172,7 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
     };
     let changed = old_pin != final_pin || old_commit.as_deref() != Some(resolved_commit.as_str());
 
+    let listings = Listings::read(paths, &registry);
     // Only now, after the checkout succeeded, persist the result.
     let Some(source) = registry.sources.iter_mut().find(|s| s.name == source_name) else {
         return Ok(());
@@ -178,7 +180,7 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
     source.pin = final_pin.clone();
     source.commit = Some(resolved_commit);
     // spec: DSC-94 MKT-6 -- B4: sanitize at the sync-time re-read too.
-    crate::commands::shared::SourceMeta::read(source, &target)?.apply(source);
+    SourceMeta::read(source, &target, listings.entry(source))?.apply(source);
     registry.save(paths)?;
 
     if !out.json {

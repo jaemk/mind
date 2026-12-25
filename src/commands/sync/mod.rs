@@ -17,17 +17,15 @@ use crate::source::{Registry, parse_spec_quiet};
 use super::learn::install_provisioned_items;
 use super::meld::{
     CuratedConfig, MeldRequest, MeldState, auth_failure_lines, clone_failure_lines,
-    curated_config_for, label_plugin, marketplace_entry_spec, meld_recursive, nested_skip_reason,
-    plugin_config, plugin_roots,
+    curated_config_for, marketplace_subsources, meld_recursive, nested_skip_reason, plugin_config,
 };
 use super::pin::{
     BreakingMoveJson, PinRequest, pin_description, same_declared_pin, source_versions,
 };
 use super::profiles::MeldProfiles;
 use super::refresh::refresh_sources;
-use super::shared::{
-    MutationResult, NOT_ALLOWED, SkippedEntry, SourceMeta, policy_admits, print_json, short,
-};
+use super::shared::{MutationResult, NOT_ALLOWED, SkippedEntry, policy_admits, print_json, short};
+use super::source_meta::{Listings, SourceMeta};
 use super::tracking::record_whole_sources;
 use super::upgrade::{NewItems, SourceScope, UpgradeOpts, upgrade_pass};
 
@@ -312,6 +310,7 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
     let to_sync: Vec<&crate::source::Source> =
         registry.sources.iter().filter(|s| should_sync(s)).collect();
     let mut results = refresh_sources(paths, &to_sync).into_iter();
+    let listings = Listings::read(paths, registry);
     for source in &mut registry.sources {
         if !should_sync(source) {
             continue;
@@ -325,7 +324,8 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
                 source.commit = Some(new_commit);
                 // spec: DSC-94 MKT-6 -- as `sync` does. A `mind.toml` that no
                 // longer parses fails the upgrade's own scan of the source.
-                if let Ok(meta) = SourceMeta::read(source, &source.clone_dir(paths)) {
+                let entry = listings.entry(source);
+                if let Ok(meta) = SourceMeta::read(source, &source.clone_dir(paths), entry) {
                     meta.apply(source);
                 }
             }

@@ -12,9 +12,7 @@ use crate::manifest::Manifest;
 use crate::paths::Paths;
 use crate::policy::Policy;
 use crate::sanitize::{strip_ansi, strip_ansi_lines};
-use crate::source::{
-    HookOrigin, ManifestOrigin, Pin, RecordedEvent, Registry, parse_spec, parse_spec_quiet,
-};
+use crate::source::{HookOrigin, Pin, RecordedEvent, Registry, parse_spec, parse_spec_quiet};
 
 use super::auto_update::{apply_auto_update_grant, parse_auto_update_grant};
 use super::collisions::warn_link_conflicts;
@@ -60,9 +58,9 @@ use acquire::*;
 pub(crate) use curated::*;
 pub(super) use diagnostics::*;
 use install::*;
+pub(super) use nested::plugin_config;
 use nested::register_and_walk;
 pub(crate) use nested::unoffered_install_items;
-pub(super) use nested::{label_plugin, plugin_config, plugin_roots};
 pub use remeld::*;
 use scan::*;
 pub use status::*;
@@ -211,9 +209,9 @@ pub fn maybe_probe_hint(paths: &Paths, source_name: &str) -> Result<()> {
     let Some(source) = registry.find(source_name) else {
         return Ok(());
     };
-    // spec: LNK-8 -- an item-link instance adopts no curator layer, so the
-    // browse hint would be misleading.
-    if source.item_path.is_some() {
+    // spec: LNK-8 MKT-19 -- one item or plugin of a repo adopts no curator
+    // layer, so the browse hint would be misleading.
+    if !source.is_whole_repo() {
         return Ok(());
     }
     let clone_dir = source.clone_dir(paths);
@@ -363,6 +361,9 @@ pub(crate) struct MeldRequest<'a, 'p> {
     pub(crate) item_kind: Option<ItemKind>,
     /// The curator whose list registered this source (STO-82).
     pub(crate) curated_by: Option<String>,
+    /// The marketplace entry this source is melded for (MKT-7), which places
+    /// and describes it.
+    pub(crate) plugin: Option<&'a plugin_manifest::MarketplaceEntry>,
     pub(crate) profiles: &'a mut MeldProfiles<'p>,
     /// `--full-history` (DSC-121): the named source only, never what it curates.
     pub(crate) full_history: bool,
@@ -383,6 +384,7 @@ impl<'a, 'p> MeldRequest<'a, 'p> {
             curated: None,
             item_kind: None,
             curated_by: None,
+            plugin: None,
             profiles,
             full_history: false,
         }
@@ -420,6 +422,7 @@ fn meld_with_direct_sources(
         curated,
         item_kind,
         curated_by,
+        plugin,
         profiles,
         full_history,
     } = req;
@@ -430,6 +433,7 @@ fn meld_with_direct_sources(
             alias,
             item_kind,
             curated_by,
+            plugin,
             full_history,
             top_level,
             curated,
@@ -450,15 +454,16 @@ fn meld_with_direct_sources(
             top_level,
             yes,
         },
+        plugin,
     )
     .and_then(|is_authoritative| {
-        let proceed = run_hooks_and_record_origin(
+        let proceed = run_hooks_and_describe(
             &mut acquired,
             profiles,
             install_hook,
             accept,
             top_level,
-            is_authoritative,
+            plugin,
         )?;
         Ok(proceed.then_some(is_authoritative))
     });

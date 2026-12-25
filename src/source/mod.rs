@@ -377,6 +377,13 @@ pub struct Source {
     /// source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_path: Option<String>,
+    /// The directory of the plugin this source is, when a marketplace entry
+    /// lists a plugin in a subdirectory of its repo (STO-102, MKT-19). The
+    /// source's items are that plugin's components and nothing else of the
+    /// repo. Follows the entry when `sync`, `upgrade`, or a re-pin reads it
+    /// again (MKT-22).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_path: Option<String>,
     /// The curator this source was registered from (STO-82): the identity of the
     /// `[discover].sources` super-source (or marketplace catalog) whose list
     /// named it. Set at registration and not changed by `sync`; absent for a
@@ -464,6 +471,14 @@ impl Source {
     /// is recorded. An untracked source is outside PROF-21..24.
     pub fn is_profile_tracked(&self) -> bool {
         self.profiles.is_some() || self.profile_snapshot.is_some()
+    }
+
+    /// Whether the source is its whole repo, rather than one item (LNK-7) or
+    /// one plugin (MKT-19) of it. Only then does what the repo's root says of
+    /// the repo apply to it: the inventory, profiles, and plugin manifests
+    /// there, and the sources they curate.
+    pub fn is_whole_repo(&self) -> bool {
+        self.item_path.is_none() && self.plugin_path.is_none()
     }
 
     /// Whether this is a local-path source (`host == "local"`).
@@ -709,8 +724,8 @@ impl Source {
 
     /// Re-run the same validation `parse_spec` applies at construction time
     /// against this (already persisted) source's `host`/`owner`/`repo`,
-    /// `as_alias`, and pin ref value (STO-68). `sources.json` can carry an
-    /// entry written by an older binary that predates a tightened rule (e.g.
+    /// `as_alias`, `plugin_path`, and pin ref value (STO-68). `sources.json` can
+    /// carry an entry written by an older binary that predates a tightened rule (e.g.
     /// 0.21.0's `parse_spec` accepted `repo: ".."`), so `Registry::load` calls
     /// this on every entry rather than trusting the file blindly. On failure,
     /// returns the offending part's label alongside the underlying error's
@@ -727,6 +742,14 @@ impl Source {
             .map_err(|e| ("repo", e.to_string()))?;
         if let Some(alias) = &self.as_alias {
             crate::namespace::validate_prefix(alias).map_err(|e| ("as_alias", e.to_string()))?;
+        }
+        if let Some(path) = &self.plugin_path
+            && !crate::discovery::plugin_manifest::is_safe_manifest_path(path)
+        {
+            return Err((
+                "plugin_path",
+                format!("{path:?} is not a path inside the repo"),
+            ));
         }
         let pin_value = match &self.pin {
             Pin::DefaultBranch => None,

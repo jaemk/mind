@@ -745,6 +745,17 @@ fn scan_root(clone_root: &Path, source: &Source, out: &mut Vec<CatalogItem>) -> 
         });
     }
 
+    // spec: MKT-19 -- as for an item link, the rest of the repo is not read: its
+    // inventory, and the manifests at its root, are about something else.
+    if let Some(plugin) = listed_plugin(clone_root, source, &prefix)? {
+        scan_plugins(clone_root, source, &[plugin], out)?;
+        resolve_ignores(&mut out[scan_start..], &source_ignore)?;
+        return Ok(Scanned {
+            dropped: Vec::new(),
+            lobe,
+        });
+    }
+
     let base_start = out.len();
     let addroot_prefix = scan_source_layers(clone_root, source, mindfile.as_ref(), &prefix, out)?;
     let add_start = out.len();

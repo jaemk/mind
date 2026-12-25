@@ -866,53 +866,5 @@ pub(crate) fn confirm_default_yes(prompt: &str) -> Result<bool> {
     read_confirm(prompt, "[Y/n]", true)
 }
 
-/// A source's display metadata as its checkout now declares it, re-read after
-/// a sync or re-pin moves the checkout (DSC-94, MKT-6).
-pub(super) struct SourceMeta {
-    description: Option<String>,
-    /// The plugin's declared `version`, for a source melded from a
-    /// `plugin.json`; `None` leaves the recorded one alone.
-    plugin_version: Option<Option<String>>,
-}
-
-impl SourceMeta {
-    /// Read the metadata at `dir`: the `mind.toml` `[source].description`,
-    /// else, for a source melded from a `plugin.json` (MKT-10), the plugin's
-    /// `description`, the same precedence `meld` records (DSC-32). Every
-    /// string is stripped.
-    pub(super) fn read(
-        source: &crate::source::Source,
-        dir: &std::path::Path,
-    ) -> Result<SourceMeta> {
-        use crate::discovery::plugin_manifest;
-        let mut description = crate::discovery::mindfile::MindToml::load(dir)?
-            .and_then(|m| m.source.description)
-            .map(|d| strip_ansi(&d));
-        let mut plugin_version = None;
-        if source.origin == Some(crate::source::ManifestOrigin::ClaudePlugin)
-            && source.item_path.is_none()
-            && let Some(path) = plugin_manifest::find_plugin_manifest(dir)
-            && let Ok(pm) = plugin_manifest::load_plugin_manifest(&path)
-        {
-            if description.is_none() {
-                description = pm.description.map(|d| strip_ansi(&d));
-            }
-            plugin_version = Some(pm.version);
-        }
-        Ok(SourceMeta {
-            description,
-            plugin_version,
-        })
-    }
-
-    /// Record the metadata on `source`.
-    pub(super) fn apply(self, source: &mut crate::source::Source) {
-        source.description = self.description;
-        if let Some(version) = self.plugin_version {
-            source.plugin_version = version;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests;

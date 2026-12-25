@@ -23,9 +23,10 @@ dominant package managers make (Homebrew kegs, Nix store, pipx venvs, Stow): kee
 an independent store and link into the host's discovery location.
 
 - `MKT-1` `mind` recognizes a Claude plugin source by the presence of a
-  `.claude-plugin/plugin.json` (a single plugin, rooted at the repo or a scan
-  root) or a `.claude-plugin/marketplace.json` (a catalog of plugins) in a melded
-  repo. These manifests are read as an additional discovery layer that produces
+  `.claude-plugin/plugin.json` (a single plugin) or a
+  `.claude-plugin/marketplace.json` (a catalog of plugins) at the root of a melded
+  repo. A plugin elsewhere in a repo is one that a marketplace lists (MKT-14,
+  MKT-19). These manifests are read as an additional discovery layer that produces
   ordinary catalog items (bare names, install-time prefix and token transforms
   unchanged). The install path is unchanged: items go to `~/.mind/store` and are
   symlinked into each lobe exactly as a convention- or `mind.toml`-discovered item
@@ -113,7 +114,9 @@ is direct.
   (no mind equivalent)`), so the user is not misled into believing the plugin is
   fully represented. The projection is intentionally lossy and stated as such; it
   is never a silent drop. The count is the sum over the plugins that define the
-  source's items: the repo's own and each in-repo marketplace entry (MKT-14).
+  source's items: the repo's own and each in-repo marketplace entry (MKT-14). The
+  sub-source of an external entry (MKT-7) counts the plugin that entry lists, also
+  one without a `plugin.json`, and what the entry itself declares.
 
   Each hook handler, MCP server, LSP server, monitor, theme, and output style
   counts, whether the plugin's default file has it (`hooks/hooks.json`,
@@ -170,14 +173,14 @@ is direct.
   flattens its agents to bare names, with collisions surfaced rather than silently
   resolved.
 
-- `MKT-6` A plugin's `version` and `description` are read as metadata
-  (`description` overrides frontmatter per the DSC-32 precedence; the declared
-  `version` is recorded for display). Both are re-read whenever `sync`, the
-  `upgrade` pre-sync, or a re-pin moves the checkout, with the same precedence
-  as at meld. Drift and upgrade continue to compare source
-  content hash and commit (lifecycle.md, namespacing.md drift note), not the
-  declared plugin version: the manifest version is informational, not the upgrade
-  trigger.
+- `MKT-6` A plugin's `version` and `description` are read as the metadata of its
+  source: the `description` when the repo's `mind.toml` gives none, the
+  `version` for display. An item keeps the description of its own frontmatter.
+  Both are read again at every `sync`, `upgrade` pre-sync, and re-pin, with the
+  same precedence as at meld, so what the manifest no longer says is dropped.
+  Drift and upgrade continue to compare source content hash and commit
+  (lifecycle.md, namespacing.md drift note), not the declared plugin version:
+  the manifest version is informational, not the upgrade trigger.
 
 ## A marketplace catalog (`marketplace.json`)
 
@@ -197,10 +200,11 @@ curated super-source, so it reuses that machinery.
   chain. The post-meld `probe` hint (DSC-56) and `sync` re-walk (DSC-57) apply.
 
 - `MKT-8` A marketplace entry's per-plugin `name` namespaces that plugin's items
-  per MKT-5; a marketplace entry may carry a declared `version` read as metadata
-  per MKT-6. Where a marketplace entry and an in-repo `plugin.json` both supply a
-  field, the entry is authoritative (it mirrors Claude's `"strict": false` mode
-  where the marketplace overrides the plugin manifest).
+  per MKT-5. The `version` and `description` of an external entry are the metadata
+  of its sub-source (MKT-6), over those the plugin's repo declares (it mirrors
+  Claude's `"strict": false` mode where the marketplace overrides the plugin
+  manifest). The plugins of a repo's own marketplace share one source, which has
+  no metadata from their entries.
 
 - `MKT-14` In-repo marketplace entries (those whose `source` field resolves to a
   repo-relative path) are scanned as scan roots within the catalog repo, handled
@@ -259,9 +263,17 @@ curated super-source, so it reuses that machinery.
   and `review --fix` and `init-source --template` wrap no name that a token could
   not resolve.
 - `MKT-19` An external source object with `"source": "git-subdir"` names the
-  plugin's directory in its repo with `path`. The sub-source is convention-scanned
-  with that directory as its scan root (STO-17), so nothing else in the repo is
-  offered. A missing `path`, or one MKT-9 refuses, rejects the manifest.
+  plugin's directory in its repo with `path`, recorded as the sub-source's
+  `plugin_path` (STO-102). The sub-source is that plugin and nothing else of the
+  repo, as an item link is one item (LNK-7): its items are the directory's
+  plugin components (MKT-3), its `version` and `description` come from the
+  directory's `plugin.json` (the description, failing that, from the repo's
+  `mind.toml`), and the inventory, profiles, `[discover].sources`, and manifests
+  at the repo's root do not apply. `min-mind-version` (DSC-40), the `[source]`
+  keys that are not about the layout, and the source's `[[hooks]]` do. A missing
+  `path`, or one MKT-9 refuses, rejects the manifest. A `path` that is not a
+  directory in the clone, or that a symlink takes out of it, is an error of that
+  sub-source (`plugin-directory-missing`).
 
 - `MKT-20` A source object of a kind that is not a git repo (`"source": "npm"`),
   with no `url` or `repo`, does not reject the manifest: `meld` skips the entry
@@ -274,8 +286,11 @@ curated super-source, so it reuses that machinery.
   the MKT-9 path rule.
 
 - `MKT-22` An entry `sync` finds newly listed (DSC-57) registers as it would at
-  meld: at the entry's pin (MKT-9), under its scan root (MKT-19), and with its
-  origin, version, and description (MKT-8, MKT-10).
+  meld: at the entry's pin (MKT-9), as the plugin in its directory (MKT-19), and
+  with its origin, version, and description (MKT-8, MKT-10). The directory,
+  version, and description of a sub-source the marketplace registered (STO-82)
+  follow its entry at every `sync`, `upgrade` pre-sync, and re-pin. A new
+  directory applies once the sub-source's checkout has it.
 
 ## Plugin repos as nested sources
 
@@ -338,8 +353,10 @@ held to the same guards as `mind.toml`.
 
 - `MKT-10` `recall --sources` and the `probe` source view label a source whose
   items came from a plugin manifest with its manifest origin (`claude-plugin` or
-  `claude-marketplace`), so the provenance of a melded source is visible and a user
-  can tell a native-plugin source from a convention or `mind.toml` source.
+  `claude-marketplace`; the latter also for a sub-source an external entry
+  lists), read again with the rest of the metadata (MKT-6), so the provenance of
+  a melded source is visible and a user can tell a native-plugin source from a
+  convention or `mind.toml` source.
 
 ## Non-goals
 

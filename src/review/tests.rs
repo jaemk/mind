@@ -54,6 +54,7 @@ fn make_source(name: &str, clone_dir: &Path) -> Source {
         full_history: false,
         add_roots: None,
         item_path: None,
+        plugin_path: None,
         item_kind: None,
         curated_by: None,
         origin: None,

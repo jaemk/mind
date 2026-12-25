@@ -44,9 +44,9 @@ pub(super) fn rewalk_nested(
 fn collect_nested(paths: &Paths, registry: &Registry) -> Result<Vec<NestedTodo>> {
     let mut nested: Vec<NestedTodo> = Vec::new();
     for s in &registry.sources {
-        // spec: LNK-8 -- an item-link instance curates nothing; its repo's
-        // [discover].sources is not walked.
-        if s.item_path.is_some() {
+        // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing;
+        // the repo's [discover].sources is not walked.
+        if !s.is_whole_repo() {
             continue;
         }
         let clone_dir = s.clone_dir(paths);
@@ -81,40 +81,16 @@ fn collect_nested(paths: &Paths, registry: &Registry) -> Result<Vec<NestedTodo>>
     // are not already registered. Additive only: a removed entry stays registered
     // (removal is an explicit `unmeld`). Cycle-safe via the visited set below.
     for s in &registry.sources {
-        // spec: LNK-8 -- an item-link instance's marketplace manifest (if
-        // its repo ships one) is bypassed, not re-walked.
-        if s.item_path.is_some() {
-            continue;
-        }
-        let clone_dir = s.clone_dir(paths);
-        // An authoritative mind.toml suppresses the marketplace manifest (MKT-2).
-        let is_authoritative_source = MindToml::load(&clone_dir)
-            .ok()
-            .flatten()
-            .is_some_and(|m| m.is_authoritative());
-        if is_authoritative_source {
-            continue;
-        }
-        let marketplace_path = plugin_manifest::marketplace_manifest_path(&clone_dir);
-        if !marketplace_path.is_file() {
-            continue;
-        }
         // Skip parse errors during sync re-walk (advisory; a bad manifest
         // was already surfaced at meld time).
-        let Ok(manifest) = plugin_manifest::load_marketplace_manifest(&marketplace_path) else {
-            continue;
-        };
-        for entry in manifest.into_entries() {
-            // In-repo plugins are scan roots in catalog/, not sub-melded. spec: MKT-14
-            if matches!(entry.source, plugin_manifest::PluginSource::InRepo { .. }) {
-                continue;
-            }
-            // spec: MKT-20 -- the meld reported an entry mind cannot fetch.
-            let Some(repo_spec) = marketplace_entry_spec(&entry, &clone_dir) else {
+        // spec: MKT-20 -- the meld reported an entry mind cannot fetch.
+        let listed = marketplace_subsources(paths, s).unwrap_or_default();
+        for (_, entry) in listed {
+            let plugin_manifest::PluginSource::External { spec, .. } = &entry.source else {
                 continue;
             };
             nested.push(NestedTodo {
-                spec: repo_spec,
+                spec: spec.clone(),
                 alias: Some(entry.name.clone()),
                 // spec: MKT-9 -- the entry's pin, as at meld.
                 curated: plugin_config(&entry),
@@ -189,18 +165,13 @@ fn meld_nested(
                 alias: todo.alias,
                 yes: true, // sync re-walk is non-interactive (no collision prompt)
                 curated: Some(todo.curated),
-                roots: todo.plugin.as_ref().map(plugin_roots).unwrap_or_default(),
+                plugin: todo.plugin.as_ref(),   // spec: MKT-22
                 item_kind: todo_kind,           // spec: DSC-100
                 curated_by: Some(todo_curator), // spec: STO-82
                 ..MeldRequest::new(&todo.spec, &mut MeldProfiles::None)
             },
         ) {
-            Ok(n) => {
-                discovered += n;
-                if let Some(entry) = &todo.plugin {
-                    label_plugin(registry, &todo.spec, entry);
-                }
-            }
+            Ok(n) => discovered += n,
             Err(e) if git::is_auth_failure(&e) => {
                 // spec: STO-58 -- match the aliased identity the nested source
                 // registers under.

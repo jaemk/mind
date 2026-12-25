@@ -549,7 +549,7 @@ fn marketplace_external_plugin_pin_is_applied() {
 }
 
 /// The registered source whose name ends in `suffix`.
-fn source_named(sb: &Sandbox, suffix: &str) -> serde_json::Value {
+pub(crate) fn source_named(sb: &Sandbox, suffix: &str) -> serde_json::Value {
     let reg = parse_json(&read_sources_json(sb));
     reg["sources"]
         .as_array()
@@ -620,7 +620,7 @@ fn marketplace_git_subdir_plugin_melds_and_an_npm_one_is_skipped() {
         "{}",
         r.stderr
     );
-    assert_eq!(source_named(&catalog, "@ext")["roots"][0], "tools/plug");
+    assert_eq!(source_named(&catalog, "@ext")["plugin_path"], "tools/plug");
 
     let probe = catalog.mind(&["probe", "--no-tui"]);
     assert!(

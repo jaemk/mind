@@ -10,7 +10,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `review` reports each `[discover]` pattern that matches no item (`empty-glob`, advisory) and each item the source declares or ships that is not offered (`item-not-offered`, hard), e.g. an `[[items]]` path that does not exist. It called such a source publishable.
 - A repo or item link may be given without its `https://` (`meld github.com/owner/repo`), and the SSH form with any login name (`org-12@github.com:owner/repo`), which was read as a GitHub owner.
-- A marketplace plugin in a subdirectory of another repo (`git-subdir`) offers only what is in that directory. A bare plugin path starts from `metadata.pluginRoot`, and `skills` may be one string or name a directory of skills.
+- A marketplace plugin in a subdirectory of another repo (`git-subdir`) is melded as that plugin alone, whatever else its repo offers, and `sync` follows it when the marketplace moves it. A bare plugin path starts from `metadata.pluginRoot`, and `skills` may be one string or name a directory of skills.
 - `learn`, `sync`, and `upgrade` with `--json` list each source the managed policy does not allow in `skipped` (reason `source_not_allowed`). `learn` answered `installed` with nothing installed; it is `no-op` now.
 - `hooks list` shows the `--install-hook` command a source was melded with, and marks the hooks it replaces (`replaced_by` in `--json`).
 - `introspect --fix --json` lists what it repaired in `repaired`.
@@ -61,6 +61,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An item file with very many `{{` and no closing `}}` no longer takes hours to scan. The time grew with the square of the file's size, and `mind` held its lock meanwhile.
 - One marketplace plugin that comes from npm no longer makes the whole marketplace fail to meld. It is skipped with a warning.
 - A plugin that `sync` finds newly listed in a marketplace is registered at the commit, tag, or branch the marketplace pins, with its version and description. It followed the plugin's default branch.
+- The description of a plugin that a marketplace lists in another repo survives `sync` and `upgrade`, and follows the marketplace's entry, as its version does. The first `sync` dropped the description, and the version stayed the first one.
+- `sync` and `upgrade` record the label, version, and description of a `plugin.json` a source gained, and drop those of one it lost. They kept what `meld` had recorded.
 - Two in-repo plugins of one marketplace can have items of the same name (`a:setup` and `b:setup`). Only the first plugin's was installed, and `recall` called the other outdated, with nothing for `upgrade` to do. Agents of one name share a link, so `meld` installs the first and names the one it skips.
 - A file that several entries of a marketplace share is offered once, by the first. It was listed under each.
 - A reference token or `requires` entry in a marketplace plugin's item names the item of its own plugin, else that of the only other plugin that has one, under that plugin's namespace. `{{ns:lint}}` in plugin `b` became `b:lint` when only `a` has a `lint`, `{{path:skill:setup}}` failed as ambiguous when both have a `setup`, and `learn` installed the `setup` of both.

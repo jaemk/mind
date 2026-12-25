@@ -3,7 +3,6 @@
 use super::*;
 use crate::commands::test_support::*;
 use crate::discovery::mindfile::AuthFailureAction;
-use crate::discovery::plugin_manifest;
 use crate::error::MindError;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
@@ -340,76 +339,6 @@ fn origin_label_claude_marketplace_returns_token() {
     assert_eq!(
         label, " origin:claude-marketplace",
         "ClaudeMarketplace must produce the 'origin:claude-marketplace' token with leading space"
-    );
-}
-
-// ----- MKT-7: marketplace_entry_spec helper -----
-
-#[test]
-fn marketplace_entry_spec_external_passes_spec_through() {
-    let entry = plugin_manifest::MarketplaceEntry {
-        name: "my-plugin".to_string(),
-        source: plugin_manifest::PluginSource::External {
-            spec: "owner/my-plugin".to_string(),
-            pin: None,
-            subdir: None,
-        },
-        version: None,
-        description: None,
-        skills: vec![],
-        declared: Default::default(),
-    };
-    let clone_dir = std::path::Path::new("/some/catalog/clone");
-    let spec = marketplace_entry_spec(&entry, clone_dir);
-    assert_eq!(
-        spec.as_deref(),
-        Some("owner/my-plugin"),
-        "External spec must pass through verbatim"
-    );
-}
-
-#[test]
-fn marketplace_entry_spec_in_repo_joins_onto_clone_dir() {
-    let entry = plugin_manifest::MarketplaceEntry {
-        name: "embedded".to_string(),
-        source: plugin_manifest::PluginSource::InRepo {
-            path: "plugins/embedded".to_string(),
-        },
-        version: None,
-        description: None,
-        skills: vec![],
-        declared: Default::default(),
-    };
-    let clone_dir = std::path::Path::new("/home/user/.mind/sources/local/owner/catalog");
-    let spec = marketplace_entry_spec(&entry, clone_dir);
-    assert_eq!(
-        spec.as_deref(),
-        Some("/home/user/.mind/sources/local/owner/catalog/plugins/embedded"),
-        "InRepo spec must be clone_dir joined with the in-repo path"
-    );
-}
-
-#[test]
-fn marketplace_entry_spec_in_repo_dotslash_prefix() {
-    // A relative path like "./plugins/p1" (validated safe by load_marketplace_manifest)
-    // is joined onto clone_dir and the result is a usable local path.
-    let entry = plugin_manifest::MarketplaceEntry {
-        name: "p1".to_string(),
-        source: plugin_manifest::PluginSource::InRepo {
-            path: "./plugins/p1".to_string(),
-        },
-        version: None,
-        description: None,
-        skills: vec![],
-        declared: Default::default(),
-    };
-    let clone_dir = std::path::Path::new("/repo");
-    let spec = marketplace_entry_spec(&entry, clone_dir);
-    // Path::join normalises "./" on the joined string; the key property is
-    // that the spec resolves inside clone_dir.
-    assert!(
-        spec.as_deref().is_some_and(|s| s.starts_with("/repo")),
-        "InRepo spec with ./ prefix must still be rooted inside clone_dir: {spec:?}"
     );
 }
 

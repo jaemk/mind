@@ -39,14 +39,15 @@ pub(super) fn register_and_walk(
         added: 1,
         clone_failures: 0,
     };
-    // spec: LNK-8 -- an item-link instance registers no nested sources: the
-    // [discover].sources and marketplace-external walks below are skipped.
-    let is_link = source.item_path.is_some();
+    // spec: LNK-8 MKT-19 -- one item or plugin of a repo registers no nested
+    // sources: the [discover].sources and marketplace-external walks below are
+    // skipped.
+    let is_whole_repo = source.is_whole_repo();
     st.registry.sources.push(source);
 
     let nested = mindfile
         .as_ref()
-        .filter(|_| !is_link) // spec: LNK-8
+        .filter(|_| is_whole_repo)
         .and_then(|m| m.discover.as_ref())
         .map(|d| &d.sources);
     // The install walk already handles direct entries before descendants.
@@ -84,19 +85,22 @@ pub(super) fn register_and_walk(
     // same [discover].sources machinery. This is an additive pass that runs after
     // the mind.toml nested-source loop above.
     if !is_authoritative
-        && !is_link // spec: LNK-8
+        && is_whole_repo
         && let Some(marketplace_path) = plugin_manifest::find_marketplace_manifest(&dir)
     {
         let manifest = plugin_manifest::load_marketplace_manifest(&marketplace_path)?;
         for entry in manifest.into_entries() {
-            // MKT-14: in-repo plugins are catalog items of the parent source
-            // (handled by catalog::scan_source_at, their paths validated by
-            // `into_entries`); only external entries need a recursive
-            // sub-meld here.
-            if matches!(entry.source, plugin_manifest::PluginSource::InRepo { .. }) {
-                continue; // spec: MKT-14
+            match &entry.source {
+                // spec: MKT-14 -- the items of an in-repo plugin are this
+                // source's own.
+                plugin_manifest::PluginSource::InRepo { .. } => {}
+                plugin_manifest::PluginSource::Unsupported { kind } => {
+                    skip_unsupported(st, &entry.name, kind);
+                }
+                plugin_manifest::PluginSource::External { spec, .. } => {
+                    meld_plugin(st, &mut walk, &entry, spec, direct_sources)?;
+                }
             }
-            meld_plugin(st, &mut walk, entry, &dir, direct_sources)?;
         }
     }
 
@@ -314,22 +318,18 @@ pub(crate) fn unoffered_install_items(
         .collect())
 }
 
-/// Meld one external marketplace entry as a sub-source, then apply the entry's
-/// metadata to it. `dir` is the catalog's clone.
+/// Meld one external marketplace entry, whose repo is `repo_spec`, as a
+/// sub-source.
 fn meld_plugin(
     st: &mut MeldState<'_>,
     walk: &mut Walk,
-    entry: plugin_manifest::MarketplaceEntry,
-    dir: &std::path::Path,
+    entry: &plugin_manifest::MarketplaceEntry,
+    repo_spec: &str,
     direct_sources: &HashSet<String>,
 ) -> Result<()> {
     let entry_name = entry.name.clone();
-    let Some(repo_spec) = marketplace_entry_spec(&entry, dir) else {
-        skip_unsupported(st, &entry);
-        return Ok(());
-    };
     if !direct_sources.is_empty()
-        && curated_identity(&repo_spec, Some(entry_name.clone()))
+        && curated_identity(repo_spec, Some(entry_name.clone()))
             .is_some_and(|name| direct_sources.contains(&name))
     {
         return Ok(());
@@ -340,11 +340,11 @@ fn meld_plugin(
         st,
         MeldRequest {
             alias: Some(entry_name.clone()),
-            curated: Some(plugin_config(&entry)),
-            roots: plugin_roots(&entry),
+            curated: Some(plugin_config(entry)),
             // spec: STO-82 -- a marketplace catalog curates too (MKT-7).
             curated_by: Some(walk.super_source.clone()),
-            ..MeldRequest::new(&repo_spec, &mut MeldProfiles::None)
+            plugin: Some(entry),
+            ..MeldRequest::new(repo_spec, &mut MeldProfiles::None)
         },
         direct_sources,
     );
@@ -356,21 +356,17 @@ fn meld_plugin(
         // failure.
         Err(e) if git::is_auth_failure(&e) || e.is_hook_stop() => return Err(e),
         Err(e) => {
-            let sub_name = registered_name(&repo_spec, Some(entry_name.clone()), &entry_name);
+            let sub_name = registered_name(repo_spec, Some(entry_name.clone()), &entry_name);
             return skip_failed_clone(st, walk, sub_name, e);
         }
     }
-    label_plugin(st.registry, &repo_spec, &entry);
     Ok(())
 }
 
 /// Report a marketplace entry whose source kind mind cannot fetch, and go on.
 // spec: MKT-20
-fn skip_unsupported(st: &mut MeldState<'_>, entry: &plugin_manifest::MarketplaceEntry) {
-    let plugin_manifest::PluginSource::Unsupported { kind } = &entry.source else {
-        return;
-    };
-    let name = strip_ansi(&entry.name);
+fn skip_unsupported(st: &mut MeldState<'_>, name: &str, kind: &str) {
+    let name = strip_ansi(name);
     eprintln!(
         "warning: skipping plugin '{name}': mind cannot fetch a plugin from '{}', only from a git \
          repo",
@@ -392,42 +388,6 @@ pub(in crate::commands) fn plugin_config(
             _ => None,
         },
         ..CuratedConfig::default()
-    }
-}
-
-/// The scan roots of an external entry's sub-source: the plugin's directory in
-/// its repo, when it names one.
-// spec: MKT-19
-pub(in crate::commands) fn plugin_roots(entry: &plugin_manifest::MarketplaceEntry) -> Vec<String> {
-    match &entry.source {
-        plugin_manifest::PluginSource::External { subdir, .. } => subdir.iter().cloned().collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Apply an entry's metadata to the sub-source `repo_spec` just registered for
-/// it. The entry's fields win over the sub-source's own plugin.json.
-// spec: MKT-8
-pub(in crate::commands) fn label_plugin(
-    registry: &mut Registry,
-    repo_spec: &str,
-    entry: &plugin_manifest::MarketplaceEntry,
-) {
-    // spec: STO-58 -- the sub-source was melded under the entry name as its
-    // alias, so its identity is `@<name>`.
-    let Some(name) = curated_identity(repo_spec, Some(entry.name.clone())) else {
-        return;
-    };
-    if let Some(sub) = registry.sources.iter_mut().find(|s| s.name == name) {
-        // Always tag as ClaudeMarketplace regardless of what the
-        // sub-source's own plugin.json says.
-        sub.origin = Some(ManifestOrigin::ClaudeMarketplace);
-        if let Some(version) = &entry.version {
-            sub.plugin_version = Some(version.clone());
-        }
-        if let Some(description) = &entry.description {
-            sub.description = Some(strip_ansi(description));
-        }
     }
 }
 

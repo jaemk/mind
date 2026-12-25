@@ -1,6 +1,7 @@
 //! Prompt answers, failure messages, and the top-level clone-error handler of a meld.
 
 use super::*;
+use crate::source::ManifestOrigin;
 
 /// Derive a suggested namespace prefix from a source URL or local path.
 ///
@@ -68,26 +69,6 @@ pub(in crate::commands) fn origin_label(origin: Option<ManifestOrigin>) -> Strin
         None => String::new(),
         Some(ManifestOrigin::ClaudePlugin) => " origin:claude-plugin".to_string(),
         Some(ManifestOrigin::ClaudeMarketplace) => " origin:claude-marketplace".to_string(),
-    }
-}
-
-/// Resolve a [`plugin_manifest::MarketplaceEntry`] to the repo spec string
-/// needed by `meld_recursive`.
-///
-/// - `External { spec }`: the spec is used verbatim (passed to `parse_spec`).
-/// - `InRepo { path }`: the path is joined onto `clone_dir` to produce an
-///   absolute local path, which `parse_spec` recognises as a local source.
-/// - `Unsupported`: none (MKT-20).
-pub(in crate::commands) fn marketplace_entry_spec(
-    entry: &plugin_manifest::MarketplaceEntry,
-    clone_dir: &std::path::Path,
-) -> Option<String> {
-    match &entry.source {
-        plugin_manifest::PluginSource::External { spec, .. } => Some(spec.clone()),
-        plugin_manifest::PluginSource::InRepo { path } => {
-            Some(clone_dir.join(path).to_string_lossy().into_owned())
-        }
-        plugin_manifest::PluginSource::Unsupported { .. } => None,
     }
 }
 

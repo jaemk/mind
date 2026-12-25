@@ -1,18 +1,19 @@
 //! Phase three of a direct meld: run the source's install hooks and record
-//! where its plugin manifest came from.
+//! its metadata.
 
 use super::*;
+use crate::commands::source_meta::SourceMeta;
 
-/// Run the install hooks (HOOK-50..60) and record the manifest origin.
+/// Run the install hooks (HOOK-50..60) and record the source's metadata.
 /// Returns `false` when the user aborted at a hook prompt, in which case
 /// nothing is registered. Then, and on error, the caller removes the clone.
-pub(super) fn run_hooks_and_record_origin(
+pub(super) fn run_hooks_and_describe(
     acquired: &mut Acquired,
     profiles: &mut MeldProfiles<'_>,
     install_hook: Option<String>,
     accept: crate::hook::Accept,
     top_level: bool,
-    is_authoritative: bool,
+    plugin: Option<&plugin_manifest::MarketplaceEntry>,
 ) -> Result<bool> {
     let curated_hooks = std::mem::take(&mut acquired.curated_hooks);
     let Acquired {
@@ -23,13 +24,13 @@ pub(super) fn run_hooks_and_record_origin(
         ..
     } = acquired;
     // spec: HOOK-142 -- resolve the selection the meld applies (asking the
-    // PROF-13 picker now) so the install hooks see it. An item link has no
-    // profiles (PROF-8).
+    // PROF-13 picker now) so the install hooks see it. An item link or a
+    // plugin in a directory of its repo has no profiles (PROF-8, MKT-19).
     let hook_env = profiles.hook_env(
         &source.name,
         mindfile
             .as_ref()
-            .filter(|_| source.item_path.is_none())
+            .filter(|_| source.is_whole_repo())
             .and_then(|m| m.profiles.as_ref()),
     )?;
     // Install hooks (HOOK-50..60): the working tree is now checked out at the
@@ -81,28 +82,7 @@ pub(super) fn run_hooks_and_record_origin(
         Err(e) => return Err(e),
     }
 
-    // MKT-6/MKT-10: record plugin/marketplace provenance and metadata when the
-    // source came from a Claude plugin manifest (not suppressed by an authoritative
-    // mind.toml). The description from plugin.json fills in only when mind.toml
-    // [source].description has not already set it (DSC-32 precedence). Strings
-    // from the manifest are passed through strip_ansi to prevent terminal injection
-    // (MKT-9/DSC-69).
-    // An item-link instance bypasses any plugin manifest (LNK-7), so it never
-    // records a manifest origin.
-    if !is_authoritative && source.item_path.is_none() {
-        if let Some(plugin_path) = plugin_manifest::find_plugin_manifest(dir) {
-            source.origin = Some(ManifestOrigin::ClaudePlugin);
-            if let Ok(pm) = plugin_manifest::load_plugin_manifest(&plugin_path) {
-                source.plugin_version = pm.version;
-                if source.description.is_none() {
-                    source.description = pm.description.map(|d| strip_ansi(&d));
-                }
-            }
-        } else if plugin_manifest::find_marketplace_manifest(dir).is_some() {
-            // The marketplace-level origin; per-entry origins are set below (Section C)
-            // after each sub-source is recursively melded.
-            source.origin = Some(ManifestOrigin::ClaudeMarketplace);
-        }
-    }
+    // spec: DSC-94 MKT-6 MKT-8 MKT-10
+    SourceMeta::read(source, dir, plugin)?.apply(source);
     Ok(true)
 }

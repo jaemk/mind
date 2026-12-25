@@ -53,6 +53,7 @@ fn make_plugin_source(clone: &std::path::Path) -> Source {
         full_history: false,
         add_roots: None,
         item_path: None,
+        plugin_path: None,
         item_kind: None,
         curated_by: None,
         origin: None,
@@ -76,7 +77,7 @@ fn paths_for(base: &std::path::Path) -> Paths {
 
 /// What the plugin or marketplace at `clone` declares that is not installed.
 fn skipped_in(clone: &std::path::Path) -> plugin_manifest::SkippedComponents {
-    skipped_components(clone, &make_plugin_source(clone), None)
+    skipped_components(clone, &make_plugin_source(clone), None, None)
 }
 
 /// `plugin kind:effective-name` of every item `source` offers, sorted.
@@ -603,10 +604,10 @@ fn skipped_components_counts_the_plugins_of_a_marketplace() {
     // link takes one item.
     let mut source = make_plugin_source(&clone);
     source.roots = Some(vec!["plug".to_string()]);
-    assert_eq!(skipped_components(&clone, &source, None).total(), 0);
+    assert_eq!(skipped_components(&clone, &source, None, None).total(), 0);
     let mut source = make_plugin_source(&clone);
     source.item_path = Some("plug/skills/x".to_string());
-    assert_eq!(skipped_components(&clone, &source, None).total(), 0);
+    assert_eq!(skipped_components(&clone, &source, None, None).total(), 0);
 }
 
 // A repo with both manifests offers its own plugin first, then the

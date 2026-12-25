@@ -67,8 +67,9 @@ pub fn suggested_registry(paths: &Paths) -> Result<Vec<RegistrySuggestion>> {
     let mut seen: HashSet<String> = registry.sources.iter().map(|s| s.name.clone()).collect();
     let mut suggestions = Vec::new();
     for source in &registry.sources {
-        // spec: LNK-8 -- an item link adopts nothing its repo curates.
-        if source.item_path.is_some() {
+        // spec: LNK-8 MKT-19 -- one item or plugin of a repo adopts nothing the
+        // repo curates.
+        if !source.is_whole_repo() {
             continue;
         }
         let clone_dir = source.clone_dir(paths);

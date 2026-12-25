@@ -1,0 +1,151 @@
+//! What a source's checkout, and the marketplace entry it was melded for, say
+//! about it.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use crate::discovery::catalog;
+use crate::discovery::mindfile::MindToml;
+use crate::discovery::plugin_manifest::{self, MarketplaceEntry, PluginSource};
+use crate::error::Result;
+use crate::paths::Paths;
+use crate::sanitize::strip_ansi;
+use crate::source::{ManifestOrigin, Registry, Source};
+
+use super::meld::marketplace_subsources;
+
+/// The marketplace entry each registered source was melded for, as the
+/// marketplace lists it now.
+pub(super) struct Listings(HashMap<String, MarketplaceEntry>);
+
+impl Listings {
+    /// Read the marketplaces of the registered curators. One that cannot be
+    /// read, or no longer lists a source, gives no entry for it.
+    // spec: MKT-22
+    pub(super) fn read(paths: &Paths, registry: &Registry) -> Listings {
+        let curators: HashSet<&str> = registry
+            .sources
+            .iter()
+            .filter_map(|s| s.curated_by.as_deref())
+            .collect();
+        let mut listed = HashMap::new();
+        for curator in &registry.sources {
+            if !curators.contains(curator.name.as_str()) {
+                continue;
+            }
+            for (sub, entry) in marketplace_subsources(paths, curator).unwrap_or_default() {
+                // spec: STO-82 -- a source another list registered, or the
+                // user melded, is not this marketplace's to describe.
+                if registry
+                    .find(&sub.name)
+                    .is_some_and(|s| s.curated_by.as_deref() == Some(&curator.name))
+                {
+                    listed.insert(sub.name, entry);
+                }
+            }
+        }
+        Listings(listed)
+    }
+
+    pub(super) fn entry(&self, source: &Source) -> Option<&MarketplaceEntry> {
+        self.0.get(&source.name)
+    }
+}
+
+/// A source's display metadata, and the directory of the plugin it is, as its
+/// checkout and its marketplace entry now declare them. Read at meld, and again
+/// whenever a sync or a re-pin moves the checkout (DSC-94, MKT-6).
+#[derive(Default)]
+pub(super) struct SourceMeta {
+    description: Option<String>,
+    plugin_version: Option<String>,
+    origin: Option<ManifestOrigin>,
+    plugin_path: Option<String>,
+}
+
+impl SourceMeta {
+    /// The metadata of `source`, checked out at `dir`. The marketplace `entry`
+    /// it was melded for wins over the `plugin.json` (MKT-8). The repo's
+    /// `mind.toml` wins over a `plugin.json` that describes the same repo, not
+    /// over one in a directory of it (MKT-19). Every string is stripped.
+    // spec: MKT-6 MKT-8 MKT-10 MKT-19
+    pub(super) fn read(
+        source: &Source,
+        dir: &Path,
+        entry: Option<&MarketplaceEntry>,
+    ) -> Result<SourceMeta> {
+        let mindfile = MindToml::load(dir)?;
+        let is_authoritative = mindfile.as_ref().is_some_and(|m| m.is_authoritative());
+        let repo_description = mindfile.and_then(|m| m.source.description);
+        // spec: LNK-7 -- an item link reads no plugin manifest.
+        if source.item_path.is_some() {
+            return Ok(SourceMeta {
+                description: repo_description.map(|d| strip_ansi(&d)),
+                ..SourceMeta::default()
+            });
+        }
+        let plugin_path = plugin_path_in(source, dir, entry);
+        let plugin_root = match &plugin_path {
+            Some(path) => dir.join(path),
+            None => dir.to_path_buf(),
+        };
+        // spec: MKT-2 -- an authoritative mind.toml has the repo's own
+        // manifests ignored.
+        let reads_manifests = plugin_path.is_some() || !is_authoritative;
+        let manifest = reads_manifests
+            .then(|| plugin_manifest::find_plugin_manifest(&plugin_root))
+            .flatten();
+        let origin = if entry.is_some() || plugin_path.is_some() {
+            Some(ManifestOrigin::ClaudeMarketplace)
+        } else if manifest.is_some() {
+            Some(ManifestOrigin::ClaudePlugin)
+        } else {
+            (reads_manifests && plugin_manifest::find_marketplace_manifest(dir).is_some())
+                .then_some(ManifestOrigin::ClaudeMarketplace)
+        };
+        // One that does not load fails the scan, which reports it.
+        let (own_version, own_description) = manifest
+            .and_then(|path| plugin_manifest::load_plugin_manifest(&path).ok())
+            .map_or((None, None), |m| (m.version, m.description));
+        let own_description = if plugin_path.is_some() {
+            own_description.or(repo_description)
+        } else {
+            repo_description.or(own_description)
+        };
+        let entry_description = entry.and_then(|e| e.description.clone());
+        let entry_version = entry.and_then(|e| e.version.clone());
+        Ok(SourceMeta {
+            description: entry_description
+                .or(own_description)
+                .map(|d| strip_ansi(&d)),
+            plugin_version: entry_version.or(own_version).map(|v| strip_ansi(&v)),
+            origin,
+            plugin_path,
+        })
+    }
+
+    /// Record the metadata on `source`.
+    pub(super) fn apply(self, source: &mut Source) {
+        source.description = self.description;
+        source.plugin_version = self.plugin_version;
+        source.origin = self.origin;
+        source.plugin_path = self.plugin_path;
+    }
+}
+
+/// The directory of the plugin `source` is, in the checkout at `dir`: the one
+/// its marketplace entry names, once the checkout has it, else the recorded
+/// one. `None` when the plugin is the whole repo.
+// spec: MKT-22 -- a pin can hold the checkout at a commit from before a move.
+fn plugin_path_in(source: &Source, dir: &Path, entry: Option<&MarketplaceEntry>) -> Option<String> {
+    match entry.map(|e| &e.source) {
+        Some(PluginSource::External { subdir, .. })
+            if subdir
+                .as_ref()
+                .is_none_or(|path| catalog::has_directory(dir, path)) =>
+        {
+            subdir.clone()
+        }
+        _ => source.plugin_path.clone(),
+    }
+}

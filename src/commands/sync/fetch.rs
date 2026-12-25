@@ -35,6 +35,7 @@ pub(super) fn fetch_sources(
         .filter(|s| in_scope(&s.name) && !blocked(s))
         .collect();
     let mut results = refresh_sources(paths, &to_sync).into_iter();
+    let listings = Listings::read(paths, registry);
     for source in &mut registry.sources {
         // spec: CLI-231 -- skip sources outside a `[source]` selector's scope.
         if !in_scope(&source.name) {
@@ -60,7 +61,7 @@ pub(super) fn fetch_sources(
         let refreshed = fetched.and_then(|(new_commit, pin)| {
             let changed = source.commit.as_deref() != Some(new_commit.as_str());
             // spec: DSC-94 MKT-6 -- B4: sanitize at the sync-time re-read too.
-            let meta = SourceMeta::read(source, &source.clone_dir(paths))?;
+            let meta = SourceMeta::read(source, &source.clone_dir(paths), listings.entry(source))?;
             Ok((new_commit, changed, meta, pin))
         });
         match refreshed {

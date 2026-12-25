@@ -17,12 +17,14 @@ pub(super) struct Overrides {
 }
 
 /// Check the source's version gate, apply the overrides, scan, resolve name
-/// collisions, and print the meld summary. Returns whether the source's
+/// collisions, and print the meld summary. `plugin` is the marketplace entry
+/// the source is melded for. Returns whether the source's
 /// `mind.toml` is authoritative. The caller removes the clone on error.
 pub(super) fn scan_and_report(
     st: &MeldState<'_>,
     acquired: &mut Acquired,
     overrides: Overrides,
+    plugin: Option<&plugin_manifest::MarketplaceEntry>,
 ) -> Result<bool> {
     let paths = st.paths;
     let out = crate::render::ctx();
@@ -90,7 +92,7 @@ pub(super) fn scan_and_report(
     // spec: MKT-4 -- a plugin's hooks, MCP servers, and the like are not
     // installed; say so.
     if !out.json
-        && let Some(summary) = catalog::skipped_components(dir, source, mindfile).summary()
+        && let Some(summary) = catalog::skipped_components(dir, source, mindfile, plugin).summary()
     {
         println!("note: {summary}");
     }
@@ -153,9 +155,10 @@ fn note_ignored_manifest(
     let is_authoritative = mindfile.is_some_and(|m| m.is_authoritative());
     let declares_scan_layout = mindfile.is_some_and(|m| m.declares_scan_layout());
     let consumer_scan_layout = !overrides.roots.is_empty() || overrides.flat_skills;
-    // spec: LNK-7 -- an item link reads no inventory, so none is ignored.
+    // spec: LNK-7 MKT-19 -- one item or plugin of a repo is not the repo's
+    // inventory, so none is ignored.
     if !(is_authoritative || declares_scan_layout || consumer_scan_layout)
-        || source.item_path.is_some()
+        || !source.is_whole_repo()
         || !plugin_manifest::has_manifest(dir)
     {
         return;
@@ -170,8 +173,6 @@ fn note_ignored_manifest(
         // where the convention layout came from (consumer flag vs mind.toml).
         let via = if declares_scan_layout {
             "mind.toml [source].roots/flat-skills"
-        } else if !overrides.top_level {
-            "the plugin path its marketplace entry names" // spec: MKT-19
         } else {
             "--root/--flat-skills"
         };
