@@ -36,6 +36,7 @@ The legacy spelling `absorb_to` is still read.
 | `MIND_HOME` | root of the `~/.mind` tree |
 | `MIND_HOMES` | a `:`-separated list of extra mind homes, before `mind-homes` |
 | `MIND_DEFAULT_LOBE` | the default lobe instead of `~/.claude` (`CLAUDE_HOME` is a legacy alias) |
+| `CLAUDE_CONFIG_DIR` | Claude Code's own setting for the directory it reads; the default lobe of a new setup (see [Paths](#paths)) |
 | `MIND_AGENT_HOMES` | a `:`-separated list of lobes for this command, replacing `lobes` |
 | `MIND_ABSORB_TO` | destination for `mind absorb`, above `absorb-to` |
 | `MIND_MAX_METADATA_SIZE` | metadata size cap, above `max-metadata-size` |
@@ -48,8 +49,8 @@ The legacy spelling `absorb_to` is still read.
 | `GH_TOKEN`, `GITHUB_TOKEN` | token `evolve` sends to `api.github.com` |
 | `NO_COLOR` | plain output |
 
-A blank `MIND_HOME`, `MIND_DEFAULT_LOBE`, `CLAUDE_HOME`, `MIND_AGENT_HOMES`,
-`MIND_ABSORB_TO`, or `MIND_DETECT_HOME` counts as unset.
+A blank `MIND_HOME`, `MIND_DEFAULT_LOBE`, `CLAUDE_HOME`, `CLAUDE_CONFIG_DIR`,
+`MIND_AGENT_HOMES`, `MIND_ABSORB_TO`, or `MIND_DETECT_HOME` counts as unset.
 
 `mind` sets `MIND_IN_HOOK` and the other [hook variables](install-hooks.md#hook-environment)
 for the hooks it runs; they are not settings.
@@ -131,6 +132,14 @@ every other kind an over-cap file fails the scan of its source.
 Override the roots with `MIND_HOME` (the `~/.mind` tree) and `MIND_DEFAULT_LOBE`
 (the default lobe). `CLAUDE_HOME` is a legacy alias for `MIND_DEFAULT_LOBE`;
 `MIND_DEFAULT_LOBE` takes precedence when both are set.
+
+With neither set, a first run takes the default lobe from `CLAUDE_CONFIG_DIR`
+and writes it to `config.toml`. A config that already names `~/.claude` is left
+as it is. Add the other directory to link items into both:
+
+```bash
+mind config lobes add ~/.claude-work
+```
 
 ## Mind homes
 

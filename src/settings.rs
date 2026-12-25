@@ -22,6 +22,9 @@ pub const MIND_HOME: &str = "MIND_HOME";
 pub const MIND_DEFAULT_LOBE: &str = "MIND_DEFAULT_LOBE";
 /// `CLAUDE_HOME`: the legacy default-lobe override.
 pub const CLAUDE_HOME: &str = "CLAUDE_HOME";
+/// `CLAUDE_CONFIG_DIR`: Claude Code's own setting for the directory it reads in
+/// place of `~/.claude` (CLI-307).
+pub const CLAUDE_CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 /// `MIND_HOMES`: extra mind homes, a path list (HOME-2).
 pub const MIND_HOMES: &str = "MIND_HOMES";
 /// `MIND_AGENT_HOMES`: the lobes, a `:`-separated list overriding config (HARN-2).
@@ -85,6 +88,15 @@ impl Env {
     /// (CLI-170).
     pub fn default_lobe(self) -> Option<OsString> {
         non_blank_os(MIND_DEFAULT_LOBE).or_else(|| non_blank_os(CLAUDE_HOME))
+    }
+
+    /// `$CLAUDE_CONFIG_DIR`, `None` also when [`Self::default_lobe`] is set,
+    /// which outranks it (CLI-307).
+    pub fn claude_config_dir(self) -> Option<PathBuf> {
+        match self.default_lobe() {
+            Some(_) => None,
+            None => non_blank_os(CLAUDE_CONFIG_DIR).map(PathBuf::from),
+        }
     }
 
     /// `$MIND_HOMES`, the raw path list (HOME-2).

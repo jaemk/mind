@@ -2211,7 +2211,16 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
 - `CLI-170` `MIND_DEFAULT_LOBE` is the primary environment variable for setting the
   default agent home (lobe). When set, it takes precedence over `CLAUDE_HOME`.
   `CLAUDE_HOME` is kept as a documented legacy fallback: if `MIND_DEFAULT_LOBE` is
-  unset, `CLAUDE_HOME` is used; if neither is set, the default is `~/.claude`.
+  unset, `CLAUDE_HOME` is used; if neither is set, the default is `~/.claude`, or
+  the directory `CLAUDE_CONFIG_DIR` names (CLI-307).
+
+- `CLI-307` `CLAUDE_CONFIG_DIR` is Claude Code's own variable for the directory it
+  reads in place of `~/.claude`. With neither variable of CLI-170 set, the
+  directory it names is the default lobe when `config.toml` names no lobe (it is
+  then the one written into a fresh config, STO-15), or names that directory and
+  not `~/.claude`. Any other config keeps `~/.claude` as the default, so setting
+  the variable for some sessions does not move an existing setup's items;
+  `introspect` notes the difference (HARN-35).
 
 - `CLI-171` The `absorb-to` config key in `~/.mind/config.toml` is the canonical
   (kebab-case) spelling. The underscore form `absorb_to` is accepted as a

@@ -192,6 +192,7 @@ and verified.
 | Every `--json` document is an object with `"schema": 1`, checked in the shared serializer | done | CLI-270 |
 | `upgrade` syncs involved sources first; `--no-sync` opt-out | done | CLI-169 |
 | `MIND_DEFAULT_LOBE` env var; `CLAUDE_HOME` legacy fallback | done | CLI-170 |
+| `CLAUDE_CONFIG_DIR` names the default lobe of a new setup; `introspect` notes an existing one that does not link there | done | CLI-307, HARN-35 |
 | config.toml `absorb-to` canonical (kebab); `absorb_to` parse alias | done | CLI-171 |
 | Conventional verb aliases (add/install/uninstall/update/search/list/doctor/self-update); `detach` and `config target` removed | done | CLI-172 |
 | meld/unmeld help states the install/uninstall defaults | done | CLI-173, CLI-174 |

@@ -13,6 +13,11 @@ drift. `mind introspect --fix` recreates missing links, and `mind upgrade`
 restores a missing store copy. If the item links into a
 non-Claude lobe only, check that lobe's kinds filter (next entry).
 
+If the link is there and Claude Code does not list the item, check
+`CLAUDE_CONFIG_DIR`: when it is set, Claude Code reads that directory instead.
+`mind introspect` notes a directory that is not a lobe, and `mind config lobes
+add <dir>` links the installed items into it.
+
 ### A skill links into Gemini or Codex but a rule, command, or workflow does not
 
 Presets link skills only. Rules, commands, and workflows have no directory

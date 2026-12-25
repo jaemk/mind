@@ -275,7 +275,7 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   `<project>/.devin` devin lobe, or a `<project>/<subdir>` lobe registered
   by `config lobes add`/`link-project`). A global home lives under `~`, not under
   an arbitrary project cwd, so it does not qualify. In particular the resolved
-  default home (the `MIND_DEFAULT_LOBE` / `CLAUDE_HOME` override, else `~/.claude`)
+  default home (`~/.claude`, or what CLI-170 and CLI-307 put in its place)
   is always the global fan-out target (HARN-20 keeps it unwritten under `--local`)
   and is therefore never detected as the project lobe, even when the cwd is its
   parent directory (e.g. running `--local` from `~` with only `~/.claude`
@@ -360,3 +360,11 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
   naming `mind config lobes remove <path> --snapshot`, with or without `--force`,
   and changes nothing. That command also takes a directory that is no longer
   configured and still holds recorded links, as `--unlink` does (HARN-30).
+- `HARN-35` `introspect` prints a note when `CLAUDE_CONFIG_DIR` is set, items link
+  into the default lobe, and the directory it names is no lobe: Claude Code reads
+  that directory in this environment, and the items are not there. The note names
+  `mind config lobes add <dir>`, whose HARN-7 backfill links the installed items.
+  There is none when a variable of CLI-170 or `$MIND_AGENT_HOMES` names the lobes,
+  under a policy lobe lock, or when the directory's `skills` is the same directory
+  as a lobe's (a symlink). It is a note as in HARN-26, with `kind =
+  "claude-config-dir-not-a-lobe"` and `target` = the directory.

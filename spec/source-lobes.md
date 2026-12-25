@@ -56,7 +56,7 @@ their `CLAUDE.md`).
 
 - `LOBE-3` The lobes an item of a source with a lobe links into are the
   configured lobes (`Paths::agent_homes`) with the default lobe (`~/.claude`,
-  or the `MIND_DEFAULT_LOBE` / `CLAUDE_HOME` override) replaced by the source's
+  or what CLI-170 and CLI-307 put in its place) replaced by the source's
   lobe (the consumer's, LOBE-7, else its own). Every other lobe, a project
   lobe included, still gets its link. The source's lobe admits every kind and
   is created on first link, so it is never skipped as unreachable (STO-56). `introspect` checks and `--fix`

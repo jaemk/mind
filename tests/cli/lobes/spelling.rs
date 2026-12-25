@@ -69,6 +69,7 @@ fn only_home_set(home: &str) {
             .current_dir(&home)
             .env_remove("MIND_HOME")
             .env_remove("CLAUDE_HOME")
+            .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("MIND_DEFAULT_LOBE")
             .env_remove("MIND_AGENT_HOMES")
             .env_remove("MIND_POLICY_FILE")

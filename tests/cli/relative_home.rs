@@ -35,7 +35,9 @@ fn mind(root: &Path, cwd: &Path, envs: &[(&str, &str)], args: &[&str]) -> Output
         "MIND_HOMES",
         "MIND_DEFAULT_LOBE",
         "CLAUDE_HOME",
+        "CLAUDE_CONFIG_DIR",
         "MIND_AGENT_HOMES",
+        "MIND_POLICY_FILE",
         "MIND_ABSORB_TO",
         "MIND_DETECT_HOME",
         "MIND_TTY",
@@ -208,6 +210,7 @@ fn blank_home_variables_mean_the_defaults() {
             ("MIND_HOME", blank),
             ("MIND_DEFAULT_LOBE", blank),
             ("CLAUDE_HOME", blank),
+            ("CLAUDE_CONFIG_DIR", blank),
             ("MIND_AGENT_HOMES", blank),
             ("MIND_DETECT_HOME", blank),
         ];
@@ -239,6 +242,121 @@ fn a_blank_default_lobe_falls_back_to_claude_home() {
     let envs = [("MIND_DEFAULT_LOBE", ""), ("CLAUDE_HOME", &*claude)];
     succeeds(mind(&root, &work, &envs, &["meld", &source, "--yes"]));
     assert!(root.join("claude/skills/one/SKILL.md").is_file());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A first run links into the directory Claude Code reads, and records it, so a
+/// later run without the variable links there too.
+// spec: CLI-307 STO-15
+#[test]
+fn a_new_setup_links_into_the_claude_config_dir() {
+    for dir in ["~/work-claude", "../home/work-claude"] {
+        let (root, work, source) = setup("claude-config-dir");
+        let envs = [("CLAUDE_CONFIG_DIR", dir)];
+        succeeds(mind(&root, &work, &envs, &["meld", &source, "--yes"]));
+        let link = root.join("home/work-claude/skills/one");
+        assert!(link.join("SKILL.md").is_file());
+        assert!(!root.join("home/.claude").exists());
+
+        for envs in [&envs[..], &[]] {
+            let out = succeeds(mind(&root, &work, envs, &["introspect"]));
+            assert!(out.contains("all good") && !out.contains("note:"), "{out}");
+            succeeds(mind(&root, &work, envs, &["forget", "one", "--yes"]));
+            assert!(link.symlink_metadata().is_err(), "the link is left");
+            succeeds(mind(&root, &work, envs, &["learn", "one", "--yes"]));
+            assert!(link.join("SKILL.md").is_file());
+        }
+        assert!(!root.join("home/.claude").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// `mind`'s own variables outrank Claude Code's.
+// spec: CLI-307 CLI-170
+#[test]
+fn the_default_lobe_variables_outrank_claude_config_dir() {
+    for var in ["MIND_DEFAULT_LOBE", "CLAUDE_HOME"] {
+        let (root, work, source) = setup("claude-config-dir-outranked");
+        let envs = [("CLAUDE_CONFIG_DIR", "~/other"), (var, "~/lobe")];
+        succeeds(mind(&root, &work, &envs, &["meld", &source, "--yes"]));
+        assert!(root.join("home/lobe/skills/one/SKILL.md").is_file());
+        assert!(!root.join("home/other").exists());
+        let out = succeeds(mind(&root, &work, &envs, &["introspect"]));
+        assert!(!out.contains("note:"), "{out}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+/// A setup that links into `~/.claude` stays as it is when the variable is set.
+/// `introspect` says where Claude Code looks, and its command links the items
+/// there.
+// spec: CLI-307 HARN-35
+#[test]
+fn an_existing_setup_notes_the_claude_config_dir() {
+    let (root, work, source) = setup("claude-config-dir-existing");
+    let home = root.join("home");
+    succeeds(mind(&root, &work, &[], &["meld", &source, "--yes"]));
+    let config = std::fs::read_to_string(home.join(".mind/config.toml")).unwrap();
+
+    let dir = home.join("work claude").display().to_string();
+    let envs = [("CLAUDE_CONFIG_DIR", &*dir)];
+    let run = |envs: &[(&str, &str)], args: &[&str]| succeeds(mind(&root, &work, envs, args));
+    let out = run(&envs, &["introspect"]);
+    assert!(out.contains("all good"), "a note is not an issue: {out}");
+    let remedy = format!("mind config lobes add '{dir}'");
+    assert!(out.contains(&format!("`{remedy}`")), "{out}");
+    let json: serde_json::Value =
+        serde_json::from_str(&run(&envs, &["introspect", "--fix", "--json"])).unwrap();
+    assert_eq!(json["issues"], serde_json::json!([]), "{json}");
+    assert_eq!(json["notes"][0]["kind"], "claude-config-dir-not-a-lobe");
+    assert_eq!(json["notes"][0]["target"], *dir);
+    assert_eq!(
+        std::fs::read_to_string(home.join(".mind/config.toml")).unwrap(),
+        config
+    );
+    assert!(!Path::new(&dir).exists());
+
+    // Nothing to say when the lobes are named another way, or when the items
+    // are there through a link.
+    let lobe = home.join(".claude").display().to_string();
+    let named = [envs[0], ("MIND_AGENT_HOMES", &*lobe)];
+    assert!(!run(&named, &["introspect"]).contains("note:"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let skills = Path::new(&dir).join("skills");
+    std::os::unix::fs::symlink(home.join(".claude/skills"), &skills).unwrap();
+    assert!(!run(&envs, &["introspect"]).contains("note:"));
+    std::fs::remove_file(&skills).unwrap();
+
+    run(&envs, &["config", "lobes", "add", &dir]);
+    assert!(skills.join("one/SKILL.md").is_file());
+    assert!(home.join(".claude/skills/one/SKILL.md").is_file());
+    let out = run(&envs, &["introspect"]);
+    assert!(out.contains("all good") && !out.contains("note:"), "{out}");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// The default lobe is the one a source's own `lobe` replaces, so it must not
+/// change with the variable in a setup that links into `~/.claude`.
+// spec: CLI-307 LOBE-3
+#[test]
+fn a_source_lobe_replaces_the_configured_default_with_claude_config_dir_set() {
+    let (root, work, source) = setup("claude-config-dir-source-lobe");
+    let home = root.join("home");
+    write(
+        &home.join(".mind/config.toml"),
+        "lobes = [\"~/.claude\", \"~/work-claude\"]\n",
+    );
+    let envs = [("CLAUDE_CONFIG_DIR", "~/work-claude")];
+    let args = ["meld", &source, "--lobe", "~/own", "--yes"];
+    succeeds(mind(&root, &work, &envs, &args));
+    for lobe in ["own", "work-claude"] {
+        assert!(home.join(lobe).join("skills/one/SKILL.md").is_file());
+    }
+    assert!(!home.join(".claude/skills/one").exists());
+    for envs in [&envs[..], &[]] {
+        let out = succeeds(mind(&root, &work, envs, &["introspect"]));
+        assert!(out.contains("all good") && !out.contains("note:"), "{out}");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 

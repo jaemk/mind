@@ -21,7 +21,8 @@
 //! no lobes are configured) is `MIND_DEFAULT_LOBE` if set, else `CLAUDE_HOME` if
 //! set, else `~/.claude`. `MIND_DEFAULT_LOBE` therefore takes precedence over
 //! `CLAUDE_HOME` (CLI-170); both `Paths::resolve` and `default_lobe` honor that
-//! order.
+//! order. With neither set, `CLAUDE_CONFIG_DIR` can take the place of
+//! `~/.claude` (CLI-307).
 //!
 //! `--local` on `learn`/`meld` narrows the install fan-out to a single project
 //! lobe for one invocation (HARN-20); see [`Paths::scope_to_local_lobe`] and
@@ -365,7 +366,8 @@ pub fn lookup_preset(name: &str) -> Result<&'static Preset> {
 pub struct Paths {
     /// `~/.mind` (or `$MIND_HOME`).
     pub mind_home: PathBuf,
-    /// `~/.claude` (or `$CLAUDE_HOME`).
+    /// The default lobe: `~/.claude`, or what a variable names in its place
+    /// ([`Paths::resolve`]).
     pub claude_home: PathBuf,
     /// What the registry knows about each source's placement, shared by every
     /// clone of these paths; see [`SourceIndex`].
@@ -500,7 +502,38 @@ impl Paths {
             Some(p) => absolute_root(PathBuf::from(p))?,
             None => home()?.join(".claude"),
         };
-        Ok(Self::new(mind_home, claude_home))
+        let mut paths = Self::new(mind_home, claude_home);
+        if let Some(dir) = Self::claude_config_dir()?
+            && paths.config_admits_default(&dir)
+        {
+            paths.claude_home = dir;
+        }
+        Ok(paths)
+    }
+
+    /// The directory `$CLAUDE_CONFIG_DIR` has Claude Code read, as an absolute
+    /// path. `None` when it is unset, or outranked (CLI-170).
+    // spec: CLI-307
+    pub fn claude_config_dir() -> Result<Option<PathBuf>> {
+        Env.claude_config_dir().map(absolute_root).transpose()
+    }
+
+    /// Whether `dir` can be the default lobe in place of the present one: the
+    /// config names no lobe, or names `dir` and not the present one. The
+    /// default stays put in a setup that links into it, with or without the
+    /// variable. A config that does not parse is reported when it is used.
+    // spec: CLI-307
+    fn config_admits_default(&self, dir: &Path) -> bool {
+        let Ok(config) = self.settings().config() else {
+            return false;
+        };
+        let names = |lobe: &Path| {
+            config
+                .lobes
+                .iter()
+                .any(|e| absolute_home(e.path()).is_ok_and(|p| p == lobe))
+        };
+        config.lobes.is_empty() || (names(dir) && !names(&self.claude_home))
     }
 }
 

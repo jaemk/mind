@@ -337,8 +337,8 @@ impl Paths {
         Ok(Some(root))
     }
 
-    /// The default lobe (`~/.claude`, or the `MIND_DEFAULT_LOBE` /
-    /// `CLAUDE_HOME` override) as an absolute path.
+    /// The default lobe (`~/.claude`, or what a variable names in its place,
+    /// [`Self::resolve`]) as an absolute path.
     pub fn default_lobe_path(&self) -> Result<PathBuf> {
         make_absolute(self.claude_home.clone())
     }
