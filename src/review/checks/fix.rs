@@ -125,13 +125,20 @@ pub(in crate::review) fn review_item_files(item: &CatalogItem) -> Vec<PathBuf> {
 /// The path remainder that follows a closing `}}` in text, as an item-relative
 /// path, or `None` when the token is not immediately followed by a `/`-rooted
 /// path. Captures the run of path characters after the `/`, stopping at
-/// whitespace or a shell/markdown delimiter and trimming trailing sentence
-/// punctuation, so `{{self}}/resources/pr.py.` yields `resources/pr.py`.
+/// whitespace, a shell/markdown delimiter, or a `#section` and trimming trailing
+/// sentence punctuation, so `{{self}}/resources/pr.py.` yields `resources/pr.py`.
+/// A pattern or placeholder (`*.sh`, `<name>.sh`, `$NAME`) names no one file, so
+/// it is `None` too.
+// spec: CLI-266
 pub(super) fn path_remainder(after_close: &str) -> Option<String> {
     let rest = after_close.strip_prefix('/')?;
     let end = rest
-        .find(|c: char| c.is_whitespace() || "`\"'()[]{}<>|;,:".contains(c))
+        .find(|c: char| c.is_whitespace() || "`\"'()[]{}<>|;,:#".contains(c))
         .unwrap_or(rest.len());
+    if rest[end..].starts_with(['<', '[', '{']) || rest[..end].contains(['*', '?', '$', '%', '\\'])
+    {
+        return None;
+    }
     let seg = rest[..end].trim_end_matches(['.', '-', '_', '/']);
     if seg.is_empty() {
         None
@@ -140,13 +147,13 @@ pub(super) fn path_remainder(after_close: &str) -> Option<String> {
     }
 }
 
-/// Every bundled file addressed by a `{{self}}/...` or `{{path:[kind:]name}}/...`
-/// reference in `content`, as `(token as written, resolved source file)`. Used to
-/// catch a gitignored bundled file that resolves in the author's working tree but
-/// is absent from a clone (CLI-191). A token with no `/`-path remainder addresses
-/// the item directory itself, not a specific file, and is skipped. `{{path:...}}`
-/// is resolved against `source_items` (same-source siblings), as install does
-/// (MKT-24).
+/// Every bundled file addressed by a `{{self}}/...`, `{{path:[kind:]name}}/...`,
+/// or `{{resources:name}}/...` reference in `content`, as `(token as written,
+/// resolved source file, the item it is in)`. Used to catch a gitignored bundled
+/// file that resolves in the author's working tree but is absent from a clone
+/// (CLI-191), and one that does not exist (CLI-304). A token with no `/`-path
+/// remainder addresses the item directory itself, not a specific file, and is
+/// skipped. A sibling is looked up in `source_items`, as install does (MKT-24).
 pub(in crate::review) fn referenced_source_files<'a>(
     content: &str,
     item: &'a CatalogItem,
@@ -173,17 +180,22 @@ pub(in crate::review) fn referenced_source_files<'a>(
             continue;
         }
         // The item that owns the addressed directory: the item itself
-        // (`{{self}}`) or a named same-source sibling (`{{path:[kind:]name}}`).
-        // Returned alongside the target so the caller can consult *its* ignore
-        // set (IGN-11), not the referencing item's.
+        // (`{{self}}`) or a named same-source sibling (`{{path:[kind:]name}}`,
+        // `{{resources:name}}`). Returned alongside the target so the caller
+        // can consult *its* ignore set (IGN-11), not the referencing item's.
+        let named = if let Some(name) = inner.strip_prefix("resources:") {
+            Some((Some(ItemKind::Resource), name.trim()))
+        } else {
+            inner
+                .strip_prefix("path:")
+                .map(|reference| match reference.trim().split_once(':') {
+                    Some((k, n)) => (ItemKind::parse(k), n.trim()),
+                    None => (None, reference.trim()),
+                })
+        };
         let owner: Option<&'a CatalogItem> = if inner == "self" {
             Some(item)
-        } else if let Some(reference) = inner.strip_prefix("path:") {
-            let reference = reference.trim();
-            let (want_kind, name) = match reference.split_once(':') {
-                Some((k, n)) => (crate::kind::ItemKind::parse(k), n.trim()),
-                None => (None, reference),
-            };
+        } else if let Some((want_kind, name)) = named {
             let hits: Vec<&'a CatalogItem> = source_items
                 .iter()
                 .copied()

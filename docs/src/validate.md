@@ -46,6 +46,11 @@ Findings are hard (non-zero exit) or advisory (exit 0):
 - a missing description
 - a hardcoded install path (`hardcoded-path`); see
   [Source layout](source-layout.md#hardcoded-paths)
+- a path after a token, such as `{{self}}/scripts/run.sh`, or a tool's `bin`,
+  that names no file of the item (`missing-file`). Not reported when a `build` or
+  install hook can make the file
+- for a local git working tree, such a file that git does not track, so a clone
+  does not have it (`unshipped-tooling`)
 - a sibling tool named in prose without a token
 - a file or directory under `resources/` that no item references, so it is not
   offered (`unreferenced-resource`); see [Share data files](resources.md)

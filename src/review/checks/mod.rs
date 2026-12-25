@@ -211,6 +211,7 @@ pub(super) fn run_checks(
         untracked_tool_findings(&scan, &mut f);
         untracked_reference_findings(&scan, &mut f);
     }
+    missing_file_findings(&scan, &mut f);
     ns_tool_reference_findings(&scan, &mut f);
     if scan.is_local {
         untracked_mindfile_findings(&scan, &mut f);

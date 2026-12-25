@@ -7,7 +7,8 @@ install the tooling its items rely on. A user can supply or override them with
 Hooks are a `[[hooks]]` array-of-tables. Each entry has a required `run`
 field (the shell command), an optional `name` label shown in the disclosure, an
 `optional` bool (default `false`), and an `event` field (`"install"` for `meld`,
-`"update"` for `upgrade`, `"uninstall"` for `unmeld`; default `"install"`):
+`"update"` for `upgrade`, `"uninstall"` for `unmeld`, or `"items"`, see
+[Items hooks](#items-hooks); default `"install"`):
 
 ```toml
 # mind.toml in a source repo

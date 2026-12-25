@@ -250,7 +250,11 @@ pub(super) fn hardcoded_path_findings(
             kind.as_str()
         ),
     };
+    let mut seen: HashSet<String> = HashSet::new();
     for hp in crate::namespace::detect_hardcoded_paths(content, ctx) {
+        if !seen.insert(hp.matched.clone()) {
+            continue;
+        }
         // spec: CLI-224 -- both strings derive from unvalidated prose.
         let matched = strip_ansi(&hp.matched);
         let suggestion = match &hp.suggestion {

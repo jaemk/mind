@@ -9,6 +9,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `review` reports each `[discover]` pattern that matches no item (`empty-glob`, advisory) and each item the source declares or ships that is not offered (`item-not-offered`, hard), e.g. an `[[items]]` path that does not exist. It called such a source publishable.
+- `review` reports a path after a token (`{{self}}/scripts/run.sh`), and a tool's `bin`, that names no file of the item (`missing-file`, advisory). Such an item installs, and the path in its text leads nowhere.
 - A repo or item link may be given without its `https://` (`meld github.com/owner/repo`), and the SSH form with any login name (`org-12@github.com:owner/repo`), which was read as a GitHub owner.
 - A marketplace plugin in a subdirectory of another repo (`git-subdir`) is melded as that plugin alone, whatever else its repo offers, and `sync` follows it when the marketplace moves it. A bare plugin path starts from `metadata.pluginRoot`, and `skills` may be one string or name a directory of skills.
 - `learn`, `sync`, and `upgrade` with `--json` list each source the managed policy does not allow in `skipped` (reason `source_not_allowed`). `learn` answered `installed` with nothing installed; it is `no-op` now.
@@ -39,6 +40,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The first `upgrade` after `meld --install-hook` no longer runs the command again when the source declares an update hook and has not changed.
 - `sync` of a source pinned to a release range keeps it at the recorded commit when its clone has to be made again after the release's tag moved, or was left at another release by an interrupted `upgrade --allow-breaking`. It recorded the other commit under the old release.
 - `introspect --fix` carries on past a link it cannot recreate, e.g. because `skills` in an agent home is a file, and reports the reason. It stopped there, without the other repairs.
+- `review` no longer calls the harness's own files (`~/.claude/settings.json`, `~/.claude/CLAUDE.md`), a whole directory of items, or a glob such as `~/.mind/store/**` a hardcoded install path, and reports a path that a file repeats once.
+- `review --fix` and `init-source --template` no longer wrap the name of a tool or resource in `{{ns:}}`, which reaches neither, and `meld --verbose` and `review` no longer advise it. `review` reported the token they had written (`ns-tool-reference`), and now reports one that names a resource.
 - `introspect` reports an installed item whose files in the source cannot be read. It said all was good.
 - `unmeld --json` with a glob that matches several sources reports each of them, in `sources`. It reported only the last one.
 - `unmeld` of a source whose clone cannot be deleted drops the source and names the directory left behind. It failed with the items gone and the source still melded.

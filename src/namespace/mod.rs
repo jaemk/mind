@@ -366,7 +366,7 @@ pub(crate) fn is_safe_prefix_component(prefix: &str) -> bool {
 ///
 /// Rejects any prefix that:
 /// - is a reserved item-kind word (`skill`, `agent`, `rule`, `command`,
-///   `workflow`, `tool`; NS-25), or
+///   `workflow`, `tool`, `resource`; NS-25), or
 /// - is in the extended reserved list (NS-29), or
 /// - is not a single safe path component (NS-28).
 ///
@@ -374,8 +374,8 @@ pub(crate) fn is_safe_prefix_component(prefix: &str) -> bool {
 /// handled by [`apply`].
 ///
 /// This is the single chokepoint: every code path that accepts a user-supplied
-/// prefix (`meld --namespace`, `[source].namespace`, config) must call this before
-/// persisting the value.
+/// prefix (`meld --namespace`, `[source].namespace`, a curator's `as`) must call
+/// this before persisting the value.
 pub fn validate_prefix(prefix: &str) -> crate::error::Result<()> {
     if prefix.is_empty() {
         return Ok(());

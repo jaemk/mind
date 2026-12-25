@@ -49,6 +49,26 @@ fn prefixed_names_leaves_out_agents_no_other_kind_shares_a_name_with() {
     assert_eq!(names(None), (sibs(&["a", "b", "c"]), sibs(&[])));
 }
 
+#[test]
+fn a_store_only_item_is_no_name_to_wrap_and_does_not_prefix_an_agents() {
+    // spec: NS-20 NS-42 CLI-138 INIT-5
+    let siblings = Siblings::new([
+        Sibling::fixture(ItemKind::Tool, "detect", Some("jk")),
+        Sibling::fixture(ItemKind::Resource, "data", Some("jk")),
+        Sibling::fixture(ItemKind::Tool, "dev", Some("jk")),
+        Sibling::fixture(ItemKind::Agent, "dev", Some("jk")),
+        Sibling::fixture(ItemKind::Tool, "review", Some("jk")),
+        Sibling::fixture(ItemKind::Skill, "review", Some("jk")),
+    ]);
+    let scope = siblings.scope(None);
+    assert_eq!(scope.names(), sibs(&["dev", "review"]));
+    assert_eq!(scope.prefixed_names(), sibs(&["review"]));
+    assert_eq!(scope.ns_name("dev").as_deref(), Ok("dev"));
+    assert_eq!(scope.ns_name("review").as_deref(), Ok("jk:review"));
+    // A token an author wrote still expands, and is reported (CLI-192).
+    assert_eq!(scope.ns_name("detect").as_deref(), Ok("jk:detect"));
+}
+
 /// A sibling skill `name` of `plugin`, which installs under the plugin's name.
 fn plugin_skill(name: &str, plugin: Option<&str>) -> Sibling {
     Sibling {
@@ -987,8 +1007,19 @@ fn hardcoded_detects_env_and_absolute_home_forms() {
             "{path}"
         );
     }
-    // A `/home` path that is not an install layout is not flagged.
-    assert!(detect_hardcoded_paths("see /home/jk/projects/x", &c).is_empty());
+    // A `/home` path that is not an install layout is not flagged, nor is one
+    // in an install layout that names no item.
+    for text in [
+        "see /home/jk/projects/x",
+        "edit ~/.claude/settings.json and ~/.claude/CLAUDE.md",
+        "allow Bash(~/.mind/store/**)",
+        "list ~/.claude/skills/ and ~/.agents/skills",
+        "read ~/.claude/skills/*/SKILL.md and ~/.claude/skills/<name>/SKILL.md",
+        "read ~/.claude/skills/$NAME/SKILL.md and ~/.claude/agents/{name}.md",
+    ] {
+        let found = detect_hardcoded_paths(text, &c);
+        assert!(found.is_empty(), "{text}: {found:?}");
+    }
 }
 
 #[test]
