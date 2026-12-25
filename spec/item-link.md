@@ -53,7 +53,7 @@ same repo, and a plain meld of that repo, coexist as separate sources.
   `InvalidRepoSpec`. This is a real behavioral difference between the two
   branches, not just wording; pinned by
   `file_link_bad_tail_with_no_repo_ahead_of_marker_is_still_bad_item_link` and
-  `github_malformed_owner_repo_wins_over_bad_tail` in `src/source.rs`.
+  `github_malformed_owner_repo_wins_over_bad_tail` in `src/source/tests.rs`.
 - `LNK-3` The `<ref>` segment supplies the instance's pin: a 40-hex ref is a
   commit pin (as `--pin <sha>`), anything else follows the branch with that
   name (as `--pin branch=<name>`), or the tag (as `--pin tag=<name>`) when the

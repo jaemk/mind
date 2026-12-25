@@ -35,7 +35,7 @@ The rest of this document states the rules normatively.
 
 ## The `tool` kind
 
-- `TOOL-1` `tool` is a fourth item kind alongside skill, agent, and rule. By
+- `TOOL-1` `tool` is an item kind alongside skill, agent, and rule. By
   convention, every immediate subdirectory of a `tools/` directory (under each
   scan root) is a tool; the whole directory is the item. Unlike a skill
   (`skills/<name>/SKILL.md`), a tool needs no anchor file: a bare `tools/<name>/`

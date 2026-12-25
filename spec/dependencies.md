@@ -194,7 +194,7 @@ identified by stable identity `(source, kind, bare_name)` (see namespacing.md).
 
 ## Non-interactive probe shows the tree
 
-- `DEP-62` Non-interactive `probe` (`--no-tui` / `-n`, a non-TTY stdout, or
+- `DEP-62` Non-interactive `probe` (`--no-tui`, a non-TTY stdout, or
   `--json`) always renders the dependency relationships, cycle-safe (DEP-22). The
   human listing nests each item's transitive dependencies beneath it (DEP-21)
   rather than a flat list (CLI-80). `probe --json` (CLI-84) adds a `dependencies`

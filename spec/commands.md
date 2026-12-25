@@ -8,7 +8,7 @@ were the one component `mind` could see in a repo but not install: melding the
 repo left the commands behind, and a consumer copied them by hand, outside the
 store, the manifest, and `upgrade`.
 
-`command` is a fifth item kind alongside skill, agent, rule, and tool. It is an
+`command` is an item kind alongside skill, agent, rule, and the others. It is an
 ordinary linked kind: discovered by convention, copied into the store, symlinked
 into every agent home that admits it, namespaced, upgraded, and removed exactly
 as the other kinds are. This document states only what is specific to it;
@@ -52,11 +52,11 @@ guide recommend a skill for new items.
   itself must be preserved) or a `[discover].commands` glob.
 
   The group segment must not be a reserved kind word (`skill`, `agent`, `rule`,
-  `command`, `tool`): the item-ref parser reads a pre-colon token as a KIND
-  when it parses as one, so `commands/tool:build.md` installs correctly but is
-  unaddressable as `tool:build` (parsed as kind `tool`, name `build`, failing
-  with an error naming `build`, a string the user never typed); only the
-  fully kind-qualified `command:tool:build` resolves it.
+  `command`, `workflow`, `tool`, `resource`): the item-ref parser reads a
+  pre-colon token as a KIND when it parses as one, so `commands/tool:build.md`
+  installs correctly but is unaddressable as `tool:build` (parsed as kind
+  `tool`, name `build`, failing with an error naming `build`, a string the user
+  never typed); only the fully kind-qualified `command:tool:build` resolves it.
 - `CMD-3` A command's description comes from the top-level `description` in its
   own frontmatter, as for an agent or rule (DSC-20). A harness's other command
   frontmatter keys (`argument-hint`, `allowed-tools`, `model`) are content:

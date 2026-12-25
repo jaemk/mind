@@ -31,7 +31,7 @@ namespacing.md.
   touches no agent home; it only reads the repo and, when asked, edits files in
   it.
 - `INIT-2` Item discovery matches melding: `init-source` scans `path` for
-  convention items (`skills/<n>/SKILL.md`, `agents/<n>.md`, `rules/<n>.md`) and
+  convention items of every kind (`skills/<n>/SKILL.md`, `agents/<n>.md`, ...) and
   honors an authoritative `mind.toml` (`[[items]]` / `[discover]`) exactly as a
   melded source would (discovery.md), so what it reports is what melding would
   install. A repo that requires a newer `mind` (`min-mind-version`, DSC-40) is

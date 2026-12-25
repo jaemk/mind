@@ -75,14 +75,15 @@ The rest of this document states these rules normatively.
   identity `(source, kind, bare_name)`, so after the switch to `:` it is matched
   by identity and `upgrade`/`introspect` report the move from `p-<bare>` to
   `p:<bare>` as a rename (lifecycle.md), not as an orphan plus a new item.
-- `NS-28` A namespace prefix must be a single safe path component: it must not
-  be empty; must not equal `.` or `..`; must not start with `~`; must not
-  contain a path separator (`/` or `\`), a colon (`:`), a NUL byte, or a
-  control character (U+0000--U+001F or U+007F). Every ingress that accepts a
-  prefix -- `meld --namespace`, `[source].namespace` / `[source].namespace`,
-  `config` -- calls `validate_prefix` before persisting the value. A violation
-  is a structured `UnsafePrefix` error, distinct from the `ReservedPrefix`
-  error for the kind-word/extended reserved list (NS-25/NS-29).
+- `NS-28` A namespace prefix must be a single safe path component (an empty
+  value is no prefix): it must not equal `.` or `..`; must not start with `~`;
+  must not contain a path separator (`/` or `\`), a colon (`:`), a NUL byte, or
+  a control character (U+0000--U+001F or U+007F). Every ingress that accepts a
+  prefix -- `meld --namespace`, `[source].namespace`, a `[[discover.sources]]`
+  entry's `namespace`, the TUI's namespace editor -- calls `validate_prefix`
+  before persisting the value. A violation is a structured `UnsafePrefix` error,
+  distinct from the `ReservedPrefix` error for the kind-word/extended reserved
+  list (NS-25/NS-29).
 - `NS-72` The low-level `is_safe_prefix_component` guard (used by
   `validate_prefix`, and independently by catalog code that derives a prefix
   from a marketplace/catalog entry name) additionally rejects a multi-byte
@@ -155,14 +156,12 @@ The rest of this document states these rules normatively.
   name).
 
 - `NS-44` When one or more cross-source collisions are detected (NS-43) in an
-  interactive session (TTY and no `--yes`), `meld` pauses and prompts the user to
-  enter a namespace prefix, listing the colliding items and their existing source.
-  The prompt pre-populates the repo name (the last path or URL component of the
-  source) as the suggested value. Accepting the suggestion or typing a different
-  prefix is equivalent to re-running with `--namespace <prefix>` and continues the
-  meld under that prefix. Entering an empty value explicitly clears the namespace
-  and continues (the user acknowledges the collision and proceeds without one).
-  Aborting stops `meld` with a non-zero exit and no source registration.
+  interactive session (TTY and no `--yes`), `meld` pauses and prompts the user
+  to enter a namespace prefix, listing the colliding items and their existing
+  source. The prompt suggests the repo name (the last path or URL component of
+  the source). A bare Enter takes the suggestion. That or another prefix typed
+  in is equivalent to re-running with `--namespace <prefix>` and continues the
+  meld under it. A `.` aborts: `meld` fails as in NS-45 and registers no source.
 
 - `NS-45` When one or more cross-source collisions are detected (NS-43) in a
   non-interactive session (no TTY or `--yes`), `meld` errors (`SkillCollision`)

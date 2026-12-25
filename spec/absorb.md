@@ -41,8 +41,8 @@ Unmanaged items, their detection, and single-ref resolution are defined in
 
 - `ABS-2` The destination source is resolved from, in precedence order, the
   `--to <path>` flag, the `MIND_ABSORB_TO` environment variable, then the
-  `absorb_to` key in `config.toml`. The first one set wins; a later source is not
-  consulted.
+  `absorb-to` key in `config.toml` (CLI-171). The first one set wins; a later
+  source is not consulted.
 - `ABS-3` When none of the three (ABS-2) is set and the run is interactive,
   `absorb` prompts for a destination and offers the built-in `~/.mind/personal`,
   creating that directory and initializing a git repository in it if it does not
@@ -52,23 +52,23 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   without, and changes nothing, since there is no safe default to assume
   silently.
 - `ABS-4` When the destination was resolved interactively (ABS-3), and only then,
-  `absorb` offers to save the chosen path as `absorb_to` in `config.toml`. On yes
+  `absorb` offers to save the chosen path as `absorb-to` in `config.toml`. On yes
   it writes the key (creating the config if absent, STO-15); on no it leaves the
   config unchanged. A destination supplied by `--to`, `MIND_ABSORB_TO`, or an
-  existing `absorb_to` is used as-is and prompts no save.
+  existing `absorb-to` is used as-is and prompts no save.
 - `ABS-15` A destination from any of ABS-2 and ABS-3 is made absolute before it is
   used or saved: a leading `~` is the home directory, and a relative path
   (including a bare `lib`) is taken from the working directory.
 - `ABS-9` `absorb`'s help text and documentation state the three ways to set the
   destination and their precedence (`--to` over `MIND_ABSORB_TO` over the
-  `config.toml` `absorb_to` key).
+  `config.toml` `absorb-to` key).
 
 ## The move
 
 - `ABS-5` The destination must be a git repository so the moved item sits at a
   resolvable commit for meld, pin, and learn. The built-in `~/.mind/personal` is
   created and initialized on demand (ABS-3); a `--to` / `MIND_ABSORB_TO` /
-  `absorb_to` path that is not a git repository is an error. After moving the item
+  `absorb-to` path that is not a git repository is an error. After moving the item
   in, `absorb` stages and commits it in the destination repo with a default
   message (`absorb <kind>:<name>`) so the source has a clean recorded commit before
   it is melded or synced. When the destination has the same content committed
