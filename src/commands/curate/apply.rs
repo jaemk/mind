@@ -18,86 +18,15 @@ pub(super) fn apply(
     };
     let mut run = Applied::default();
 
-    for change in ordered {
-        if !applies(change, flags.prune) {
-            continue;
-        }
-        match &change.action {
-            Action::Register {
-                curator,
-                toml_path,
-                entry,
-            } => {
-                let entry = commands::CuratedEntry {
-                    curator,
-                    toml_path,
-                    entry,
-                };
-                apply_register(paths, &change.source, entry, flow, &mut run)?;
-            }
-            Action::Install { source, refs } => {
-                match refs {
-                    Some(list) => commands::install_source_items_subset(paths, source, list, flow)?,
-                    None => commands::install_source_items(paths, source, flow)?,
-                };
-                run.ids.push(format!("install:{source}"));
-            }
-            Action::InstallProfiles {
-                source,
-                selection,
-                install_items,
-            } => {
-                apply_profiles(
-                    paths,
-                    source,
-                    selection,
-                    install_items.as_ref(),
-                    flow,
-                    &mut run,
-                )?;
-            }
-            Action::Repin { source, pin, url } => {
-                let pin = match url {
-                    Some(url) => commands::resolve_link_ref(url, pin.clone())?,
-                    None => pin.clone(),
-                };
-                commands::repin_source(paths, source, PinRequest::Follow(pin))?;
-                // spec: CUR-10 -- the repin moved the clone, so the source's
-                // installed items join the upgrade pass even when they were
-                // current at plan time and no `upgrade` change was planned.
-                run.queue_upgrade(source);
-                run.ids.push(format!("repin:{source}"));
-            }
-            Action::Upgrade { source } => {
-                run.queue_upgrade(source);
-                run.ids.push(format!("upgrade:{source}"));
-            }
-            Action::Unlist { source } => {
-                // spec: CUR-7 -- `--prune` only (guarded by `applies`), and the
-                // ordinary uninstall path: hooks, links, and store copies all
-                // go through `unmeld`.
-                // spec: CLI-28 -- `unmeld`'s selector is glob-aware, and a link
-                // instance's identity embeds the linked repo path (LNK-4), so
-                // `host/o/r#skills/pdf[x]` would be compiled as a PATTERN:
-                // `unmeld` would drop whatever unrelated source that pattern
-                // happens to match, or fail outright on an unbalanced bracket.
-                // Escaping is a no-op for an identity with no metacharacters,
-                // so the ordinary case is unchanged. Same idiom as
-                // `link_meld_remedy`'s.
-                commands::unmeld(
-                    paths,
-                    &glob::Pattern::escape(source),
-                    false,
-                    true,
-                    flags.accept,
-                    None,
-                )?;
-                run.ids.push(format!("unlist:{source}"));
-            }
-            Action::Advisory => {}
-        }
+    // spec: CUR-10 -- the upgrade pass runs before any removal.
+    let (removals, others): (Vec<&Change>, Vec<&Change>) = ordered
+        .into_iter()
+        .filter(|c| applies(c, flags.prune))
+        .partition(|c| matches!(c.action, Action::Unlist { .. }));
+    for change in others {
+        apply_change(paths, change, flags, flow, &mut run)
+            .inspect_err(|_| run.note_stop(change.kind, &change.source))?;
     }
-
     if !run.upgrade_scope.is_empty() {
         // Already fetched by CUR-2 (or deliberately not, under --no-sync), so
         // the pass never re-fetches here.
@@ -109,13 +38,97 @@ pub(super) fn apply(
                 sources: commands::SourceScope::Names(&run.upgrade_scope, None),
                 ..commands::UpgradeOpts::new(true, flags.accept)
             },
-        )?;
+        )
+        .inspect_err(|_| run.note_stop("upgrade", &run.upgrade_scope.join(", ")))?;
+        run.ids.append(&mut run.upgrades);
+    }
+    for change in removals {
+        apply_change(paths, change, flags, flow, &mut run)
+            .inspect_err(|_| run.note_stop(change.kind, &change.source))?;
     }
     let leftovers = profile_leftovers(paths, &run.noted, out.json);
     if !out.json && !run.ids.is_empty() {
         println!("{} applied {} change(s)", out.ok(), run.ids.len());
     }
     Ok((run.ids, run.skipped, leftovers))
+}
+
+/// Apply one change. An `upgrade` is only queued, for the run's one upgrade pass.
+fn apply_change(
+    paths: &Paths,
+    change: &Change,
+    flags: &CurateFlags,
+    flow: InstallFlow,
+    run: &mut Applied,
+) -> Result<()> {
+    match &change.action {
+        Action::Register {
+            curator,
+            toml_path,
+            entry,
+        } => {
+            let entry = commands::CuratedEntry {
+                curator,
+                toml_path,
+                entry,
+            };
+            apply_register(paths, &change.source, entry, flow, run)?;
+        }
+        Action::Install { source, refs } => {
+            match refs {
+                Some(list) => commands::install_source_items_subset(paths, source, list, flow)?,
+                None => commands::install_source_items(paths, source, flow)?,
+            };
+            run.ids.push(format!("install:{source}"));
+        }
+        Action::InstallProfiles {
+            source,
+            selection,
+            install_items,
+        } => {
+            apply_profiles(paths, source, selection, install_items.as_ref(), flow, run)?;
+        }
+        Action::Repin { source, pin, url } => {
+            let pin = match url {
+                Some(url) => commands::resolve_link_ref(url, pin.clone())?,
+                None => pin.clone(),
+            };
+            commands::repin_source(paths, source, PinRequest::Follow(pin))?;
+            // spec: CUR-10 -- the repin moved the clone, so the source's
+            // installed items join the upgrade pass even when they were
+            // current at plan time and no `upgrade` change was planned.
+            run.queue_upgrade(source);
+            run.ids.push(format!("repin:{source}"));
+        }
+        Action::Upgrade { source } => {
+            run.queue_upgrade(source);
+            run.upgrades.push(format!("upgrade:{source}"));
+        }
+        Action::Unlist { source } => {
+            // spec: CUR-7 -- `--prune` only (guarded by `applies`), and the
+            // ordinary uninstall path: hooks, links, and store copies all
+            // go through `unmeld`.
+            // spec: CLI-28 -- `unmeld`'s selector is glob-aware, and a link
+            // instance's identity embeds the linked repo path (LNK-4), so
+            // `host/o/r#skills/pdf[x]` would be compiled as a PATTERN:
+            // `unmeld` would drop whatever unrelated source that pattern
+            // happens to match, or fail outright on an unbalanced bracket.
+            // Escaping is a no-op for an identity with no metacharacters,
+            // so the ordinary case is unchanged. Same idiom as
+            // `link_meld_remedy`'s.
+            commands::unmeld(
+                paths,
+                &glob::Pattern::escape(source),
+                false,
+                true,
+                flags.accept,
+                None,
+            )?;
+            run.ids.push(format!("unlist:{source}"));
+        }
+        Action::Advisory => {}
+    }
+    Ok(())
 }
 
 /// What the changes applied so far have accumulated.
@@ -127,6 +140,8 @@ struct Applied {
     // spec: CUR-6 -- the upgrade pass runs once over every source that needs it,
     // not once per source: one report, one hook re-run pass.
     upgrade_scope: Vec<String>,
+    /// The ids of the queued `upgrade` changes, applied once that pass is done.
+    upgrades: Vec<String>,
     /// Sources whose profile install was applied, for the PROF-40 leftovers
     /// note after the upgrade pass.
     noted: Vec<String>,
@@ -138,6 +153,16 @@ impl Applied {
         if !self.upgrade_scope.contains(source) {
             self.upgrade_scope.push(source.clone());
         }
+    }
+
+    /// Name on stderr the change whose error is about to end the run.
+    // spec: CUR-10
+    fn note_stop(&self, kind: &str, source: &str) {
+        eprintln!(
+            "note: `curate` stopped at `{kind}` for {}; {} change(s) before it stay applied",
+            strip_ansi(source),
+            self.ids.len()
+        );
     }
 }
 
@@ -437,7 +462,3 @@ pub(super) fn install_entry_profiles(
     };
     Ok(commands::install_source_profiles_once(paths, &req, flow)?.applied)
 }
-
-// ---------------------------------------------------------------------------
-// Planning
-// ---------------------------------------------------------------------------

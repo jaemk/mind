@@ -70,6 +70,15 @@ same repo, and a plain meld of that repo, coexist as separate sources.
   keeps the recorded pin and prints a note: the URL's ref is ignored, what the
   instance is pinned to, and the `meld <name> --pin` command that moves it
   (CLI-209, CLI-289). Suppressed under `--json`.
+- `LNK-25` `learn <url> --dry-run` of a link that is not melded reads the item
+  from a throwaway clone at the URL's ref and lists what would be melded and
+  installed (CLI-32). It registers nothing and runs no hook. A link the real run
+  would refuse (policy, a path that is no item) is refused.
+- `LNK-26` `%XX` escapes in the ref and path of an `https://` link, as a browser
+  writes a space or a non-ASCII letter, are decoded before the LNK-10 checks and
+  before the path becomes identity. A segment that is not valid encoding, or
+  would decode to a `/`, is taken as written, and so is a `file://` link's path.
+  `dump` and printed links encode `%`, a space, and `?`.
 - `LNK-14` A spec whose path carries a `tree`/`blob` link marker (LNK-1) is
   unambiguously an attempted item link, so once the `owner/repo` portion ahead
   of the marker parses, every failure in its `<ref>/<path>` tail reports

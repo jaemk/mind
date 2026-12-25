@@ -64,6 +64,7 @@ mod layout;
 mod trees;
 
 pub use agent_homes::PolicyLobes;
+pub use layout::ScratchTree;
 pub(crate) use trees::{remove_tree, rename_tree};
 
 /// RAII scope for a pending `--lobe`; the previous value is restored on drop.

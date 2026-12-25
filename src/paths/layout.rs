@@ -129,4 +129,39 @@ impl Paths {
         }
         Err(first_err.expect("the default home is always listed"))
     }
+
+    /// A path of its own under [`Paths::scratch_dir`] for a throwaway clone,
+    /// removed when the value drops. `what` names its use.
+    // spec: HOME-14
+    pub fn scratch_tree(&self, what: &str) -> Result<ScratchTree> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .subsec_nanos();
+        let name = format!("{what}-{}-{nanos}", std::process::id());
+        Ok(ScratchTree(self.scratch_dir()?.join(name)))
+    }
+}
+
+/// See [`Paths::scratch_tree`].
+pub struct ScratchTree(PathBuf);
+
+impl std::ops::Deref for ScratchTree {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for ScratchTree {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchTree {
+    fn drop(&mut self) {
+        let _ = super::remove_tree(&self.0);
+    }
 }

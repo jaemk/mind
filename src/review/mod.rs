@@ -170,16 +170,7 @@ fn release_tag_checks(
     };
 
     // The highest release's catalog, from a throwaway clone at its tag.
-    // spec: HOME-14
-    let tmp = paths.scratch_dir()?.join(format!(
-        "review-release-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_nanos()
-    ));
-    let _guard = TempDirGuard(tmp.clone());
+    let tmp = paths.scratch_tree("review-release")?;
     if let Err(e) = git::clone_shallow_at(
         tags_url,
         &tmp,
@@ -329,7 +320,7 @@ fn resolve_target(
     paths: &Paths,
     target: &str,
     alias: &Option<String>,
-) -> Result<(PathBuf, Option<TempDirGuard>, bool, String)> {
+) -> Result<(PathBuf, Option<paths::ScratchTree>, bool, String)> {
     // Try registry match first (exact or suffix).
     // This covers both the melded-selector case and the "owner/repo" ambiguity.
     if let Some((dir, url)) = try_registry_match(paths, target)? {
@@ -374,21 +365,11 @@ fn resolve_target(
     }
 
     // Remote spec: shallow-clone to a temp dir, register a drop guard.
-    // spec: HOME-14
-    let tmp = paths.scratch_dir()?.join(format!(
-        "review-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_nanos()
-    ));
-    paths::mkdir_p(&tmp)?;
-    let guard = TempDirGuard(tmp.clone());
+    let tmp = paths.scratch_tree("review")?;
 
     // spec: DSC-120 -- a throwaway clone stays shallow regardless of history.
     git::clone_shallow_at(&source.url, &tmp, &crate::source::Pin::DefaultBranch)?;
-    Ok((tmp, Some(guard), false, source.url))
+    Ok((tmp.to_path_buf(), Some(tmp), false, source.url))
 }
 
 /// The advisory note printed when `target` is read as a local directory
@@ -497,15 +478,6 @@ fn build_source(source_dir: &Path, mindfile: &Option<MindToml>, alias: Option<St
         auto_update: None,
         lobe: None,
         chosen_home: false,
-    }
-}
-
-/// A RAII guard that removes a temp directory on drop.
-struct TempDirGuard(PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = paths::remove_tree(&self.0);
     }
 }
 

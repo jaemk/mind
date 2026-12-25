@@ -1398,26 +1398,19 @@ fn run_git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed in {dir:?}");
 }
 
-/// Replicates resolve_target's remote branch: mkdir a temp dir under
-/// MIND_HOME/.tmp, install the drop guard, clone the bare repo into it, run
-/// the checks, then drop the guard. After the guard drops, the temp area
-/// must be empty (CLI-130: clone removed after the check). Mirrors the
-/// production sequence at review.rs resolve_target lines 96-109.
+/// Replicates resolve_target's remote branch: clone the bare repo into a
+/// scratch tree under MIND_HOME/.tmp, run the checks, then drop the tree. The
+/// temp area must be empty after that (CLI-130: clone removed after the check).
 fn review_via_clone(paths: &Paths, bare: &Path, alias: Option<String>) -> ReviewResult {
-    let tmp = paths.scratch_dir().unwrap().join(format!(
-        "review-{}-{}",
-        std::process::id(),
-        UNIT_COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    paths::mkdir_p(&tmp).unwrap();
-    let guard = TempDirGuard(tmp.clone());
+    let guard = paths.scratch_tree("review").unwrap();
+    let tmp = guard.to_path_buf();
     git::clone(&bare.to_string_lossy(), &tmp).unwrap();
     assert!(tmp.is_dir(), "clone target should exist mid-review");
     let result = run_checks(paths, &tmp, alias, false, false).unwrap();
     drop(guard);
     assert!(
         !tmp.exists(),
-        "TempDirGuard must remove the clone on drop: {tmp:?}"
+        "the scratch tree must be removed on drop: {tmp:?}"
     );
     result
 }

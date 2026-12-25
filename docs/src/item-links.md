@@ -67,6 +67,8 @@ changes nothing, and `mind` prints the command that moves it:
 mind meld 'github.com/owner/repo#skills/foo' --pin tag=v1.2.0
 ```
 
+`--dry-run` shows what the link would install without registering it.
+
 `--home <dir>` registers the link in another
 [mind home](configuration.md#mind-homes), with `learn` or `meld`.
 

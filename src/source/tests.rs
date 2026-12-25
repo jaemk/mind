@@ -2982,3 +2982,36 @@ fn any_accepted_spec_has_safe_identity_parts() {
         }
     });
 }
+
+/// A browser's address bar writes a space and a non-ASCII letter as `%XX`; the
+/// link names the path in the repo. The decoded path passes the same checks.
+// spec: LNK-26 LNK-10
+#[test]
+fn a_percent_encoded_link_path_is_decoded() {
+    let url = |tail: &str| format!("https://github.com/o/r/tree/main/{tail}");
+    let path = |tail: &str| parse_spec(&url(tail)).unwrap().item_path.unwrap();
+    assert_eq!(path("skills/my%20skill"), "skills/my skill");
+    assert_eq!(path("skills/caf%C3%A9"), "skills/caf\u{e9}");
+    assert_eq!(
+        path("skills/my%20skill"),
+        path("skills/my skill"),
+        "both spellings are one instance"
+    );
+    // Not an encoding: kept as written.
+    for literal in ["skills/100%", "skills/a%zz", "skills/a%ff", "skills/a%2Fb"] {
+        assert_eq!(path(literal), literal);
+    }
+    for hostile in ["skills/%2e%2e/x", "skills/a%0ab", "skills/a%23b"] {
+        let err = parse_spec(&url(hostile)).unwrap_err();
+        assert!(
+            matches!(err, MindError::BadItemLink { .. }),
+            "{hostile}: {err:?}"
+        );
+    }
+    for p in ["skills/my skill", "skills/50% off?", "skills/a%20b"] {
+        assert_eq!(path(&percent_encode_path(p)), p, "round trip");
+    }
+    // A path on disk is not a URL path.
+    let local = parse_spec("file:///src/o/r/tree/main/skills/a%20b").unwrap();
+    assert_eq!(local.item_path.as_deref(), Some("skills/a%20b"));
+}

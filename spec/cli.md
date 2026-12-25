@@ -2065,6 +2065,8 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   the flags set (`true` for the owned directory, else the absolute
   directory) and a note says so; otherwise it shows the keys as written.
 
+- `CLI-302` `config show` reports `absorb-to` (CLI-171) as written when it is set;
+  `--json` carries it as `absorb_to`, `null` when unset.
 - `CLI-252` `--hook-log[=DIR]` is a global flag that saves each hook's output
   for that invocation (HOOK-165). Bare, the logs go under
   `~/.mind/hooks/logs` and are pruned with the history (HOOK-166); with a
