@@ -337,3 +337,42 @@ fn a_dump_names_the_plugin_items_a_remeld_would_not_offer() {
     );
     assert!(dump.stdout.contains("install = false"), "{}", dump.stdout);
 }
+
+// spec: MKT-7 DSC-68 DSC-57
+// A marketplace has no way to say what happens when a plugin's repo asks for
+// credentials, so one private plugin does not keep the others out.
+#[test]
+fn a_plugin_the_consumer_may_not_read_is_skipped() {
+    let ext = described_plugin("public-ext");
+    let catalog = Sandbox::bare("private-catalog");
+    let path = prepend_path(&fake_git_bin_dir(&catalog.base));
+    let envs = [("PATH", path.as_str())];
+    catalog.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        &format!(
+            r#"{{"name":"m","plugins":[
+                {{"name":"private","source":"https://example.com/o/private"}},
+                {{"name":"ext",{}}}]}}"#,
+            repo_source(&ext)
+        ),
+    );
+    let expect_skip = |run: Run, after: &str| {
+        let run = ok(run);
+        assert!(
+            run.stderr
+                .contains("example.com/o/private@private due to authentication failure (skipping)"),
+            "{after}: {}",
+            run.stderr
+        );
+        let doc = parse_json(&run.stdout);
+        assert_eq!(
+            doc["skipped"][0]["reason"], "auth_failure",
+            "{after}: {doc}"
+        );
+        assert_eq!(source_names(&catalog).len(), 2, "{after}");
+        source_named(&catalog, "@ext");
+    };
+    let spec = catalog.source_spec();
+    expect_skip(catalog.mind_env(&["meld", &spec, "--json"], &envs), "meld");
+    expect_skip(catalog.mind_env(&["sync", "--json"], &envs), "sync");
+}

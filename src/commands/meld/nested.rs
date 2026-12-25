@@ -15,6 +15,17 @@ struct Walk {
     clone_failures: usize,
 }
 
+/// What came of melding a listed source.
+pub(in crate::commands) enum ListedMeld {
+    /// It is registered; melding it added this many sources.
+    Registered(usize),
+    /// Its remote refused the consumer's credentials, and it was skipped
+    /// (DSC-68).
+    AuthSkipped,
+    /// It failed for another reason, and it was skipped (DSC-79).
+    Skipped,
+}
+
 /// Register the source, then meld its `[discover].sources` and marketplace
 /// entries. Returns how many sources were added, this one included.
 pub(super) fn register_and_walk(
@@ -39,86 +50,67 @@ pub(super) fn register_and_walk(
         added: 1,
         clone_failures: 0,
     };
-    // spec: LNK-8 MKT-19 -- one item or plugin of a repo registers no nested
-    // sources: the [discover].sources and marketplace-external walks below are
-    // skipped.
-    let is_whole_repo = source.is_whole_repo();
+    // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.
+    let mut listed = Vec::new();
+    if source.is_whole_repo() {
+        listed = ListedSource::from_mindfile(mindfile, &toml_path);
+        // spec: MKT-7 MKT-16 -- a marketplace curates its external plugins,
+        // after the sources the `mind.toml` lists.
+        if !is_authoritative && let Some(path) = plugin_manifest::find_marketplace_manifest(&dir) {
+            for plugin in plugin_manifest::load_marketplace_manifest(&path)?.into_entries() {
+                if let plugin_manifest::PluginSource::Unsupported { kind } = &plugin.source {
+                    skip_unsupported(st, &plugin.name, kind);
+                }
+                listed.extend(ListedSource::from_plugin(plugin, &path));
+            }
+        }
+    }
     st.registry.sources.push(source);
 
-    let nested = mindfile
-        .as_ref()
-        .filter(|_| is_whole_repo)
-        .and_then(|m| m.discover.as_ref())
-        .map(|d| &d.sources);
     // The install walk already handles direct entries before descendants.
     // Reserve the same identities here so their registration uses the same
     // entries, including any pins recorded by `dump` (DSC-38).
-    let top_level_sources: Option<HashSet<String>> = nested.filter(|_| top_level).map(|entries| {
-        entries
+    let own_sources: HashSet<String>;
+    let direct_sources = if top_level {
+        own_sources = listed
             .iter()
-            .filter_map(|entry| curated_identity(&entry.source, entry.namespace.clone()))
-            .collect()
-    });
-    let direct_sources = top_level_sources.as_ref().unwrap_or(direct_sources);
-    for entry in nested.into_iter().flatten() {
-        // DSC-64: install = true and a non-empty install-items list are
-        // mutually exclusive; error before we register anything.
-        entry.validate(&toml_path)?;
-        if skip_unresolvable(st, entry, &walk.super_source) {
+            .filter(|l| l.plugin.is_none())
+            .filter_map(|l| Some(l.source().ok()?.name))
+            .collect();
+        &own_sources
+    } else {
+        direct_sources
+    };
+    for source in &listed {
+        source.check()?;
+        if skip_unresolvable(st, &source.entry, &walk.super_source) {
             continue;
         }
-        if !top_level
-            && !direct_sources.is_empty()
-            && curated_identity(&entry.source, entry.namespace.clone())
-                .is_some_and(|name| direct_sources.contains(&name))
-        {
+        // The top-level meld's own entries are the ones reserved. A plugin that
+        // one of them names too is that entry's.
+        if (!top_level || source.plugin.is_some()) && direct_sources.contains(&source.name()) {
             continue;
         }
-        if meld_listed(st, &mut walk, entry, &toml_path, direct_sources)? {
-            check_install_items(st, entry, &walk.super_source)?;
-        }
-    }
-
-    // MKT-7/MKT-8: marketplace catalog as a curated super-source. When the
-    // melded source has a .claude-plugin/marketplace.json (and no authoritative
-    // mind.toml), iterate its entries and meld each as a sub-source, reusing the
-    // same [discover].sources machinery. This is an additive pass that runs after
-    // the mind.toml nested-source loop above.
-    if !is_authoritative
-        && is_whole_repo
-        && let Some(marketplace_path) = plugin_manifest::find_marketplace_manifest(&dir)
-    {
-        let manifest = plugin_manifest::load_marketplace_manifest(&marketplace_path)?;
-        for entry in manifest.into_entries() {
-            match &entry.source {
-                // spec: MKT-14 -- the items of an in-repo plugin are this
-                // source's own.
-                plugin_manifest::PluginSource::InRepo { .. } => {}
-                plugin_manifest::PluginSource::Unsupported { kind } => {
-                    skip_unsupported(st, &entry.name, kind);
-                }
-                plugin_manifest::PluginSource::External { spec, .. } => {
-                    meld_plugin(st, &mut walk, &entry, spec, direct_sources)?;
-                }
+        let profiles = &mut MeldProfiles::Curated(&source.entry); // spec: HOOK-142
+        match meld_listed(
+            st,
+            &walk.super_source,
+            source,
+            profiles,
+            false,
+            direct_sources,
+        )? {
+            ListedMeld::Registered(added) => {
+                walk.added += added;
+                check_install_items(st, source, &walk.super_source)?;
             }
+            ListedMeld::AuthSkipped => {}
+            ListedMeld::Skipped => walk.clone_failures += 1,
         }
     }
 
     reject_empty_curator(st, &walk)?;
     Ok(walk.added)
-}
-
-/// The name an entry's source registers under: `spec` resolved with `alias`
-/// (STO-58), or `fallback` when it does not parse.
-// spec: CLI-216 -- quiet: this names an entry whose reading is already taken;
-// re-deriving it is answering a question, not deciding a reading.
-fn registered_name(spec: &str, alias: Option<String>, fallback: &str) -> String {
-    parse_spec_quiet(spec)
-        .map(|mut s| {
-            s.apply_alias(alias);
-            s.name
-        })
-        .unwrap_or_else(|_| fallback.to_string())
 }
 
 /// Skip, with a warning, an entry whose relative local path names nothing in
@@ -159,135 +151,102 @@ fn skip_unresolvable(st: &mut MeldState<'_>, entry: &NestedSource, super_source:
     true
 }
 
-/// Meld one `[discover].sources` entry. Returns `false` when it was skipped.
-fn meld_listed(
+/// Meld one source `curator` lists, register-only, or skip it with a warning
+/// when it cannot be had. `yes` is the answer to a collision prompt (NS-45).
+///
+/// The one path for every reader of a curator's list: a meld, `sync`'s DSC-57
+/// re-walk, and `curate` (CUR-3).
+// spec: DSC-59 DSC-65 DSC-88 -- the entry supplies the pin, and the roots and
+// hooks the nested source's own `mind.toml` may turn off (DSC-60). There are no
+// consumer overrides; the walk's SSH preference and DSC-116 answer apply.
+pub(in crate::commands) fn meld_listed(
     st: &mut MeldState<'_>,
-    walk: &mut Walk,
-    entry: &NestedSource,
-    toml_path: &std::path::Path,
+    curator: &str,
+    listed: &ListedSource,
+    profiles: &mut MeldProfiles<'_>,
+    yes: bool,
     direct_sources: &HashSet<String>,
-) -> Result<bool> {
-    // DSC-59 DSC-65: lift this entry's curator-supplied configuration.
-    // The pin directive is authoritative (DSC-65). Hooks and roots are
-    // gated (DSC-60). All are resolved here against the super-source's
-    // mind.toml path; the gate lives in the recursive call.
-    // spec: DSC-100 -- an item-link entry's declared kind. Parsed here
-    // (a bad word is a MindToml error naming the entry) and threaded
-    // through as the instance's explicit kind, NOT through
-    // `CuratedConfig`: that carries the DSC-60-gated configuration,
-    // while a link's kind is what makes the entry installable at all.
-    let entry_kind = entry.item_kind(toml_path)?;
-    let curated = curated_config_for(entry, toml_path)?;
-    // Nested sources from a curated super-source get no consumer pin or
-    // root override; the curator config (when applied) supplies them.
-    // No consumer roots, add-roots (DSC-88: the curator's is gated),
-    // flat-skills, pin, install hook, or --yes for a nested source; it
-    // inherits the walk's SSH preference and DSC-116 answer.
+) -> Result<ListedMeld> {
+    let ListedSource {
+        entry,
+        plugin,
+        manifest,
+    } = listed;
+    // spec: DSC-100 -- an item-link entry's declared kind goes through as the
+    // instance's own, not in `CuratedConfig`, which carries what DSC-60 gates.
+    let item_kind = entry.item_kind(manifest)?;
+    let curated = curated_config_for(entry, manifest)?;
     let melded = meld_with_direct_sources(
         st,
         MeldRequest {
-            alias: entry.namespace.clone(), // spec: DSC-39
+            alias: entry.namespace.clone(), // spec: DSC-39 MKT-8
+            yes,
             curated: Some(curated),
-            // spec: DSC-100 -- the entry's own `kind =`, for an item-link entry.
-            item_kind: entry_kind,
+            item_kind,
             // spec: STO-82 -- provenance for `curate` (CUR-7).
-            curated_by: Some(walk.super_source.clone()),
-            // spec: HOOK-142
-            ..MeldRequest::new(&entry.source, &mut MeldProfiles::Curated(entry))
+            curated_by: Some(curator.to_string()),
+            plugin: plugin.as_ref(), // spec: MKT-19 MKT-22
+            ..MeldRequest::new(&entry.source, profiles)
         },
         direct_sources,
     );
-    let e = match melded {
-        Ok(n) => {
-            walk.added += n;
-            return Ok(true);
-        }
-        Err(e) => e,
-    };
-    let entry_name = || registered_name(&entry.source, entry.namespace.clone(), &entry.source);
-    // DSC-68/DSC-69: an auth failure is governed by on-auth-failure when
-    // present; without it, it stays a generic git error.
-    if git::is_auth_failure(&e) {
-        let entry_name = entry_name();
-        // spec: DSC-70 -- on-auth-failure only covers the entry's own
-        // clone failure. If the entry is already in the registry, it
-        // cloned successfully and the failure came from a descendant;
-        // propagate it unchanged so it is not misattributed to this entry.
-        if st.registry.find(&entry_name).is_some() {
-            return Err(e);
-        }
-        let Some(cfg) = &entry.on_auth_failure else {
-            return Err(e);
-        };
-        // spec: DSC-69 -- always warn to stderr regardless of --json mode;
-        // --json controls the outer result format, not warning visibility.
-        for line in auth_failure_lines(&entry_name, cfg) {
-            eprintln!("{line}");
-        }
-        if cfg.action != AuthFailureAction::Skip {
-            return Err(e);
-        }
-        // The source is not registered; its transitive chain is
-        // unreachable and therefore also skipped.
-        st.skipped
-            .push(SkippedEntry::new(entry_name, "auth_failure"));
-        return Ok(false);
+    match melded {
+        Ok(added) => Ok(ListedMeld::Registered(added)),
+        Err(e) => skip_failed(st, listed, e),
     }
-    // spec: HOOK-172 -- the nested source's own install hook failing (or a
-    // Ctrl-C in it) is not a clone failure: it stops the meld, before the
-    // source is registered.
-    if e.is_hook_stop() {
-        return Err(e);
-    }
-    skip_failed_clone(st, walk, entry_name(), e)?;
-    Ok(false)
 }
 
-/// Skip a nested source whose clone failed, with a warning.
-// spec: DSC-79 -- a non-auth clone failure (network error, not-found, etc.) of
-// a nested entry is skipped rather than hard-failing the whole meld.
-fn skip_failed_clone(
-    st: &mut MeldState<'_>,
-    walk: &mut Walk,
-    name: String,
-    e: MindError,
-) -> Result<()> {
-    // spec: DSC-79/DSC-70 -- if the entry is already registered it cloned fine
-    // and the error came from a descendant; propagate it unchanged rather than
-    // misattributing it to this entry. The primary's own clone failure exits
-    // before the walk is reached (parse/clone of the primary happens in the
-    // top-level meld_recursive call), so this only sees nested failures.
-    if st.registry.find(&name).is_some() {
+/// Skip a listed source that failed to meld, with a warning, or return the
+/// error when it is not the entry's own to skip.
+fn skip_failed(st: &mut MeldState<'_>, listed: &ListedSource, e: MindError) -> Result<ListedMeld> {
+    let name = listed.name();
+    // spec: HOOK-172 -- the source's own install hook failing (or a Ctrl-C in
+    // it) is not a clone failure: it stops the run, before the source is
+    // registered.
+    // spec: DSC-70 DSC-79 -- an entry already in the registry cloned fine, so
+    // the failure came from a descendant and is not misattributed to it.
+    if e.is_hook_stop() || st.registry.find(&name).is_some() {
         return Err(e);
     }
-    for line in clone_failure_lines(&name, &e) {
+    if !git::is_auth_failure(&e) {
+        // spec: DSC-79
+        for line in clone_failure_lines(&name, &e) {
+            eprintln!("{line}");
+        }
+        st.skipped
+            .push(SkippedEntry::new(name, nested_skip_reason(&e)));
+        return Ok(ListedMeld::Skipped);
+    }
+    // spec: DSC-68 -- without on-auth-failure it stays a generic git error.
+    let Some(policy) = &listed.entry.on_auth_failure else {
+        return Err(e);
+    };
+    // spec: DSC-69 -- always warn to stderr regardless of --json mode; --json
+    // controls the outer result format, not warning visibility.
+    for line in auth_failure_lines(&name, policy) {
         eprintln!("{line}");
     }
-    st.skipped
-        .push(SkippedEntry::new(name, nested_skip_reason(&e)));
-    walk.clone_failures += 1;
-    Ok(())
+    if policy.action != AuthFailureAction::Skip {
+        return Err(e);
+    }
+    // The source is not registered; its transitive chain is unreachable and
+    // therefore also skipped.
+    st.skipped.push(SkippedEntry::new(name, "auth_failure"));
+    Ok(ListedMeld::AuthSkipped)
 }
 
 /// DSC-63: validate each `install_items` ref against the nested source's offered
 /// bare names. A ref that names a non-existent item is an error at meld, not a
 /// silent skip.
-fn check_install_items(st: &MeldState<'_>, entry: &NestedSource, super_source: &str) -> Result<()> {
-    let Some(refs) = entry.install_items.as_ref().filter(|r| !r.is_empty()) else {
+fn check_install_items(st: &MeldState<'_>, listed: &ListedSource, curator: &str) -> Result<()> {
+    let install_items = listed.entry.install_items.as_ref();
+    let Some(refs) = install_items.filter(|r| !r.is_empty()) else {
         return Ok(());
     };
-    // spec: CLI-216 -- an identity lookup for the DSC-63 validation, not a
-    // decision to clone: quiet.
-    let Ok(mut spec) = parse_spec_quiet(&entry.source) else {
+    let Some(nested_src) = st.registry.find(&listed.name()) else {
         return Ok(());
     };
-    // spec: STO-58 -- the nested source is registered under its effective
-    // alias; resolve against that identity to find it.
-    spec.apply_alias(entry.namespace.clone());
-    let Some(nested_src) = st.registry.find(&spec.name) else {
-        return Ok(());
-    };
-    match unoffered_install_items(st.paths, nested_src, refs, super_source)?
+    match unoffered_install_items(st.paths, nested_src, refs, curator)?
         .into_iter()
         .next()
     {
@@ -318,51 +277,6 @@ pub(crate) fn unoffered_install_items(
         .collect())
 }
 
-/// Meld one external marketplace entry, whose repo is `repo_spec`, as a
-/// sub-source.
-fn meld_plugin(
-    st: &mut MeldState<'_>,
-    walk: &mut Walk,
-    entry: &plugin_manifest::MarketplaceEntry,
-    repo_spec: &str,
-    direct_sources: &HashSet<String>,
-) -> Result<()> {
-    let entry_name = entry.name.clone();
-    if !direct_sources.is_empty()
-        && curated_identity(repo_spec, Some(entry_name.clone()))
-            .is_some_and(|name| direct_sources.contains(&name))
-    {
-        return Ok(());
-    }
-    // Recurse exactly like [discover].sources: cycle-safe via visited, no
-    // consumer pin or roots, no install hook.
-    let melded = meld_with_direct_sources(
-        st,
-        MeldRequest {
-            alias: Some(entry_name.clone()),
-            curated: Some(plugin_config(entry)),
-            // spec: STO-82 -- a marketplace catalog curates too (MKT-7).
-            curated_by: Some(walk.super_source.clone()),
-            plugin: Some(entry),
-            ..MeldRequest::new(repo_spec, &mut MeldProfiles::None)
-        },
-        direct_sources,
-    );
-    match melded {
-        Ok(n) => walk.added += n,
-        // No on_auth_failure is defined for marketplace entries (no curator
-        // config); an auth failure propagates as a generic error.
-        // spec: HOOK-172 -- as for a listed entry, a hook stop is not a clone
-        // failure.
-        Err(e) if git::is_auth_failure(&e) || e.is_hook_stop() => return Err(e),
-        Err(e) => {
-            let sub_name = registered_name(repo_spec, Some(entry_name.clone()), &entry_name);
-            return skip_failed_clone(st, walk, sub_name, e);
-        }
-    }
-    Ok(())
-}
-
 /// Report a marketplace entry whose source kind mind cannot fetch, and go on.
 // spec: MKT-20
 fn skip_unsupported(st: &mut MeldState<'_>, name: &str, kind: &str) {
@@ -374,21 +288,6 @@ fn skip_unsupported(st: &mut MeldState<'_>, name: &str, kind: &str) {
     );
     st.skipped
         .push(SkippedEntry::new(name, "unsupported_source"));
-}
-
-/// The configuration an external marketplace entry gives its sub-source.
-// spec: MKT-9 -- the entry's pin applies like a curator pin (DSC-65), whether
-// or not the plugin ships a mind.toml.
-pub(in crate::commands) fn plugin_config(
-    entry: &plugin_manifest::MarketplaceEntry,
-) -> CuratedConfig {
-    CuratedConfig {
-        pin: match &entry.source {
-            plugin_manifest::PluginSource::External { pin, .. } => pin.clone(),
-            _ => None,
-        },
-        ..CuratedConfig::default()
-    }
 }
 
 /// DSC-80: when the primary source is exclusively a curator (a catalog scan of

@@ -66,7 +66,6 @@ pub(super) fn finish(
     applied: Vec<String>,
     skipped: Vec<SkippedEntry>,
     profile_leftovers: Vec<String>,
-    flags: CurateFlags,
 ) -> Result<()> {
     let out = crate::render::ctx();
     if out.json {
@@ -101,11 +100,16 @@ pub(super) fn finish(
         });
     }
     report_skipped(&skipped);
-    let applicable = plan.iter().filter(|c| applies(c, flags.prune)).count();
-    if applied.is_empty() && !flags.check && applicable > 0 {
+    Ok(())
+}
+
+/// Say how to apply a plan this run was not told to apply.
+// spec: CUR-9
+pub(super) fn note_not_applied(plan: &[Change], prune: bool) {
+    let applicable = plan.iter().filter(|c| applies(c, prune)).count();
+    if applicable > 0 && !crate::render::ctx().json {
         println!("note: nothing applied; run `mind curate --yes` to apply {applicable} change(s)");
     }
-    Ok(())
 }
 
 /// Print the plan, one line per change (CUR-1).

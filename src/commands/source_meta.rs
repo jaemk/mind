@@ -12,7 +12,7 @@ use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use crate::source::{ManifestOrigin, Registry, Source};
 
-use super::meld::marketplace_subsources;
+use super::meld::marketplace_sources;
 
 /// The marketplace entry each registered source was melded for, as the
 /// marketplace lists it now.
@@ -33,7 +33,10 @@ impl Listings {
             if !curators.contains(curator.name.as_str()) {
                 continue;
             }
-            for (sub, entry) in marketplace_subsources(paths, curator).unwrap_or_default() {
+            for plugin in marketplace_sources(paths, curator).unwrap_or_default() {
+                let (Ok(sub), Some(entry)) = (plugin.source(), plugin.plugin) else {
+                    continue;
+                };
                 // spec: STO-82 -- a source another list registered, or the
                 // user melded, is not this marketplace's to describe.
                 if registry

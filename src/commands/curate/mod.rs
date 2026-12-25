@@ -14,14 +14,14 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::commands::{self, InstallFlow, PinRequest, SkippedEntry};
+use crate::commands::{self, InstallFlow, ListedSource, PinRequest, SkippedEntry};
 use crate::discovery::catalog;
-use crate::discovery::mindfile::{MindToml, NestedSource};
+use crate::discovery::mindfile::NestedSource;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
-use crate::source::{Pin, Registry, Source, parse_spec_quiet};
+use crate::source::{Pin, Registry, Source};
 
 mod adopt;
 mod apply;
@@ -95,8 +95,7 @@ enum Action {
     /// Register a listed-but-unregistered entry (CUR-3), then install per CUR-4.
     Register {
         curator: String,
-        toml_path: std::path::PathBuf,
-        entry: Box<NestedSource>,
+        listed: Box<ListedSource>,
     },
     /// Install the entry's declared items into an already-registered source
     /// (CUR-4). `refs` is the DSC-62 subset, or `None` for DSC-58 "all".
@@ -203,13 +202,15 @@ pub fn run(paths: &Paths, flags: CurateFlags) -> Result<()> {
 
     // spec: CUR-9 -- `--check` reports and applies nothing, and outranks `--yes`.
     if flags.check {
-        return finish(&plan, Vec::new(), skipped, Vec::new(), flags);
+        return finish(&plan, Vec::new(), skipped, Vec::new());
     }
     if !should_apply(&plan, &flags)? {
-        return finish(&plan, Vec::new(), skipped, Vec::new(), flags);
+        finish(&plan, Vec::new(), skipped, Vec::new())?;
+        note_not_applied(&plan, flags.prune);
+        return Ok(());
     }
 
     let (applied, apply_skipped, leftovers) = apply(paths, plan_in_apply_order(&plan), &flags)?;
     skipped.extend(apply_skipped);
-    finish(&plan, applied, skipped, leftovers, flags)
+    finish(&plan, applied, skipped, leftovers)
 }

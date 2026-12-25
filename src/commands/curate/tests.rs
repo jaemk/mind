@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 use super::*;
+use crate::source::parse_spec_quiet;
 
 // spec: CUR-18
 // `Change::new` is the only constructor: pin that it sanitizes ALL three

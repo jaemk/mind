@@ -632,7 +632,10 @@ run = "make build"
   registered, register-only (the DSC-54 default, never auto-installing nested
   items) and cycle-safe by the DSC-38 guards, so a curated registry picks up
   sources added upstream without a re-meld. A nested source removed from the list
-  is left registered (removal stays an explicit `unmeld`): `sync` only adds.
+  is left registered (removal stays an explicit `unmeld`): `sync` only adds. A
+  newly listed entry that a meld of the curator would refuse as invalid (e.g.
+  `install` beside `install-items`, DSC-64) is skipped with a warning and the
+  `skipped[]` reason `entry_invalid`, and the rest of the `sync` goes on.
 - `DSC-66` Pin/ref values supplied in a `mind.toml` `[source]` or
   `[[discover.sources]]` pin directive (`follow-branch`, `pin-tag`, `pin-ref`)
   are validated at parse time before any git subprocess is invoked. A value that

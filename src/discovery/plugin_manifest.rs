@@ -15,7 +15,9 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::discovery::mindfile::{AuthFailureAction, NestedSource, OnAuthFailure};
 use crate::error::{MindError, Result};
+use crate::source::Pin;
 
 // ---------------------------------------------------------------------------
 // Manifest file locators
@@ -281,7 +283,7 @@ pub enum PluginSource {
     /// `subdir` is where the plugin sits in that repo (MKT-19).
     External {
         spec: String,
-        pin: Option<crate::source::Pin>,
+        pin: Option<Pin>,
         subdir: Option<String>,
     },
     /// A source kind that is not a git repo, e.g. `npm` (MKT-20).
@@ -304,6 +306,34 @@ pub struct MarketplaceEntry {
     /// Its other keys, as written: the components it declares (MKT-4), and
     /// metadata `mind` does not read.
     pub declared: serde_json::Map<String, Value>,
+}
+
+impl MarketplaceEntry {
+    /// The `[discover].sources` entry that registers the same source as an
+    /// external plugin: its repo at its pin, under its name, and skipped when
+    /// the consumer's credentials do not reach it. `None` for any other plugin.
+    // spec: MKT-7 MKT-8 MKT-9
+    pub fn as_nested(&self) -> Option<NestedSource> {
+        let PluginSource::External { spec, pin, .. } = &self.source else {
+            return None;
+        };
+        let mut nested = NestedSource {
+            source: spec.clone(),
+            namespace: Some(self.name.clone()),
+            on_auth_failure: Some(OnAuthFailure {
+                action: AuthFailureAction::Skip,
+                message: None,
+            }),
+            ..NestedSource::default()
+        };
+        match pin.clone() {
+            Some(Pin::FollowBranch(branch)) => nested.follow_branch = Some(branch),
+            Some(Pin::Tag(tag)) => nested.pin_tag = Some(tag),
+            Some(Pin::Ref(name)) => nested.pin_ref = Some(name),
+            Some(Pin::DefaultBranch | Pin::Version(_)) | None => {}
+        }
+        Some(nested)
+    }
 }
 
 /// Deserialized and validated `.claude-plugin/marketplace.json`.
@@ -622,11 +652,7 @@ fn extract_external_spec(obj: &HashMap<String, Value>, manifest_path: &Path) -> 
 /// pairs it with `ref`; `pin-tag` pins a tag; `follow-branch` and `branch`
 /// follow a branch. A non-string value, or keys of two different pin kinds,
 /// is a manifest error.
-fn object_pin(
-    obj: &HashMap<String, Value>,
-    manifest_path: &Path,
-) -> Result<Option<crate::source::Pin>> {
-    use crate::source::Pin;
+fn object_pin(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<Option<Pin>> {
     let bad = |msg: String| MindError::Manifest {
         path: manifest_path.to_path_buf(),
         msg: format!("marketplace.json: {msg}"),
