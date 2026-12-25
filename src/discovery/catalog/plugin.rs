@@ -20,24 +20,7 @@ pub(super) fn scan_plugin_components(
 ) -> Result<()> {
     // Skills: skills/<name>/SKILL.md at the plugin root (DSC-10, MKT-3).
     let skills_dir = plugin_root.join(ItemKind::Skill.dir());
-    for entry in read_container_opt(&skills_dir)? {
-        let skill_md = entry.join("SKILL.md");
-        // spec: DSC-108 -- classified exactly as the convention scan's skills
-        // are: the rule is the scan's, not one layout's.
-        if is_dir_nofollow(&entry)
-            && is_regular_file_nofollow(&skill_md)
-            && let Some(item) = make_item(
-                plugin_root,
-                source,
-                prefix,
-                ItemKind::Skill,
-                entry,
-                &skill_md,
-            )?
-        {
-            out.push(item);
-        }
-    }
+    scan_skills_in(&skills_dir, plugin_root, source, prefix, out)?;
     // Agents: agents/<name>.md at the plugin root (DSC-11, MKT-3).
     // NS-40: agent_harness_name reads frontmatter `name:` just as convention does.
     let agents_dir = plugin_root.join(ItemKind::Agent.dir());
@@ -63,6 +46,35 @@ pub(super) fn scan_plugin_components(
     // `workflows/<name>.js` (WF-2, WF-40) at the plugin root. Both sit at mind's
     // own convention path, so they map like agents do.
     scan_plugin_flat_items(plugin_root, source, prefix, out)?;
+    Ok(())
+}
+
+/// Scan the skills directly under `skills_dir`: each `<name>/SKILL.md`.
+fn scan_skills_in(
+    skills_dir: &Path,
+    plugin_root: &Path,
+    source: &Source,
+    prefix: &Option<String>,
+    out: &mut Vec<CatalogItem>,
+) -> Result<()> {
+    for entry in read_container_opt(skills_dir)? {
+        let skill_md = entry.join("SKILL.md");
+        // spec: DSC-108 -- classified exactly as the convention scan's skills
+        // are: the rule is the scan's, not one layout's.
+        if is_dir_nofollow(&entry)
+            && is_regular_file_nofollow(&skill_md)
+            && let Some(item) = make_item(
+                plugin_root,
+                source,
+                prefix,
+                ItemKind::Skill,
+                entry,
+                &skill_md,
+            )?
+        {
+            out.push(item);
+        }
+    }
     Ok(())
 }
 
@@ -130,7 +142,8 @@ pub(super) fn scan_marketplace_in_repo_plugins(
         // Only process in-repo entries; external ones are sub-melded by commands/.
         let inrepo_path = match &entry.source {
             plugin_manifest::PluginSource::InRepo { path } => path.clone(),
-            plugin_manifest::PluginSource::External { .. } => continue,
+            plugin_manifest::PluginSource::External { .. }
+            | plugin_manifest::PluginSource::Unsupported { .. } => continue,
         };
 
         // 1. Compute the plugin root.
@@ -177,8 +190,8 @@ pub(super) fn scan_marketplace_in_repo_plugins(
 
         // 3. Scan skills.
         if !entry.skills.is_empty() {
-            // Explicit skill paths: each is a leaf dir (relative to plugin_root)
-            // that contains a SKILL.md. Missing dirs or absent SKILL.md are skipped
+            // Explicit skill paths, relative to plugin_root: each is a skill's
+            // own dir, or a dir of skills. A path that holds neither is skipped
             // silently (same tolerance as scan_plugin_components).
             for skill_path in &entry.skills {
                 let skill_dir = plugin_root.join(skill_path);
@@ -193,40 +206,28 @@ pub(super) fn scan_marketplace_in_repo_plugins(
                     continue;
                 }
                 // spec: DSC-108 -- no-follow, as in every other scan route.
-                if is_dir_nofollow(&skill_dir)
-                    && is_regular_file_nofollow(&skill_md)
-                    && let Some(item) = make_item(
-                        &plugin_root,
-                        source,
-                        &plugin_prefix,
-                        ItemKind::Skill,
-                        skill_dir,
-                        &skill_md,
-                    )?
-                {
+                if !is_dir_nofollow(&skill_dir) {
+                    continue;
+                }
+                if !is_regular_file_nofollow(&skill_md) {
+                    scan_skills_in(&skill_dir, &plugin_root, source, &plugin_prefix, out)?;
+                    continue;
+                }
+                if let Some(item) = make_item(
+                    &plugin_root,
+                    source,
+                    &plugin_prefix,
+                    ItemKind::Skill,
+                    skill_dir,
+                    &skill_md,
+                )? {
                     out.push(item);
                 }
             }
         } else {
             // No explicit skills array: scan plugin_root/skills/ conventionally.
             let skills_dir = plugin_root.join(ItemKind::Skill.dir());
-            for entry_path in read_container_opt(&skills_dir)? {
-                let skill_md = entry_path.join("SKILL.md");
-                // spec: DSC-108
-                if is_dir_nofollow(&entry_path)
-                    && is_regular_file_nofollow(&skill_md)
-                    && let Some(item) = make_item(
-                        &plugin_root,
-                        source,
-                        &plugin_prefix,
-                        ItemKind::Skill,
-                        entry_path,
-                        &skill_md,
-                    )?
-                {
-                    out.push(item);
-                }
-            }
+            scan_skills_in(&skills_dir, &plugin_root, source, &plugin_prefix, out)?;
         }
 
         // 4. Scan agents and commands (always): agents/<name>.md and

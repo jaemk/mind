@@ -9,6 +9,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `review` reports each `[discover]` pattern that matches no item (`empty-glob`, advisory) and each item the source declares or ships that is not offered (`item-not-offered`, hard), e.g. an `[[items]]` path that does not exist. It called such a source publishable.
+- A repo or item link may be given without its `https://` (`meld github.com/owner/repo`), and the SSH form with any login name (`org-12@github.com:owner/repo`), which was read as a GitHub owner.
+- A marketplace plugin in a subdirectory of another repo (`git-subdir`) offers only what is in that directory. A bare plugin path starts from `metadata.pluginRoot`, and `skills` may be one string or name a directory of skills.
 
 ### Changed
 
@@ -19,6 +21,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- One marketplace plugin that comes from npm no longer makes the whole marketplace fail to meld. It is skipped with a warning.
+- A plugin that `sync` finds newly listed in a marketplace is registered at the commit, tag, or branch the marketplace pins, with its version and description. It followed the plugin's default branch.
+- `ssh = true` works for a repo whose https URL has a port. The port ended up in the SSH path.
+- A repo URL whose host is `local` is refused. `mind` took it for a repo on disk, which a managed policy may allow.
 - A repo with a plain file named `tools`, `rules`, `agents`, `commands`, `workflows`, or `skills` can be melded. It failed with `Not a directory`.
 - A `[discover]` glob offers only what an item of its kind is made of. `skills/*` installed the whole `skills` directory as one skill, listed once per match, `agents/*` a subdirectory as an agent, and `tools/*` a `README.md` as a tool. Two matches of the same kind and name are an error; one of the two was installed.
 - A changed `config.toml` that is a symlink, e.g. into a dotfiles checkout, stays one, and keeps its file mode. It was replaced with a regular file.

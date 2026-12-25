@@ -61,6 +61,7 @@ pub(super) use diagnostics::*;
 use install::*;
 use nested::register_and_walk;
 pub(crate) use nested::unoffered_install_items;
+pub(super) use nested::{label_plugin, plugin_config, plugin_roots};
 pub use remeld::*;
 use scan::*;
 pub use status::*;

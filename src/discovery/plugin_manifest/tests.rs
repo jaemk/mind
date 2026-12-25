@@ -574,6 +574,7 @@ fn marketplace_object_source_valid_ref_pin_is_accepted() {
         PluginSource::External {
             spec: "https://github.com/owner/repo".into(),
             pin: Some(crate::source::Pin::Ref("v1.2.3".into())),
+            subdir: None,
         },
         "the ref is carried as the entry's pin, not dropped"
     );
@@ -640,6 +641,90 @@ fn marketplace_object_source_missing_url_and_repo_is_error() {
         matches!(err, MindError::Manifest { .. }),
         "object source without url/repo must be MindToml: {err:?}"
     );
+    let _ = std::fs::remove_file(&path);
+}
+
+// spec: MKT-19
+#[test]
+fn marketplace_git_subdir_source_names_the_plugin_directory() {
+    let json = make_marketplace(
+        r#"{"name":"p","source":{"source":"git-subdir","url":"https://github.com/o/r","path":"tools/p","ref":"v1"}}"#,
+    );
+    let path = write_temp(&json, "mkt-subdir");
+    let m = load_marketplace_manifest(&path).expect("should parse");
+    assert_eq!(
+        m.entries()[0].source,
+        PluginSource::External {
+            spec: "https://github.com/o/r".into(),
+            pin: Some(crate::source::Pin::Ref("v1".into())),
+            subdir: Some("tools/p".into()),
+        }
+    );
+    let _ = std::fs::remove_file(&path);
+    for (i, bad) in [r#","path":"../x""#, r#","path":5"#, ""].iter().enumerate() {
+        let json = make_marketplace(&format!(
+            r#"{{"name":"p","source":{{"source":"git-subdir","url":"https://github.com/o/r"{bad}}}}}"#
+        ));
+        let path = write_temp(&json, &format!("mkt-subdir-bad-{i}"));
+        let err = load_marketplace_manifest(&path).unwrap_err();
+        assert!(matches!(err, MindError::Manifest { .. }), "{bad}: {err:?}");
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+// spec: MKT-20
+#[test]
+fn marketplace_source_of_another_kind_costs_only_its_entry() {
+    let json = make_marketplace(
+        r#"{"name":"n","source":{"source":"npm","package":"@acme/p"}},{"name":"p","source":"./p"}"#,
+    );
+    let path = write_temp(&json, "mkt-npm");
+    let m = load_marketplace_manifest(&path).expect("should parse");
+    assert_eq!(
+        m.entries()[0].source,
+        PluginSource::Unsupported { kind: "npm".into() }
+    );
+    assert_eq!(
+        m.entries()[1].source,
+        PluginSource::InRepo { path: "./p".into() }
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+// spec: MKT-21
+#[test]
+fn marketplace_plugin_root_starts_bare_paths() {
+    let json = r#"{"name":"m","metadata":{"pluginRoot":"./plugins/","version":"1"},"plugins":[
+        {"name":"a","source":"a"},{"name":"b","source":"./b"},{"name":"c","source":"owner/c"}]}"#;
+    let path = write_temp(json, "mkt-root");
+    let m = load_marketplace_manifest(&path).expect("should parse");
+    let got: Vec<&PluginSource> = m.entries().iter().map(|e| &e.source).collect();
+    assert_eq!(
+        *got[0],
+        PluginSource::InRepo {
+            path: "./plugins/a".into()
+        }
+    );
+    assert_eq!(*got[1], PluginSource::InRepo { path: "./b".into() });
+    assert!(matches!(got[2], PluginSource::External { .. }), "{got:?}");
+    let _ = std::fs::remove_file(&path);
+
+    let path = write_temp(
+        r#"{"name":"m","metadata":{"pluginRoot":"/etc"},"plugins":[]}"#,
+        "mkt-root-bad",
+    );
+    let err = load_marketplace_manifest(&path).unwrap_err();
+    assert!(matches!(err, MindError::Manifest { .. }), "{err:?}");
+    let _ = std::fs::remove_file(&path);
+}
+
+// spec: MKT-14
+#[test]
+fn marketplace_skills_may_be_one_string() {
+    let json = make_marketplace(r#"{"name":"p","source":"./p","skills":"./extra"}"#);
+    let path = write_temp(&json, "mkt-skills-str");
+    let m = load_marketplace_manifest(&path).expect("should parse");
+    assert_eq!(m.entries()[0].skills, ["./extra"]);
     let _ = std::fs::remove_file(&path);
 }
 

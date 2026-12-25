@@ -97,7 +97,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   parses to none of these is an error (`InvalidRepoSpec`). Every form strips
   one trailing `.git` from the repo, so a repo whose name ends in `.git` is
   spelled with a second one (`owner/repo.git.git`), and the recorded url keeps
-  that second `.git` so it parses back to the same identity.
+  that second `.git` so it parses back to the same identity. CLI-297 adds two
+  spellings.
 - `CLI-204` Each of the `host`, `owner`, and `repo` parts a spec parses to must
   be a single safe path component, or the spec is refused (`UnsafeRepoSpec`,
   naming the offending part). A part is refused when it is empty, is `.` or
@@ -129,9 +130,21 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   would carry the identity host `evil.example?.corp.example`, which a POL-10
   pattern like `*.corp.example/*/*` matches, while git connects to
   `evil.example`.
+- `CLI-297` A URL may leave out its `https://`, as a browser's address bar and
+  `recall --sources` show it: a spec whose first part is a hostname (CLI-267)
+  with a `.` in it, followed by at least two more parts, is that https URL
+  (`github.com/owner/repo`, or an item link, `learn` included). Two parts stay
+  `owner/repo`. The CLI-215 note applies. The SSH form takes any login name in
+  place of `git` (`org-12@github.com:owner/repo`), made of ASCII letters,
+  digits, `.`, `-`, `_`, and `+` and not starting with `-`; it stays in the
+  recorded url and never joins the identity.
+- `CLI-298` A network spec's host may not be `local` (`UnsafeRepoSpec`):
+  `local/<owner>/<repo>` is the identity of a repo on disk (STO-13), and a
+  remote one would be read, and allowed by the managed policy (POL-56), as one.
 - `CLI-265` A URL-form spec's scheme must be one git clones over its built-in
   transports: `https`, `http`, `ssh`, `git`, `git+ssh`, or `ssh+git`, compared
-  case-insensitively (`file://` is the local form, CLI-11). Any other scheme is
+  case-insensitively and recorded in lowercase, the only form git knows
+  (`file://` is the local form, CLI-11). Any other scheme is
   refused (`UnsafeRepoSpec`, naming the scheme) before anything is cloned or
   recorded. Git reads `<helper>::<address>` as a call to an installed
   `git-remote-<helper>` program with an address the spec controls (`ext::`
@@ -263,7 +276,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   using the user's key/agent, with no username/password prompt. With `ssh = true`
   in `~/.mind/config.toml`, `meld` (and `sync` auto-meld) also rewrites an https
   remote to its `git@host:owner/repo` SSH form before cloning, so the `owner/repo`
-  shorthand uses SSH too. A local path and an explicit `git@...` / `ssh://` spec
+  shorthand uses SSH too. A `:<port>` of the https remote is dropped, since it is
+  not the SSH one. A local path and an explicit `git@...` / `ssh://` spec
   are left unchanged; the rewritten URL is recorded, so later `sync`s reuse SSH.
   An https remote still authenticates as git normally does (a credential helper,
   or the interactive prompt).

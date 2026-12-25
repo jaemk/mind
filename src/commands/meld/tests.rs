@@ -351,6 +351,7 @@ fn marketplace_entry_spec_external_passes_spec_through() {
         source: plugin_manifest::PluginSource::External {
             spec: "owner/my-plugin".to_string(),
             pin: None,
+            subdir: None,
         },
         version: None,
         description: None,
@@ -359,7 +360,8 @@ fn marketplace_entry_spec_external_passes_spec_through() {
     let clone_dir = std::path::Path::new("/some/catalog/clone");
     let spec = marketplace_entry_spec(&entry, clone_dir);
     assert_eq!(
-        spec, "owner/my-plugin",
+        spec.as_deref(),
+        Some("owner/my-plugin"),
         "External spec must pass through verbatim"
     );
 }
@@ -378,7 +380,8 @@ fn marketplace_entry_spec_in_repo_joins_onto_clone_dir() {
     let clone_dir = std::path::Path::new("/home/user/.mind/sources/local/owner/catalog");
     let spec = marketplace_entry_spec(&entry, clone_dir);
     assert_eq!(
-        spec, "/home/user/.mind/sources/local/owner/catalog/plugins/embedded",
+        spec.as_deref(),
+        Some("/home/user/.mind/sources/local/owner/catalog/plugins/embedded"),
         "InRepo spec must be clone_dir joined with the in-repo path"
     );
 }
@@ -401,8 +404,8 @@ fn marketplace_entry_spec_in_repo_dotslash_prefix() {
     // Path::join normalises "./" on the joined string; the key property is
     // that the spec resolves inside clone_dir.
     assert!(
-        spec.starts_with("/repo"),
-        "InRepo spec with ./ prefix must still be rooted inside clone_dir: {spec}"
+        spec.as_deref().is_some_and(|s| s.starts_with("/repo")),
+        "InRepo spec with ./ prefix must still be rooted inside clone_dir: {spec:?}"
     );
 }
 

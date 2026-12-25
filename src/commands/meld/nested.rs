@@ -329,32 +329,25 @@ fn meld_plugin(
     dir: &std::path::Path,
     direct_sources: &HashSet<String>,
 ) -> Result<()> {
-    let repo_spec = marketplace_entry_spec(&entry, dir);
     let entry_name = entry.name.clone();
+    let Some(repo_spec) = marketplace_entry_spec(&entry, dir) else {
+        skip_unsupported(st, &entry);
+        return Ok(());
+    };
     if !direct_sources.is_empty()
         && curated_identity(&repo_spec, Some(entry_name.clone()))
             .is_some_and(|name| direct_sources.contains(&name))
     {
         return Ok(());
     }
-    let entry_version = entry.version;
-    let entry_description = entry.description;
-    // spec: MKT-9 -- the entry's pin applies like a curator pin (DSC-65),
-    // whether or not the plugin ships a mind.toml.
-    let entry_pin = match &entry.source {
-        plugin_manifest::PluginSource::External { pin, .. } => pin.clone(),
-        plugin_manifest::PluginSource::InRepo { .. } => None,
-    };
     // Recurse exactly like [discover].sources: cycle-safe via visited, no
     // consumer pin or roots, no install hook.
     let melded = meld_with_direct_sources(
         st,
         MeldRequest {
             alias: Some(entry_name.clone()),
-            curated: entry_pin.map(|pin| CuratedConfig {
-                pin: Some(pin),
-                ..CuratedConfig::default()
-            }),
+            curated: Some(plugin_config(&entry)),
+            roots: plugin_roots(&entry),
             // spec: STO-82 -- a marketplace catalog curates too (MKT-7).
             curated_by: Some(walk.super_source.clone()),
             ..MeldRequest::new(&repo_spec, &mut MeldProfiles::None)
@@ -373,35 +366,77 @@ fn meld_plugin(
             return skip_failed_clone(st, walk, sub_name, e);
         }
     }
-    // MKT-8: marketplace entry fields are authoritative over the sub-source's
-    // own plugin.json. After the recursive meld, find the just-registered
-    // sub-source by its computed name and overwrite any fields the entry
-    // supplies (entry wins when both supply a value).
-    // spec: CLI-216 -- the sub-meld above already took its reading; this only
-    // re-derives the name to find it.
-    let Ok(mut sub_spec) = parse_spec_quiet(&repo_spec) else {
-        return Ok(());
+    label_plugin(st.registry, &repo_spec, &entry);
+    Ok(())
+}
+
+/// Report a marketplace entry whose source kind mind cannot fetch, and go on.
+// spec: MKT-20
+fn skip_unsupported(st: &mut MeldState<'_>, entry: &plugin_manifest::MarketplaceEntry) {
+    let plugin_manifest::PluginSource::Unsupported { kind } = &entry.source else {
+        return;
     };
+    let name = strip_ansi(&entry.name);
+    eprintln!(
+        "warning: skipping plugin '{name}': mind cannot fetch a plugin from '{}', only from a git \
+         repo",
+        strip_ansi(kind)
+    );
+    st.skipped.push(SkippedEntry {
+        source: name,
+        reason: "unsupported_source".into(),
+    });
+}
+
+/// The configuration an external marketplace entry gives its sub-source.
+// spec: MKT-9 -- the entry's pin applies like a curator pin (DSC-65), whether
+// or not the plugin ships a mind.toml.
+pub(in crate::commands) fn plugin_config(
+    entry: &plugin_manifest::MarketplaceEntry,
+) -> CuratedConfig {
+    CuratedConfig {
+        pin: match &entry.source {
+            plugin_manifest::PluginSource::External { pin, .. } => pin.clone(),
+            _ => None,
+        },
+        ..CuratedConfig::default()
+    }
+}
+
+/// The scan roots of an external entry's sub-source: the plugin's directory in
+/// its repo, when it names one.
+// spec: MKT-19
+pub(in crate::commands) fn plugin_roots(entry: &plugin_manifest::MarketplaceEntry) -> Vec<String> {
+    match &entry.source {
+        plugin_manifest::PluginSource::External { subdir, .. } => subdir.iter().cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Apply an entry's metadata to the sub-source `repo_spec` just registered for
+/// it. The entry's fields win over the sub-source's own plugin.json.
+// spec: MKT-8
+pub(in crate::commands) fn label_plugin(
+    registry: &mut Registry,
+    repo_spec: &str,
+    entry: &plugin_manifest::MarketplaceEntry,
+) {
     // spec: STO-58 -- the sub-source was melded under the entry name as its
     // alias, so its identity is `@<name>`.
-    sub_spec.apply_alias(Some(entry_name));
-    if let Some(sub) = st
-        .registry
-        .sources
-        .iter_mut()
-        .find(|s| s.name == sub_spec.name)
-    {
+    let Some(name) = curated_identity(repo_spec, Some(entry.name.clone())) else {
+        return;
+    };
+    if let Some(sub) = registry.sources.iter_mut().find(|s| s.name == name) {
         // Always tag as ClaudeMarketplace regardless of what the
         // sub-source's own plugin.json says.
         sub.origin = Some(ManifestOrigin::ClaudeMarketplace);
-        if entry_version.is_some() {
-            sub.plugin_version = entry_version;
+        if let Some(version) = &entry.version {
+            sub.plugin_version = Some(version.clone());
         }
-        if entry_description.is_some() {
-            sub.description = entry_description.map(|d| strip_ansi(&d));
+        if let Some(description) = &entry.description {
+            sub.description = Some(strip_ansi(description));
         }
     }
-    Ok(())
 }
 
 /// DSC-80: when the primary source is exclusively a curator (a catalog scan of

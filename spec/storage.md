@@ -274,7 +274,7 @@ The on-disk layout and the two persisted JSON files.
   CLI-204) and feeds the source's identity (`host/owner/repo`, STO-13) and clone
   path (STO-11); the FULL authority, userinfo included, is what is written into
   `url`, so `git clone` still authenticates as that user. This applies only to
-  scheme `ssh`. Any other scheme (`http`, `https`, and anything else) refuses an
+  the schemes `ssh`, `git+ssh`, and `ssh+git`. Any other scheme (`http`, `https`, and anything else) refuses an
   embedded userinfo outright as `UnsafeRepoSpec` (part `host`, value the full
   authority, reason naming the credential): an http(s) credential in the URL
   would otherwise be persisted verbatim into `sources.json` and echoed back by

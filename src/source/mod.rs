@@ -613,8 +613,16 @@ impl Source {
     }
 
     /// The SSH clone URL (`git@host:owner/repo`) for this source's identity.
+    ///
+    /// An https port is dropped: it is not the ssh one, and after `git@host:`
+    /// a port would read as the start of the path.
+    // spec: CLI-19
     pub fn ssh_url(&self) -> String {
-        format!("git@{}:{}/{}", self.host, self.owner, self.repo)
+        let host = match self.host.rsplit_once(':') {
+            Some((h, port)) if !port.contains(']') => h,
+            _ => &self.host,
+        };
+        format!("git@{host}:{}/{}", self.owner, self.repo)
     }
 
     /// Switch the clone URL to SSH when `prefer_ssh` is set and this is an http

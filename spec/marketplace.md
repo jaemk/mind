@@ -193,9 +193,10 @@ curated super-source, so it reuses that machinery.
 - `MKT-14` In-repo marketplace entries (those whose `source` field resolves to a
   repo-relative path) are scanned as scan roots within the catalog repo, handled
   directly in `catalog/` without sub-melding. When an entry declares a non-empty
-  `skills` array, each element is a leaf skill directory path (relative to the
-  plugin root) that contains a `SKILL.md`; only those explicit paths are scanned
-  for skills. When the `skills` array is absent or empty, the plugin root's
+  `skills` array, each element is a path relative to the plugin root: a skill's
+  own directory, with its `SKILL.md`, or a directory of such directories; only
+  those explicit paths are scanned for skills. `skills` may also be one string.
+  When the `skills` array is absent or empty, the plugin root's
   `skills/` directory is scanned conventionally per DSC-10. Agents are always
   scanned conventionally from the plugin root's `agents/` directory (DSC-11). A
   `marketplace.json` is authoritative for its source: when found, convention
@@ -203,6 +204,25 @@ curated super-source, so it reuses that machinery.
   marketplace are not scanned by `catalog/`; they are sub-melded by `commands/`.
   A plugin root, and each explicit `skills` path, whose canonical path (symlinks
   resolved) falls outside the clone is skipped without error.
+
+- `MKT-19` An external source object with `"source": "git-subdir"` names the
+  plugin's directory in its repo with `path`. The sub-source is convention-scanned
+  with that directory as its scan root (STO-17), so nothing else in the repo is
+  offered. A missing `path`, or one MKT-9 refuses, rejects the manifest.
+
+- `MKT-20` A source object of a kind that is not a git repo (`"source": "npm"`),
+  with no `url` or `repo`, does not reject the manifest: `meld` skips the entry
+  with a warning naming it and the kind, and reports it in the `--json`
+  `skipped[]` with `reason = "unsupported_source"`. The other entries meld.
+
+- `MKT-21` `metadata.pluginRoot` is the directory a bare in-repo `source` starts
+  from: with `"./plugins"`, `"formatter"` names `./plugins/formatter`. A `source`
+  that starts with `.` is relative to the repo root as written. The value follows
+  the MKT-9 path rule.
+
+- `MKT-22` An entry `sync` finds newly listed (DSC-57) registers as it would at
+  meld: at the entry's pin (MKT-9), under its scan root (MKT-19), and with its
+  origin, version, and description (MKT-8, MKT-10).
 
 ## Plugin repos as nested sources
 

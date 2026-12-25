@@ -17,7 +17,8 @@ use crate::source::{Registry, parse_spec_quiet};
 use super::learn::install_provisioned_items;
 use super::meld::{
     CuratedConfig, MeldRequest, MeldState, auth_failure_lines, clone_failure_lines,
-    curated_config_for, marketplace_entry_spec, meld_recursive, nested_skip_reason,
+    curated_config_for, label_plugin, marketplace_entry_spec, meld_recursive, nested_skip_reason,
+    plugin_config, plugin_roots,
 };
 use super::pin::{
     BreakingMoveJson, PinRequest, pin_description, same_declared_pin, source_versions,

@@ -172,6 +172,8 @@ fn note_ignored_manifest(
         // where the convention layout came from (consumer flag vs mind.toml).
         let via = if declares_scan_layout {
             "mind.toml [source].roots/flat-skills"
+        } else if !overrides.top_level {
+            "the plugin path its marketplace entry names" // spec: MKT-19
         } else {
             "--root/--flat-skills"
         };

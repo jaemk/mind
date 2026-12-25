@@ -22,6 +22,9 @@ struct NestedTodo {
     /// loop can handle auth failures the same way as meld (DSC-68 requires
     /// the same behavior applies during sync).
     on_auth_failure: Option<crate::discovery::mindfile::OnAuthFailure>,
+    /// The marketplace entry this came from, whose directory and metadata the
+    /// registered source takes (MKT-8, MKT-19).
+    plugin: Option<plugin_manifest::MarketplaceEntry>,
 }
 
 /// Re-walk each registered source's refreshed `[discover].sources` and
@@ -69,6 +72,7 @@ fn collect_nested(paths: &Paths, registry: &Registry) -> Result<Vec<NestedTodo>>
                 item_kind: ns_kind,
                 curator: s.name.clone(), // spec: STO-82
                 on_auth_failure: ns.on_auth_failure,
+                plugin: None,
             });
         }
     }
@@ -105,15 +109,19 @@ fn collect_nested(paths: &Paths, registry: &Registry) -> Result<Vec<NestedTodo>>
             if matches!(entry.source, plugin_manifest::PluginSource::InRepo { .. }) {
                 continue;
             }
-            let repo_spec = marketplace_entry_spec(&entry, &clone_dir);
+            // spec: MKT-20 -- the meld reported an entry mind cannot fetch.
+            let Some(repo_spec) = marketplace_entry_spec(&entry, &clone_dir) else {
+                continue;
+            };
             nested.push(NestedTodo {
                 spec: repo_spec,
-                alias: Some(entry.name),
-                // A marketplace entry carries no curator add-root override.
-                curated: CuratedConfig::default(),
+                alias: Some(entry.name.clone()),
+                // spec: MKT-9 -- the entry's pin, as at meld.
+                curated: plugin_config(&entry),
                 item_kind: None, // a marketplace entry is a repo, never an item link
                 curator: s.name.clone(), // spec: STO-82 (MKT-7)
                 on_auth_failure: None,
+                plugin: Some(entry),
             });
         }
     }
@@ -181,12 +189,18 @@ fn meld_nested(
                 alias: todo.alias,
                 yes: true, // sync re-walk is non-interactive (no collision prompt)
                 curated: Some(todo.curated),
+                roots: todo.plugin.as_ref().map(plugin_roots).unwrap_or_default(),
                 item_kind: todo_kind,           // spec: DSC-100
                 curated_by: Some(todo_curator), // spec: STO-82
                 ..MeldRequest::new(&todo.spec, &mut MeldProfiles::None)
             },
         ) {
-            Ok(n) => discovered += n,
+            Ok(n) => {
+                discovered += n;
+                if let Some(entry) = &todo.plugin {
+                    label_plugin(registry, &todo.spec, entry);
+                }
+            }
             Err(e) if git::is_auth_failure(&e) => {
                 // spec: STO-58 -- match the aliased identity the nested source
                 // registers under.

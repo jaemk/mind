@@ -548,6 +548,112 @@ fn marketplace_external_plugin_pin_is_applied() {
     assert_eq!(sub["pin"]["value"], "v1.0", "{sub}");
 }
 
+/// The registered source whose name ends in `suffix`.
+fn source_named(sb: &Sandbox, suffix: &str) -> serde_json::Value {
+    let reg = parse_json(&read_sources_json(sb));
+    reg["sources"]
+        .as_array()
+        .expect("sources array")
+        .iter()
+        .find(|s| s["name"].as_str().is_some_and(|n| n.ends_with(suffix)))
+        .unwrap_or_else(|| panic!("{suffix} registered: {reg}"))
+        .clone()
+}
+
+// spec: MKT-22 MKT-8 MKT-9 DSC-57
+// An entry added to a melded catalog registers on `sync` as it would at meld:
+// at its pin, with its version and origin.
+#[test]
+fn marketplace_entry_found_by_sync_is_pinned_and_labelled() {
+    let (extplugin, sha_v1, sha_v2) = make_pinnable_repo("sync-pinned-ext");
+    let catalog = Sandbox::bare("sync-pin-catalog");
+    catalog.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"m","plugins":[]}"#,
+    );
+    let r = catalog.mind(&["meld", &catalog.source_spec()]);
+    assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
+
+    let ext_url = format!("file://{}", extplugin.source_spec());
+    catalog.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        &format!(
+            r#"{{"name":"m","plugins":[{{"name":"ext","version":"9.9","source":{{"url":"{ext_url}","sha":"{sha_v1}"}}}}]}}"#
+        ),
+    );
+    let r = catalog.mind(&["sync"]);
+    assert!(r.success, "sync failed: {} {}", r.stdout, r.stderr);
+
+    let sub = source_named(&catalog, "@ext");
+    assert_eq!(sub["commit"], sha_v1, "registered at the pin, not {sha_v2}");
+    assert_eq!(sub["pin"]["kind"], "ref", "{sub}");
+    assert_eq!(sub["origin"], "claude-marketplace", "{sub}");
+    assert_eq!(sub["plugin_version"], "9.9", "{sub}");
+}
+
+// spec: MKT-19 MKT-20
+#[test]
+fn marketplace_git_subdir_plugin_melds_and_an_npm_one_is_skipped() {
+    let ext = Sandbox::bare("subdir-ext");
+    ext.write_and_commit(
+        "skills/elsewhere/SKILL.md",
+        "---\nname: elsewhere\ndescription: not the plugin's\n---\n",
+    );
+    ext.write_and_commit(
+        "tools/plug/skills/inside/SKILL.md",
+        "---\nname: inside\ndescription: the plugin's\n---\n",
+    );
+    let catalog = Sandbox::bare("subdir-catalog");
+    let ext_url = format!("file://{}", ext.source_spec());
+    catalog.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        &format!(
+            r#"{{"name":"m","plugins":[
+                {{"name":"pkg","source":{{"source":"npm","package":"@acme/pkg"}}}},
+                {{"name":"ext","source":{{"source":"git-subdir","url":"{ext_url}","path":"tools/plug"}}}}]}}"#
+        ),
+    );
+    let r = catalog.mind(&["meld", &catalog.source_spec()]);
+    assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("skipping plugin 'pkg'") && r.stderr.contains("'npm'"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(source_named(&catalog, "@ext")["roots"][0], "tools/plug");
+
+    let probe = catalog.mind(&["probe", "--no-tui"]);
+    assert!(
+        probe.stdout.contains("skill:ext:inside"),
+        "{}",
+        probe.stdout
+    );
+    assert!(!probe.stdout.contains("elsewhere"), "{}", probe.stdout);
+}
+
+// spec: MKT-14 MKT-21
+// `skills` as one string naming a directory of skills, under `pluginRoot`.
+#[test]
+fn marketplace_skills_path_may_hold_several_skills() {
+    let sb = Sandbox::bare("skills-container");
+    for name in ["one", "two"] {
+        sb.write_and_commit(
+            &format!("plugins/p/extra/{name}/SKILL.md"),
+            &format!("---\nname: {name}\ndescription: d\n---\n"),
+        );
+    }
+    sb.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"m","metadata":{"pluginRoot":"./plugins"},"plugins":[{"name":"p","source":"p","skills":"./extra"}]}"#,
+    );
+    let r = sb.mind(&["meld", &sb.source_spec()]);
+    assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
+    let probe = sb.mind(&["probe", "--no-tui"]);
+    for want in ["skill:p:one", "skill:p:two"] {
+        assert!(probe.stdout.contains(want), "{want}: {}", probe.stdout);
+    }
+}
+
 #[test]
 fn marketplace_yes_auto_installs_in_repo_plugins() {
     // spec: MKT-7

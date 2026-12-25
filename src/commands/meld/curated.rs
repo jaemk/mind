@@ -143,7 +143,9 @@ pub(crate) fn marketplace_subsources(
         let in_repo = matches!(entry.source, plugin_manifest::PluginSource::InRepo { .. });
         // spec: CLI-216 -- resolving a marketplace entry to the identity it was
         // melded under; the meld already happened, so this parse is quiet.
-        if let Ok(mut spec) = parse_spec_quiet(&marketplace_entry_spec(&entry, &clone)) {
+        if let Some(spec) = marketplace_entry_spec(&entry, &clone)
+            && let Ok(mut spec) = parse_spec_quiet(&spec)
+        {
             // spec: STO-58/MKT-8 -- an external entry was melded under the entry
             // name as its alias, so its registered identity carries `@<name>`.
             spec.apply_alias(Some(entry.name.clone()));

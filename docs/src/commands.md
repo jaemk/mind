@@ -81,7 +81,7 @@ mind meld [REPO] [OPTIONS]
 ```
 
 Register a source and offer to install its items. `REPO` defaults to `.` and may
-be `owner/repo`, an `https://` or `git@` URL, a local path, a `file://` URL, or
+be `owner/repo`, an `https://` (which may be left out) or `git@` URL, a local path, a `file://` URL, or
 an [item link](item-links.md). Melding a source you already have installs any
 missing items, or shows each item's state; `REPO` may then also be its name, as
 `recall --sources` shows it. Alias `add`.

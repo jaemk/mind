@@ -77,15 +77,17 @@ pub(in crate::commands) fn origin_label(origin: Option<ManifestOrigin>) -> Strin
 /// - `External { spec }`: the spec is used verbatim (passed to `parse_spec`).
 /// - `InRepo { path }`: the path is joined onto `clone_dir` to produce an
 ///   absolute local path, which `parse_spec` recognises as a local source.
+/// - `Unsupported`: none (MKT-20).
 pub(in crate::commands) fn marketplace_entry_spec(
     entry: &plugin_manifest::MarketplaceEntry,
     clone_dir: &std::path::Path,
-) -> String {
+) -> Option<String> {
     match &entry.source {
-        plugin_manifest::PluginSource::External { spec, .. } => spec.clone(),
+        plugin_manifest::PluginSource::External { spec, .. } => Some(spec.clone()),
         plugin_manifest::PluginSource::InRepo { path } => {
-            clone_dir.join(path).to_string_lossy().into_owned()
+            Some(clone_dir.join(path).to_string_lossy().into_owned())
         }
+        plugin_manifest::PluginSource::Unsupported { .. } => None,
     }
 }
 

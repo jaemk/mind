@@ -476,7 +476,8 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
             // spec: LNK-6 -- a deep tree/blob URL one-shots: register the
             // item-link instance, then install its skill. spec: CLI-200 -- `--pin`
             // freezes the link's ref while registering.
-            if item.contains("://") {
+            // spec: CLI-297 -- with or without its `https://`.
+            if item.contains("://") || commands::is_item_link_spec(&item) {
                 // spec: PROF-8 -- an item link is a single item: no profiles.
                 crate::profile::reject_on_item_link(&profile_flags)?;
                 let item_kind = commands::parse_link_kind(kind, &item)?;

@@ -278,10 +278,14 @@ pub enum PluginSource {
     /// A repo spec to hand to `source::parse_spec`. Validated at load time;
     /// the raw spec string is stored for the consumer to re-parse. `pin` is
     /// the source object's pin key, if any (MKT-9); a string source has none.
+    /// `subdir` is where the plugin sits in that repo (MKT-19).
     External {
         spec: String,
         pin: Option<crate::source::Pin>,
+        subdir: Option<String>,
     },
+    /// A source kind that is not a git repo, e.g. `npm` (MKT-20).
+    Unsupported { kind: String },
 }
 
 /// One entry in a marketplace catalog, resolved and validated.
@@ -337,6 +341,9 @@ struct RawMarketplace {
     name: String,
     #[serde(default)]
     plugins: Vec<RawPluginEntry>,
+    /// Free-form, but for `pluginRoot` (MKT-21).
+    #[serde(default)]
+    metadata: Value,
 }
 
 /// One raw plugin entry; optional fields default to None.
@@ -349,7 +356,30 @@ struct RawPluginEntry {
     #[serde(default)]
     description: Option<String>,
     #[serde(default)]
-    skills: Vec<String>,
+    skills: OneOrMany,
+}
+
+/// A path list the format also allows as one bare string (MKT-14).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl Default for OneOrMany {
+    fn default() -> Self {
+        OneOrMany::Many(Vec::new())
+    }
+}
+
+impl OneOrMany {
+    fn into_vec(self) -> Vec<String> {
+        match self {
+            OneOrMany::One(s) => vec![s],
+            OneOrMany::Many(v) => v,
+        }
+    }
 }
 
 /// The `source` field in a marketplace entry: a string or a JSON object.
@@ -383,6 +413,21 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
         msg: format!("invalid marketplace.json: {e}"),
     })?;
 
+    // spec: MKT-21
+    let plugin_root = match raw.metadata.get("pluginRoot") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(root)) if is_safe_manifest_path(root) => Some(root.as_str()),
+        Some(other) => {
+            return Err(MindError::Manifest {
+                path: path.to_path_buf(),
+                msg: format!(
+                    "marketplace.json: metadata.pluginRoot {other} is not a relative path inside \
+                     the repo"
+                ),
+            });
+        }
+    };
+
     let mut entries = Vec::with_capacity(raw.plugins.len());
     for entry in raw.plugins {
         // spec: MKT-9 — a marketplace entry's name is required and must be
@@ -394,9 +439,10 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
                 msg: "marketplace.json: entry 'name' must be a non-empty string".to_string(),
             });
         }
-        let source = resolve_source(entry.source, path)?;
+        let source = resolve_source(entry.source, plugin_root, path)?;
+        let skills = entry.skills.into_vec();
         // Validate each skills path (MKT-9: same safe-path rule as in-repo source paths).
-        for skill_path in &entry.skills {
+        for skill_path in &skills {
             if !is_safe_manifest_path(skill_path) {
                 return Err(MindError::Manifest {
                     path: path.to_path_buf(),
@@ -413,7 +459,7 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
             source,
             version: entry.version,
             description: entry.description,
-            skills: entry.skills,
+            skills,
         });
     }
 
@@ -424,32 +470,74 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
 }
 
 /// Resolve a raw `source` field to a validated `PluginSource`.
-fn resolve_source(raw: RawSource, manifest_path: &Path) -> Result<PluginSource> {
+fn resolve_source(
+    raw: RawSource,
+    plugin_root: Option<&str>,
+    manifest_path: &Path,
+) -> Result<PluginSource> {
     match raw {
-        RawSource::Str(s) => resolve_string_source(s, manifest_path),
+        RawSource::Str(s) => resolve_string_source(s, plugin_root, manifest_path),
         RawSource::Obj(obj) => {
+            // spec: MKT-20 -- a well-formed source of a kind mind cannot fetch
+            // costs only its own entry.
+            if let Some(Value::String(kind)) = obj.get("source")
+                && !obj.contains_key("url")
+                && !obj.contains_key("repo")
+                && !["github", "url", "git-subdir"].contains(&kind.as_str())
+            {
+                return Ok(PluginSource::Unsupported { kind: kind.clone() });
+            }
             let spec = extract_external_spec(&obj, manifest_path)?;
             let pin = object_pin(&obj, manifest_path)?;
-            crate::source::parse_spec(&spec)?;
-            Ok(PluginSource::External { spec, pin })
+            let subdir = object_subdir(&obj, manifest_path)?;
+            // spec: CLI-216 -- validation only; the meld's own parse prints the
+            // CLI-215 note.
+            crate::source::parse_spec_quiet(&spec)?;
+            Ok(PluginSource::External { spec, pin, subdir })
         }
+    }
+}
+
+/// The plugin's directory in a `git-subdir` source (MKT-19).
+fn object_subdir(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<Option<String>> {
+    if obj.get("source").and_then(Value::as_str) != Some("git-subdir") {
+        return Ok(None);
+    }
+    match obj.get("path") {
+        Some(Value::String(path)) if is_safe_manifest_path(path) => Ok(Some(path.clone())),
+        other => Err(MindError::Manifest {
+            path: manifest_path.to_path_buf(),
+            msg: format!(
+                "marketplace.json: a git-subdir source needs a 'path' that is a relative path \
+                 inside its repo, not {}",
+                other.unwrap_or(&Value::Null)
+            ),
+        }),
     }
 }
 
 /// Classify and validate a string `source` value.
 ///
 /// Classification rules:
-/// - Contains `://` (http/https/git URLs), starts with `git@`, or starts with
-///   `github:` -> External.
+/// - Contains `://` (http/https/git URLs), is an ssh `user@host:path`, or starts
+///   with `github:` -> External.
 /// - Matches bare `owner/repo` (exactly one `/`, both parts non-empty, second
 ///   part has no further `/`) -> External (github shorthand).
 /// - Starts with `.`, `/`, or `~` -> InRepo (absolute paths fail safety check).
 /// - Multi-segment paths (more than one `/`) or bare names (no `/`) -> InRepo.
-fn resolve_string_source(s: String, manifest_path: &Path) -> Result<PluginSource> {
+fn resolve_string_source(
+    s: String,
+    plugin_root: Option<&str>,
+    manifest_path: &Path,
+) -> Result<PluginSource> {
     if is_external_string(&s) {
-        // Validate through parse_spec (bubbles InvalidRepoSpec on garbage).
-        crate::source::parse_spec(&s)?;
-        return Ok(PluginSource::External { spec: s, pin: None });
+        // Validate through the spec parser (bubbles InvalidRepoSpec on garbage).
+        crate::source::parse_spec_quiet(&s)?;
+        return Ok(PluginSource::External {
+            spec: s,
+            pin: None,
+            subdir: None,
+        });
     }
 
     // In-repo relative path: validate with the safe-path rule (MKT-9).
@@ -463,7 +551,12 @@ fn resolve_string_source(s: String, manifest_path: &Path) -> Result<PluginSource
             ),
         });
     }
-    Ok(PluginSource::InRepo { path: s })
+    // spec: MKT-21 -- `./x` already says where it starts.
+    let path = match plugin_root {
+        Some(root) if !s.starts_with('.') => format!("{}/{s}", root.trim_end_matches('/')),
+        _ => s,
+    };
+    Ok(PluginSource::InRepo { path })
 }
 
 /// True when the string looks like an external git source spec rather than a
@@ -473,8 +566,8 @@ fn is_external_string(s: &str) -> bool {
     if s.contains("://") {
         return true;
     }
-    // SSH form: git@host:owner/repo.
-    if s.starts_with("git@") {
+    // SSH form: user@host:owner/repo.
+    if s.starts_with("git@") || crate::source::split_scp_form(s).is_some() {
         return true;
     }
     // Explicit github: prefix shorthand.
