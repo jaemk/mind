@@ -76,6 +76,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A confirm in the TUI that is taller than the terminal keeps its keys on screen and says how many lines are cut. The details dialog wraps a long description, which was cut after one line, and long lists scroll.
 - `Enter` on a dependency in the TUI finds its line when the Installed or Available group is collapsed, and goes to the one of its own source.
 - The TUI draws its borders in ASCII with `--ascii` or a non-UTF-8 locale.
+- `install.sh` runs only once it has arrived in full, so a dropped connection no longer runs part of it. An interrupted install removes its temp directory.
+- `install.sh` treats any `MIND_REQUIRE_ATTESTATION` value but `0` as on. `true` left the check optional.
+- `install.sh` says it needs `curl` or GNU `wget` when only BusyBox's `wget` is there, e.g. on Alpine. It failed with "could not download latest release metadata".
 - A command whose output cannot be written, e.g. to a full disk, finishes, prints the error, and exits 1. It crashed partway, or with `--json` exited 0 with the output missing.
 
 ## [0.58.0] - 2026-12-24

@@ -242,7 +242,8 @@ and verified.
 | A symlinked `config.toml`, `sources.json`, or `settings.json` is written through and keeps its mode | done | STO-100 |
 | `init-source --namespace` refuses an invalid namespace before it writes | done | INIT-14 |
 | `Registry::load` migrates a relative local url to absolute when it resolves to an existing directory, rewriting `url` only, never `name` | done | STO-73 |
-| `install.sh`'s `fetch_to` requires curl or wget on `PATH`, matching `fetch`'s check, instead of surfacing a misleading generic download failure | done | STO-74 |
+| `install.sh` requires curl or GNU wget on `PATH` before its first request, instead of surfacing a misleading generic download failure | done | STO-74 |
+| `install.sh` runs only once it has arrived in full, and cleans up when interrupted | done | STO-101 |
 | A nested `[discover].sources` relative local path resolves against the declaring `mind.toml`'s directory; a curator's own relative entry that resolves to a never-cloned sibling inside mind's managed sources tree is skipped with a warning rather than hard-failing the meld, since `dump`'s absolute entry for the same nested source still installs it | done | DSC-92, DSC-93 |
 | A linked source whose working tree is gone is reported with an unmeld-or-restore message when named directly, and `meld` on an already-melded instance names it too, instead of reporting a healthy source with 0 items | done | CLI-212 |
 | A source that cannot be scanned does not stop `recall`, `probe`, `learn`, `prune`, or a `meld` from using the others; a command naming it, and `dump`, still error | done | CLI-213, CLI-283 |

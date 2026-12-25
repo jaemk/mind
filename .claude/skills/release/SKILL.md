@@ -145,13 +145,16 @@ A run can be waiting on the `release` environment's approval gate before
    `x86_64-apple-darwin` (cross-compiled on the Apple Silicon runner),
    `aarch64-unknown-linux-gnu`, `x86_64-unknown-linux-gnu`, and the musl legs
    `aarch64-unknown-linux-musl` and `x86_64-unknown-linux-musl` (static, used
-   by `install.sh`), attesting build provenance for each tarball.
-4. `release`: `resources/publish-release.sh` generates `SHA256SUMS`, creates
+   by `install.sh`).
+4. `sign`: signs each tarball with the key `mind evolve` checks (the
+   `ZIPSIGN_KEY` secret of the `signing` environment), then attests its build
+   provenance.
+5. `release`: `resources/publish-release.sh` generates `SHA256SUMS`, creates
    the release as a draft with every tarball, downloads the assets back and
    checks them, then publishes it, which creates the `v<version>` tag. A
    published release is only verified (asset set, checksums, build
    provenance) and reused.
-5. `publish`: publishes to crates.io via trusted publishing (skipped when the
+6. `publish`: publishes to crates.io via trusted publishing (skipped when the
    version is already there), then commits the regenerated `Formula/mind.rb`
    and the next patch's `-dev` version to `main` as `github-actions[bot]`.
 
@@ -180,9 +183,8 @@ git pull                                # pick up the bot's formula + dev commit
   is never changed (its assets are verified and reused), a version already on
   crates.io is not published again, and an up-to-date formula is not
   re-committed. A re-run on a commit other than the one the tag points at
-  fails with a diagnostic. Fix the cause on `main` first if the failure was in
-  the tree, then delete the draft release if one is left, so the re-run starts
-  from the newer commit.
+  fails with a diagnostic. If the failure was in the tree, fix the cause on
+  `main` first; a draft that is left is published at the newer commit.
 - Known flake: `ci-macos` can fail the timing-based lock test
   `tui::action::tests::execute_lock_is_exclusive_not_shared` under a loaded
   runner. If that single test is the only failure, re-run the failed jobs.
