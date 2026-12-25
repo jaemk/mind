@@ -284,6 +284,12 @@ pub(super) fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
 
+/// `path` with every symlink in it resolved, or as given when it does not
+/// resolve.
+pub(super) fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// [`read_dir_opt`] for a kind container (`skills/`, `agents/`, `workflows/`,
 /// ...): a container that is itself a symlink yields nothing, since listing it
 /// would walk a directory outside the source before the per-entry no-follow

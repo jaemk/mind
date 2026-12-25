@@ -1,0 +1,291 @@
+//! What a source's plugins declare that `mind` does not install (MKT-4).
+
+use std::collections::{BTreeMap, HashSet};
+
+use serde_json::{Map, Value};
+
+use super::*;
+use crate::discovery::plugin_manifest::{SkippedComponents, is_safe_manifest_path};
+
+/// The plugin components of `source` that no item stands for, over every
+/// plugin that defines its items ([`own_plugins`]). Never an error: a manifest
+/// that does not load counts nothing here, since the scan reports it.
+// spec: MKT-4
+pub fn skipped_components(
+    clone_root: &Path,
+    source: &Source,
+    mindfile: Option<&MindToml>,
+) -> SkippedComponents {
+    let mut skipped = SkippedComponents::default();
+    // spec: LNK-7 -- an item link takes one item of the repo, not its plugins.
+    if source.item_path.is_some() {
+        return skipped;
+    }
+    let Ok(Some(layer)) = own_plugins(clone_root, source, mindfile, &None) else {
+        return skipped;
+    };
+    let clone = canonical(clone_root);
+    let mut roots: BTreeMap<PathBuf, Declared> = BTreeMap::new();
+    for plugin in &layer.plugins {
+        // Plugins that share a root share its files.
+        roots
+            .entry(canonical(&plugin.root))
+            .or_insert_with_key(|root| Declared::by_plugin(&clone, root))
+            .add_keys(&plugin.declared);
+    }
+    for (root, declared) in &roots {
+        declared.count_into(&mut skipped);
+        for (kind, count) in [
+            (ItemKind::Command, &mut skipped.commands),
+            (ItemKind::Workflow, &mut skipped.workflows),
+        ] {
+            *count += unmapped_flat_entries(&root.join(kind.dir()), kind_extension(kind));
+        }
+    }
+    skipped
+}
+
+/// A plugin component with no `mind` equivalent (MKT-3).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Component {
+    Hook,
+    McpServer,
+    LspServer,
+    Monitor,
+    Theme,
+    OutputStyle,
+}
+
+impl Component {
+    const ALL: [Component; 6] = [
+        Component::Hook,
+        Component::McpServer,
+        Component::LspServer,
+        Component::Monitor,
+        Component::Theme,
+        Component::OutputStyle,
+    ];
+
+    /// The key that declares it in a `plugin.json` or a marketplace entry.
+    fn key(self) -> &'static str {
+        match self {
+            Component::Hook => "hooks",
+            Component::McpServer => "mcpServers",
+            Component::LspServer => "lspServers",
+            Component::Monitor => "monitors",
+            Component::Theme => "themes",
+            Component::OutputStyle => "outputStyles",
+        }
+    }
+
+    /// Where a plugin has it when nothing declares a path.
+    fn default_path(self) -> &'static str {
+        match self {
+            Component::Hook => "hooks/hooks.json",
+            Component::McpServer => ".mcp.json",
+            Component::LspServer => ".lsp.json",
+            Component::Monitor => "monitors/monitors.json",
+            Component::Theme => "themes",
+            Component::OutputStyle => "output-styles",
+        }
+    }
+
+    /// The extension of its files, for a component that is a file of its own
+    /// rather than part of a JSON document.
+    fn extension(self) -> Option<&'static str> {
+        match self {
+            Component::Theme => Some("json"),
+            Component::OutputStyle => Some("md"),
+            _ => None,
+        }
+    }
+}
+
+/// The components declared for one plugin root. Each has a key that is the same
+/// wherever it is declared, so one named by both the `plugin.json` and the
+/// marketplace entry counts once.
+struct Declared<'a> {
+    /// The canonical clone root.
+    clone: &'a Path,
+    root: PathBuf,
+    found: HashSet<(Component, String)>,
+}
+
+impl<'a> Declared<'a> {
+    /// What the plugin at `root` itself declares: its default files, and the
+    /// keys of its `plugin.json`.
+    fn by_plugin(clone: &'a Path, root: &Path) -> Self {
+        let mut declared = Declared {
+            clone,
+            root: root.to_path_buf(),
+            found: HashSet::new(),
+        };
+        for component in Component::ALL {
+            let path = component.default_path();
+            if std::fs::symlink_metadata(root.join(path)).is_ok() {
+                declared.add_path(component, path);
+            }
+        }
+        if let Some(manifest) = plugin_manifest::find_plugin_manifest(root)
+            && let Some(Value::Object(keys)) = declared.read_json(&manifest)
+        {
+            declared.add_keys(&keys);
+        }
+        declared
+    }
+
+    /// What the component keys of a `plugin.json` or a marketplace entry
+    /// declare.
+    fn add_keys(&mut self, keys: &Map<String, Value>) {
+        let experimental = keys.get("experimental").and_then(Value::as_object);
+        for component in Component::ALL {
+            for map in [Some(keys), experimental].into_iter().flatten() {
+                if let Some(value) = map.get(component.key()) {
+                    self.add_value(component, value, true);
+                }
+            }
+        }
+    }
+
+    /// What one JSON value declares. A string is a path, but only in a manifest
+    /// (`paths`), not in a file such a path leads to.
+    fn add_value(&mut self, component: Component, value: &Value, paths: bool) {
+        match value {
+            Value::String(path) if paths => self.add_path(component, path),
+            Value::Array(values) => {
+                for value in values {
+                    self.add_value(component, value, paths);
+                }
+            }
+            Value::Object(map) => self.add_object(component, map),
+            _ => {}
+        }
+    }
+
+    fn add_object(&mut self, component: Component, map: &Map<String, Value>) {
+        // `{"mcpServers": {...}}` in a file; the servers alone in a manifest.
+        let inner = map
+            .get(component.key())
+            .and_then(Value::as_object)
+            .unwrap_or(map);
+        match component {
+            Component::Hook => {
+                for (event, groups) in inner {
+                    for group in groups.as_array().into_iter().flatten() {
+                        let matcher = group.get("matcher").unwrap_or(&Value::Null);
+                        for hook in group
+                            .get("hooks")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                        {
+                            self.add(component, format!("{event} {matcher} {hook}"));
+                        }
+                    }
+                }
+            }
+            Component::McpServer | Component::LspServer => {
+                for (name, server) in inner {
+                    if server.is_object() {
+                        self.add(component, name.clone());
+                    }
+                }
+            }
+            Component::Monitor => self.add(component, Value::Object(map.clone()).to_string()),
+            Component::Theme | Component::OutputStyle => {}
+        }
+    }
+
+    /// What the file or directory at `path`, relative to the plugin root,
+    /// declares. One that is missing, outside the clone, or not readable is one
+    /// component.
+    fn add_path(&mut self, component: Component, path: &str) {
+        let inside = is_safe_manifest_path(path)
+            .then(|| self.root.join(path).canonicalize().ok())
+            .flatten()
+            .filter(|p| p.starts_with(self.clone));
+        let Some(inside) = inside else {
+            return self.add(component, path.to_string());
+        };
+        let Some(extension) = component.extension() else {
+            return match self.read_json(&inside) {
+                Some(value) => self.add_value(component, &value, false),
+                None => self.add(component, inside.display().to_string()),
+            };
+        };
+        let Ok(entries) = std::fs::read_dir(&inside) else {
+            return self.add(component, inside.display().to_string());
+        };
+        for entry in entries.flatten() {
+            let file = entry.path();
+            if file.extension().is_some_and(|e| e == extension)
+                && !file_name(&file).starts_with('.')
+            {
+                self.add(component, file.display().to_string());
+            }
+        }
+    }
+
+    fn read_json(&self, file: &Path) -> Option<Value> {
+        let text = crate::limits::read_capped_manifest(self.clone, file).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    fn add(&mut self, component: Component, key: String) {
+        self.found.insert((component, key));
+    }
+
+    fn count_into(&self, skipped: &mut SkippedComponents) {
+        for (component, _) in &self.found {
+            *match component {
+                Component::Hook => &mut skipped.hooks,
+                Component::McpServer => &mut skipped.mcp_servers,
+                Component::LspServer => &mut skipped.lsp_servers,
+                Component::Monitor => &mut skipped.monitors,
+                Component::Theme => &mut skipped.themes,
+                Component::OutputStyle => &mut skipped.output_styles,
+            } += 1;
+        }
+    }
+}
+
+/// How many entries of a plugin's `commands/` or `workflows/` directory the
+/// flat, extension-exact scan leaves behind: every
+/// subdirectory (the nested `commands/<group>/<name>.md` layout the harness
+/// allows, CMD-2) and every file with the wrong extension. One count per
+/// immediate entry, not per nested file: the entry is what the user sees in the
+/// repo.
+///
+/// A dot-prefixed entry (`.gitkeep`, `.DS_Store`) is not counted: it is not a
+/// component an author meant to publish, and reporting it as a dropped one
+/// would make the note noise. A read failure counts nothing either: this is a
+/// report, and it must not turn a permission error on one directory into a
+/// failed meld.
+// spec: MKT-4
+fn unmapped_flat_entries(dir: &Path, ext: &str) -> u32 {
+    // spec: MKT-4 DSC-108 -- a symlinked `commands/`/`workflows/` folder is
+    // never scanned (`read_container_opt`), so it is one unmapped entry; it is
+    // not listed, since listing it would walk a directory outside the source.
+    if is_symlink(dir) {
+        return 1;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut n = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if file_name(&path).starts_with('.') {
+            continue;
+        }
+        // spec: DSC-108 MKT-4 -- "mapped" must mean exactly what the scan maps,
+        // classified the same no-follow way. A symlinked `workflows/x.js` is not
+        // an item (DSC-108), so counting it as mapped here would make it the one
+        // thing MKT-4 exists to prevent: a component dropped in silence.
+        let mapped = is_regular_file_nofollow(&path) && path.extension().is_some_and(|e| e == ext);
+        if !mapped {
+            n += 1;
+        }
+    }
+    n
+}

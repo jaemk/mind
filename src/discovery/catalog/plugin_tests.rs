@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 static PLUGIN_COUNTER: AtomicU32 = AtomicU32::new(0);
 
+/// A minimal `plugin.json`.
+const ACME: &str = r#"{"name":"acme"}"#;
+
 struct TmpDir(PathBuf);
 impl TmpDir {
     fn new() -> Self {
@@ -69,6 +72,26 @@ fn make_plugin_source(clone: &std::path::Path) -> Source {
 
 fn paths_for(base: &std::path::Path) -> Paths {
     Paths::new(base.to_path_buf(), base.join("claude"))
+}
+
+/// What the plugin or marketplace at `clone` declares that is not installed.
+fn skipped_in(clone: &std::path::Path) -> plugin_manifest::SkippedComponents {
+    skipped_components(clone, &make_plugin_source(clone), None)
+}
+
+/// `plugin kind:effective-name` of every item `source` offers, sorted.
+fn offered(clone: &std::path::Path, source: &Source) -> Vec<String> {
+    let mut items = Vec::new();
+    scan_source_at(clone, source, &mut items).unwrap();
+    let mut names: Vec<String> = items
+        .iter()
+        .map(|i| {
+            let plugin = i.plugin.as_deref().unwrap_or("-");
+            format!("{plugin} {}:{}", i.kind.as_str(), i.effective_name())
+        })
+        .collect();
+    names.sort();
+    names
 }
 
 // Plugin.json with skill + agent is discovered; prefix from plugin name (MKT-1, MKT-3, MKT-5).
@@ -420,11 +443,10 @@ fn malformed_plugin_json_is_scan_error() {
     );
 }
 
-// plugin_skipped_components counts the dirs with no mind equivalent (MKT-4),
-// and no longer counts a mapped commands/<name>.md, which now installs as
-// the command kind.
+// The components with no `mind` equivalent count (MKT-4); a mapped
+// commands/<name>.md, which installs as the command kind, does not.
 #[test]
-fn plugin_skipped_components_counts_unsupported_dirs() {
+fn skipped_components_counts_unsupported_components() {
     // spec: MKT-4 MKT-18
     let tmp = TmpDir::new();
     let plugin_root = tmp.path().join("my-plugin");
@@ -433,34 +455,261 @@ fn plugin_skipped_components_counts_unsupported_dirs() {
         &plugin_root.join("commands/review.md"),
         "---\ndescription: review\n---\n",
     );
-    std::fs::create_dir_all(plugin_root.join("hooks")).unwrap();
-    std::fs::write(plugin_root.join(".mcp.json"), "{}").unwrap();
+    write_file(&plugin_root.join(".claude-plugin/plugin.json"), ACME);
+    write_file(
+        &plugin_root.join("hooks/hooks.json"),
+        r#"{"description": "checks", "hooks": {
+            "PostToolUse": [
+                {"matcher": "Edit", "hooks": [{"type": "command", "command": "a"}]},
+                {"matcher": "Write", "hooks": [
+                    {"type": "command", "command": "a"},
+                    {"type": "command", "command": "b"}
+                ]}
+            ],
+            "Stop": [{"hooks": [{"type": "command", "command": "a"}]}]
+        }}"#,
+    );
+    write_file(
+        &plugin_root.join(".mcp.json"),
+        r#"{"mcpServers": {"db": {"command": "db"}, "web": {"url": "https://x.test"}}}"#,
+    );
+    write_file(
+        &plugin_root.join(".lsp.json"),
+        r#"{"go": {"command": "gopls"}}"#,
+    );
+    write_file(
+        &plugin_root.join("monitors/monitors.json"),
+        r#"[{"name": "log", "command": "tail"}, {"name": "err", "command": "tail"}]"#,
+    );
+    write_file(&plugin_root.join("themes/dark.json"), "{}");
+    write_file(&plugin_root.join("themes/README.md"), "");
+    write_file(&plugin_root.join("output-styles/terse.md"), "");
+    write_file(&plugin_root.join("output-styles/long.md"), "");
 
-    let skipped = plugin_skipped_components(&plugin_root);
-    assert!(skipped.hooks > 0, "hooks/ dir must be counted as skipped");
-    assert!(
-        skipped.mcp_servers > 0,
-        ".mcp.json must be counted as skipped"
-    );
+    let skipped = skipped_in(&plugin_root);
     assert_eq!(
-        skipped.total(),
-        2,
-        "a mapped commands/<name>.md must NOT be counted as skipped: {skipped:?}"
+        skipped.summary().unwrap(),
+        "4 hooks, 2 mcp servers, 1 lsp server, 2 monitors, 1 theme, 2 output styles not \
+         installed (no mind equivalent)"
     );
-    assert!(
-        !skipped.summary().unwrap().contains("command"),
-        "the skipped summary must not name commands: {skipped:?}"
+}
+
+// A plugin says where its components are in its plugin.json too: inline, or as
+// paths. One that a file and the manifest both declare is one component.
+#[test]
+fn skipped_components_counts_what_the_plugin_manifest_declares() {
+    // spec: MKT-4
+    let tmp = TmpDir::new();
+    let plugin_root = tmp.path().join("my-plugin");
+    write_file(
+        &plugin_root.join(".claude-plugin/plugin.json"),
+        r#"{"name": "acme",
+            "hooks": ["./more/hooks.json", {"Stop": [{"hooks": [{"command": "s"}]}]}],
+            "mcpServers": {"db": {"command": "db"}, "inline": {"command": "i"}},
+            "lspServers": "./lsp.json",
+            "outputStyles": ["./styles", "./one.md"],
+            "experimental": {"themes": "./looks/dark.json", "monitors": [{"name": "m"}]}
+        }"#,
+    );
+    write_file(
+        &plugin_root.join("more/hooks.json"),
+        r#"{"hooks": {"Stop": [{"hooks": [{"command": "s"}, {"command": "t"}]}]}}"#,
+    );
+    write_file(
+        &plugin_root.join(".mcp.json"),
+        r#"{"db": {"command": "db"}}"#,
+    );
+    write_file(
+        &plugin_root.join("lsp.json"),
+        r#"{"go": {"command": "gopls"}, "ts": {"command": "ts"}}"#,
+    );
+    write_file(&plugin_root.join("styles/a.md"), "");
+    write_file(&plugin_root.join("one.md"), "");
+    write_file(&plugin_root.join("looks/dark.json"), "{}");
+
+    assert_eq!(
+        skipped_in(&plugin_root).summary().unwrap(),
+        "2 hooks, 2 mcp servers, 2 lsp servers, 1 monitor, 1 theme, 2 output styles not \
+         installed (no mind equivalent)"
+    );
+}
+
+// What cannot be read is one component, and nothing outside the repo is read.
+#[cfg(unix)]
+#[test]
+fn skipped_components_counts_an_unreadable_declaration_once() {
+    // spec: MKT-4 MKT-9
+    let tmp = TmpDir::new();
+    let plugin_root = tmp.path().join("my-plugin");
+    let two = r#"{"a": {"command": "a"}, "b": {"command": "b"}}"#;
+    write_file(&tmp.path().join("outside/mcp.json"), two);
+    write_file(&tmp.path().join("outside/styles/a.md"), "");
+    write_file(&tmp.path().join("outside/styles/b.md"), "");
+    write_file(
+        &plugin_root.join(".claude-plugin/plugin.json"),
+        r#"{"name": "acme",
+            "mcpServers": ["../outside/mcp.json", "./linked/mcp.json", "./gone.json", "./bad.json"]
+        }"#,
+    );
+    write_file(&plugin_root.join("bad.json"), "{");
+    std::os::unix::fs::symlink(tmp.path().join("outside"), plugin_root.join("linked")).unwrap();
+    std::os::unix::fs::symlink(
+        tmp.path().join("outside/styles"),
+        plugin_root.join("output-styles"),
+    )
+    .unwrap();
+
+    let skipped = skipped_in(&plugin_root);
+    assert_eq!(skipped.mcp_servers, 4, "{skipped:?}");
+    assert_eq!(skipped.output_styles, 1, "{skipped:?}");
+    assert_eq!(skipped.total(), 5, "{skipped:?}");
+}
+
+// Every in-repo plugin of a marketplace counts, with what its entry declares;
+// plugins that share a root share its files.
+#[test]
+fn skipped_components_counts_the_plugins_of_a_marketplace() {
+    // spec: MKT-4 MKT-14
+    let tmp = TmpDir::new();
+    let clone = tmp.path().join("market");
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{"name": "Market", "plugins": [
+            {"name": "a", "source": "./plug", "skills": ["./skills/x"],
+             "mcpServers": {"entry": {"command": "e"}}},
+            {"name": "b", "source": "./plug", "skills": ["./skills/y"]},
+            {"name": "c", "source": "./other", "hooks": "./hooks.json"},
+            {"name": "gone", "source": "./gone", "mcpServers": {"g": {}}},
+            {"name": "ext", "source": "https://git.test/x/y.git", "mcpServers": {"x": {}}}
+        ]}"#,
+    );
+    write_file(
+        &clone.join("plug/.mcp.json"),
+        r#"{"db": {"command": "db"}}"#,
+    );
+    write_file(&clone.join("plug/commands/group/deep.md"), "");
+    write_file(
+        &clone.join("other/hooks.json"),
+        r#"{"hooks": {"Stop": [{"hooks": [{"command": "s"}]}]}}"#,
+    );
+
+    assert_eq!(
+        skipped_in(&clone).summary().unwrap(),
+        "1 hook, 2 mcp servers not installed (no mind equivalent); 1 unmapped commands/ entry \
+         not installed (mind maps only top-level .md commands and .js workflows)"
+    );
+
+    // The convention scan the consumer asked for has no plugins, and an item
+    // link takes one item.
+    let mut source = make_plugin_source(&clone);
+    source.roots = Some(vec!["plug".to_string()]);
+    assert_eq!(skipped_components(&clone, &source, None).total(), 0);
+    let mut source = make_plugin_source(&clone);
+    source.item_path = Some("plug/skills/x".to_string());
+    assert_eq!(skipped_components(&clone, &source, None).total(), 0);
+}
+
+// A repo with both manifests offers its own plugin first, then the
+// marketplace's other in-repo plugins; an entry for the repo's own plugin adds
+// nothing.
+#[test]
+fn a_repo_with_both_manifests_offers_every_in_repo_plugin() {
+    // spec: MKT-14 MKT-23
+    let tmp = TmpDir::new();
+    let clone = tmp.path().join("both");
+    write_file(&clone.join(".claude-plugin/plugin.json"), ACME);
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{"name": "Market", "plugins": [
+            {"name": "own", "source": "./"},
+            {"name": "extra", "source": "./plugins/extra"}
+        ]}"#,
+    );
+    for dir in ["skills/setup", "plugins/extra/skills/setup"] {
+        write_file(
+            &clone.join(dir).join("SKILL.md"),
+            "---\ndescription: d\n---\n",
+        );
+    }
+    write_file(
+        &clone.join("agents/helper.md"),
+        "---\nname: helper\ndescription: d\n---\n",
+    );
+
+    let mut source = make_plugin_source(&clone);
+    assert_eq!(
+        offered(&clone, &source),
+        [
+            "acme agent:acme:helper",
+            "acme skill:acme:setup",
+            "extra skill:extra:setup"
+        ]
+    );
+    // A consumer's namespace replaces the repo's own plugin's name, and goes in
+    // front of the others'. An empty one clears the former only.
+    source.alias = Some("z".to_string());
+    assert_eq!(
+        offered(&clone, &source),
+        [
+            "acme agent:z:helper",
+            "acme skill:z:setup",
+            "extra skill:z:extra:setup"
+        ]
+    );
+    source.alias = Some(String::new());
+    assert_eq!(
+        offered(&clone, &source),
+        [
+            "acme agent:helper",
+            "acme skill:setup",
+            "extra skill:extra:setup"
+        ]
+    );
+    // An added root's items get the repo's own plugin's namespace.
+    source.alias = None;
+    source.add_roots = Some(vec!["more".to_string()]);
+    write_file(
+        &clone.join("more/skills/late/SKILL.md"),
+        "---\ndescription: d\n---\n",
+    );
+    assert!(offered(&clone, &source).contains(&"- skill:acme:late".to_string()));
+}
+
+// An entry with the name of the repo's own plugin is the same plugin: a second
+// item of a name it has would be matched with the first one's install.
+#[test]
+fn an_entry_with_the_own_plugins_name_adds_no_second_item_of_a_name() {
+    // spec: MKT-23
+    let tmp = TmpDir::new();
+    let clone = tmp.path().join("both");
+    write_file(&clone.join(".claude-plugin/plugin.json"), ACME);
+    write_file(
+        &clone.join(".claude-plugin/marketplace.json"),
+        r#"{"name": "Market", "plugins": [{"name": "acme", "source": "./next"}]}"#,
+    );
+    for dir in ["skills/setup", "next/skills/setup", "next/skills/more"] {
+        write_file(
+            &clone.join(dir).join("SKILL.md"),
+            "---\ndescription: d\n---\n",
+        );
+    }
+    let mut source = make_plugin_source(&clone);
+    source.alias = Some("z".to_string());
+    assert_eq!(
+        offered(&clone, &source),
+        ["acme skill:z:acme:more", "acme skill:z:setup"]
     );
 }
 
 // The other half of MKT-4 for commands: what the flat `.md` scan does not
 // map is still a drop, so it must be counted.
 #[test]
-fn plugin_skipped_components_counts_nested_and_non_md_commands() {
+fn skipped_components_counts_nested_and_non_md_commands() {
     // spec: MKT-4 MKT-18
     let tmp = TmpDir::new();
     let plugin_root = tmp.path().join("my-plugin");
 
+    write_file(&plugin_root.join(".claude-plugin/plugin.json"), ACME);
     // Mapped: installed as command:review, never reported as skipped.
     write_file(
         &plugin_root.join("commands/review.md"),
@@ -476,7 +725,7 @@ fn plugin_skipped_components_counts_nested_and_non_md_commands() {
     // Not a component anyone meant to publish, so not a reported drop.
     write_file(&plugin_root.join("commands/.gitkeep"), "");
 
-    let skipped = plugin_skipped_components(&plugin_root);
+    let skipped = skipped_in(&plugin_root);
     assert_eq!(
         skipped.commands, 2,
         "the nested dir and the .sh must both count; the .md and the \
@@ -498,11 +747,12 @@ fn plugin_skipped_components_counts_nested_and_non_md_commands() {
 // `.js` installs and is never named, what the scan leaves is a reported
 // drop.
 #[test]
-fn plugin_skipped_components_counts_nested_and_non_js_workflows() {
+fn skipped_components_counts_nested_and_non_js_workflows() {
     // spec: MKT-4 WF-40
     let tmp = TmpDir::new();
     let plugin_root = tmp.path().join("my-plugin");
 
+    write_file(&plugin_root.join(".claude-plugin/plugin.json"), ACME);
     // Mapped: installed as workflow:deploy, never reported as skipped.
     write_file(
         &plugin_root.join("workflows/deploy.js"),
@@ -514,7 +764,7 @@ fn plugin_skipped_components_counts_nested_and_non_js_workflows() {
     write_file(&plugin_root.join("workflows/deploy.ts"), "");
     write_file(&plugin_root.join("workflows/.gitkeep"), "");
 
-    let skipped = plugin_skipped_components(&plugin_root);
+    let skipped = skipped_in(&plugin_root);
     assert_eq!(
         skipped.workflows, 2,
         "the nested dir and the .ts must both count; the .js and the \
@@ -534,12 +784,13 @@ fn plugin_skipped_components_counts_nested_and_non_js_workflows() {
 // silence -- the failure mode MKT-4 exists to prevent.
 #[cfg(unix)]
 #[test]
-fn plugin_skipped_components_counts_a_symlinked_workflow_as_unmapped() {
+fn skipped_components_counts_a_symlinked_workflow_as_unmapped() {
     // spec: MKT-4 DSC-108
     let tmp = TmpDir::new();
     let base = tmp.path();
     let plugin_root = base.join("my-plugin");
 
+    write_file(&plugin_root.join(".claude-plugin/plugin.json"), ACME);
     // A real `.js` OUTSIDE the plugin, linked to from inside it: following
     // the link would call this mapped while the scan drops it.
     write_file(
@@ -553,7 +804,7 @@ fn plugin_skipped_components_counts_a_symlinked_workflow_as_unmapped() {
     )
     .unwrap();
 
-    let skipped = plugin_skipped_components(&plugin_root);
+    let skipped = skipped_in(&plugin_root);
     assert_eq!(
         skipped.workflows, 1,
         "a symlinked workflow entry is not installed, so it must be reported \
@@ -563,7 +814,7 @@ fn plugin_skipped_components_counts_a_symlinked_workflow_as_unmapped() {
     // And the two halves agree: the scan does not offer it either.
     let source = make_plugin_source(&plugin_root);
     let mut items = Vec::new();
-    scan_plugin_components(&plugin_root, &source, &None, &mut items).unwrap();
+    scan_source_at(&plugin_root, &source, &mut items).unwrap();
     assert!(
         items.is_empty(),
         "the symlinked entry must not be discovered: {items:?}"
@@ -575,7 +826,7 @@ fn plugin_skipped_components_counts_a_symlinked_workflow_as_unmapped() {
 // unmapped entry rather than listing the outside directory it points at.
 #[cfg(unix)]
 #[test]
-fn plugin_skipped_components_counts_a_symlinked_workflows_dir_once() {
+fn skipped_components_counts_a_symlinked_workflows_dir_once() {
     // spec: MKT-4 DSC-108
     let tmp = TmpDir::new();
     let base = tmp.path();
@@ -588,10 +839,10 @@ fn plugin_skipped_components_counts_a_symlinked_workflows_dir_once() {
         &base.join("outside/b.js"),
         "export const meta = { name: 'b', description: 'd' }\n",
     );
-    std::fs::create_dir_all(&plugin_root).unwrap();
+    write_file(&plugin_root.join(".claude-plugin/plugin.json"), ACME);
     std::os::unix::fs::symlink(base.join("outside"), plugin_root.join("workflows")).unwrap();
 
-    let skipped = plugin_skipped_components(&plugin_root);
+    let skipped = skipped_in(&plugin_root);
     assert_eq!(
         skipped.workflows, 1,
         "a symlinked workflows/ folder is one unmapped entry, not a listing of \
@@ -600,7 +851,7 @@ fn plugin_skipped_components_counts_a_symlinked_workflows_dir_once() {
 
     let source = make_plugin_source(&plugin_root);
     let mut items = Vec::new();
-    scan_plugin_components(&plugin_root, &source, &None, &mut items).unwrap();
+    scan_source_at(&plugin_root, &source, &mut items).unwrap();
     assert!(
         !items.iter().any(|i| i.kind == ItemKind::Workflow),
         "no workflow may be discovered through a symlinked folder: {items:?}"
@@ -618,6 +869,7 @@ fn plugin_component_scan_classifies_symlinks_no_follow() {
     let base = tmp.path();
     let plugin_root = base.join("my-plugin");
 
+    write_file(&plugin_root.join(".claude-plugin/plugin.json"), ACME);
     // Real components outside the plugin, reachable only by link.
     write_file(
         &base.join("outside/realskill/SKILL.md"),
@@ -658,7 +910,7 @@ fn plugin_component_scan_classifies_symlinks_no_follow() {
 
     let source = make_plugin_source(&plugin_root);
     let mut items = Vec::new();
-    scan_plugin_components(&plugin_root, &source, &None, &mut items).unwrap();
+    scan_source_at(&plugin_root, &source, &mut items).unwrap();
     let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(
         names,
@@ -719,15 +971,17 @@ fn marketplace_in_repo_scan_classifies_symlinks_no_follow() {
 #[test]
 fn plugin_with_no_commands_dir_reports_nothing_skipped() {
     // spec: MKT-4
-    // The count is dir-based; an absent commands/ is not an error and not a
-    // drop (DSC-13).
+    // An absent commands/ is not an error and not a drop (DSC-13), and a
+    // hooks/ directory of scripts declares no hook.
     let tmp = TmpDir::new();
     let plugin_root = tmp.path().join("my-plugin");
     write_file(
         &plugin_root.join("skills/greet/SKILL.md"),
         "---\ndescription: greet\n---\n",
     );
-    let skipped = plugin_skipped_components(&plugin_root);
+    write_file(&plugin_root.join(".claude-plugin/plugin.json"), ACME);
+    write_file(&plugin_root.join("hooks/setup.sh"), "#!/bin/sh\n");
+    let skipped = skipped_in(&plugin_root);
     assert_eq!(skipped.commands, 0, "no commands/ dir -> nothing unmapped");
     assert!(
         skipped.summary().is_none(),

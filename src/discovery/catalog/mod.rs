@@ -36,14 +36,16 @@ mod item_link;
 mod layers;
 mod plugin;
 mod safety;
+mod skipped;
 use build::*;
 pub(crate) use convention::CONVENTION_PATHS;
 use convention::*;
 pub(crate) use fs::*;
 pub(crate) use item_link::*;
 use layers::*;
-pub use plugin::*;
+use plugin::*;
 pub(crate) use safety::*;
+pub(crate) use skipped::skipped_components;
 
 /// One installable item discovered in a source.
 ///
@@ -62,7 +64,7 @@ pub struct CatalogItem {
     pub name: String,
     /// The source `name` it belongs to.
     pub source: String,
-    /// The marketplace entry that offers the item, for an in-repo plugin of a
+    /// The plugin that offers the item, for a plugin in the repo of a
     /// marketplace: one source holds several plugins, and two of them may ship
     /// the same kind and name.
     // spec: MKT-23
@@ -744,7 +746,7 @@ fn scan_root(clone_root: &Path, source: &Source, out: &mut Vec<CatalogItem>) -> 
     }
 
     let base_start = out.len();
-    let addroot_prefix = scan_source_layers(clone_root, source, &mindfile, &prefix, out)?;
+    let addroot_prefix = scan_source_layers(clone_root, source, mindfile.as_ref(), &prefix, out)?;
     let add_start = out.len();
     // spec: DSC-84 -- the consumer's --add-root roots compose with whatever
     // layer the match above found authoritative.

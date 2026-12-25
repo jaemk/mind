@@ -43,17 +43,16 @@ mapping is direct:
 
 A plugin has no `rules` or `tools` component, so nothing maps to those kinds.
 
-The projection is lossy and says so, with one gap: when a plugin declares
-components `mind` cannot represent (`hooks/`, `.mcp.json`, and the rest of the
-table above), `meld` prints a count of what it skipped, for example
-`2 hooks, 1 mcp server not installed (no mind equivalent)`. That count only
-covers components found by the conventional directory scan, though. A
-`plugin.json` may override a component's path with a key like
-`"workflows": "./somewhere"` (or `experimental.workflows`, and likewise for
-the other components); `mind` does not read that override key at all, so a
-plugin using one contributes zero items from the declared path and produces
-no skipped-count entry for it either -- the projection silently omits the
-whole component, with no visible signal. The escape hatch is
+The projection is lossy and says so, with one gap. When a plugin declares
+components `mind` cannot represent (the last row of the table), in their
+default files, in `plugin.json`, or in its marketplace entry, `meld` prints a
+count of what it skipped, for example
+`2 hooks, 1 mcp server not installed (no mind equivalent)`.
+
+The gap: a `plugin.json` may override the path of its skills, agents, commands,
+or workflows with a key like `"workflows": "./somewhere"` (or
+`experimental.workflows`). `mind` does not read that key, so it offers nothing
+from the declared path, and does not report it. The escape hatch is
 `meld --add-root <dir>` naming the declared parent directory, which
 convention-scans it directly (see [Installing items the manifest does not
 list](#installing-items-the-manifest-does-not-list)).
@@ -95,6 +94,9 @@ reuses that machinery: each listed plugin becomes a sub-source.
 - An entry's `skills` (a path or a list of paths, relative to the plugin root)
   limits an in-repo plugin's skills to those. Its agents, commands, and
   workflows are scanned as usual.
+
+A repo that ships both manifests offers its own plugin's items and those of the
+marketplace's other in-repo plugins.
 
 Each entry's `name` namespaces that plugin's items, and an entry may carry a
 `version` read as metadata. Where a marketplace entry and an in-repo `plugin.json`

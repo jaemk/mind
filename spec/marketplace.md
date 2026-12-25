@@ -112,7 +112,19 @@ is direct.
   count of skipped components on meld (e.g. `2 hooks, 1 mcp server not installed
   (no mind equivalent)`), so the user is not misled into believing the plugin is
   fully represented. The projection is intentionally lossy and stated as such; it
-  is never a silent drop. A mapped `commands/<name>.md` is not counted (MKT-18):
+  is never a silent drop. The count is the sum over the plugins that define the
+  source's items: the repo's own and each in-repo marketplace entry (MKT-14).
+
+  Each hook handler, MCP server, LSP server, monitor, theme, and output style
+  counts, whether the plugin's default file has it (`hooks/hooks.json`,
+  `.mcp.json`, `.lsp.json`, `monitors/monitors.json`, `themes/*.json`,
+  `output-styles/*.md`), or its `plugin.json` or marketplace entry declares it
+  (`hooks`, `mcpServers`, `lspServers`, `monitors`, `themes`, `outputStyles`,
+  also under `experimental`), inline or as a path. One declared in two places
+  counts once. A declared path that is missing, does not parse, or is outside the
+  clone (which is not read) counts as one.
+
+  A mapped `commands/<name>.md` is not counted (MKT-18):
   it is installed, and naming it in the one message whose job is to say what was
   dropped would be false. The exception is exact: what the command scan maps is
   a FLAT `.md` file (CMD-2), so a `commands/` entry it does not map -- a
@@ -200,7 +212,9 @@ curated super-source, so it reuses that machinery.
   `skills/` directory is scanned conventionally per DSC-10. Agents are always
   scanned conventionally from the plugin root's `agents/` directory (DSC-11). A
   `marketplace.json` is authoritative for its source: when found, convention
-  discovery is skipped (same as a `plugin.json` per MKT-2). External entries in the
+  discovery is skipped (same as a `plugin.json` per MKT-2). A repo that ships both
+  manifests offers its own plugin's items (MKT-3, under the MKT-5 namespace), then
+  those of the in-repo entries. External entries in the
   marketplace are not scanned by `catalog/`; they are sub-melded by `commands/`.
   A plugin root, and each explicit `skills` path, whose canonical path (symlinks
   resolved) falls outside the clone is skipped without error.
@@ -208,7 +222,8 @@ curated super-source, so it reuses that machinery.
 - `MKT-23` The in-repo plugins of a marketplace are items of one source, and two
   of them may each have an item of one kind and bare name. An item's stable
   identity there is `(source, kind, plugin, bare_name)`, `plugin` being the
-  entry's name: `a:setup` and `b:setup` install side by side, and each verb that
+  entry's name, or the `plugin.json` name for the repo's own plugin beside a
+  marketplace: `a:setup` and `b:setup` install side by side, and each verb that
   matches an installed item with the catalog (`upgrade`, `recall`, `probe`,
   `introspect`, `prune`, `hooks`, ...) finds the one of its own plugin. An item
   whose plugin dropped it is dropped, whatever the other plugins offer.
@@ -219,7 +234,8 @@ curated super-source, so it reuses that machinery.
     item records it.
   - A file that several entries reach (plugins that share a root and list their
     own `skills` all reach the root's agents and commands) is the first entry's
-    item. Another file whose kind and effective name an earlier entry has is not
+    item, so an entry for the repo's own plugin adds nothing to it. Another file
+    whose kind and effective name, or whose identity, an earlier entry has is not
     offered, with a warning.
   - An agent links under its own name (NS-40), so of two plugins' agents of one
     name only one installs. An install that covers several items (`meld`, a glob,

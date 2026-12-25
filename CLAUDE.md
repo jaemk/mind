@@ -118,7 +118,8 @@ Sources and discovery:
     points, and ignore resolution; `layers.rs` the `mind.toml` layers (`[[items]]`,
     `[discover]`, `--add-root`); `convention.rs` the convention and glob scans; `build.rs`
     the single `CatalogItem` constructor; `item_link.rs` item links; `plugin.rs` plugin and
-    marketplace scanning; `safety.rs` name and link-path checks; `fs.rs` confined globs,
+    marketplace scanning; `skipped.rs` what a plugin declares that is not installed;
+    `safety.rs` name and link-path checks; `fs.rs` confined globs,
     no-follow reads, and `item_files`, which lists an item's files.
   - `frontmatter.rs` - minimal reader for an item's leading `--- ... ---` block (descriptions).
   - `mindfile/` - the optional `mind.toml` a source repo may ship to declare inventory:

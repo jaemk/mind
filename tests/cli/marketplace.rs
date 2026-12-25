@@ -74,8 +74,8 @@ fn marketplace_plugin_learn_installs_and_links() {
 #[test]
 fn marketplace_plugin_skipped_components_note() {
     // spec: MKT-4 MKT-18
-    // An unsupported component kind (hooks/) is not installed; meld prints a
-    // count note so the user is not misled into thinking the plugin is fully
+    // An unsupported component (a hook) is not installed; meld prints a count
+    // note so the user is not misled into thinking the plugin is fully
     // represented. The fixture's commands/ is NOT among them: it installs.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
@@ -88,7 +88,7 @@ fn marketplace_plugin_skipped_components_note() {
         "meld must print the skipped-components note: {combined}"
     );
     assert!(
-        combined.contains("hook"),
+        combined.contains("note: 1 hook not installed"),
         "skipped-components note must name the unsupported kind: {combined}"
     );
     let note = combined
@@ -1732,7 +1732,7 @@ fn example_marketplace_curator_validates() {
 #[test]
 fn marketplace_plugin_with_only_unsupported_components() {
     // spec: MKT-3, MKT-4, MKT-18
-    // A plugin with no skills, agents, or commands (only hooks/, plus a
+    // A plugin with no skills, agents, or commands (only a hook, plus a
     // non-markdown file and a nested group under commands/) succeeds on meld,
     // prints a skipped-components note, and contributes zero items to probe.
     // The `.sh` and the subdirectory are the point: the command scan takes flat
@@ -1743,7 +1743,10 @@ fn marketplace_plugin_with_only_unsupported_components() {
         ".claude-plugin/plugin.json",
         r#"{"name":"hooks-only","version":"1.0"}"#,
     );
-    sb.write_and_commit("hooks/post.sh", "#!/bin/sh\n");
+    sb.write_and_commit(
+        "hooks/hooks.json",
+        r#"{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "true"}]}]}}"#,
+    );
     sb.write_and_commit("commands/do.sh", "#!/bin/sh\n");
     sb.write_and_commit(
         "commands/frontend/component.md",
@@ -2299,6 +2302,91 @@ fn marketplace_added_to_a_repo_renames_its_installed_items() {
     let up = sb.mind(&["upgrade", "--yes"]);
     assert!(up.success, "{}{}", up.stdout, up.stderr);
     assert_eq!(installed_keys(&sb), ["skill:kit:setup"], "{}", up.stdout);
+}
+
+/// Turn the plugin `acme` of `sb` into one with a marketplace beside it, that
+/// lists `acme` and a plugin `extra` with a skill `setup` too.
+fn add_marketplace_beside_acme(sb: &Sandbox) {
+    sb.write_and_commit(
+        "extra/skills/setup/SKILL.md",
+        "---\nname: setup\ndescription: setup\n---\nfrom extra\n",
+    );
+    sb.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"both","plugins":[
+            {"name":"acme-kit","source":"./"},
+            {"name":"extra","source":"./extra","mcpServers":{"db":{"command":"db"}}}]}"#,
+    );
+}
+
+/// A repo that is the plugin `acme`, with a skill `setup`.
+fn acme_plugin() -> Sandbox {
+    let sb = Sandbox::bare("both");
+    sb.write_and_commit(".claude-plugin/plugin.json", r#"{"name":"acme"}"#);
+    sb.write_and_commit(
+        "skills/setup/SKILL.md",
+        "---\nname: setup\ndescription: setup\n---\nfrom acme\n",
+    );
+    sb
+}
+
+#[test]
+fn marketplace_beside_the_repos_own_plugin_offers_both() {
+    // spec: MKT-14 MKT-23 MKT-4
+    for (namespace, own) in [(None, "acme:setup"), (Some(""), "setup")] {
+        let sb = acme_plugin();
+        add_marketplace_beside_acme(&sb);
+        let spec = sb.source_spec();
+        let mut meld = vec!["meld", spec.as_str(), "--yes"];
+        meld.extend(namespace.map(|n| ["--namespace", n]).into_iter().flatten());
+        let r = sb.mind(&meld);
+        assert!(
+            r.success && r.stdout.contains("note: 1 mcp server not installed"),
+            "{}{}",
+            r.stdout,
+            r.stderr
+        );
+        let mut keys = [format!("skill:{own}"), "skill:extra:setup".to_string()];
+        keys.sort();
+        assert_eq!(installed_keys(&sb), keys, "{}{}", r.stdout, r.stderr);
+
+        // A change to one of the two reaches that one.
+        sb.write_and_commit(
+            "extra/skills/setup/SKILL.md",
+            "---\nname: setup\ndescription: setup\n---\nfrom extra, changed\n",
+        );
+        let up = sb.mind(&["upgrade", "--yes"]);
+        assert!(up.success, "{}{}", up.stdout, up.stderr);
+        assert_eq!(installed_keys(&sb), keys, "{}{}", up.stdout, up.stderr);
+        assert!(linked_skill(&sb, own).contains("from acme"));
+        assert!(linked_skill(&sb, "extra:setup").contains("changed"));
+    }
+}
+
+#[test]
+fn marketplace_added_beside_the_repos_own_plugin_brings_new_items() {
+    // spec: MKT-14 MKT-23 LIFE-54
+    let sb = acme_plugin();
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    assert_eq!(installed_keys(&sb), ["skill:acme:setup"]);
+    add_marketplace_beside_acme(&sb);
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    assert_eq!(
+        installed_keys(&sb),
+        ["skill:acme:setup", "skill:extra:setup"],
+        "{}{}",
+        up.stdout,
+        up.stderr
+    );
+    assert!(linked_skill(&sb, "acme:setup").contains("from acme"));
+    assert!(linked_skill(&sb, "extra:setup").contains("from extra"));
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(
+        up.stdout.contains("everything is up to date"),
+        "{}",
+        up.stdout
+    );
 }
 
 #[test]

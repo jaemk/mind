@@ -87,16 +87,12 @@ pub(super) fn scan_and_report(
         note_new_instance(st.registry, source);
     }
 
-    // MKT-4: for a single-plugin source, report any unsupported component kinds
-    // (hooks, mcp servers, etc.) that were silently dropped. This is advisory and
-    // never a silent drop: the user sees a count so they are not misled into
-    // thinking the plugin is fully represented. Only for plugin.json sources
-    // (not marketplace catalogs, not convention-discovered sources).
-    if !is_authoritative && !out.json && plugin_manifest::find_plugin_manifest(dir).is_some() {
-        let skipped_comps = catalog::plugin_skipped_components(dir);
-        if let Some(summary) = skipped_comps.summary() {
-            println!("note: {summary}");
-        }
+    // spec: MKT-4 -- a plugin's hooks, MCP servers, and the like are not
+    // installed; say so.
+    if !out.json
+        && let Some(summary) = catalog::skipped_components(dir, source, mindfile).summary()
+    {
+        println!("note: {summary}");
     }
     Ok(is_authoritative)
 }
@@ -157,7 +153,9 @@ fn note_ignored_manifest(
     let is_authoritative = mindfile.is_some_and(|m| m.is_authoritative());
     let declares_scan_layout = mindfile.is_some_and(|m| m.declares_scan_layout());
     let consumer_scan_layout = !overrides.roots.is_empty() || overrides.flat_skills;
+    // spec: LNK-7 -- an item link reads no inventory, so none is ignored.
     if !(is_authoritative || declares_scan_layout || consumer_scan_layout)
+        || source.item_path.is_some()
         || !plugin_manifest::has_manifest(dir)
     {
         return;

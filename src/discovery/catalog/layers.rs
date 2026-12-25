@@ -7,14 +7,11 @@ use super::*;
 /// convention scan (DSC-10..13), in that precedence.
 ///
 /// Returns the effective prefix `--add-root` items should install under
-/// (DSC-86): the single-plugin arm's plugin-name default when that arm ran,
-/// else the outer source prefix unchanged. A marketplace's per-entry
-/// namespaces never apply (there is no single entry to attribute an added
-/// root to).
+/// (DSC-86): the plugin layer's when there is one, else `prefix` unchanged.
 pub(super) fn scan_source_layers(
     clone_root: &Path,
     source: &Source,
-    mindfile: &Option<MindToml>,
+    mindfile: Option<&MindToml>,
     prefix: &Option<String>,
     out: &mut Vec<CatalogItem>,
 ) -> Result<Option<String>> {
@@ -46,16 +43,18 @@ pub(super) fn scan_source_layers(
             // spec: DSC-34 DSC-130 -- a match a declaration already offers
             // under the same name is that item; the declaration wins.
             if let Some(discover) = &mt.discover {
-                let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
                 let declared: std::collections::HashMap<_, _> = out[base..]
                     .iter()
-                    .map(|it| ((it.kind, it.name.clone()), canon(&it.path)))
+                    .map(|it| ((it.kind, it.name.clone()), canonical(&it.path)))
                     .collect();
                 let mut found = Vec::new();
                 scan_globs(clone_root, source, prefix, discover, &mut found)?;
                 for item in found {
                     let key = (item.kind, item.name.clone());
-                    if declared.get(&key).is_some_and(|p| *p == canon(&item.path)) {
+                    if declared
+                        .get(&key)
+                        .is_some_and(|p| *p == canonical(&item.path))
+                    {
                         continue;
                     }
                     if !seen.insert(key.clone()) {
@@ -71,111 +70,12 @@ pub(super) fn scan_source_layers(
             Ok(prefix.clone())
         }
         mt => {
-            // MKT-15: an own-item scan layout means the repo's own items are
-            // defined through convention at a chosen layout, so a co-present
-            // `.claude-plugin/` manifest's own-item layer is suppressed and
-            // convention discovery (honoring roots/flat-skills) runs instead. The
-            // layout may come from the source's own mind.toml (`[source].roots` /
-            // `[source].flat-skills`) OR from a consumer override persisted on the
-            // source (`meld --root` / `--flat-skills`, DSC-51/DSC-75): both are the
-            // same "define my own items by convention" signal, so a consumer flag
-            // is not a silent no-op on a manifest source. A bare
-            // `[discover].sources` list is a curator directive, NOT an own-item
-            // directive, so it does not suppress the manifest (MKT-16): the
-            // manifest still supplies the immediate source's items and the curator
-            // layer composes on top (handled at meld time in commands/meld.rs). (The
-            // authoritative `[[items]]`/`[discover]`-glob case never reaches this
-            // arm; it is handled by the `is_authoritative()` arm above.)
-            let suppress_manifest = source.roots.is_some()
-                || source.flat_skills
-                || mt.as_ref().is_some_and(|m| m.declares_scan_layout());
-
-            // MKT-1/MKT-2: Single-plugin discovery layer.
-            //
-            // Check for `.claude-plugin/plugin.json` at the clone root BEFORE
-            // falling back to convention discovery. When present (and not suppressed
-            // by MKT-15), the plugin manifest is the authoritative item source and
-            // convention discovery is skipped (MKT-2). A
-            // `.claude-plugin/marketplace.json` (catalog super-source) is handled by
-            // commands/meld.rs at meld time for external entries; in-repo entries are
-            // scanned directly here (MKT-14).
-            //
-            // The "found and ignored" NOTE (for both the authoritative and the
-            // MKT-15 scan-layout suppression cases) is commands/meld.rs's
-            // responsibility; catalog stays quiet (MKT-2).
-            if !suppress_manifest
-                && let Some(plugin_path) = plugin_manifest::find_plugin_manifest(clone_root)
-            {
-                // Load the plugin manifest; a parse error propagates as MindToml (MKT-9).
-                let manifest = plugin_manifest::load_plugin_manifest(&plugin_path)?;
-
-                // Effective prefix (MKT-5): alias > mind.toml [source].namespace > plugin name.
-                // The `prefix` variable above already resolved alias and mindfile prefix.
-                // If it is still `None` AND no explicit override was declared, use the
-                // plugin name as the default prefix. An explicitly-empty alias or mindfile
-                // prefix suppresses the plugin-name fallback (user intentionally cleared it).
-                let plugin_prefix = if source.alias.is_some()
-                    || mt.as_ref().and_then(|m| m.source.prefix.as_ref()).is_some()
-                {
-                    // A prefix was explicitly set (possibly to "" = cleared). Respect it.
-                    prefix.clone()
-                } else {
-                    // No explicit prefix; try the plugin name as the default (MKT-5).
-                    let plugin_name = manifest.name.trim().to_string();
-                    // Resilience (NS-25): if the plugin name is a reserved kind word
-                    // (e.g. "skill", "agent"), do NOT use it as a prefix. Prefer
-                    // silently falling through to no prefix over making the whole source
-                    // un-meldable -- a plugin you don't control should not block install.
-                    match namespace::validate_prefix(&plugin_name) {
-                        Ok(()) if !plugin_name.is_empty() => Some(plugin_name),
-                        _ => None,
-                    }
-                };
-
-                // MKT-3: map skills/<n>/SKILL.md -> Skill, agents/<n>.md -> Agent.
-                // Flat-skills and [source].roots knobs do NOT apply to a plugin.
-                scan_plugin_components(clone_root, source, &plugin_prefix, out)?;
-
-                // MKT-6/DSC-32: The plugin-level `description` describes the source
-                // (not each item); recording it on the Source is commands/meld.rs's job.
-                // Per-item descriptions continue to come from frontmatter.
-
-                // spec: DSC-86 -- add-root items share the plugin's namespace.
-                return Ok(plugin_prefix);
+            // spec: MKT-2 -- a plugin or marketplace manifest replaces the
+            // convention scan.
+            if let Some(layer) = own_plugins(clone_root, source, mt, prefix)? {
+                scan_plugins(clone_root, source, &layer.plugins, out)?;
+                return Ok(layer.prefix);
             }
-
-            // MKT-14: Check for a marketplace.json AFTER plugin.json (plugin.json wins
-            // if both are present) and BEFORE the convention fallback. In-repo entries
-            // are scanned as roots within this repo; external entries are skipped here
-            // (they are sub-melded by commands/). The marketplace is authoritative
-            // for the immediate source: when found (and not suppressed by MKT-15),
-            // convention discovery is skipped. MKT-15: a mind.toml scan layout
-            // suppresses only the manifest's own-item (in-repo plugin) layer; the
-            // marketplace's external curator entries still compose (commands/).
-            if !suppress_manifest
-                && let Some(marketplace_path) =
-                    plugin_manifest::find_marketplace_manifest(clone_root)
-            {
-                let manifest = plugin_manifest::load_marketplace_manifest(&marketplace_path)?;
-                // Detect whether the consumer set an explicit prefix override (even ""
-                // to clear it). Used to distinguish "no override → use entry name as
-                // the default prefix" from "override set → respect it".
-                let has_explicit_prefix = source.alias.is_some()
-                    || mt.as_ref().and_then(|m| m.source.prefix.as_ref()).is_some();
-                scan_marketplace_in_repo_plugins(
-                    clone_root,
-                    source,
-                    manifest,
-                    prefix,
-                    has_explicit_prefix,
-                    out,
-                )?;
-                // Marketplace is authoritative (MKT-2 / MKT-14); per-entry
-                // namespaces do not reach add-root items (DSC-86).
-                return Ok(prefix.clone());
-            }
-
-            // No plugin manifest found; fall through to the existing convention scan.
 
             // spec: DSC-50 / DSC-51 — resolve the effective scan roots:
             //   source.roots (--root override) wins; else mindfile [source].roots;
@@ -183,7 +83,7 @@ pub(super) fn scan_source_layers(
             let effective_roots: Vec<String> = source
                 .roots
                 .clone()
-                .or_else(|| mt.as_ref().and_then(|m| m.source.roots.clone()))
+                .or_else(|| mt.and_then(|m| m.source.roots.clone()))
                 .unwrap_or_else(|| vec![".".to_string()]);
 
             // Validate each root: must exist as a directory inside the clone and
@@ -195,8 +95,7 @@ pub(super) fn scan_source_layers(
             // spec: DSC-74 — resolve the effective flat-skills setting: the
             // consumer `--flat-skills` override (STO-44) wins; else the source's
             // own `[source].flat-skills`; else false (the DSC-10 container layout).
-            let flat_skills =
-                source.flat_skills || mt.as_ref().map(|m| m.source.flat_skills).unwrap_or(false);
+            let flat_skills = source.flat_skills || mt.is_some_and(|m| m.source.flat_skills);
 
             // spec: DSC-53 — scan each root and union the results. Detect a
             // (kind, bare_name) collision within this source.
@@ -243,15 +142,7 @@ pub(super) fn validate_scan_root(clone_root: &Path, root: &str, source_name: &st
     }
     let full = clone_root.join(root);
     // Reject paths that try to escape via `..`.
-    if !full
-        .canonicalize()
-        .unwrap_or_else(|_| full.clone())
-        .starts_with(
-            clone_root
-                .canonicalize()
-                .unwrap_or_else(|_| clone_root.to_path_buf()),
-        )
-    {
+    if !canonical(&full).starts_with(canonical(clone_root)) {
         return Err(invalid());
     }
     if !full.is_dir() {
@@ -282,9 +173,10 @@ pub(super) fn scan_add_roots(
     for r in add_roots {
         validate_scan_root(clone_root, r, &source.name)?;
     }
-    let canon = |p: &Path| -> PathBuf { p.canonicalize().unwrap_or_else(|_| p.to_path_buf()) };
-    let base_paths: std::collections::HashSet<PathBuf> =
-        out[base_start..].iter().map(|it| canon(&it.path)).collect();
+    let base_paths: std::collections::HashSet<PathBuf> = out[base_start..]
+        .iter()
+        .map(|it| canonical(&it.path))
+        .collect();
     let add_start = out.len();
     for r in add_roots {
         let root = join_root(clone_root, r);
@@ -318,7 +210,7 @@ pub(super) fn scan_add_roots(
     // contributed (same on-disk path); the layer's entry wins, keeping its
     // namespace and metadata.
     let mut added: Vec<CatalogItem> = out.split_off(add_start);
-    added.retain(|it| !base_paths.contains(&canon(&it.path)));
+    added.retain(|it| !base_paths.contains(&canonical(&it.path)));
     // spec: DSC-87/DSC-89 -- two add-root passes can surface the SAME on-disk
     // item AS THE SAME KIND (e.g. `--add-root . --add-root skills` both finding
     // `skills/foo` as a Skill, one via the skills/ container pass and one via
@@ -334,7 +226,7 @@ pub(super) fn scan_add_roots(
     // whichever kind lost the race.
     let mut seen_add_paths: std::collections::HashSet<(ItemKind, PathBuf)> =
         std::collections::HashSet::new();
-    added.retain(|it| seen_add_paths.insert((it.kind, canon(&it.path))));
+    added.retain(|it| seen_add_paths.insert((it.kind, canonical(&it.path))));
     out.extend(added);
     // spec: DSC-85 -- (kind, effective name) uniqueness across the source's
     // whole offering (authoritative layer + added roots).
@@ -371,18 +263,16 @@ pub(super) fn declared_path_is_own(
     let md = std::fs::symlink_metadata(path);
     // The final component is the repo's own entry; an intermediate symlinked
     // directory can still carry it outside the clone.
-    if md.as_ref().is_ok_and(|m| !m.file_type().is_symlink()) {
-        let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        if !canon.starts_with(&canon_root) {
-            return Err(MindError::MindToml {
-                path: root.join("mind.toml"),
-                msg: format!(
-                    "item '{safe_name}' path '{}' resolves outside the repo root",
-                    crate::sanitize::strip_ansi(rel)
-                ),
-            });
-        }
+    if md.as_ref().is_ok_and(|m| !m.file_type().is_symlink())
+        && !canonical(path).starts_with(canonical(root))
+    {
+        return Err(MindError::MindToml {
+            path: root.join("mind.toml"),
+            msg: format!(
+                "item '{safe_name}' path '{}' resolves outside the repo root",
+                crate::sanitize::strip_ansi(rel)
+            ),
+        });
     }
     let Some(problem) = declared_path_problem(kind, rel, path, md.ok()) else {
         return Ok(true);
