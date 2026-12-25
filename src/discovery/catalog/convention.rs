@@ -51,20 +51,14 @@ pub(super) fn scan_globs(
     // Tool globs match the tool directory itself; its `TOOL.md` (if any) is the
     // metadata source.
     for dir in resolve_globs(root, &discover.tools, ItemKind::Tool)? {
-        if !tool_anchor_ok(&dir) {
-            continue;
-        }
         let meta = dir.join("TOOL.md");
         if let Some(item) = make_item(root, source, prefix, ItemKind::Tool, dir, &meta)? {
             out.push(item);
         }
     }
     // spec: RES-4 -- resource globs match the entry itself, a file or a
-    // directory; anything else a pattern matches (a fifo, a socket) is not one.
+    // directory.
     for entry in resolve_globs(root, &discover.resources, ItemKind::Resource)? {
-        if !(is_regular_file_nofollow(&entry) || is_dir_nofollow(&entry)) {
-            continue;
-        }
         if let Some(item) = make_item(
             root,
             source,
@@ -261,13 +255,11 @@ pub(super) fn make_item(
     };
     // spec: DSC-96 DSC-102
     if !is_safe_item_name(&bare) {
-        crate::render::scan_warn(format!(
-            "warning: skipping {} '{}' in source '{}': unsafe item name (a control character or \
-             a bidi/zero-width Unicode code point)",
-            kind.as_str(),
-            crate::sanitize::strip_ansi(&bare),
-            crate::sanitize::strip_ansi(&source.name)
-        ));
+        warn_dropped(
+            source,
+            &format!("{} '{}'", kind.as_str(), crate::sanitize::strip_ansi(&bare)),
+            "unsafe item name (a control character or a bidi/zero-width Unicode code point)",
+        );
         return Ok(None);
     }
     // Convention discovery carries no overrides: every field falls back to the

@@ -390,6 +390,51 @@ pub fn dropped_as_unreadable(source: &str, kind: ItemKind, name: &str) -> bool {
     })
 }
 
+thread_local! {
+    /// The items scans on this thread did not offer, while
+    /// [`collecting_dropped`] runs.
+    static DROPPED: std::cell::RefCell<Option<Vec<String>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Report an item of `source` the scan does not offer: `what` names it and
+/// `why` says what is wrong with it, both sanitized by the caller. A warning,
+/// once per process however many scans a verb runs, unless the caller of the
+/// scan collects these ([`collecting_dropped`]).
+// spec: DSC-96 DSC-98 DSC-102 DSC-129
+fn warn_dropped(source: &Source, what: &str, why: &str) {
+    let collected = DROPPED.with(|d| match d.borrow_mut().as_mut() {
+        Some(list) => {
+            list.push(format!("{what} is not offered: {why}"));
+            true
+        }
+        None => false,
+    });
+    if collected {
+        return;
+    }
+    static WARNED: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
+    let warning = format!(
+        "warning: skipping {what} in source '{}': {why}",
+        crate::sanitize::strip_ansi(&source.name)
+    );
+    let mut warned = WARNED.lock().unwrap_or_else(|p| p.into_inner());
+    // A muted warning is not one the user has seen (DSC-102).
+    if !crate::render::scan_quiet() && warned.insert(warning.clone()) {
+        crate::render::scan_warn(warning);
+    }
+}
+
+/// Run `scan`, returning beside its result one message per item it did not
+/// offer, in place of the warnings.
+// spec: CLI-295
+pub(crate) fn collecting_dropped<T>(scan: impl FnOnce() -> T) -> (T, Vec<String>) {
+    DROPPED.with(|d| *d.borrow_mut() = Some(Vec::new()));
+    let result = scan();
+    let dropped = DROPPED.with(|d| d.borrow_mut().take()).unwrap_or_default();
+    (result, dropped)
+}
+
 /// Scan the sources of `registry` for installable items, for a verb acting on
 /// the one source it names (via a one-source registry): any scan failure is the
 /// call's error, except a linked working tree that has vanished

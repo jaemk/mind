@@ -26,6 +26,7 @@ pub(super) fn scan_source_layers(
             // declarations: two entries with the same kind+name are a DuplicateItem.
             let mut seen: std::collections::HashSet<(crate::kind::ItemKind, String)> =
                 std::collections::HashSet::new();
+            let base = out.len();
             for decl in &mt.items {
                 // spec: DSC-98 -- a dropped item is simply not offered; the
                 // rest of the declared inventory still is.
@@ -42,8 +43,30 @@ pub(super) fn scan_source_layers(
                 }
                 out.push(item);
             }
+            // spec: DSC-34 DSC-130 -- a match a declaration already offers
+            // under the same name is that item; the declaration wins.
             if let Some(discover) = &mt.discover {
-                scan_globs(clone_root, source, prefix, discover, out)?;
+                let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                let declared: std::collections::HashMap<_, _> = out[base..]
+                    .iter()
+                    .map(|it| ((it.kind, it.name.clone()), canon(&it.path)))
+                    .collect();
+                let mut found = Vec::new();
+                scan_globs(clone_root, source, prefix, discover, &mut found)?;
+                for item in found {
+                    let key = (item.kind, item.name.clone());
+                    if declared.get(&key).is_some_and(|p| *p == canon(&item.path)) {
+                        continue;
+                    }
+                    if !seen.insert(key.clone()) {
+                        return Err(MindError::DuplicateItem {
+                            source_name: source.name.clone(),
+                            kind: key.0,
+                            name: key.1,
+                        });
+                    }
+                    out.push(item);
+                }
             }
             Ok(prefix.clone())
         }
@@ -331,13 +354,12 @@ pub(super) fn scan_add_roots(
 
 /// Classify an `[[items]]` declared path WITHOUT following or opening it
 /// (DSC-108, DSC-73). `Ok(true)` keeps the item; `Ok(false)` drops it after a
-/// warning (DSC-98 style): the final component, or a skill/tool anchor file,
-/// is a symlink or not a regular file (a fifo, socket, or device would hang or
-/// stream on read). A path whose canonical form leaves the clone (reached
-/// through a symlinked parent directory) is a hard error, the way an escaping
+/// warning (DSC-129): nothing is there, or what is there is not an item of
+/// `kind`. A path whose canonical form leaves the clone (reached through a
+/// symlinked parent directory) is a hard error, the way an escaping
 /// `[discover]` glob match is (DSC-81).
 ///
-/// spec: DSC-108 DSC-73
+/// spec: DSC-73 DSC-108 DSC-129
 pub(super) fn declared_path_is_own(
     root: &Path,
     source: &Source,
@@ -346,62 +368,96 @@ pub(super) fn declared_path_is_own(
     path: &Path,
     safe_name: &str,
 ) -> Result<bool> {
-    let drop_with = |shown: &str, what: &str| {
-        crate::render::scan_warn(format!(
-            "warning: source '{}': [[items]] entry '{safe_name}' path '{}' {what}; a declared \
-             item must be the repo's own file or directory, so it is not offered",
-            crate::sanitize::strip_ansi(&source.name),
-            crate::sanitize::strip_ansi(shown),
-        ));
-        Ok(false)
-    };
-    let Ok(md) = std::fs::symlink_metadata(path) else {
-        // Absent: nothing to classify; later stages report it as they did.
-        return Ok(true);
-    };
-    if md.file_type().is_symlink() {
-        return drop_with(rel, "is a symlink");
-    }
+    let md = std::fs::symlink_metadata(path);
     // The final component is the repo's own entry; an intermediate symlinked
     // directory can still carry it outside the clone.
-    let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    if !canon.starts_with(&canon_root) {
-        return Err(MindError::MindToml {
-            path: root.join("mind.toml"),
-            msg: format!(
-                "item '{safe_name}' path '{}' resolves outside the repo root",
-                crate::sanitize::strip_ansi(rel)
-            ),
-        });
+    if md.as_ref().is_ok_and(|m| !m.file_type().is_symlink()) {
+        let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if !canon.starts_with(&canon_root) {
+            return Err(MindError::MindToml {
+                path: root.join("mind.toml"),
+                msg: format!(
+                    "item '{safe_name}' path '{}' resolves outside the repo root",
+                    crate::sanitize::strip_ansi(rel)
+                ),
+            });
+        }
+    }
+    let Some(problem) = declared_path_problem(kind, rel, path, md.ok()) else {
+        return Ok(true);
+    };
+    warn_dropped(
+        source,
+        &format!("{} '{safe_name}'", kind.as_str()),
+        &format!(
+            "its [[items]] path {}",
+            crate::sanitize::strip_ansi(&problem)
+        ),
+    );
+    Ok(false)
+}
+
+/// The item path a declared `path` names: itself, or for a skill declared by
+/// its `SKILL.md` the directory that holds the file.
+// spec: DSC-129
+fn item_path_of(kind: ItemKind, declared: &str) -> &str {
+    if kind != ItemKind::Skill {
+        return declared;
+    }
+    match declared.strip_suffix("SKILL.md") {
+        Some("") => ".",
+        Some(dir) if dir.ends_with('/') => dir,
+        _ => declared,
+    }
+}
+
+/// What stops the declared path `rel` from being an item of `kind`, starting
+/// with the path it is about, or `None` when it is one.
+///
+/// spec: DSC-129
+fn declared_path_problem(
+    kind: ItemKind,
+    rel: &str,
+    path: &Path,
+    md: Option<std::fs::Metadata>,
+) -> Option<String> {
+    let Some(ft) = md.map(|m| m.file_type()) else {
+        return Some(format!("'{rel}' does not exist"));
+    };
+    if ft.is_symlink() {
+        return Some(format!("'{rel}' is a symlink"));
+    }
+    if !ft.is_file() && !ft.is_dir() {
+        return Some(format!("'{rel}' is not a regular file"));
     }
     match kind {
         // spec: RES-4 -- a declared resource is a file or a directory, like the
         // entry a convention scan would find (RES-1); it has no anchor to check.
-        ItemKind::Agent
-        | ItemKind::Rule
-        | ItemKind::Command
-        | ItemKind::Workflow
-        | ItemKind::Resource => {
-            let ft = md.file_type();
-            if !ft.is_file() && !ft.is_dir() {
-                return drop_with(rel, "is not a regular file");
-            }
-        }
+        ItemKind::Resource => None,
+        ItemKind::Agent | ItemKind::Rule | ItemKind::Command | ItemKind::Workflow => ft
+            .is_dir()
+            .then(|| format!("'{rel}' is a directory, not the {}'s file", kind.as_str())),
         ItemKind::Skill | ItemKind::Tool => {
+            if ft.is_file() {
+                return Some(format!(
+                    "'{rel}' is a file, not the {}'s directory",
+                    kind.as_str()
+                ));
+            }
             let anchor = meta_file(kind, path);
-            if let Ok(am) = std::fs::symlink_metadata(&anchor) {
-                let anchor_rel = format!("{}/{}", rel.trim_end_matches('/'), file_name(&anchor));
-                if am.file_type().is_symlink() {
-                    return drop_with(&anchor_rel, "is a symlink");
+            let shown = format!("{}/{}", rel.trim_end_matches('/'), file_name(&anchor));
+            match std::fs::symlink_metadata(&anchor) {
+                Ok(m) if m.file_type().is_symlink() => Some(format!("'{shown}' is a symlink")),
+                Ok(m) if !m.file_type().is_file() => {
+                    Some(format!("'{shown}' is not a regular file"))
                 }
-                if !am.file_type().is_file() {
-                    return drop_with(&anchor_rel, "is not a regular file");
-                }
+                Ok(_) => None,
+                Err(_) if kind == ItemKind::Skill => Some(format!("'{shown}' does not exist")),
+                Err(_) => None,
             }
         }
     }
-    Ok(true)
 }
 
 /// Build a catalog item from an explicit `[[items]]` declaration.
@@ -504,7 +560,8 @@ pub(super) fn from_decl(
             ),
         });
     }
-    let path = root.join(&decl.path);
+    let rel = item_path_of(kind, &decl.path);
+    let path = join_root(root, rel);
     // spec: DSC-109 -- a workflow IS one `.js` file (WF-1), and its own file is
     // the metadata file the scan reads (`meta_file`). A declared entry whose
     // path names a directory therefore has no `meta` to read, installs a whole
@@ -527,7 +584,7 @@ pub(super) fn from_decl(
     }
     // spec: DSC-108 DSC-73 -- a declared path is classified no-follow, like
     // every convention and glob match, before anything opens it.
-    if !declared_path_is_own(root, source, kind, &decl.path, &path, &safe_name)? {
+    if !declared_path_is_own(root, source, kind, rel, &path, &safe_name)? {
         return Ok(None);
     }
     let meta = meta_file(kind, &path);

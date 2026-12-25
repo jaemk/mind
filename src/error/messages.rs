@@ -368,8 +368,8 @@ pub(super) fn link_kind_mismatch_message(
 /// before display -- the same pattern [`unsafe_name_message`] uses.
 pub(super) fn duplicate_item_message(source_name: &str, kind: ItemKind, name: &str) -> String {
     format!(
-        "source '{}': {kind} '{}' appears under more than one scan root; roots must not yield \
-         the same item",
+        "source '{}' offers {kind} '{}' more than once; a kind and name must be unique within a \
+         source",
         crate::sanitize::strip_ansi(source_name),
         crate::sanitize::strip_ansi(name)
     )

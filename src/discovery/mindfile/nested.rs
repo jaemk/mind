@@ -361,15 +361,15 @@ impl Discover {
     /// [`Discover`] cannot be silently honored by one and skipped by the other
     /// (which is exactly how `commands` first landed: discovered by the scan,
     /// but neither authoritative nor validated).
-    fn kind_globs(&self) -> [&KindGlobs; 7] {
+    pub fn kinds(&self) -> [(ItemKind, &KindGlobs); 7] {
         [
-            &self.skills,
-            &self.agents,
-            &self.rules,
-            &self.commands,
-            &self.workflows,
-            &self.tools,
-            &self.resources,
+            (ItemKind::Skill, &self.skills),
+            (ItemKind::Agent, &self.agents),
+            (ItemKind::Rule, &self.rules),
+            (ItemKind::Command, &self.commands),
+            (ItemKind::Workflow, &self.workflows),
+            (ItemKind::Tool, &self.tools),
+            (ItemKind::Resource, &self.resources),
         ]
     }
 
@@ -377,7 +377,7 @@ impl Discover {
     /// sources). Item globs turn off convention discovery; a bare `sources` list
     /// does not.
     pub fn has_item_globs(&self) -> bool {
-        self.kind_globs().iter().any(|g| !g.include.is_empty())
+        self.kinds().iter().any(|(_, g)| !g.include.is_empty())
     }
 }
 
@@ -386,9 +386,9 @@ impl Discover {
 /// Called at parse time in [`MindToml::load`].
 pub(super) fn validate_discover_patterns(discover: &Discover, toml_path: &Path) -> Result<()> {
     let all_globs: Vec<&str> = discover
-        .kind_globs()
+        .kinds()
         .into_iter()
-        .flat_map(|g| g.include.iter().chain(g.exclude.iter()))
+        .flat_map(|(_, g)| g.include.iter().chain(g.exclude.iter()))
         .map(String::as_str)
         .collect();
 

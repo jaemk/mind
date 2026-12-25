@@ -36,7 +36,8 @@ super-source on top of the manifest (MKT-15, MKT-16). See
 - `DSC-14` A command is a file `commands/<name>.md`; its name is the file stem.
   The scan is flat, as for agents and rules (commands.md CMD-1, CMD-2).
 - `DSC-13` A missing `skills/`, `agents/`, `rules/`, `commands/`, `workflows/`,
-  or `tools/` directory yields no items (not an error).
+  or `tools/` directory yields no items (not an error), and so does a file of
+  that name.
 - `DSC-108` The scan classifies every entry by symlink metadata, not by
   following the link, so a symlink cannot make an absent file appear present, an
   unrelated file's size be reported, or an unrelated file's metadata be
@@ -207,6 +208,14 @@ run = "make build"
   directory's size in `review`. The author wrote the path, so this is a hard
   error rather than a skipped item, matching DSC-31's treatment of a declared
   entry that cannot be honored.
+- `DSC-129` A declared item whose `path` does not exist, or is not what its kind
+  is made of, is dropped with a stderr warning that names the item and the path;
+  the other items are still offered. An agent, rule, or command is a file (a
+  workflow is DSC-109), a tool a directory, a skill a directory with a
+  `SKILL.md`, and a resource either. A skill's `path` may name its `SKILL.md`,
+  which stands for the directory that holds it. Such a dropped entry could only fail at install, or
+  install something the harness does not load. `review` reports it as a hard
+  finding (cli.md CLI-295).
 - `DSC-71` A `[[items]]` `name` must be a single safe path component: it is
   rejected (`MindToml`) when empty, equal to `.` or `..`, or containing a path
   separator (`/` or `\`) or a NUL byte. The name indexes the store
@@ -429,6 +438,10 @@ run = "make build"
   `include` list makes the file authoritative (DSC-3) and every pattern is
   confinement-checked at load (DSC-81).
 - `DSC-34` `[[items]]` and `[discover]` may both appear; their results are unioned.
+- `DSC-130` The `(kind, name)` uniqueness of DSC-53 covers the whole union: a
+  glob match with the kind and name of a declared entry or of another match is
+  a `DuplicateItem` error, unless it is the path the entry declares, which is
+  offered once, as declared.
 - `DSC-35` A source with only `[source]` metadata, or only `[discover].sources`
   (no item globs), still uses convention discovery for its own items.
 - `DSC-36` A repo with no `mind.toml` is unaffected by all of the above.
@@ -1174,6 +1187,12 @@ field lets the curator opt in to named handling.
   do. A match that is a directory, a non-`.js` file, or a symlink is dropped
   silently, not offered; a symlink resolving outside the clone stays the
   DSC-81 hard error.
+
+- `DSC-128` Every other `[discover]` glob likewise matches only what an item of
+  its kind is made of: a skill glob a regular file named `SKILL.md`, an agent,
+  rule, or command glob a regular file, and a tool glob a directory. Any other
+  match is dropped silently. `review` reports a pattern left with no match
+  (cli.md CLI-295).
 
 - `DSC-115` A skill or tool anchor is classified no-follow wherever it is
   discovered. An item link (item-link.md) to a skill directory requires the

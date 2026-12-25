@@ -59,9 +59,9 @@ The rest of this document states the rules normatively.
   frontmatter `bin:`, else the convention default `<name>` (a file named after
   the tool at the tool dir root, e.g. `tools/shard-plan/shard-plan`) when that
   file is present in the source. A tool that nothing invokes as an executable
-  need not resolve a `bin`.
+  need not resolve a `bin`. A blank `bin` or `build` is an absent one.
 - `TOOL-6` Namespacing applies to tools as to any kind: a prefix gives the
-  effective name `<prefix>-<name>`, and a tool's stable identity is
+  effective name `<prefix>:<name>`, and a tool's stable identity is
   `(source, kind, bare_name)` (namespacing.md), so a prefix change is a rename
   matched on identity by `upgrade`/`introspect` (lifecycle.md).
 - `TOOL-7` `mind.toml` accepts `kind = "tool"` wherever a kind is named

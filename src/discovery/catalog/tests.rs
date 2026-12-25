@@ -1676,7 +1676,7 @@ fn from_decl_accepts_subdir_path() {
         hooks: Vec::new(),
         ignore: None,
     };
-    // The file need not exist; frontmatter reads return None for absent files.
+    write_file(&root.join("sub/dir/style.md"), "# style\n");
     let item = from_decl(root, &source, &None, &decl)
         .unwrap()
         .expect("a well-formed declaration is not dropped");

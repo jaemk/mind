@@ -113,6 +113,35 @@ pub(super) fn unreferenced_resource_findings(
     }
 }
 
+/// Each `[discover]` include pattern that matches no item (advisory).
+///
+/// spec: CLI-295
+pub(super) fn empty_glob_findings(
+    source_dir: &Path,
+    discover: &crate::discovery::mindfile::Discover,
+    f: &mut Findings,
+) {
+    for (kind, pattern) in crate::discovery::catalog::empty_globs(source_dir, discover) {
+        let matches = match kind {
+            ItemKind::Skill => "a skill glob matches SKILL.md files, e.g. skills/*/SKILL.md",
+            ItemKind::Agent => "an agent glob matches files, e.g. agents/*.md",
+            ItemKind::Rule => "a rule glob matches files, e.g. rules/*.md",
+            ItemKind::Command => "a command glob matches files, e.g. commands/*.md",
+            ItemKind::Workflow => "a workflow glob matches .js files, e.g. workflows/*.js",
+            ItemKind::Tool => "a tool glob matches directories, e.g. tools/*",
+            ItemKind::Resource => "a resource glob matches files and directories",
+        };
+        f.advisory(
+            "empty-glob",
+            format!(
+                "[discover].{} pattern '{}' matches no item ({matches})",
+                kind.dir(),
+                strip_ansi(&pattern)
+            ),
+        );
+    }
+}
+
 /// A source that offers nothing: no items, no sources of its own to list, and
 /// no plugin manifest, whose components may be of kinds `mind` skips (MKT-4).
 ///
