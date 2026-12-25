@@ -529,10 +529,13 @@ fn emitted_roots(source: &Source) -> Option<Vec<String>> {
 /// The source as a re-meld of its dump entry sees it, when that differs from
 /// the recorded source: the entry's roots, add-roots, and flat-skills are
 /// curator values on re-meld, which the source's own `mind.toml` can gate
-/// off (DSC-60). `None` when the re-meld sees the recorded source.
-fn remeld_view(paths: &Paths, source: &Source) -> Option<Source> {
+/// off (DSC-60), and an entry has no key for component paths (STO-103). With why
+/// the re-meld misses what it does not offer. `None` when it sees the recorded
+/// source.
+fn remeld_view(paths: &Paths, source: &Source) -> Option<(Source, &'static str)> {
     let roots = emitted_roots(source);
-    if roots.is_none() && source.add_roots.is_none() && !source.flat_skills {
+    let is_listed_plugin = source.plugin_path.is_some() || source.plugin_components.is_some();
+    if roots.is_none() && source.add_roots.is_none() && !source.flat_skills && !is_listed_plugin {
         return None;
     }
     let gated = MindToml::load(&source.clone_dir(paths))
@@ -540,19 +543,33 @@ fn remeld_view(paths: &Paths, source: &Source) -> Option<Source> {
         .flatten()
         .is_some_and(|m| m.gates_curated_config());
     if gated {
-        return Some(Source {
+        let view = Source {
             roots: None,
             plugin_path: None,
+            plugin_components: None,
             add_roots: None,
             flat_skills: false,
             ..source.clone()
-        });
+        };
+        return Some((
+            view,
+            "only the recorded roots/add-roots/flat-skills reach them, and the source's own \
+             mind.toml makes a re-meld ignore those (DSC-60)",
+        ));
     }
     // A scan root is read by convention, which finds more than a plugin has.
-    source.plugin_path.is_some().then(|| Source {
-        roots,
-        plugin_path: None,
-        ..source.clone()
+    is_listed_plugin.then(|| {
+        let view = Source {
+            roots,
+            plugin_path: None,
+            plugin_components: None,
+            ..source.clone()
+        };
+        (
+            view,
+            "only the component paths of a marketplace entry reach them, and a dump cannot \
+             record those",
+        )
     })
 }
 
@@ -586,7 +603,7 @@ fn compute_install_directive(
     // offers without them; an installed item only they reach is left out.
     let offered = match remeld_view(paths, source) {
         None => offered_by(source)?,
-        Some(view) => {
+        Some((view, why)) => {
             let offered = offered_by(&view)?;
             let lost: Vec<String> = offered_by(source)?
                 .into_iter()
@@ -600,9 +617,7 @@ fn compute_install_directive(
                 .collect();
             if !lost.is_empty() {
                 eprintln!(
-                    "warning: {}: left out of the dump: {}; only the recorded roots/\
-                     add-roots/flat-skills reach them, and the source's own mind.toml makes \
-                     a re-meld ignore those (DSC-60)",
+                    "warning: {}: left out of the dump: {}; {why}",
                     strip_ansi(&source.name),
                     strip_ansi(&lost.join(", "))
                 );

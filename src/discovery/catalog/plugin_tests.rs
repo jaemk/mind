@@ -54,6 +54,7 @@ fn make_plugin_source(clone: &std::path::Path) -> Source {
         add_roots: None,
         item_path: None,
         plugin_path: None,
+        plugin_components: None,
         item_kind: None,
         curated_by: None,
         origin: None,
@@ -597,7 +598,8 @@ fn skipped_components_counts_the_plugins_of_a_marketplace() {
     assert_eq!(
         skipped_in(&clone).summary().unwrap(),
         "1 hook, 2 mcp servers not installed (no mind equivalent); 1 unmapped commands/ entry \
-         not installed (mind maps only top-level .md commands and .js workflows)"
+         not installed (mind maps only top-level .md agents and commands, and .js workflows); no \
+         component at the declared paths plug/skills/x, plug/skills/y"
     );
 
     // The convention scan the consumer asked for has no plugins, and an item
@@ -1670,5 +1672,449 @@ fn mkt16_bare_discover_sources_does_not_suppress_marketplace_own_items() {
         mkt.effective_name(),
         "acme:mkt",
         "the in-repo plugin skill keeps its marketplace-entry namespace (MKT-8)"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Declared component paths (MKT-26..28)
+// ---------------------------------------------------------------------------
+
+/// A repo `name` with `files`: skills, agents, and commands by path alone, any
+/// other with its text.
+fn repo_with(tmp: &TmpDir, name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let clone = tmp.path().join(name);
+    std::fs::create_dir_all(&clone).unwrap();
+    for (path, text) in files {
+        let text = match *text {
+            "" => "---\ndescription: d\n---\n",
+            text => text,
+        };
+        write_file(&clone.join(path), text);
+    }
+    clone
+}
+
+/// A `plugin.json` with `keys`, JSON members beside its `name`.
+fn plugin_json(keys: &str) -> String {
+    format!(r#"{{"name":"acme",{keys}}}"#)
+}
+
+/// `kind:bare-name` of every item a repo of its own offers.
+fn bare_names(clone: &std::path::Path) -> Vec<String> {
+    let mut items = Vec::new();
+    scan_source_at(clone, &make_plugin_source(clone), &mut items).unwrap();
+    let mut names: Vec<String> = items
+        .iter()
+        .map(|i| format!("{}:{}", i.kind.as_str(), i.name))
+        .collect();
+    names.sort();
+    names
+}
+
+// `skills` adds to `skills/`; the other keys replace the directory of their
+// kind. A path is one component or a directory of them.
+#[test]
+fn a_plugin_manifest_says_where_its_components_are() {
+    // spec: MKT-26 WF-41
+    let files: &[(&str, &str)] = &[
+        ("skills/std/SKILL.md", ""),
+        ("more/one/SKILL.md", ""),
+        ("more/two/SKILL.md", ""),
+        ("agents/std.md", ""),
+        ("reviewers/sec.md", ""),
+        ("commands/std.md", ""),
+        ("extras/fix.md", ""),
+        ("extras/run.md", ""),
+        ("workflows/std.js", "export const meta = {}\n"),
+        ("flows/ship.js", "export const meta = {}\n"),
+    ];
+    let std = ["agent:std", "command:std", "skill:std", "workflow:std"];
+    let cases: &[(&str, &[&str])] = &[
+        (r#""version":"1""#, &std),
+        (
+            r#""skills":"./more""#,
+            &[
+                "agent:std",
+                "command:std",
+                "skill:one",
+                "skill:std",
+                "skill:two",
+                "workflow:std",
+            ],
+        ),
+        (
+            r#""skills":["./more/two","./skills/std"]"#,
+            &[
+                "agent:std",
+                "command:std",
+                "skill:std",
+                "skill:two",
+                "workflow:std",
+            ],
+        ),
+        (
+            r#""agents":"./reviewers/sec.md","commands":["extras"],"workflows":"./flows/""#,
+            &[
+                "agent:sec",
+                "command:fix",
+                "command:run",
+                "skill:std",
+                "workflow:ship",
+            ],
+        ),
+        (
+            r#""agents":["./agents/","./reviewers"],"commands":[]"#,
+            &["agent:sec", "agent:std", "skill:std", "workflow:std"],
+        ),
+        (
+            r#""experimental":{"workflows":["./flows/ship.js"]},"agents":null"#,
+            &["agent:std", "command:std", "skill:std", "workflow:ship"],
+        ),
+    ];
+    for (i, (keys, want)) in cases.iter().enumerate() {
+        let tmp = TmpDir::new();
+        let clone = repo_with(&tmp, &format!("repo-{i}"), files);
+        write_file(
+            &clone.join(".claude-plugin/plugin.json"),
+            &plugin_json(keys),
+        );
+        assert_eq!(bare_names(&clone), *want, "{keys}");
+        assert!(skipped_in(&clone).summary().is_none(), "{keys}");
+    }
+}
+
+// A `commands` map names its commands, and may describe them; one that holds the
+// text itself has no file to install.
+#[test]
+fn a_commands_map_names_its_commands() {
+    // spec: MKT-26 MKT-4
+    let tmp = TmpDir::new();
+    let clone = repo_with(
+        &tmp,
+        "mapped",
+        &[
+            ("commands/std.md", ""),
+            ("docs/about.md", "---\ndescription: the file's\n---\n"),
+            (
+                ".claude-plugin/plugin.json",
+                &plugin_json(
+                    r#""commands":{
+                        "about":{"source":"./docs/about.md","description":"the manifest's"},
+                        "again":{"source":"./docs/about.md"},
+                        "short":"./docs/about.md",
+                        "a/b":{"source":"./docs/about.md"},
+                        "inline":{"content":"Say hello."}}"#,
+                ),
+            ),
+        ],
+    );
+    let mut items = Vec::new();
+    scan_source_at(&clone, &make_plugin_source(&clone), &mut items).unwrap();
+    let mut got: Vec<(&str, Option<&str>)> = items
+        .iter()
+        .map(|i| (i.name.as_str(), i.description.as_deref()))
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            ("about", Some("the manifest's")),
+            ("again", Some("the file's")),
+            ("short", Some("the file's")),
+        ],
+        "an unsafe name is dropped"
+    );
+    assert_eq!(
+        skipped_in(&clone).summary().unwrap(),
+        "1 inline command not installed (no mind equivalent)"
+    );
+}
+
+// A declared path that has nothing to offer costs only itself.
+#[cfg(unix)]
+#[test]
+fn a_declared_path_with_no_component_is_named() {
+    // spec: MKT-26 MKT-9 DSC-108
+    let tmp = TmpDir::new();
+    write_file(&tmp.path().join("outside/s/SKILL.md"), "");
+    write_file(&tmp.path().join("outside/a.md"), "");
+    let clone = repo_with(
+        &tmp,
+        "broken",
+        &[
+            ("skills/std/SKILL.md", ""),
+            ("notes.txt", "x"),
+            (
+                ".claude-plugin/plugin.json",
+                &plugin_json(
+                    r#""skills":["../outside/s","./linked/s","./gone"],
+                       "agents":["/etc/a.md","./linked/a.md","./link.md","./notes.txt",{"x":1}],
+                       "commands":{"all":"./"}"#,
+                ),
+            ),
+        ],
+    );
+    std::os::unix::fs::symlink(tmp.path().join("outside"), clone.join("linked")).unwrap();
+    std::os::unix::fs::symlink(clone.join("skills/std/SKILL.md"), clone.join("link.md")).unwrap();
+
+    assert_eq!(bare_names(&clone), ["skill:std"]);
+    let skipped = skipped_in(&clone);
+    assert_eq!(
+        skipped.missing,
+        [
+            "../outside/s",
+            "linked/s",
+            "gone",
+            "/etc/a.md",
+            "linked/a.md",
+            "link.md",
+            "notes.txt",
+            r#"{"x":1}"#,
+            ".",
+        ]
+    );
+    assert_eq!(
+        skipped.summary().unwrap(),
+        "no component at the declared paths ../outside/s, linked/s, gone, /etc/a.md, linked/a.md, \
+         and 4 more"
+    );
+}
+
+// What a flat scan leaves behind counts in the directories that are read, and
+// only there.
+#[test]
+fn unmapped_entries_count_in_the_directories_read() {
+    // spec: MKT-4 MKT-26
+    let files: &[(&str, &str)] = &[
+        ("agents/review/deep.md", ""),
+        ("agents/flat.md", ""),
+        ("commands/group/deep.md", ""),
+        ("extras/do.sh", "x"),
+        ("extras/fix.md", ""),
+    ];
+    for (keys, agents, commands) in [
+        (r#""version":"1""#, 1, 1),
+        (r#""commands":"./extras""#, 1, 1),
+        (r#""commands":["./commands/group","./commands"]"#, 1, 0),
+        (r#""agents":["./agents","./agents/review/deep.md"]"#, 0, 1),
+        (r#""agents":"./agents/flat.md","commands":[]"#, 0, 0),
+        (r#""commands":"./""#, 1, 0),
+    ] {
+        let tmp = TmpDir::new();
+        let clone = repo_with(&tmp, "repo", files);
+        write_file(
+            &clone.join(".claude-plugin/plugin.json"),
+            &plugin_json(keys),
+        );
+        let skipped = skipped_in(&clone);
+        assert_eq!(
+            (skipped.agents, skipped.commands),
+            (agents, commands),
+            "{keys}"
+        );
+        assert_eq!(skipped.total(), agents + commands, "{keys}");
+    }
+}
+
+// A marketplace entry is the manifest of a plugin without one, and adds to one
+// that has it.
+#[test]
+fn an_entrys_component_paths_join_those_of_the_plugin() {
+    // spec: MKT-26 MKT-14
+    let tmp = TmpDir::new();
+    let clone = repo_with(
+        &tmp,
+        "market",
+        &[
+            (
+                ".claude-plugin/marketplace.json",
+                r#"{"name":"m","plugins":[
+                    {"name":"bare","source":"./bare","agents":"./extra/two.md","skills":"./more"},
+                    {"name":"own","source":"./own","agents":"./extra/two.md","skills":["./more"]},
+                    {"name":"bad","source":"./bad","commands":"./extra"}]}"#,
+            ),
+            ("bare/agents/std.md", ""),
+            ("bare/extra/two.md", ""),
+            ("bare/skills/std/SKILL.md", ""),
+            ("bare/more/late/SKILL.md", ""),
+            (
+                "own/.claude-plugin/plugin.json",
+                r#"{"commands":"./cmds","skills":"./own-skills"}"#,
+            ),
+            ("own/agents/std.md", ""),
+            ("own/extra/two.md", ""),
+            ("own/commands/std.md", ""),
+            ("own/cmds/run.md", ""),
+            ("own/skills/std/SKILL.md", ""),
+            ("own/more/late/SKILL.md", ""),
+            ("own/own-skills/mine/SKILL.md", ""),
+            ("bad/.claude-plugin/plugin.json", "{"),
+            ("bad/commands/std.md", ""),
+            ("bad/extra/run.md", ""),
+        ],
+    );
+    assert_eq!(
+        offered(&clone, &make_plugin_source(&clone)),
+        [
+            "bad command:bad:run",
+            "bare agent:bare:two",
+            "bare skill:bare:late",
+            "bare skill:bare:std",
+            "own agent:own:std",
+            "own agent:own:two",
+            "own command:own:run",
+            "own skill:own:late",
+            "own skill:own:mine",
+            "own skill:own:std",
+        ]
+    );
+    let (_, problems) = collecting_dropped(|| offered(&clone, &make_plugin_source(&clone)));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("bad/.claude-plugin/plugin.json")
+            && problems[0].ends_with("the plugin is read as one without a plugin.json"),
+        "{problems:?}"
+    );
+}
+
+// Two declared paths can lead to components of one name.
+#[test]
+fn the_first_of_two_components_of_a_name_is_offered() {
+    // spec: MKT-26 MKT-23
+    let tmp = TmpDir::new();
+    let clone = repo_with(
+        &tmp,
+        "twice",
+        &[
+            (
+                ".claude-plugin/plugin.json",
+                &plugin_json(r#""skills":["./b/x","./a/x"]"#),
+            ),
+            ("a/x/SKILL.md", ""),
+            ("b/x/SKILL.md", "---\ndescription: first\n---\n"),
+        ],
+    );
+    let source = make_plugin_source(&clone);
+    let mut items = Vec::new();
+    let (_, dropped) = collecting_dropped(|| scan_source_at(&clone, &source, &mut items).unwrap());
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].description.as_deref(), Some("first"));
+    assert_eq!(
+        dropped,
+        ["skill:acme:x is not offered: the source already offers another item of that name"]
+    );
+}
+
+// The components of an external entry make a plugin of a repo without a
+// manifest. Its own mind.toml comes first.
+#[test]
+fn an_external_entrys_component_paths_are_read() {
+    // spec: MKT-27
+    let tmp = TmpDir::new();
+    let files: &[(&str, &str)] = &[
+        ("skills/std/SKILL.md", ""),
+        ("pack/late/SKILL.md", ""),
+        ("rules/style.md", ""),
+        ("commands/std.md", ""),
+        ("cmds/run.md", ""),
+    ];
+    let clone = repo_with(&tmp, "ext", files);
+    let mut source = make_plugin_source(&clone);
+    source.alias = Some("ext".to_string());
+    assert_eq!(
+        offered(&clone, &source),
+        ["- command:ext:std", "- rule:ext:style", "- skill:ext:std"],
+        "by convention"
+    );
+    let keys = serde_json::json!({"skills": ["./pack"], "commands": "./cmds"});
+    source.plugin_components =
+        plugin_manifest::ComponentPaths::from_keys(keys.as_object().unwrap()).declared();
+    let with_paths = ["- command:ext:run", "- skill:ext:late", "- skill:ext:std"];
+    assert_eq!(offered(&clone, &source), with_paths);
+
+    // The same plugin in a directory of its repo.
+    let mono = tmp.path().join("mono");
+    for (path, _) in files {
+        write_file(&mono.join("plug").join(path), "---\ndescription: d\n---\n");
+    }
+    source.plugin_path = Some("plug".to_string());
+    assert_eq!(offered(&mono, &source), with_paths);
+    source.plugin_path = None;
+
+    write_file(&clone.join(".claude-plugin/plugin.json"), ACME);
+    assert_eq!(
+        offered(&clone, &source),
+        [
+            "- command:ext:run",
+            "- command:ext:std",
+            "- skill:ext:late",
+            "- skill:ext:std"
+        ],
+        "an entry replaces no default directory of a plugin.json"
+    );
+    write_file(
+        &clone.join("mind.toml"),
+        "[discover]\nskills = { include = [\"pack/*/SKILL.md\"] }\n",
+    );
+    assert_eq!(offered(&clone, &source), ["- skill:ext:late"]);
+}
+
+// A plugin that is one skill, whose directory's name is only that of a clone.
+#[test]
+fn a_plugin_may_be_one_skill() {
+    // spec: MKT-28
+    let named = "---\nname: lint\ndescription: d\n---\n";
+    for (keys, text, extra, want) in [
+        (r#""version":"1""#, named, "", &["skill:lint"][..]),
+        (r#""version":"1""#, "", "", &["skill:acme"]),
+        (
+            r#""skills":"./""#,
+            "---\nname: a/b\n---\n",
+            "",
+            &["skill:acme"],
+        ),
+        (
+            r#""skills":["."]"#,
+            named,
+            "skills/std/SKILL.md",
+            &["skill:lint", "skill:std"],
+        ),
+        (
+            r#""version":"1""#,
+            named,
+            "skills/std/SKILL.md",
+            &["skill:std"],
+        ),
+        (r#""skills":[]"#, named, "", &[]),
+    ] {
+        let tmp = TmpDir::new();
+        let manifest = plugin_json(keys);
+        let mut files = vec![
+            (".claude-plugin/plugin.json", manifest.as_str()),
+            ("SKILL.md", text),
+        ];
+        if !extra.is_empty() {
+            files.push((extra, ""));
+        }
+        let clone = repo_with(&tmp, "repo", &files);
+        assert_eq!(bare_names(&clone), want, "{keys} {text:?} {extra}");
+    }
+
+    // Plugins of a marketplace are called what their entries are.
+    let tmp = TmpDir::new();
+    let clone = repo_with(
+        &tmp,
+        "market",
+        &[
+            (
+                ".claude-plugin/marketplace.json",
+                r#"{"name":"m","plugins":[{"name":"p","source":"./plugins/dir"}]}"#,
+            ),
+            ("plugins/dir/SKILL.md", ""),
+        ],
+    );
+    assert_eq!(
+        offered(&clone, &make_plugin_source(&clone)),
+        ["p skill:p:p"]
     );
 }

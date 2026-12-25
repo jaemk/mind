@@ -19,6 +19,10 @@ use crate::discovery::mindfile::{AuthFailureAction, NestedSource, OnAuthFailure}
 use crate::error::{MindError, Result};
 use crate::source::{Pin, Source};
 
+mod components;
+
+pub use components::{ComponentPath, ComponentPaths, inline_commands};
+
 // ---------------------------------------------------------------------------
 // Manifest file locators
 // ---------------------------------------------------------------------------
@@ -101,11 +105,8 @@ pub fn is_safe_manifest_path(rel: &str) -> bool {
 
 /// Deserialized `.claude-plugin/plugin.json`.
 ///
-/// Permissive for optional Claude keys (author, homepage, license, keywords,
-/// component overrides such as `commands`, `hooks`, `mcpServers`, `lineStyle`,
-/// `outputStyles`, `statusLine`, etc.) that mind does not use — those are
-/// simply ignored. Strictness applies only to the required `name` field and
-/// to well-formed JSON. Unknown optional fields do not cause a parse error.
+/// Permissive for the other keys of Claude's format: strictness applies only
+/// to the required `name` field and to well-formed JSON.
 ///
 /// The `name` (MKT-5) is the default effective prefix for that plugin's items.
 /// `version` and `description` (MKT-6) are informational metadata.
@@ -122,6 +123,9 @@ pub struct PluginManifest {
     /// Plugin description, shown as the source's (MKT-6).
     #[serde(default)]
     pub description: Option<String>,
+    /// Its other keys, as written.
+    #[serde(flatten)]
+    pub declared: serde_json::Map<String, Value>,
 }
 
 /// Load and validate `.claude-plugin/plugin.json` from `path`.
@@ -137,12 +141,7 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest> {
     // spec: DSC-91 -- size-capped read: refuses an oversized plugin.json before
     // allocating the whole file, instead of the earlier unconditional
     // `std::fs::read_to_string`.
-    let text = read_manifest(path)?;
-    let manifest: PluginManifest =
-        serde_json::from_str(&text).map_err(|e| MindError::Manifest {
-            path: path.to_path_buf(),
-            msg: format!("invalid plugin.json: {e}"),
-        })?;
+    let manifest: PluginManifest = parse_plugin_json(path)?;
     if manifest.name.trim().is_empty() {
         return Err(MindError::Manifest {
             path: path.to_path_buf(),
@@ -150,6 +149,19 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest> {
         });
     }
     Ok(manifest)
+}
+
+/// The keys of the `plugin.json` at `path`, whatever they are: a plugin that a
+/// marketplace lists has its name from there.
+pub fn load_plugin_keys(path: &Path) -> Result<serde_json::Map<String, Value>> {
+    parse_plugin_json(path)
+}
+
+fn parse_plugin_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    serde_json::from_str(&read_manifest(path)?).map_err(|e| MindError::Manifest {
+        path: path.to_path_buf(),
+        msg: format!("invalid plugin.json: {e}"),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -171,9 +183,9 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest> {
 /// like any other unsupported component, and MKT-4 is normative that a drop is
 /// never silent.
 ///
-/// `workflows/` reads the same way (WF-40): a flat `workflows/<name>.js` maps to
-/// the `workflow` kind and is installed, and what that scan leaves behind is
-/// counted in `workflows`.
+/// `agents/` and `workflows/` read the same way (WF-40): what the flat scan of
+/// `agents/<name>.md` and `workflows/<name>.js` leaves behind is counted in
+/// `agents` and `workflows`.
 ///
 /// Filled in by `catalog::skipped_components`. This module owns the type and
 /// its rendering only.
@@ -185,11 +197,21 @@ pub struct SkippedComponents {
     pub monitors: u32,
     pub themes: u32,
     pub output_styles: u32,
+    /// Commands whose text is in the manifest rather than in a file.
+    pub inline_commands: u32,
+    /// `agents/` entries the flat `.md` scan did not map (MKT-4).
+    pub agents: u32,
     /// `commands/` entries the flat `.md` scan did not map (MKT-4, MKT-18).
     pub commands: u32,
     /// `workflows/` entries the flat `.js` scan did not map (MKT-4, WF-40).
     pub workflows: u32,
+    /// The declared component paths with no component at them (MKT-26), relative
+    /// to the clone root where they can be.
+    pub missing: Vec<String>,
 }
+
+/// How many missing paths the summary names.
+const MISSING_SHOWN: usize = 5;
 
 impl SkippedComponents {
     /// Total number of skipped component instances across all kinds.
@@ -200,8 +222,11 @@ impl SkippedComponents {
             + self.monitors
             + self.themes
             + self.output_styles
+            + self.inline_commands
+            + self.agents
             + self.commands
             + self.workflows
+            + self.missing.len() as u32
     }
 
     /// Human-readable summary, e.g. `"2 hooks, 1 mcp server not installed (no
@@ -222,7 +247,19 @@ impl SkippedComponents {
             "output style",
             "output styles",
         );
+        Self::push_part(
+            &mut parts,
+            self.inline_commands,
+            "inline command",
+            "inline commands",
+        );
         let mut unmapped: Vec<String> = Vec::new();
+        Self::push_part(
+            &mut unmapped,
+            self.agents,
+            "unmapped agents/ entry",
+            "unmapped agents/ entries",
+        );
         // MKT-4/MKT-18: the commands the flat `.md` scan did not map. Named as
         // entries rather than "commands", so the note cannot be read as saying
         // that the commands mind DID install were dropped.
@@ -248,8 +285,30 @@ impl SkippedComponents {
         }
         if !unmapped.is_empty() {
             groups.push(format!(
-                "{} not installed (mind maps only top-level .md commands and .js workflows)",
+                "{} not installed (mind maps only top-level .md agents and commands, and .js \
+                 workflows)",
                 unmapped.join(", ")
+            ));
+        }
+        if !self.missing.is_empty() {
+            let shown: Vec<String> = self
+                .missing
+                .iter()
+                .take(MISSING_SHOWN)
+                .map(|path| crate::sanitize::strip_ansi(path))
+                .collect();
+            let more = match self.missing.len() - shown.len() {
+                0 => String::new(),
+                n => format!(", and {n} more"),
+            };
+            groups.push(format!(
+                "no component at the declared {} {}{more}",
+                if self.missing.len() == 1 {
+                    "path"
+                } else {
+                    "paths"
+                },
+                shown.join(", ")
             ));
         }
         Some(groups.join("; "))
@@ -310,14 +369,18 @@ pub struct MarketplaceEntry {
     pub version: Option<String>,
     /// Description (MKT-6/MKT-8).
     pub description: Option<String>,
-    /// Explicit skill paths declared by the entry (MKT-9).
-    pub skills: Vec<String>,
-    /// Its other keys, as written: the components it declares (MKT-4), and
-    /// metadata `mind` does not read.
+    /// Its other keys, as written: the components it declares (MKT-4, MKT-26),
+    /// and metadata `mind` does not read.
     pub declared: serde_json::Map<String, Value>,
 }
 
 impl MarketplaceEntry {
+    /// The component paths the entry declares.
+    // spec: MKT-26
+    pub fn components(&self) -> ComponentPaths {
+        ComponentPaths::from_keys(&self.declared)
+    }
+
     /// The `[discover].sources` entry that registers the same source as an
     /// external plugin: its repo at its pin, under its name, and skipped when
     /// the consumer's credentials do not reach it. `None` for any other plugin.
@@ -347,15 +410,16 @@ impl MarketplaceEntry {
         Some(nested)
     }
 
-    /// Set the plugin's directory and `ref` on the `source` parsed from its
-    /// repo. A `ref` is the pin an item link's URL gives: a branch, until the
-    /// remote says it is a tag.
-    // spec: MKT-19 MKT-25 STO-102
+    /// Set the plugin's directory, component paths, and `ref` on the `source`
+    /// parsed from its repo. A `ref` is the pin an item link's URL gives: a
+    /// branch, until the remote says it is a tag.
+    // spec: MKT-19 MKT-25 MKT-27 STO-102 STO-103
     pub fn apply_to(&self, source: &mut Source) {
         let PluginSource::External { pin, subdir, .. } = &self.source else {
             return;
         };
         source.plugin_path = subdir.clone();
+        source.plugin_components = self.components().declared();
         if let Some(PluginPin::Named(name)) = pin {
             source.pin = Pin::FollowBranch(name.clone());
         }
@@ -414,33 +478,8 @@ struct RawPluginEntry {
     version: Option<String>,
     #[serde(default)]
     description: Option<String>,
-    #[serde(default)]
-    skills: OneOrMany,
     #[serde(flatten)]
     declared: serde_json::Map<String, Value>,
-}
-
-/// A path list the format also allows as one bare string (MKT-14).
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum OneOrMany {
-    One(String),
-    Many(Vec<String>),
-}
-
-impl Default for OneOrMany {
-    fn default() -> Self {
-        OneOrMany::Many(Vec::new())
-    }
-}
-
-impl OneOrMany {
-    fn into_vec(self) -> Vec<String> {
-        match self {
-            OneOrMany::One(s) => vec![s],
-            OneOrMany::Many(v) => v,
-        }
-    }
 }
 
 /// The `source` field in a marketplace entry: a string or a JSON object.
@@ -501,26 +540,11 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
             });
         }
         let source = resolve_source(entry.source, plugin_root, path)?;
-        let skills = entry.skills.into_vec();
-        // Validate each skills path (MKT-9: same safe-path rule as in-repo source paths).
-        for skill_path in &skills {
-            if !is_safe_manifest_path(skill_path) {
-                return Err(MindError::Manifest {
-                    path: path.to_path_buf(),
-                    msg: format!(
-                        "marketplace.json: skills path {:?} is unsafe (absolute, \
-                         ~-rooted, contains .., or contains NUL)",
-                        skill_path
-                    ),
-                });
-            }
-        }
         entries.push(MarketplaceEntry {
             name: entry.name,
             source,
             version: entry.version,
             description: entry.description,
-            skills,
             declared: entry.declared,
         });
     }

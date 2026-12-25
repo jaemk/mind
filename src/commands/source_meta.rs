@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::discovery::catalog;
 use crate::discovery::mindfile::MindToml;
-use crate::discovery::plugin_manifest::{self, MarketplaceEntry, PluginSource};
+use crate::discovery::plugin_manifest::{self, ComponentPaths, MarketplaceEntry, PluginSource};
 use crate::error::Result;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
@@ -55,15 +55,17 @@ impl Listings {
     }
 }
 
-/// A source's display metadata, and the directory of the plugin it is, as its
-/// checkout and its marketplace entry now declare them. Read at meld, and again
-/// whenever a sync or a re-pin moves the checkout (DSC-94, MKT-6).
+/// A source's display metadata, and where the plugin it is and its components
+/// are, as its checkout and its marketplace entry now declare them. Read at
+/// meld, and again whenever a sync or a re-pin moves the checkout (DSC-94,
+/// MKT-6).
 #[derive(Default)]
 pub(super) struct SourceMeta {
     description: Option<String>,
     plugin_version: Option<String>,
     origin: Option<ManifestOrigin>,
     plugin_path: Option<String>,
+    plugin_components: Option<ComponentPaths>,
 }
 
 impl SourceMeta {
@@ -71,7 +73,7 @@ impl SourceMeta {
     /// it was melded for wins over the `plugin.json` (MKT-8). The repo's
     /// `mind.toml` wins over a `plugin.json` that describes the same repo, not
     /// over one in a directory of it (MKT-19). Every string is stripped.
-    // spec: MKT-6 MKT-8 MKT-10 MKT-19
+    // spec: MKT-6 MKT-8 MKT-10 MKT-19 MKT-27
     pub(super) fn read(
         source: &Source,
         dir: &Path,
@@ -124,6 +126,10 @@ impl SourceMeta {
             plugin_version: entry_version.or(own_version).map(|v| strip_ansi(&v)),
             origin,
             plugin_path,
+            plugin_components: match entry {
+                Some(entry) => entry.components().declared(),
+                None => source.plugin_components.clone(),
+            },
         })
     }
 
@@ -133,6 +139,7 @@ impl SourceMeta {
         source.plugin_version = self.plugin_version;
         source.origin = self.origin;
         source.plugin_path = self.plugin_path;
+        source.plugin_components = self.plugin_components;
     }
 }
 

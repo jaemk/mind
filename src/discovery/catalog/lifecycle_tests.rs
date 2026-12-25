@@ -37,6 +37,7 @@ fn source_for(clone: &Path) -> Source {
         add_roots: None,
         item_path: None,
         plugin_path: None,
+        plugin_components: None,
         item_kind: None,
         curated_by: None,
         origin: None,

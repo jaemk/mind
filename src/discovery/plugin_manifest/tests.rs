@@ -729,7 +729,10 @@ fn marketplace_skills_may_be_one_string() {
     let json = make_marketplace(r#"{"name":"p","source":"./p","skills":"./extra"}"#);
     let path = write_temp(&json, "mkt-skills-str");
     let m = load_marketplace_manifest(&path).expect("should parse");
-    assert_eq!(m.entries()[0].skills, ["./extra"]);
+    let skills = m.entries()[0].components();
+    let skills = skills.of(crate::kind::ItemKind::Skill).expect("the key");
+    assert_eq!(skills.len(), 1);
+    assert_eq!(skills[0].path, "./extra");
     let _ = std::fs::remove_file(&path);
 }
 
@@ -921,7 +924,7 @@ fn skipped_unmapped_workflows_alone_do_not_claim_no_mind_equivalent() {
         "must name the entries: {summary}"
     );
     assert!(
-        summary.contains("mind maps only top-level .md commands and .js workflows"),
+        summary.contains("mind maps only top-level .md agents and commands, and .js workflows"),
         "must give the mapping reason: {summary}"
     );
     let both = SkippedComponents {
@@ -958,8 +961,7 @@ fn skipped_all_kinds_renders_all() {
         monitors: 1,
         themes: 1,
         output_styles: 1,
-        commands: 0,
-        workflows: 0,
+        ..Default::default()
     };
     let summary = s.summary().expect("all kinds -> Some");
     // spec: MKT-18 WF-40 -- a MAPPED command or workflow is NOT among them:

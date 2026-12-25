@@ -125,7 +125,7 @@ pub(super) fn scan_source_layers(
 
 /// `clone_root` joined with a scan root, without the `.` of a root such as `.`
 /// or `./sub`, which would show in every path under it.
-fn join_root(clone_root: &Path, root: &str) -> PathBuf {
+pub(super) fn join_root(clone_root: &Path, root: &str) -> PathBuf {
     clone_root.join(root).components().collect()
 }
 

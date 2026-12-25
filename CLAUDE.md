@@ -129,7 +129,8 @@ Sources and discovery:
     `mod.rs` the schema and parse, `sourcemeta.rs` the `[source]` table, `items.rs` declared
     `[[items]]` and per-item `mind.toml`, `nested.rs` glob discovery and nested sources,
     `versions.rs` version and release-tag validation.
-  - `plugin_manifest.rs` - Claude plugin manifests (`.claude-plugin/marketplace.json`) read as a source.
+  - `plugin_manifest.rs` - Claude plugin manifests (`.claude-plugin/marketplace.json`) read as a source;
+    `plugin_manifest/components.rs` the component paths they declare (MKT-26).
 - `src/workflow/` - `meta.rs` reads a workflow's `export const meta` object (description, `whenToUse`, harness name); `check.rs` holds the unloadable / name-divergence / name-collision messages shared by `learn`, `upgrade`, `recall`, and `review`.
 - `src/resolve.rs` - item-ref parsing (`name`, `skill:name`, `owner/repo#name`) + resolution.
 - `src/namespace/` - source prefixing and `{{ns:}}` reference expansion (`mod.rs`), which item a reference names (`siblings.rs`), path tokens and the hardcoded install-path scan (`paths.rs`), and the markdown structure map that decides what is prose (`structure.rs`).

@@ -30,8 +30,7 @@ that `sync`, `upgrade`, and `introspect` use.
 
 A plugin is a directory with `.claude-plugin/plugin.json` whose component
 directories sit at the plugin root. Claude's layout for skills, agents,
-commands, and workflows is byte-for-byte `mind`'s convention layout, so the
-mapping is direct:
+commands, and workflows is `mind`'s convention layout, so the mapping is direct:
 
 | Plugin component | `mind` item |
 |------------------|-------------|
@@ -41,21 +40,40 @@ mapping is direct:
 | `workflows/<name>.js` | a `workflow` |
 | `hooks/`, `.mcp.json`, LSP, monitors, themes, output-styles | not installed (no `mind` equivalent) |
 
-A plugin has no `rules` or `tools` component, so nothing maps to those kinds.
+A plugin has no `rules` or `tools` component, so nothing maps to those kinds. A
+plugin with a `SKILL.md` at its root and no `skills/` is one skill, called by the
+`name` in its frontmatter, else by the plugin's.
 
-The projection is lossy and says so, with one gap. When a plugin declares
-components `mind` cannot represent (the last row of the table), in their
-default files, in `plugin.json`, or in its marketplace entry, `meld` prints a
-count of what it skipped, for example
-`2 hooks, 1 mcp server not installed (no mind equivalent)`.
+The projection is lossy and says so. When a plugin declares components `mind`
+cannot represent (the last row of the table), in their default files, in
+`plugin.json`, or in its marketplace entry, `meld` prints a count of what it
+skipped, for example `2 hooks, 1 mcp server not installed (no mind equivalent)`.
 
-The gap: a `plugin.json` may override the path of its skills, agents, commands,
-or workflows with a key like `"workflows": "./somewhere"` (or
-`experimental.workflows`). `mind` does not read that key, so it offers nothing
-from the declared path, and does not report it. The escape hatch is
-`meld --add-root <dir>` naming the declared parent directory, which
-convention-scans it directly (see [Installing items the manifest does not
-list](#installing-items-the-manifest-does-not-list)).
+### Components in other places
+
+A `plugin.json`, or the plugin's marketplace entry, may say where its skills,
+agents, commands, and workflows are, each as a path or a list of paths relative
+to the plugin root:
+
+```json
+{
+  "name": "acme-tools",
+  "skills": "./more-skills",
+  "agents": ["./agents", "./reviewers/security.md"],
+  "commands": { "about": { "source": "./README.md", "description": "What this is" } }
+}
+```
+
+- A path is one component, or a directory of them.
+- `skills` adds to `skills/`. The other keys replace the directory of their kind,
+  so list it too (`"./agents"` above) to keep it.
+- `commands` may map a command's name to its file and description. One whose text
+  is in the manifest (`content`) is counted as not installed.
+- A marketplace entry's paths add to those of the plugin's `plugin.json`. Without
+  a `plugin.json`, the entry is the manifest.
+
+`meld` names a declared path with nothing `mind` can install at it, and `mind
+review` reports it. The rest of the plugin is still offered.
 
 ### Naming: the plugin name is the default prefix
 
@@ -94,9 +112,10 @@ reuses that machinery: each listed plugin becomes a sub-source.
   plugin moves.
 - A plugin from a package registry (`"source": "npm"`) is skipped with a
   warning, as is an external one whose repo you cannot read.
-- An entry's `skills` (a path or a list of paths, relative to the plugin root)
-  limits an in-repo plugin's skills to those. Its agents, commands, and
-  workflows are scanned as usual.
+- An entry may [say where the plugin's components
+  are](#components-in-other-places). When its `source` is the marketplace's own
+  root (`"./"`), its `skills` are the only ones it offers, so several entries can
+  split the `skills/` directory of one repo between them.
 
 A repo that ships both manifests offers its own plugin's items and those of the
 marketplace's other in-repo plugins.
@@ -182,10 +201,11 @@ to the same guards as `mind.toml`:
 - They are parsed strictly; a malformed manifest is rejected rather than partially
   trusted.
 - Every path a manifest contributes (a plugin root, an in-repo plugin path, a
-  component path, a link target) is validated by the same safe-relative-path rule
-  as `[[items]]` `path`/`link`: an absolute path, a leading `~`, a `..` component,
-  or a NUL byte is rejected. A melded marketplace cannot read files outside its
-  clone or place a symlink outside a lobe.
+  component path) is validated by the same safe-relative-path rule as `[[items]]`
+  `path`/`link`: an absolute path, a leading `~`, a `..` component, or a NUL byte
+  is refused, as is one that a symlink leads out of the repo. A melded
+  marketplace cannot read files outside its clone or place a symlink outside a
+  lobe.
 - An external plugin source is pinned and validated through the same path as a
   `[discover].sources` spec. A source object's `ref` follows the branch or tag of
   that name, e.g.
@@ -268,8 +288,8 @@ Two runnable fixtures live in the repo:
 
 - [examples/marketplace-plugin](https://github.com/jaemk/mind/tree/main/examples/marketplace-plugin)
   - a single plugin: one skill (namespaced by the plugin name), one agent (bare),
-  a `commands/` slash command, a `workflows/` workflow, and an unsupported
-  `hooks/` that reports a skipped count.
+  a `commands/` slash command, workflows in two directories its `plugin.json`
+  lists, and an unsupported `hooks/` that reports a skipped count.
 - [examples/marketplace-catalog](https://github.com/jaemk/mind/tree/main/examples/marketplace-catalog)
   - a catalog listing two in-repo plugins, each with its own name and items.
 

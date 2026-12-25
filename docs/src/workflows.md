@@ -175,14 +175,11 @@ items take the plugin name as their default namespace. So the `{{ns:}}` token
 expands to exactly that spelling. See
 `examples/marketplace-plugin/workflows/deploy.js`.
 
-A manifest's `workflows` key points elsewhere on purpose, and `mind` ignores it
-as it ignores every other component-path override, so the harness loads from
-the declared path while `mind` scans only `workflows/`, and the two disagree.
-A plugin that sets the key contributes no workflow items from the declared
-path, and the skipped-components note says nothing about it. Setting the key
-is not harmless.
+A manifest's `workflows` key says where the plugin's workflows are, in place of
+`workflows/`. See [Components in other
+places](marketplace.md#components-in-other-places).
 
-A workflow cannot be installed by item link either: a deep link's `blob` form
+A workflow cannot be installed by item link: a deep link's `blob` form
 names a single `.md` file and its `tree` form names a skill directory, and
 neither matches a `.js` workflow file, so `mind` refuses the link by name. Meld
 the repo, or `learn workflow:<name>`, instead.

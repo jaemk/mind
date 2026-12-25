@@ -1,6 +1,6 @@
 //! What a source's plugins declare that `mind` does not install (MKT-4).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Map, Value};
 
@@ -9,12 +9,13 @@ use crate::discovery::plugin_manifest::{
     MarketplaceEntry, SkippedComponents, is_safe_manifest_path,
 };
 
-/// The plugin components of `source` that no item stands for, over every
-/// plugin that defines its items ([`listed_plugin`], [`own_plugins`]). `entry`
-/// is the marketplace entry the source is melded for: it makes a plugin of a
-/// repo without a manifest, and may declare components itself. Never an error:
-/// a manifest that does not load counts nothing here, since the scan reports it.
-// spec: MKT-4
+/// The plugin components of `source` that no item stands for, and the declared
+/// paths with no component, over every plugin that defines its items
+/// ([`listed_plugin`], [`own_plugins`]). `entry` is the marketplace entry the
+/// source is melded for: it makes a plugin of a repo without a manifest, and may
+/// declare components itself. Never an error: a manifest that does not load
+/// counts nothing here, since the scan reports it.
+// spec: MKT-4 MKT-26
 pub fn skipped_components(
     clone_root: &Path,
     source: &Source,
@@ -52,15 +53,49 @@ pub fn skipped_components(
             .or_insert_with_key(|root| Declared::by_plugin(&clone, root))
             .add_keys(keys);
     }
-    for (root, declared) in &roots {
+    for declared in roots.values() {
         declared.count_into(&mut skipped);
-        for (kind, count) in [
-            (ItemKind::Command, &mut skipped.commands),
-            (ItemKind::Workflow, &mut skipped.workflows),
-        ] {
-            *count += unmapped_flat_entries(&root.join(kind.dir()), kind_extension(kind));
+    }
+    for kind in PLUGIN_KINDS {
+        let mut read = HashSet::new();
+        let mut directories = BTreeSet::new();
+        for plugin in &plugins {
+            for place in plugin.places(&clone, kind) {
+                match place {
+                    // spec: MKT-4 DSC-108 -- a symlinked folder is not listed,
+                    // so it stays the link it is.
+                    Place::Directory(dir) if is_symlink(&dir) => {
+                        directories.insert(dir);
+                    }
+                    // The plugin's root holds everything else it has.
+                    Place::Directory(dir) if dir == plugin.root => {}
+                    Place::Directory(dir) => {
+                        read.insert(canonical(&dir));
+                        directories.insert(canonical(&dir));
+                    }
+                    Place::Component(path, _) => {
+                        read.insert(canonical(&path));
+                    }
+                    Place::Missing(path) => {
+                        skipped
+                            .missing
+                            .push(in_repo(clone_root, &plugin.root, path));
+                    }
+                }
+            }
+        }
+        let count = match kind {
+            ItemKind::Agent => &mut skipped.agents,
+            ItemKind::Command => &mut skipped.commands,
+            ItemKind::Workflow => &mut skipped.workflows,
+            _ => continue,
+        };
+        for dir in directories {
+            *count += unmapped_flat_entries(&dir, kind, &read);
         }
     }
+    let mut seen = HashSet::new();
+    skipped.missing.retain(|path| seen.insert(path.clone()));
     skipped
 }
 
@@ -73,9 +108,12 @@ enum Component {
     Monitor,
     Theme,
     OutputStyle,
+    /// A command whose text a `commands` map holds itself.
+    InlineCommand,
 }
 
 impl Component {
+    /// The components with a key and a default file of their own.
     const ALL: [Component; 6] = [
         Component::Hook,
         Component::McpServer,
@@ -94,6 +132,7 @@ impl Component {
             Component::Monitor => "monitors",
             Component::Theme => "themes",
             Component::OutputStyle => "outputStyles",
+            Component::InlineCommand => "commands",
         }
     }
 
@@ -106,6 +145,7 @@ impl Component {
             Component::Monitor => "monitors/monitors.json",
             Component::Theme => "themes",
             Component::OutputStyle => "output-styles",
+            Component::InlineCommand => "commands",
         }
     }
 
@@ -156,6 +196,9 @@ impl<'a> Declared<'a> {
     /// What the component keys of a `plugin.json` or a marketplace entry
     /// declare.
     fn add_keys(&mut self, keys: &Map<String, Value>) {
+        for name in plugin_manifest::inline_commands(keys) {
+            self.add(Component::InlineCommand, name.clone());
+        }
         let experimental = keys.get("experimental").and_then(Value::as_object);
         for component in Component::ALL {
             for map in [Some(keys), experimental].into_iter().flatten() {
@@ -211,7 +254,7 @@ impl<'a> Declared<'a> {
                 }
             }
             Component::Monitor => self.add(component, Value::Object(map.clone()).to_string()),
-            Component::Theme | Component::OutputStyle => {}
+            Component::Theme | Component::OutputStyle | Component::InlineCommand => {}
         }
     }
 
@@ -263,17 +306,31 @@ impl<'a> Declared<'a> {
                 Component::Monitor => &mut skipped.monitors,
                 Component::Theme => &mut skipped.themes,
                 Component::OutputStyle => &mut skipped.output_styles,
+                Component::InlineCommand => &mut skipped.inline_commands,
             } += 1;
         }
     }
 }
 
-/// How many entries of a plugin's `commands/` or `workflows/` directory the
-/// flat, extension-exact scan leaves behind: every
+/// `path`, declared by the plugin at `root`, as a path in the repo when it can
+/// be one.
+fn in_repo(clone_root: &Path, root: &Path, path: &str) -> String {
+    if !is_safe_manifest_path(path) {
+        return path.to_string();
+    }
+    match join_root(root, path).strip_prefix(clone_root) {
+        Ok(rel) if rel.as_os_str().is_empty() => ".".to_string(),
+        Ok(rel) => rel.display().to_string(),
+        Err(_) => path.to_string(),
+    }
+}
+
+/// How many entries of a directory of a plugin's `agents`, `commands`, or
+/// `workflows` the flat, extension-exact scan leaves behind: every
 /// subdirectory (the nested `commands/<group>/<name>.md` layout the harness
 /// allows, CMD-2) and every file with the wrong extension. One count per
 /// immediate entry, not per nested file: the entry is what the user sees in the
-/// repo.
+/// repo. An entry that another declared path, one of `read`, reaches is not one.
 ///
 /// A dot-prefixed entry (`.gitkeep`, `.DS_Store`) is not counted: it is not a
 /// component an author meant to publish, and reporting it as a dropped one
@@ -281,7 +338,7 @@ impl<'a> Declared<'a> {
 /// report, and it must not turn a permission error on one directory into a
 /// failed meld.
 // spec: MKT-4
-fn unmapped_flat_entries(dir: &Path, ext: &str) -> u32 {
+fn unmapped_flat_entries(dir: &Path, kind: ItemKind, read: &HashSet<PathBuf>) -> u32 {
     // spec: MKT-4 DSC-108 -- a symlinked `commands/`/`workflows/` folder is
     // never scanned (`read_container_opt`), so it is one unmapped entry; it is
     // not listed, since listing it would walk a directory outside the source.
@@ -301,8 +358,7 @@ fn unmapped_flat_entries(dir: &Path, ext: &str) -> u32 {
         // classified the same no-follow way. A symlinked `workflows/x.js` is not
         // an item (DSC-108), so counting it as mapped here would make it the one
         // thing MKT-4 exists to prevent: a component dropped in silence.
-        let mapped = is_regular_file_nofollow(&path) && path.extension().is_some_and(|e| e == ext);
-        if !mapped {
+        if !is_component_file(kind, &path) && !read.iter().any(|p| p.starts_with(&path)) {
             n += 1;
         }
     }
