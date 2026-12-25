@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::discovery::catalog::CatalogItem;
-use crate::discovery::mindfile::{HookEvent, MindToml};
+use crate::discovery::mindfile::{HookEvent, MindToml, ResolvedHook};
 use crate::error::Result;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
@@ -99,6 +99,50 @@ pub(super) fn record_source_hook_entry(
             origin,
             baseline,
         });
+}
+
+/// The install and update hooks a curator supplied for `source`, read from its
+/// record: they are declared in the curator's `mind.toml`, not in the clone.
+/// They apply while the clone's own `mind.toml` leaves the DSC-60 gate open; one
+/// that cannot be read closes it.
+// spec: HOOK-127 HOOK-206
+pub(super) fn curated_source_hooks(
+    source: &crate::source::Source,
+    clone_dir: &std::path::Path,
+) -> Vec<ResolvedHook> {
+    if !MindToml::load(clone_dir).is_ok_and(|m| !m.is_some_and(|m| m.gates_curated_config())) {
+        return Vec::new();
+    }
+    source
+        .install_hooks
+        .iter()
+        .filter(|r| r.origin == Some(HookOrigin::Curated))
+        .map(|r| ResolvedHook {
+            name: r.name.clone(),
+            run: r.command.clone(),
+            optional: r.optional,
+            event: match r.event() {
+                RecordedEvent::Install => HookEvent::Install,
+                RecordedEvent::Update => HookEvent::Update,
+            },
+        })
+        .collect()
+}
+
+/// The hooks `source` has besides a consumer's override: what its clone
+/// declares, then what a curator supplied ([`curated_source_hooks`]).
+// spec: HOOK-206
+pub(super) fn source_hooks(
+    source: &crate::source::Source,
+    clone_dir: &std::path::Path,
+) -> Result<Vec<ResolvedHook>> {
+    let mut hooks = MindToml::load(clone_dir)
+        .unwrap_or_default()
+        .map(|m| m.resolved_hooks(&clone_dir.join("mind.toml")))
+        .transpose()?
+        .unwrap_or_default();
+    hooks.extend(curated_source_hooks(source, clone_dir));
+    Ok(hooks)
 }
 
 /// What the caller should do with the source after a hook batch.
@@ -281,14 +325,31 @@ pub(super) fn run_install_hooks(
     // "absent" reads as pending, and the very next `upgrade` runs an update
     // migration against the commit `meld` just installed -- on a source that
     // has not moved. An existing record (a real run, or a re-meld's baseline)
-    // is left alone.
-    for h in hooks.iter().filter(|h| h.event == HookEvent::Update) {
+    // is left alone. A consumer's override replaces them (HOOK-56), so it is
+    // the one recorded.
+    let updates: Vec<&ResolvedHook> = hooks
+        .iter()
+        .filter(|h| h.event == HookEvent::Update)
+        .collect();
+    let overriding = override_cmd
+        .filter(|_| !updates.is_empty())
+        .map(|cmd| ResolvedHook {
+            name: None,
+            run: cmd.to_string(),
+            optional: false,
+            event: HookEvent::Update,
+        });
+    let baselines: Vec<(&ResolvedHook, Option<HookOrigin>)> = match &overriding {
+        Some(h) => vec![(h, Some(HookOrigin::Override))],
+        None => updates.into_iter().map(|h| (h, origin_of(h))).collect(),
+    };
+    for (h, origin) in baselines {
         record_source_hook_entry(
             source,
             h,
             RecordedEvent::Update,
             current.clone(),
-            origin_of(h),
+            origin,
             true,
         );
     }
@@ -484,11 +545,12 @@ pub(super) fn run_deferred_meld_hooks(paths: &Paths) -> Result<HookOutcome> {
     );
     let drop_source = |registry: &mut Registry| -> Result<()> {
         let source = registry.sources.remove(idx);
+        registry.save(paths)?;
         // A linked working tree is the user's own; never remove it (CLI-27).
         if !source.is_linked() {
             let _ = crate::paths::remove_tree(&d.clone_dir);
         }
-        registry.save(paths)
+        Ok(())
     };
     match outcome {
         Ok(HookOutcome::Proceed) => {

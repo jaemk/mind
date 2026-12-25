@@ -57,6 +57,59 @@ fn read_sources<'a>(
     Ok((read, unread))
 }
 
+/// A source's hooks as `hooks list` shows them, each with the consumer's
+/// `--install-hook` command that runs in its place, if one does. The override
+/// comes first, under each event it covers.
+// spec: HOOK-206 HOOK-56
+fn source_rows(paths: &Paths, source: &Source) -> Result<Vec<(ResolvedHook, Option<String>)>> {
+    let mut hooks = crate::commands::hooks::source_hooks(source, &source.clone_dir(paths))?;
+    if !hooks.iter().any(|h| h.event == HookEvent::Items) {
+        // spec: HOOK-190 HOOK-196 -- a curator's are recorded on the source.
+        hooks.extend(
+            crate::hook::items::effective_hooks(paths, source)
+                .into_iter()
+                .map(|h| ResolvedHook {
+                    name: Some(h.label),
+                    run: h.run,
+                    optional: h.optional,
+                    event: HookEvent::Items,
+                }),
+        );
+    }
+    let Some(cmd) = source.override_command() else {
+        return Ok(hooks.into_iter().map(|h| (h, None)).collect());
+    };
+    let covered = |event| match event {
+        HookEvent::Install => true,
+        HookEvent::Update => hooks.iter().any(|h| h.event == HookEvent::Update),
+        _ => false,
+    };
+    let mut rows: Vec<(ResolvedHook, Option<String>)> = [HookEvent::Install, HookEvent::Update]
+        .into_iter()
+        .filter(|event| covered(*event))
+        .map(|event| {
+            let hook = ResolvedHook {
+                name: None,
+                run: cmd.to_string(),
+                optional: false,
+                event,
+            };
+            (hook, None)
+        })
+        .collect();
+    let replaces = |h: &ResolvedHook| matches!(h.event, HookEvent::Install | HookEvent::Update);
+    rows.extend(
+        hooks
+            .into_iter()
+            .filter(|h| !(replaces(h) && h.run == cmd))
+            .map(|h| {
+                let by = replaces(&h).then(|| cmd.to_string());
+                (h, by)
+            }),
+    );
+    Ok(rows)
+}
+
 /// List hooks for matching sources (and their installed items) without running.
 // spec: HOOK-104 CLI-196 CLI-220
 pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> Result<()> {
@@ -79,28 +132,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
     let mut sources_json: Vec<SourceHooksJson> = Vec::new();
 
     for (source, catalog_items) in matching {
-        let clone_dir = source.clone_dir(paths);
-        let toml_path = clone_dir.join("mind.toml");
-        let mindfile = MindToml::load(&clone_dir).unwrap_or_default();
-        let mut resolved = mindfile
-            .as_ref()
-            .map(|m| m.resolved_hooks(&toml_path))
-            .transpose()?
-            .unwrap_or_default();
-        // spec: HOOK-190 HOOK-196 -- a curator's items hooks are recorded on the
-        // source, which has no `mind.toml` to declare them.
-        if mindfile.is_none() {
-            resolved.extend(
-                crate::hook::items::effective_hooks(paths, source)
-                    .into_iter()
-                    .map(|h| ResolvedHook {
-                        name: Some(h.label),
-                        run: h.run,
-                        optional: h.optional,
-                        event: HookEvent::Items,
-                    }),
-            );
-        }
+        let resolved = source_rows(paths, source)?;
 
         // spec: DSC-95 -- `source.name` is attacker-controlled (a local-path
         // meld derives it from directory names).
@@ -111,14 +143,16 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
         if resolved.is_empty() {
             println!("  (no source-level hooks declared)");
         } else {
-            for h in &resolved {
+            for (h, replaced_by) in &resolved {
                 let kind_str = if h.optional { "optional" } else { "required" };
                 let event_str = h.event.as_str();
                 // spec: HOOK-124 -- an update hook is recorded in the same
                 // set as an install hook, so it carries the same
                 // pending/last-ran status; an uninstall hook records nothing.
                 // spec: HOOK-196 -- an items hook's status is its applied set.
-                let status = if h.event == HookEvent::Items {
+                let status = if replaced_by.is_some() {
+                    Some("replaced by --install-hook".to_string())
+                } else if h.event == HookEvent::Items {
                     Some(crate::hook::items::status(paths, &manifest, source, &h.run))
                 } else {
                     recorded_event(h.event)
@@ -139,6 +173,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
                     required: !h.optional,
                     command: h.run.clone(),
                     status,
+                    replaced_by: replaced_by.clone(),
                     last: last.cloned(),
                 });
             }

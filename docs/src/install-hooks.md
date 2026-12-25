@@ -65,8 +65,8 @@ non-TTY context (CI, scripts) the hook is skipped and a note is printed;
 install hooks; see [Scripts and CI](scripting.md#hooks)). Overriding a source's
 declared install hook with `--install-hook` is announced in the prompt, which
 shows both the declared and the overriding command. The override is kept: a
-later `upgrade` or `hooks run` runs it in place of the source's declared
-install and update hooks.
+later `upgrade`, `hooks run`, or `meld` of the same source runs it in place of
+the source's declared install and update hooks.
 
 The disclosure also shows a version-control browse URL pinned to the disclosed
 commit alongside the on-disk clone path, so you can read the exact code that will
@@ -247,6 +247,10 @@ skips the hooks, and a required hook's failure or abort is a non-zero exit. A
 `meld`, `learn`, or `upgrade` that skipped hooks this way ends with the
 `mind hooks run` commands that run them.
 
+The hooks a curator declares for a source it lists
+(`[[discover.sources.hooks]]`) count as the source's own here, for as long as
+the source's `mind.toml` declares no discovery or hooks itself.
+
 `mind hooks list <target>` reports the hooks in effect for a source and its
 installed items -- each hook's event, required/optional flag, and command, and for
 a recorded source install or update hook whether it is pending and the commit
@@ -288,8 +292,9 @@ after it. Set `hook-history` in `config.toml` to keep more or fewer results;
 `0` turns the history off.
 
 `hooks list` shows each hook's last result under it. When you melded with
-`--install-hook`, the declared hook's line shows the result of the command that
-ran in its place.
+`--install-hook`, it lists your command first and the hooks it replaces as
+`replaced by --install-hook`, with the result of the command that ran in their
+place.
 
 To keep each hook's output as well, pass `--hook-log` (or set `hook-log = true`
 in `config.toml`). The output still shows as it runs and is also saved to a log

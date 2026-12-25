@@ -1104,6 +1104,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   items with hooks. `status` is present only for a recorded source install or
   update hook (mirrors the text mode's pending/last-ran report, HOOK-55,
   HOOK-124); an uninstall hook and every item-level hook carry no `status`. A
+  source hook that a consumer's override replaces carries the override's command
+  as `replaced_by` (HOOK-206). A
   source's nested installed items are objects (an `item` name plus its own
   `hooks` array), not bare strings, so a later addition (e.g. a per-item
   install/uninstall disclosure record) has somewhere to go without a

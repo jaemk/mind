@@ -256,6 +256,7 @@ and verified.
 | A hook skipped for want of a terminal states the cause and the exact `hooks run` remedy (naming the `--event` it selected), for both a source target and an item target | done | HOOK-106, HOOK-107, HOOK-108 |
 | A `meld`, `learn`, or `upgrade` that skips hooks for want of a terminal ends with the `hooks run` commands that run them | done | HOOK-200 |
 | `hooks run` and `hooks list` fail when a matched source's `mind.toml` cannot be read | done | HOOK-204 |
+| `hooks list`, `hooks run`, and a re-meld use the recorded `--install-hook` override and the curator-supplied hooks of a source | done | HOOK-206, HOOK-207 |
 | `hooks run --event build` keeps the item's record and refuses an item with changes to upgrade | done | HOOK-201 |
 | `unmeld` warns when it cannot read a source's uninstall hooks | done | HOOK-202 |
 | `forget` with a source that cannot be scanned: other sources' hooks and dependents still count, its own items' hooks are warned about | done | HOOK-203 |

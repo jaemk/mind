@@ -96,30 +96,6 @@ pub(super) fn record_item_hooks_run(
     Ok(())
 }
 
-/// Upsert a hook's run state in `source.install_hooks`, keyed by `(command,
-/// event)` (mirrors the private `record_install_hook` in commands/hooks.rs). A run
-/// clears the HOOK-121 baseline flag: the record now describes a real run.
-// spec: HOOK-124
-pub(super) fn record_hook_run(
-    source: &mut Source,
-    command: &str,
-    event: RecordedEvent,
-    ran_at: Option<String>,
-) {
-    if let Some(r) = source
-        .install_hooks
-        .iter_mut()
-        .find(|r| r.is(command, event))
-    {
-        r.ran_at = ran_at;
-        r.baseline = false;
-    } else {
-        let mut rec = RecordedSourceHook::install(command, ran_at);
-        rec.event = Some(event);
-        source.install_hooks.push(rec);
-    }
-}
-
 /// The HOOK-106 skip NOTE for one source hook skipped for want of consent in a
 /// non-TTY run: it names the cause and prints the exact, copy-pasteable
 /// `mind hooks run <id> ...` command to re-run the hook unattended. This is the
@@ -151,21 +127,22 @@ pub(super) fn source_skip_note(event_name: &str, label: &str, source_name: &str)
     )
 }
 
-/// The HOOK-126 "nothing pending" note: `hooks run` found hooks for the event
+/// The HOOK-126 "nothing pending" note for a source or item target: `hooks run`
+/// found hooks for the event
 /// but the pending filter held every one of them back, so the run had nothing
 /// to consider.
 ///
-/// `labels` and `source_name` are both source-controlled and land in
+/// `settled` and `target` are both source-controlled and land in
 /// `render::note`, which does not sanitize, so each is stripped before it is
 /// composed in (DSC-95). The identity also appears inside a runnable command,
 /// where it is shell-quoted for the same reason `source_skip_note` quotes it.
 pub(super) fn nothing_pending_note(
     event_name: &str,
     settled: &[String],
-    source_name: &str,
+    target: &str,
     current: Option<&str>,
 ) -> String {
-    let safe_name = strip_ansi(source_name);
+    let safe_name = strip_ansi(target);
     let quoted = crate::sanitize::shell_quote(&safe_name);
     let at = match current {
         Some(c) => format!("already ran at {}", strip_ansi(c)),

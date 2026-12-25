@@ -15,6 +15,8 @@
 //!   HOOK-55:  a recorded install hook the source no longer declares is not
 //!             replayed from local state
 //!   HOOK-56:  a consumer `--install-hook` override covers the update event too
+//!   HOOK-206, HOOK-207: `hooks list`, `hooks run`, and a re-meld use the
+//!             recorded override and curated hooks
 //!   HOOK-125: an item's update hooks replace its install hooks on a re-install
 //!   HOOK-130: `install:`/`update:`/`uninstall:` frontmatter on any kind
 //!   HOOK-131: a scoped `mind.toml` in a skill's own directory
@@ -634,6 +636,195 @@ fn a_meld_install_hook_override_covers_the_update_event() {
         sb.runs("mine.log"),
         2,
         "the consumer's command is what runs on the update path: {}\n{}",
+        r.stdout,
+        r.stderr
+    );
+}
+
+/// The replaced hook stays replaced on a re-meld, whose hook pass runs before
+/// the install step.
+#[test]
+fn a_remeld_runs_the_override_and_not_the_replaced_hook() {
+    // spec: HOOK-207 HOOK-56
+    let sb = Sandbox::new("remeld-override");
+    let theirs = sb.tally("theirs.log");
+    let mine = sb.tally("mine.log");
+    sb.write_and_commit("mind.toml", &format!("[[hooks]]\nrun = \"{theirs}\"\n"));
+    let spec = sb.source_spec();
+    let r = sb.mind(&["meld", &spec, "--install-hook", &mine, "--accept-hooks"]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+    assert_eq!(sb.runs("mine.log"), 1);
+
+    // Nothing moved: the override already ran at this commit.
+    let r = sb.mind(&["meld", &spec, "--yes", "--accept-hooks"]);
+    assert!(r.success, "re-meld: {}\n{}", r.stdout, r.stderr);
+    assert_eq!((sb.runs("mine.log"), sb.runs("theirs.log")), (1, 0));
+
+    // `--force` offers it again.
+    let r = sb.mind(&["meld", &spec, "--yes", "--accept-hooks", "--force"]);
+    assert!(r.success, "forced re-meld: {}\n{}", r.stdout, r.stderr);
+    assert_eq!((sb.runs("mine.log"), sb.runs("theirs.log")), (2, 0));
+}
+
+/// An override stands in for the update hooks too, so it is recorded at the
+/// meld commit as they are: an unmoved source has nothing pending.
+#[test]
+fn an_override_is_not_pending_for_the_update_event_at_the_meld_commit() {
+    // spec: HOOK-121 HOOK-56
+    let sb = Sandbox::new("override-baseline");
+    let theirs = sb.tally("theirs.log");
+    let mine = sb.tally("mine.log");
+    sb.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[[hooks]]\nrun = \"{theirs}\"\n\n[[hooks]]\nrun = \"{theirs}\"\nevent = \"update\"\n"
+        ),
+    );
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--install-hook",
+        &mine,
+        "--accept-hooks",
+    ]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+
+    let r = sb.mind(&["upgrade", "--yes", "--accept-hooks"]);
+    assert!(r.success, "upgrade: {}\n{}", r.stdout, r.stderr);
+    assert_eq!((sb.runs("mine.log"), sb.runs("theirs.log")), (1, 0));
+
+    sb.write_and_commit("README.md", "# fixture v2\n");
+    let r = sb.mind(&["upgrade", "--yes", "--accept-hooks"]);
+    assert!(r.success, "upgrade: {}\n{}", r.stdout, r.stderr);
+    assert_eq!((sb.runs("mine.log"), sb.runs("theirs.log")), (2, 0));
+}
+
+/// `hooks list` shows the override as the hook in effect, and the declared
+/// hooks it replaced as replaced.
+#[test]
+fn hooks_list_shows_an_override_and_what_it_replaced() {
+    // spec: HOOK-206 CLI-220
+    let sb = Sandbox::new("override-list");
+    sb.write_and_commit(
+        "mind.toml",
+        "[[hooks]]\nrun = \"echo theirs\"\noptional = true\n\n\
+         [[hooks]]\nrun = \"echo gone\"\nevent = \"uninstall\"\n",
+    );
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--install-hook",
+        "echo mine",
+        "--accept-hooks",
+    ]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+
+    let r = sb.mind(&["hooks", "list", "override-list"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .contains("[install] required  \"echo mine\"  ran at "),
+        "{}",
+        r.stdout
+    );
+    assert!(
+        r.stdout
+            .contains("[install] optional  \"echo theirs\"  replaced by --install-hook"),
+        "{}",
+        r.stdout
+    );
+
+    let r = sb.mind(&["hooks", "list", "override-list", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    let hooks = doc["sources"][0]["hooks"].as_array().unwrap();
+    assert_eq!(hooks.len(), 3, "no update row, none is declared: {doc}");
+    assert_eq!(hooks[0]["command"], "echo mine", "{doc}");
+    assert!(hooks[0].get("replaced_by").is_none(), "{doc}");
+    assert_eq!(hooks[1]["command"], "echo theirs", "{doc}");
+    assert_eq!(hooks[1]["replaced_by"], "echo mine", "{doc}");
+    assert!(hooks[2].get("replaced_by").is_none(), "{doc}");
+}
+
+/// A curator's hooks for a source are declared in the curator's `mind.toml`.
+/// `hooks list`, `hooks run`, and a re-meld read them from the record, so one
+/// skipped at `meld` can still be run.
+#[test]
+fn a_skipped_curated_install_hook_can_be_listed_and_run() {
+    // spec: HOOK-206 HOOK-207 HOOK-127
+    let nested = Sandbox::new("curated-run");
+    let registry = Sandbox::new("curated-run-registry");
+    let install = registry.tally("curated.log");
+    registry.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[[discover.sources]]\nsource = \"{}\"\n\n\
+             [[discover.sources.hooks]]\nname = \"setup\"\nrun = \"{install}\"\noptional = true\n",
+            nested.source_spec()
+        ),
+    );
+    let r = registry.mind(&["meld", &registry.source_spec()]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+    assert_eq!(registry.runs("curated.log"), 0, "skipped without consent");
+
+    let id = nested.source_id();
+    let r = registry.mind(&["hooks", "list", &id]);
+    assert!(
+        r.stdout.contains("[install] optional") && r.stdout.contains("pending (never ran)"),
+        "{}\n{}",
+        r.stdout,
+        r.stderr
+    );
+    let r = registry.mind(&["hooks", "run", &id, "--accept-hooks"]);
+    assert!(r.success, "hooks run: {}\n{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("running install hook 'setup'"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(registry.runs("curated.log"), 1);
+
+    // A `mind.toml` that declares neither discovery nor hooks changes nothing.
+    nested.write_and_commit("mind.toml", "[source]\ndescription = \"d\"\n");
+    assert!(registry.mind(&["sync"]).success);
+    let spec = nested.source_spec();
+    let r = registry.mind(&["meld", &spec, "--yes", "--accept-hooks"]);
+    assert!(r.success, "re-meld: {}\n{}", r.stdout, r.stderr);
+    assert_eq!(registry.runs("curated.log"), 2, "{}", r.stdout);
+
+    // One that declares a hook of its own does.
+    nested.write_and_commit("mind.toml", "[[hooks]]\nrun = \"true\"\n");
+    assert!(registry.mind(&["sync"]).success);
+    let r = registry.mind(&["meld", &spec, "--yes", "--accept-hooks"]);
+    assert!(r.success, "re-meld: {}\n{}", r.stdout, r.stderr);
+    assert_eq!(registry.runs("curated.log"), 2, "{}", r.stdout);
+    let r = registry.mind(&["hooks", "list", &id]);
+    assert!(!r.stdout.contains("curated.log"), "{}", r.stdout);
+}
+
+/// An item whose hooks all ran at its commit says so, as a source does.
+#[test]
+fn hooks_run_reports_nothing_pending_for_an_item() {
+    // spec: HOOK-126 HOOK-110
+    let sb = Sandbox::new("settled-item");
+    let install = sb.tally("install.log");
+    sb.write_and_commit(
+        "skills/one/SKILL.md",
+        &format!("---\nname: one\ndescription: d\ninstall: \"{install}\"\n---\n# one\n"),
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes", "--accept-hooks"]);
+    assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
+    assert_eq!(sb.runs("install.log"), 1);
+
+    let r = sb.mind(&["hooks", "run", "settled-item#one", "--accept-hooks"]);
+    assert!(r.success, "hooks run: {}\n{}", r.stdout, r.stderr);
+    assert_eq!(sb.runs("install.log"), 1);
+    let command = format!(
+        "mind hooks run '{}#skill:one' --event install --force",
+        sb.source_id()
+    );
+    assert!(
+        r.stdout.contains("nothing pending for") && r.stdout.contains(&command),
+        "{}\n{}",
         r.stdout,
         r.stderr
     );
