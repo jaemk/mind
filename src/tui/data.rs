@@ -61,12 +61,15 @@ pub struct Snapshot {
     /// The managed policy fixes the lobes (POL-40).
     // spec: TUI-90
     pub lobes_locked: bool,
-    /// Effective namespace prefix for each melded source (NS-1). The key is the
-    /// source name; the value is the effective prefix (`Some(p)`) or `None` when
-    /// the source has no prefix. Derived in priority order: consumer alias, then
-    /// `[source].namespace` from mind.toml, then none.
+    /// Effective namespace prefix for each melded source (NS-1), by source name;
+    /// `None` when the source has no prefix. The plugins of a marketplace each
+    /// have their own, and are listed.
     // spec: TUI-53
     pub source_namespaces: std::collections::HashMap<String, Option<String>>,
+    /// The manifest origin of each source whose items came from a plugin
+    /// manifest, with the plugin's version (MKT-6).
+    // spec: MKT-10
+    pub source_origins: std::collections::HashMap<String, String>,
     /// The mind home of each source in an extra home (HOME-13); a source in
     /// the default home has no entry.
     // spec: HOME-13
@@ -746,6 +749,11 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
         policy_lobes,
         lobes_locked,
         source_namespaces: source_namespaces(&registry, &catalog_items),
+        source_origins: registry
+            .sources
+            .iter()
+            .filter_map(|s| Some((s.name.clone(), source_origin(s)?)))
+            .collect(),
         source_homes: registry
             .sources
             .iter()
@@ -865,25 +873,45 @@ fn snapshot_unmanaged(paths: &Paths, manifest: &Manifest) -> Vec<SnapshotUnmanag
         .collect()
 }
 
-/// The effective prefix per source (TUI-53, NS-1). All catalog items from one
-/// source share the same prefix (set in catalog::scan), so the first item's
-/// prefix is the effective prefix. A source with no catalog items falls back to
-/// the raw alias.
+/// The effective prefix per source (TUI-53, NS-1): the one its items have, or
+/// each one, in catalog order, for a marketplace's plugins (MKT-5). A source
+/// with no catalog items falls back to the raw alias.
 // spec: TUI-53
 fn source_namespaces(
     registry: &Registry,
     catalog_items: &[&catalog::CatalogItem],
 ) -> std::collections::HashMap<String, Option<String>> {
-    let mut m = std::collections::HashMap::new();
+    let mut found: std::collections::HashMap<&str, Vec<&str>> = Default::default();
     for item in catalog_items {
-        m.entry(item.source.clone())
-            .or_insert_with(|| item.prefix.clone());
+        let prefixes = found.entry(&item.source).or_default();
+        if let Some(p) = item.prefix.as_deref()
+            && !prefixes.contains(&p)
+        {
+            prefixes.push(p);
+        }
     }
-    for source in &registry.sources {
-        m.entry(source.name.clone())
-            .or_insert_with(|| source.alias.clone().filter(|p| !p.is_empty()));
-    }
-    m
+    registry
+        .sources
+        .iter()
+        .map(|source| {
+            let shown = match found.get(source.name.as_str()) {
+                Some(prefixes) => prefixes.join(", "),
+                None => source.alias.clone().unwrap_or_default(),
+            };
+            (source.name.clone(), Some(shown).filter(|p| !p.is_empty()))
+        })
+        .collect()
+}
+
+/// What the source dialog shows as `source`'s origin, `None` for a convention
+/// or `mind.toml` source.
+// spec: MKT-10 MKT-6
+fn source_origin(source: &crate::source::Source) -> Option<String> {
+    let label = source.origin?.label();
+    Some(match &source.plugin_version {
+        Some(v) => format!("{label} {}", strip_ansi(v)),
+        None => label.to_string(),
+    })
 }
 
 /// Declared and enabled profiles per source (TUI-78). A table that fails to load

@@ -175,12 +175,13 @@ is direct.
 
 - `MKT-6` A plugin's `version` and `description` are read as the metadata of its
   source: the `description` when the repo's `mind.toml` gives none, the
-  `version` for display. An item keeps the description of its own frontmatter.
-  Both are read again at every `sync`, `upgrade` pre-sync, and re-pin, with the
-  same precedence as at meld, so what the manifest no longer says is dropped.
-  Drift and upgrade continue to compare source content hash and commit
-  (lifecycle.md, namespacing.md drift note), not the declared plugin version:
-  the manifest version is informational, not the upgrade trigger.
+  `version` for display beside the origin (MKT-10). An item keeps the
+  description of its own frontmatter. Both are read again at every `sync`,
+  `upgrade` pre-sync, and re-pin, with the same precedence as at meld, so what
+  the manifest no longer says is dropped. Drift and upgrade continue to compare
+  source content hash and commit (lifecycle.md, namespacing.md drift note), not
+  the declared plugin version: the manifest version is informational, not the
+  upgrade trigger.
 
 ## A marketplace catalog (`marketplace.json`)
 
@@ -363,12 +364,14 @@ held to the same guards as `mind.toml`.
 
 ## Provenance
 
-- `MKT-10` `recall --sources` and the `probe` source view label a source whose
-  items came from a plugin manifest with its manifest origin (`claude-plugin` or
-  `claude-marketplace`; the latter also for a sub-source an external entry
-  lists), read again with the rest of the metadata (MKT-6), so the provenance of
-  a melded source is visible and a user can tell a native-plugin source from a
-  convention or `mind.toml` source.
+- `MKT-10` `recall --sources` and the source dialog of the `probe` TUI (TUI-26)
+  label a source whose items came from a plugin manifest with its manifest
+  origin (`claude-plugin` or `claude-marketplace`; the latter also for a
+  sub-source an external entry lists) and the plugin's version, if it gives one:
+  `origin:claude-plugin plugin-version:1.2.0` in the bracket, an `origin:` line
+  with `claude-plugin 1.2.0` in the dialog. Both are read again with the rest of
+  the metadata (MKT-6), so the provenance of a melded source is visible and a
+  user can tell a native-plugin source from a convention or `mind.toml` source.
 
 ## Non-goals
 

@@ -147,6 +147,14 @@ impl App {
             format!("available: {available}"),
             format!("namespace: {effective_prefix}"),
         ];
+        // spec: MKT-10
+        if let Some(origin) = self
+            .last_snapshot
+            .as_ref()
+            .and_then(|s| s.source_origins.get(name))
+        {
+            detail.push(format!("origin:    {origin}"));
+        }
         // spec: HOME-13 -- a source in an extra mind home names it.
         if let Some(home) = self
             .last_snapshot

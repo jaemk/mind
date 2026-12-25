@@ -300,6 +300,16 @@ pub enum ManifestOrigin {
     ClaudeMarketplace,
 }
 
+impl ManifestOrigin {
+    /// The name `recall --sources` and the TUI's source dialog show.
+    pub fn label(self) -> &'static str {
+        match self {
+            ManifestOrigin::ClaudePlugin => "claude-plugin",
+            ManifestOrigin::ClaudeMarketplace => "claude-marketplace",
+        }
+    }
+}
+
 /// One melded source repo.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Source {

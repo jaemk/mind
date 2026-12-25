@@ -230,16 +230,17 @@ manifest, and store.
   controlling terminal and a null stdin, so a prompt from that program fails at
   once. A parallel fetch worker (CLI-248) is not detached, so Ctrl-C still
   reaches its children.
-- `TUI-53` The source details dialog (TUI-26) shows the namespace the
-  source will install under (its effective prefix: the consumer `--namespace` alias,
-  else `[source].namespace`, else none; NS-1). When none of the source's items are
+- `TUI-53` The source details dialog (TUI-26) shows the namespace the source
+  will install under (its effective prefix: the consumer `--namespace` alias,
+  else `[source].namespace`, else none; NS-1), or each plugin's for a
+  marketplace (MKT-5), in catalog order. When none of the source's items are
   installed, the namespace is editable in the dialog (an input field), and the
   edited value is persisted as the source's display prefix (`alias`) before the
   Install-all action runs (NS-30). This edits the display prefix only, not the
   source's identity alias (STO-58), so it never renames the source or relocates
   its clone. When any of the source's items are installed the namespace is shown
-  read-only with a note that it is locked until those items are forgotten (NS-30,
-  CLI-161).
+  read-only with a note that it is locked until those items are forgotten
+  (NS-30, CLI-161).
 - `TUI-78` For a source that declares profiles (PROF-1), the source details
   dialog (TUI-26) lists the declared profiles and marks the enabled ones
   (PROF-29), and offers one action per declared profile: Enable for one that is

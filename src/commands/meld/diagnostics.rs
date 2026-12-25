@@ -1,7 +1,6 @@
 //! Prompt answers, failure messages, and the top-level clone-error handler of a meld.
 
 use super::*;
-use crate::source::ManifestOrigin;
 
 /// Derive a suggested namespace prefix from a source URL or local path.
 ///
@@ -56,19 +55,6 @@ pub(in crate::commands) fn parse_collision_answer(
         CollisionAnswer::Abort
     } else {
         CollisionAnswer::Prefix(trimmed.to_string())
-    }
-}
-
-/// Return the display token for a source's manifest origin (MKT-10).
-///
-/// The token is prepended with a space so it can be concatenated directly into
-/// the bracketed metadata string `[commit ns hook origin]`. Returns an empty
-/// string when the source has no recorded origin (convention / mind.toml source).
-pub(in crate::commands) fn origin_label(origin: Option<ManifestOrigin>) -> String {
-    match origin {
-        None => String::new(),
-        Some(ManifestOrigin::ClaudePlugin) => " origin:claude-plugin".to_string(),
-        Some(ManifestOrigin::ClaudeMarketplace) => " origin:claude-marketplace".to_string(),
     }
 }
 

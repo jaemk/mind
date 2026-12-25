@@ -6,7 +6,6 @@ use crate::discovery::mindfile::AuthFailureAction;
 use crate::error::MindError;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
-use crate::source::ManifestOrigin;
 use crate::source::Registry;
 
 #[test]
@@ -311,35 +310,6 @@ fn set_source_namespace_rejects_reserved_kind_word() {
     let reg = Registry::load(&paths).unwrap();
     assert_eq!(reg.sources[0].alias, None);
     let _ = std::fs::remove_dir_all(&base);
-}
-
-// ----- MKT-10: origin_label mapping -----
-
-#[test]
-fn origin_label_none_returns_empty() {
-    assert_eq!(
-        origin_label(None),
-        "",
-        "no origin -> empty string (no extra token)"
-    );
-}
-
-#[test]
-fn origin_label_claude_plugin_returns_token() {
-    let label = origin_label(Some(ManifestOrigin::ClaudePlugin));
-    assert_eq!(
-        label, " origin:claude-plugin",
-        "ClaudePlugin must produce the 'origin:claude-plugin' token with leading space"
-    );
-}
-
-#[test]
-fn origin_label_claude_marketplace_returns_token() {
-    let label = origin_label(Some(ManifestOrigin::ClaudeMarketplace));
-    assert_eq!(
-        label, " origin:claude-marketplace",
-        "ClaudeMarketplace must produce the 'origin:claude-marketplace' token with leading space"
-    );
 }
 
 #[test]

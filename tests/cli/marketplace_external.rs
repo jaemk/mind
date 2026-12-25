@@ -141,6 +141,21 @@ fn an_entrys_metadata_outlives_every_reread() {
     expect("3.0", "its own words", "a re-pin");
 }
 
+// spec: DSC-56 MKT-7
+#[test]
+fn the_probe_hint_is_for_a_marketplace_that_lists_other_repos() {
+    let hint = "this source curates other sources; run `mind probe`";
+    let own = Sandbox::from_example("marketplace-catalog");
+    let r = ok(own.mind(&["meld", &own.source_spec(), "--yes"]));
+    assert!(!r.stdout.contains(hint), "{}", r.stdout);
+
+    let ext = described_plugin("hinted-ext");
+    let catalog = Sandbox::bare("hinted-catalog");
+    list_ext(&catalog, &repo_source(&ext));
+    let r = ok(catalog.mind(&["meld", &catalog.source_spec(), "--yes"]));
+    assert!(r.stdout.contains(hint), "{}", r.stdout);
+}
+
 // spec: MKT-10 MKT-6
 #[test]
 fn a_plugin_manifest_added_later_is_read_at_the_next_sync() {

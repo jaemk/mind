@@ -17,7 +17,6 @@ use super::auto_update::{
 };
 use super::hooks::hook_token;
 use super::init_source::read_item_text;
-use super::meld::origin_label;
 use super::pin::{pin_token, version_json, version_marks, version_pin_hint};
 use super::profiles::{insert_profile_json, print_profile_block};
 use super::shared::{
@@ -244,7 +243,7 @@ fn recall_sources(paths: &Paths, filters: &[&str], json: bool) -> Result<()> {
 }
 
 /// The bracketed state of one source: commit, pin, auto-update level,
-/// namespace, hooks, and manifest origin.
+/// namespace, hooks, manifest origin, and plugin version.
 fn source_tokens(s: &Source, cap: Option<crate::auto_update::Level>) -> String {
     let commit = s
         .commit
@@ -258,14 +257,21 @@ fn source_tokens(s: &Source, cap: Option<crate::auto_update::Level>) -> String {
     // HOOK-58: surface that a source carries install hooks with a count-aware
     // token.
     let hook = hook_token(s);
-    // MKT-10: show the manifest origin so a native-plugin source is
-    // distinguishable from a convention or mind.toml source.
-    let origin = origin_label(s.origin);
+    // spec: MKT-10
+    let origin = match s.origin {
+        Some(o) => format!(" origin:{}", o.label()),
+        None => String::new(),
+    };
+    // spec: MKT-6
+    let version = match &s.plugin_version {
+        Some(v) => format!(" plugin-version:{v}"),
+        None => String::new(),
+    };
     // spec: VER-90 CLI-278
     let pin = pin_token(&s.pin);
     // spec: AUP-11
     let auto = auto_update_token(s, cap);
-    format!("{commit}{pin}{auto}{ns}{hook}{origin}")
+    format!("{commit}{pin}{auto}{ns}{hook}{origin}{version}")
 }
 
 /// One source's `recall --sources --json` document.

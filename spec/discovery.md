@@ -623,7 +623,8 @@ run = "make build"
   `install = true` entries are offered (DSC-54, DSC-58). `--register-only` (register,
   install nothing) takes precedence: combined with `--recursive` it still installs
   nothing.
-- `DSC-56` After a successful `meld` of a source that declares `[discover].sources`,
+- `DSC-56` After a successful `meld` of a source that lists other sources (a
+  `[discover].sources` entry, or an external plugin of its marketplace, MKT-7),
   `mind` prints a one-time advisory note pointing the user to `mind probe` to
   browse and search what the newly registered sources offer, so a curated registry
   is discoverable right after melding. The note prints after the install step.
