@@ -341,6 +341,7 @@ and verified.
 | `upgrade <source>`: a positional matching no installed item but a melded source upgrades that source; an item match keeps its meaning | done | CLI-262 |
 | `upgrade <target>` that matches nothing is an error | done | CLI-305 |
 | `meld` with nobody to ask needs `--yes` or `--register-only` | done | CLI-306 |
+| `review` exits 4 on a hard finding, 1 when the target cannot be checked | done | CLI-308 |
 | `sync <filter> --upgrade` names the filter's matched sources in the confirmation when it matched more than one | done | CLI-233 |
 | Item-name capture rejects control/bidi/zero-width code points: a hard error for a `mind.toml` declaration, skip-with-warning in the convention scan | done | DSC-96 |
 | `[[items]] link` target is confined to the item kind's directory; anything else is refused | done | DSC-97 |

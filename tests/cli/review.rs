@@ -23,6 +23,7 @@ fn mind_in(sb: &Sandbox, args: &[&str], cwd: &Path, envs: &[(&str, &str)]) -> Ru
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         success: out.status.success(),
+        code: out.status.code(),
     }
 }
 
@@ -392,6 +393,46 @@ fn review_clean_local_path_exits_zero() {
             .contains("no sources melded"),
         "review must not register anything"
     );
+}
+
+/// A finding, and a run that checked nothing, have different exit codes.
+// spec: CLI-308 CLI-175 CLI-132 POL-50
+#[test]
+fn a_hard_finding_exits_4_and_a_target_that_cannot_be_checked_1() {
+    let sb = Sandbox::new();
+    let good = sb.base.join("good.toml");
+    let bad = sb.base.join("bad.toml");
+    write(&good, "[sources]\nlock = true\n");
+    write(&bad, "[sources]\nlokc = true\n");
+    let missing = sb.base.join("missing.toml");
+    let gone = sb.base.join("gone");
+    let [good, bad, missing, gone] = [good, bad, missing, gone].map(|p| p.display().to_string());
+    let source = sb.source_spec();
+    let kind_and_code = |target: &[&str]| {
+        let text = sb.mind(&[&["review"], target].concat());
+        let json = sb.mind(&[&["review", "--json"], target].concat());
+        assert_eq!(text.code, json.code, "{target:?}: {}", text.stderr);
+        let doc: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
+        let kind = doc["error"]["kind"].as_str().map(str::to_string);
+        (kind, text.code)
+    };
+    let failed = (Some("review-failed".to_string()), Some(4));
+
+    // Advisory findings only.
+    assert_eq!(kind_and_code(&[&source]), (None, Some(0)));
+    assert_eq!(kind_and_code(&["--policy", &good]), (None, Some(0)));
+
+    sb.write_and_commit("agents/lead.md", "Delegate to {{ns:nope}}.\n");
+    assert_eq!(kind_and_code(&[&source]), failed);
+    assert_eq!(kind_and_code(&["--policy", &bad]), failed);
+
+    let unread = (Some("io".to_string()), Some(1));
+    assert_eq!(kind_and_code(&["--policy", &missing]), unread);
+    for target in [gone.as_str(), "no-such-source"] {
+        let (kind, code) = kind_and_code(&[target]);
+        assert_eq!(code, Some(1), "{target}: {kind:?}");
+        assert_ne!(kind.as_deref(), Some("review-failed"), "{target}");
+    }
 }
 
 #[test]

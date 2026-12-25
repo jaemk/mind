@@ -464,8 +464,8 @@ The check is skipped when the policy was located via `$MIND_POLICY_FILE`
 cloning: it parses the TOML, rejects unknown keys, checks that `allow` patterns
 are well formed and `auto_meld` repo specs parse, enforces that every `auto_meld`
 entry is pinned when `pinned = true`, and that every `auto_meld` entry
-satisfies `allow` when locked. It reports hard errors and advisories and
-exits non-zero on a hard error.
+satisfies `allow` when locked. It reports hard errors and advisories, and
+exits 4 on a hard error and 1 when the file cannot be read.
 
 ## Example
 

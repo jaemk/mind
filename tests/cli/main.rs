@@ -110,6 +110,7 @@ struct Run {
     stdout: String,
     stderr: String,
     success: bool,
+    code: Option<i32>,
 }
 
 impl Sandbox {
@@ -292,6 +293,7 @@ impl Sandbox {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
             success: out.status.success(),
+            code: out.status.code(),
         }
     }
 
@@ -321,6 +323,7 @@ impl Sandbox {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
             success: out.status.success(),
+            code: out.status.code(),
         }
     }
 

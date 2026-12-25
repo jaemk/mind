@@ -861,6 +861,10 @@ EXAMPLES:
     /// Policy mode: `--policy <path>` validates a managed policy TOML file at an
     /// explicit path without consulting the system policy path or env. Supplying
     /// both `<target>` and `--policy` is an error.
+    ///
+    /// Exits 0 with no finding or only advisory ones, 4 on a hard finding, and 1
+    /// when the target cannot be checked.
+    // spec: CLI-308
     Review {
         /// The source to validate: a local path, melded-source selector, or repo
         /// spec. Defaults to the current directory (`.`) when omitted.

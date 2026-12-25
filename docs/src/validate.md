@@ -22,7 +22,8 @@ mind review . --fix              # rewrite what it can fix, in place
 `review` changes nothing except under `--fix`. A path to an existing directory
 is read as that directory, unless it first matches a melded source's name.
 
-Findings are hard (non-zero exit) or advisory (exit 0):
+Findings are hard (exit 4) or advisory (exit 0). Exit 1 means the target could
+not be checked, e.g. a clone that failed.
 
 **Hard**
 

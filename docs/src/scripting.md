@@ -166,13 +166,17 @@ Command-line usage errors (exit 2) stay plain text.
 | 1 | any other runtime error |
 | 2 | a command-line usage error |
 | 3 | a hook failed (`hook-failed`) |
+| 4 | `review` reported a hard finding (`review-failed`) |
 | 130 | a Ctrl-C interrupted a hook (`hook-interrupted`) |
 
 Specific cases:
 
 - `sync` exits 1 if any source failed to fetch, after saving the ones that
   succeeded.
-- `review` exits 1 on a hard finding and 0 on advisory findings only.
+- `review` exits 4 on a hard finding, 0 on advisory findings only, and 1 when
+  it could not check the target, e.g. a clone that failed.
+- `introspect` exits 0 with issues too. Check that `issues` is empty in its
+  `--json`.
 - An item or source filter that matches nothing exits 1 on `forget`, `prune`,
   `sync`, and `upgrade`.
 

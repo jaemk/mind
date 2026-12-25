@@ -170,7 +170,14 @@ fn introspect_json_emits_report() {
 
     // A broken link surfaces as a missing-link issue with its stable kind tag.
     std::fs::remove_file(sb.claude_home.join("skills/review")).unwrap();
-    let broken = sb.mind(&["introspect", "--json"]).stdout;
+    let broken = sb.mind(&["introspect", "--json"]);
+    assert_eq!(
+        broken.code,
+        Some(0),
+        "issues are a result: {}",
+        broken.stderr
+    );
+    let broken = broken.stdout;
     let bv: serde_json::Value = serde_json::from_str(&broken).expect("valid JSON");
     assert_eq!(
         bv["schema"], 1,

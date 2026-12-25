@@ -9,8 +9,8 @@ use super::shared::{json_mode, print_json};
 
 /// `mind review <target> [--namespace <prefix>]` — validate a source for publishing.
 ///
-/// Read-only. Collects hard errors and advisory findings; hard errors cause a
-/// non-zero exit (CLI-132). Installs nothing and changes nothing on disk.
+/// Read-only. Collects hard errors and advisory findings; hard errors exit 4
+/// (CLI-132, CLI-308). Installs nothing and changes nothing on disk.
 ///
 /// spec: CLI-130, CLI-131, CLI-132, CLI-133
 pub fn review(paths: &Paths, target: &str, alias: Option<String>, fix: bool) -> Result<()> {

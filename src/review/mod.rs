@@ -231,10 +231,11 @@ fn release_tag_checks(
 /// `mind review --policy <path>` — validate a managed policy file.
 ///
 /// Calls [`crate::policy::load_file`] at the given path. A parse error, unknown
-/// key, or invariant violation surfaces as a hard finding and causes a non-zero
-/// exit (reusing the same `ReviewResult`/exit machinery as source review so CLI
-/// output and exit semantics are identical). On success, prints a clean "valid"
-/// message and optionally advisory findings.
+/// key, or invariant violation surfaces as a hard finding (reusing the same
+/// `ReviewResult`/exit machinery as source review so CLI output and exit
+/// semantics are identical). On success, prints a clean "valid" message and
+/// optionally advisory findings. A file that cannot be read is an error: there
+/// was nothing to validate (CLI-308).
 ///
 /// spec: POL-50
 pub fn review_policy(path: &Path) -> crate::error::Result<ReviewResult> {
@@ -242,6 +243,7 @@ pub fn review_policy(path: &Path) -> crate::error::Result<ReviewResult> {
     let mut advisory: Vec<Finding> = Vec::new();
 
     match crate::policy::load_file(path) {
+        Err(e @ MindError::Io { .. }) => return Err(e),
         Err(e) => {
             // A TOML error spans lines, with a caret under the bad key.
             hard.push(Finding {
@@ -286,7 +288,7 @@ pub fn review_policy(path: &Path) -> crate::error::Result<ReviewResult> {
     })
 }
 
-/// Print the result of a `review --policy` run and exit non-zero on hard errors.
+/// Print the result of a `review --policy` run, and fail on hard errors.
 /// Mirrors the output format of `commands::review` so the two modes are consistent.
 ///
 /// spec: POL-50

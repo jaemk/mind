@@ -1894,23 +1894,16 @@ fn dispatch_policy_valid_returns_ok() {
     );
 }
 
-/// `dispatch_policy` contract, failure arm: a policy with a hard finding
-/// returns `Err(ReviewFailed { hard })` with the hard count, which is what
-/// drives the non-zero process exit. Here the file does not exist, so
-/// load_file errors -> one hard finding.
-/// spec: POL-50
+/// A policy file that cannot be read was not validated, so it is an error and
+/// not a finding.
+/// spec: CLI-308 POL-50
 #[test]
-fn dispatch_policy_hard_returns_review_failed() {
+fn dispatch_policy_on_a_missing_file_is_an_io_error() {
     let tmp = TmpDir::new();
-    let policy_path = tmp.path().join("missing-policy.toml");
-    // Deliberately do not create the file: load_file returns an io error,
-    // which review_policy maps to a single hard invalid-policy finding.
-
-    match dispatch_policy(&policy_path) {
-        Err(MindError::ReviewFailed { hard }) => {
-            assert_eq!(hard, 1, "one hard finding => ReviewFailed.hard == 1");
-        }
-        other => panic!("expected Err(ReviewFailed), got {other:?}"),
+    let missing = tmp.path().join("missing-policy.toml");
+    match dispatch_policy(&missing) {
+        Err(MindError::Io { path, .. }) => assert_eq!(path, missing),
+        other => panic!("expected Err(Io), got {other:?}"),
     }
 }
 
