@@ -105,7 +105,8 @@ pub(super) fn apply_upgrade(
         })
         .collect();
     let mut hooks = source_plan;
-    hooks.extend(item_hooks_plan(paths, &registry, &pending, &left, accept));
+    let gates = crate::hook::Gates::load(paths, &registry)?;
+    hooks.extend(item_hooks_plan(paths, &gates, &pending, &left, accept));
     hooks.extend(items_hooks_plan(
         paths,
         &registry,
@@ -269,7 +270,7 @@ fn source_commit(registry: &Registry, source: &str) -> String {
 // spec: HOOK-180 HOOK-184
 fn item_hooks_plan(
     paths: &Paths,
-    registry: &Registry,
+    gates: &crate::hook::Gates<'_>,
     pending: &[Upgrade],
     left: &[(&InstalledItem, Vec<&ResolvedHook>)],
     accept: crate::hook::Accept,
@@ -277,12 +278,11 @@ fn item_hooks_plan(
     let mut hooks = Vec::new();
     for up in pending {
         let is_update = up.new_name == up.old.name;
-        hooks.extend(item_install_plan(
-            paths, registry, &up.cat, is_update, accept,
-        ));
+        hooks.extend(item_install_plan(paths, gates, &up.cat, is_update, accept));
         if !is_update {
             hooks.extend(item_uninstall_plan(
                 paths,
+                gates,
                 &up.old,
                 &up.cat.uninstall_hooks(),
                 &up.old.commit,
@@ -293,9 +293,9 @@ fn item_hooks_plan(
     // The hooks are read from the source's current catalog, so the plan names
     // its current commit, as the run and `forget` do.
     for (item, item_hooks) in left {
-        let commit = source_commit(registry, &item.source);
+        let commit = source_commit(gates.registry, &item.source);
         hooks.extend(item_uninstall_plan(
-            paths, item, item_hooks, &commit, accept,
+            paths, gates, item, item_hooks, &commit, accept,
         ));
     }
     hooks

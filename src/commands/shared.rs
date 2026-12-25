@@ -76,10 +76,28 @@ pub(super) fn policy_admits(
 /// named on stderr.
 // spec: POL-37
 pub(super) fn refuse_not_allowed(paths: &Paths, identity: String) -> MindError {
+    hint_policy_path(paths);
+    MindError::SourceNotAllowed { identity }
+}
+
+/// Name the managed policy file on stderr, ahead of a refusal it causes.
+// spec: POL-37
+pub(super) fn hint_policy_path(paths: &Paths) {
     if let Some(path) = paths.settings().policy_path() {
         eprintln!("hint: managed policy at {}", path.display());
     }
-    MindError::SourceNotAllowed { identity }
+}
+
+/// Refuse a command given `--accept-hooks` when the managed policy turns the
+/// flag off.
+// spec: POL-79
+pub(crate) fn refuse_accept_hooks(paths: &Paths) -> Result<()> {
+    let policy = paths.settings().policy()?;
+    if policy.is_none_or(|p| p.allow_accept_hooks()) {
+        return Ok(());
+    }
+    hint_policy_path(paths);
+    Err(MindError::AcceptHooksForbidden)
 }
 
 /// Why a verb leaves a source alone under a locked policy (POL-12).
@@ -645,7 +663,7 @@ pub(crate) fn ask_plan(
     let mut listed = deferred_meld_plan(paths)?;
     listed.extend(hooks);
     listed.retain(|h| crate::hook::consent::answer_for(&h.key).is_none());
-    let asking = interactive && listed.iter().any(|h| !h.accepted);
+    let asking = interactive && listed.iter().any(|h| !h.consent.accepted());
 
     let (outcome, answer) = if asking {
         // spec: HOOK-180 HOOK-181 HOOK-182
@@ -657,7 +675,7 @@ pub(crate) fn ask_plan(
             }
             print!("{}", crate::hook::consent::render(&listed));
         });
-        let prompting = listed.iter().filter(|h| !h.accepted).count();
+        let prompting = listed.iter().filter(|h| !h.consent.accepted()).count();
         match &items {
             Some(it) => {
                 // spec: HOOK-181 HOOK-186 -- an install defaults to yes; a
@@ -739,15 +757,20 @@ pub(crate) fn ask_plan(
 /// (HOOK-70) and its install hooks, or its update hooks on a re-install
 /// (HOOK-125), in run order. Each names the directory it runs in and the
 /// item's clone path to inspect, since the run directory does not hold the
-/// item yet.
+/// item yet. Empty when the managed policy forbids the source's hooks (POL-78).
 pub(super) fn item_install_plan(
     paths: &Paths,
-    registry: &Registry,
+    gates: &crate::hook::Gates<'_>,
     item: &CatalogItem,
     is_update: bool,
     accept: crate::hook::Accept,
 ) -> Vec<crate::hook::consent::PlannedHook> {
-    let commit = registry
+    let gate = gates.named(&item.source);
+    if gate.consent(false, false) == crate::hook::Consent::Forbidden {
+        return Vec::new();
+    }
+    let commit = gates
+        .registry
         .find(&item.source)
         .and_then(|s| s.commit.clone())
         .unwrap_or_default();
@@ -774,7 +797,7 @@ pub(super) fn item_install_plan(
             inspect: inspect.clone(),
             browse_url: None,
             replaced: None,
-            accepted: accept.build,
+            consent: gate.consent(accept.build, false),
         });
     }
     // The install hook's working directory (HOOK-81): the store directory of a
@@ -803,7 +826,7 @@ pub(super) fn item_install_plan(
             inspect: inspect.clone(),
             browse_url: None,
             replaced: None,
-            accepted: accept.event(h.event),
+            consent: gate.consent(accept.event(h.event), false),
         });
     }
     plan
@@ -812,16 +835,19 @@ pub(super) fn item_install_plan(
 /// The plan entries for removing an installed item (HOOK-186): its uninstall
 /// hooks (HOOK-82), run in its store copy, which exists, so there is nothing
 /// separate to inspect. Empty when the store copy is gone, since
-/// [`uninstall_item`] then runs no hook.
+/// [`uninstall_item`] then runs no hook, and when the managed policy forbids the
+/// source's hooks (POL-78).
 pub(super) fn item_uninstall_plan(
     paths: &Paths,
+    gates: &crate::hook::Gates<'_>,
     item: &crate::manifest::InstalledItem,
     hooks: &[&crate::discovery::mindfile::ResolvedHook],
     commit: &str,
     accept: crate::hook::Accept,
 ) -> Vec<crate::hook::consent::PlannedHook> {
     let store = paths.mind_home.join(&item.store);
-    if !store.exists() {
+    let consent = gates.named(&item.source).consent(accept.uninstall, false);
+    if !store.exists() || consent == crate::hook::Consent::Forbidden {
         return Vec::new();
     }
     let run_dir = if store.is_dir() {
@@ -849,7 +875,7 @@ pub(super) fn item_uninstall_plan(
             inspect: None,
             browse_url: None,
             replaced: None,
-            accepted: accept.uninstall,
+            consent,
         })
         .collect()
 }

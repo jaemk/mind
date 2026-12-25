@@ -21,9 +21,9 @@ its prompt-off flag. There is no telemetry or phone-home. This page lists the eg
 the knobs for proxies, custom CAs, private repos, IT-managed binaries, and
 air-gapped installs.
 
-For machine-wide policy enforcement (trusted-source allowlist, pinning, lobe
-lock), see [Managed policy](policy.md); this page shows how those controls fit an
-enterprise deployment.
+For machine-wide policy enforcement (trusted-source allowlist, pinning, hooks,
+lobe lock), see [Managed policy](policy.md); this page shows how those controls
+fit an enterprise deployment.
 
 ## Egress endpoints
 

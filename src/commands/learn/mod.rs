@@ -81,10 +81,11 @@ impl LearnPlan {
         accept: crate::hook::Accept,
     ) -> Result<Vec<crate::hook::consent::PlannedHook>> {
         let registry = Registry::load(paths)?;
+        let gates = crate::hook::Gates::load(paths, &registry)?;
         let mut plan: Vec<crate::hook::consent::PlannedHook> = self
             .items
             .iter()
-            .flat_map(|it| item_install_plan(paths, &registry, it, false, accept))
+            .flat_map(|it| item_install_plan(paths, &gates, it, false, accept))
             .collect();
         // spec: HOOK-198 -- then the items hooks of the sources it installs into.
         let sources: Vec<&str> = self.items.iter().map(|it| it.source.as_str()).collect();

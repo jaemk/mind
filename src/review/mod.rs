@@ -266,6 +266,16 @@ pub fn review_policy(path: &Path) -> crate::error::Result<ReviewResult> {
                      org-provisioned sources will track floating branches",
                 ));
             }
+            // Advisory: an accepted source on a moving branch runs whatever is
+            // pushed there, with nobody asked.
+            // spec: POL-80
+            if !policy.hooks_accept().is_empty() && !policy.pinned() {
+                advisory.push(Finding::advisory(
+                    "unpinned-accepted-hooks",
+                    "[hooks].accept is set but pinned=false; the hooks of an accepted source on a \
+                     floating branch run without a prompt as soon as they change",
+                ));
+            }
         }
     }
 

@@ -40,6 +40,9 @@ whose event is not listed is skipped as usual. This runs code from the source
 without asking, so use it only for sources you trust. See
 [Run setup with hooks](install-hooks.md).
 
+On managed machines an administrator can accept or forbid a source's hooks, and
+turn `--accept-hooks` off, in the [managed policy](policy.md#hooks).
+
 Under `--json`, a run that considered any hook adds a `hooks` array to its
 document, one result per hook in the order they were considered. A failed run
 adds it to the error envelope, with the failing hook last:
@@ -53,7 +56,7 @@ adds it to the error envelope, with the failing hook last:
             "signal": null, "duration_ms": 840, "log": null}]}
 ```
 
-`outcome` is `ok`, `failed`, `skipped`, `declined`, `aborted`, or
+`outcome` is `ok`, `failed`, `skipped`, `declined`, `aborted`, `forbidden`, or
 `interrupted`. An item hook also carries `item` (`kind:name`), and a
 consumer's `--install-hook` or `--uninstall-hook` override carries
 `replaced`, the declared commands it ran in place of. `exit_code`, `signal`,

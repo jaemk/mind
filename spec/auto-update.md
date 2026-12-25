@@ -98,7 +98,9 @@ mind auto-update run                    # what the trigger runs; also usable fro
   move would run a hook is held where it was, clone included, so the source
   and its items do not disagree: a pending source-level hook (HOOK-122), or an
   installed item whose new content changed and declares an install, update,
-  or build hook. `mind upgrade` takes the held move with its prompts.
+  or build hook. `mind upgrade` takes the held move with its prompts. A hook
+  the managed policy settles holds nothing: the run runs one it accepts
+  (POL-77) and skips one it forbids (POL-78).
 - `AUP-18` A run takes the state lock without waiting. If another `mind` holds
   it, the run exits 0 and does nothing.
 - `AUP-19` `--if-stale <duration>` skips the run when the last completed run

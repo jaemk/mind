@@ -425,7 +425,7 @@ recent hook results. `TARGET` is a source filter or a `source#item` ref.
 | flag (`history`) | effect |
 |------------------|--------|
 | `--failed` | only hooks that failed |
-| `--outcome <LIST>` | only these outcomes (`ok`, `failed`, `skipped`, `declined`, `aborted`, `interrupted`) |
+| `--outcome <LIST>` | only these outcomes (`ok`, `failed`, `skipped`, `declined`, `aborted`, `forbidden`, `interrupted`) |
 | `--event <LIST>` | only these events (`install`, `update`, `uninstall`, `build`, `items`) |
 | `--since <WHEN>` | only results since a duration ago (`2h`, `7d`) or a UTC date or time |
 | `--limit <N>` | only the newest N results |

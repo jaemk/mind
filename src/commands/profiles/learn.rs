@@ -328,6 +328,7 @@ impl MeldProfiles<'_> {
         &mut self,
         source_name: &str,
         table: Option<&crate::profile::ProfileTable>,
+        gate: crate::hook::Gate,
     ) -> Result<crate::hook::HookEnv> {
         let selection = match self {
             MeldProfiles::None => None,
@@ -349,7 +350,7 @@ impl MeldProfiles<'_> {
             }
             MeldProfiles::Curated(entry) => curated_route_selection(table, entry),
         };
-        Ok(meld_hook_env(table, selection.as_ref(), None))
+        Ok(meld_hook_env(table, selection.as_ref(), None, gate))
     }
 }
 

@@ -6,21 +6,27 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
-/// `decide` runs unattended under `--accept-hooks` (HOOK-23) and skips in
-/// a non-TTY context (HOOK-22) without prompting, for both optional and
-/// required hooks. (The interactive run/skip/abort branches need a TTY and are
+/// `decide` runs unattended under `--accept-hooks` (HOOK-23) or a managed
+/// policy that accepts the hook (POL-77), never runs one the policy forbids
+/// (POL-78), and skips in a non-TTY context (HOOK-22) without prompting, for both
+/// optional and required hooks. (The interactive run/skip/abort branches need a TTY and are
 /// covered by the prompt-parsing tests.)
-// spec: HOOK-22, HOOK-23
+// spec: HOOK-22 HOOK-23 POL-77 POL-78
 #[test]
-fn decide_accepted_runs_and_non_tty_skips() {
+fn decide_follows_a_settled_consent_and_non_tty_skips() {
     let key = crate::hook::consent::HookKey::source_hook("s", "install", "make");
-    // accepted => Run regardless of optionality (no prompt).
-    assert_eq!(decide(&key, "d", false, true).unwrap(), HookAct::Run);
-    assert_eq!(decide(&key, "d", true, true).unwrap(), HookAct::Run);
-    // Test runs with no TTY on stdout, so a non-skip decision is Skip, never
-    // Abort or Run (HOOK-22: never run silently).
-    assert_eq!(decide(&key, "d", false, false).unwrap(), HookAct::Skip);
-    assert_eq!(decide(&key, "d", true, false).unwrap(), HookAct::Skip);
+    for optional in [false, true] {
+        for (consent, act) in [
+            (Consent::Flag, HookAct::Run),
+            (Consent::Policy, HookAct::Run),
+            (Consent::Forbidden, HookAct::Forbid),
+            // The test has no TTY on stdout: never Abort, never a silent Run.
+            (Consent::Ask, HookAct::Skip),
+        ] {
+            let got = decide(&key, "d", optional, consent).unwrap();
+            assert_eq!(got, act, "{consent:?}, optional {optional}");
+        }
+    }
 }
 
 /// `Accept` answers per event: each field gates only its own event, and an
@@ -1051,6 +1057,7 @@ fn run_hook_sets_profile_vars_sorted_and_always_present() {
         profiles: vec!["full".into(), "default".into(), "full".into()],
         item_profiles: Vec::new(),
         items_file: None,
+        gate: Gate::default(),
     };
     run_hook(
         &command,

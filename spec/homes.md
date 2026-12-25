@@ -128,7 +128,9 @@ as one set.
   unbuilt: `meld --home` and `learn <url> --home` are refused
   (`move-needs-build`, exit 1) before anything moves, an `upgrade` (HOME-15)
   leaves the source where it is with a warning on stderr, and `auto-update
-  run` holds the release that would move it (AUP-17).
+  run` holds the release that would move it (AUP-17). A build hook the managed
+  policy settles does not stop the move: one it accepts runs (POL-77), and one it
+  forbids is skipped as it is on any install (POL-78).
 
 - `HOME-10` A curator's `[[discover.sources]]` entry may name a `mind-home`
   for that source. It is checked like `meld --home` (an allowed home,

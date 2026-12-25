@@ -12,7 +12,7 @@ An organization distributes a policy file out of band (MDM, configuration
 management) to a fixed system path, owned by an administrator and world-readable
 but not user-writable. `mind` reads it on every invocation and enforces it. The
 controls are a trusted-source allowlist, a require-pinned rule, an auto-meld set
-of org-provisioned sources, and a lobe lock.
+of org-provisioned sources, a lobe lock, and rules for which hooks run.
 
 This is a compliance guardrail, not a security sandbox. `mind` runs with the
 user's own privileges, so a user can still place agent files under an agent home
@@ -41,13 +41,16 @@ ref  = "9f3a1c2e"
 [lobes]
 lock    = true
 targets = ["~/.claude"]
+
+[hooks]
+accept             = ["github.com/acme/*"]
+lock               = true
+allow-accept-hooks = false
 ```
 
-A worked example is at [../examples/policy/](../examples/policy/). How a policy
-should govern install hooks (a source's build command, arbitrary code) is an open
-research item, not yet specified here; see the research section in
-[install-hooks.md](install-hooks.md). The rest of this document states the rules
-normatively. Source identity is `host/owner/repo` (see storage.md).
+A worked example is at [../examples/policy/](../examples/policy/). The rest of
+this document states the rules normatively. Source identity is
+`host/owner/repo` (see storage.md).
 
 ## The policy file
 
@@ -113,7 +116,8 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   whose identity does not match `allow` is refused (`SourceNotAllowed`, with the
   POL-37 hint) before any hook runs: such a source runs no hook on demand
   either. `--event uninstall` is not refused, since `forget` and `unmeld` run a
-  removed item's or source's uninstall hooks whatever `allow` says.
+  removed item's or source's uninstall hooks whatever `allow` says. Only
+  `[hooks]` rules on those (POL-78).
 - `POL-13` With `lock` absent or false, `allow` is advisory: a non-matching
   `meld` is warned about but not refused. `lock` is the enforcement switch.
 - `POL-37` When `meld` returns `SourceNotAllowed` (POL-11), the effective policy
@@ -253,6 +257,9 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   `run-build-hooks = true` on the auto_meld entry enables them, equivalent to
   `--accept-hooks=build`. Install hooks follow the same non-TTY
   path: they are not prompted and are skipped in a non-interactive context.
+  `[hooks]` settles both first: an entry whose source `accept` matches runs
+  every hook with or without the key (POL-77), and the key on an entry whose
+  hooks are forbidden makes the policy invalid (POL-78).
 - `POL-60` Per-item install failures during the POL-58 pass are soft-failed in the
   same manner as provisioning failures (POL-34): each failed item is warned about on
   stderr (naming the entry and the item key), recorded, and installation continues
@@ -315,6 +322,49 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   the variable is set or the config names another lobe. With `--json` both add `policy_lobes` (an array of paths) and
   `lobes_locked`; `lobes` stays what the config says.
 
+## Hooks
+
+A hook is a shell command a source supplies (install-hooks.md). By default the
+user is asked before each one, and it is skipped with no terminal to ask on
+(HOOK-20, HOOK-22). The `[hooks]` table settles that for the user. All three keys
+are optional, and an absent one leaves the default as it is.
+
+- `POL-77` `[hooks].accept` is a list of patterns in the `[sources].allow` form
+  (POL-10), matched against the base identity (POL-67, POL-68) of the source that
+  supplies the hook. A hook of a matching source runs without the prompt, with a
+  terminal or without, as if `--accept-hooks` accepted its event (HOOK-150).
+  This covers every event of the source and of its items: `install`, `update`,
+  `uninstall`, `build`, and `items`. It holds wherever a hook would be asked
+  about, `auto_meld` installs (POL-58), `hooks run`, and `auto-update run`
+  (AUP-17) included. The plan (HOOK-180) lists the hook as `(accepted by the
+  managed policy)`. A hook that a curator declares for a nested source (DSC-61)
+  is accepted only when `accept` matches both the nested source and its
+  curator, since the command is the curator's. A curator that is not melded any
+  more matches nothing, and neither does a source that is not. The consumer's own
+  `--install-hook` or `--uninstall-hook` command (HOOK-56, HOOK-59) follows the
+  source it runs for.
+- `POL-78` With `[hooks].lock = true`, only the hooks POL-77 accepts run. Any
+  other is skipped, with a terminal or without, and `--accept-hooks` does not
+  change that. A curated hook is skipped when either its source or its curator
+  is not matched. With `accept` empty no hook runs at all. The skip is a note
+  (`skipped <event> hook ... : the managed policy does not allow it`) and a hook
+  record with the outcome `forbidden` (HOOK-160). It is not prompted for and not
+  listed in a plan or a `--dry-run`. The command goes on without the hook, on
+  every event: a tool installs unbuilt, and an item or source is removed without
+  its uninstall hook. The hook stays pending, so it is offered once the policy
+  allows it. `hooks run` on a source or item whose hooks are forbidden is refused
+  before any hook runs (`HooksForbidden`, with the POL-37 hint), whatever the
+  event, and so is a run in which only a forbidden curator's hooks are left. An
+  `auto_meld` entry with `run-build-hooks = true` whose source `accept` does not
+  match is an invalid policy.
+- `POL-79` With `[hooks].allow-accept-hooks = false` (default `true`), a command
+  given `--accept-hooks`, for any event and with `--dry-run` too, is refused
+  before it does anything (`AcceptHooksForbidden`, with the POL-37 hint). The
+  user can still accept a hook at the prompt. The commands `mind` prints for a
+  skipped hook (HOOK-106, HOOK-200) then leave the flag out and say to run them
+  from a terminal.
+- `hooks list` shows what POL-77 and POL-78 settle for each hook (CLI-220).
+
 ## Binary self-update control
 
 - `POL-51` The `[binary]` table in the managed policy controls the `mind evolve`
@@ -362,3 +412,7 @@ normatively. Source identity is `host/owner/repo` (see storage.md).
   the policy's own declared `auto_meld` entries (a violation is a hard finding);
   the same constraints are also enforced live at meld time against whatever
   source is actually being melded.
+- `POL-80` `mind review --policy` also reports the advisory
+  `unpinned-accepted-hooks` when `[hooks].accept` is set and `[sources].pinned`
+  is not: an accepted source on a branch runs whatever is pushed there, with
+  nobody asked.

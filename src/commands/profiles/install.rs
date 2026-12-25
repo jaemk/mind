@@ -195,10 +195,11 @@ pub(super) fn source_keys_plan(
         return Ok(Vec::new());
     };
     let items = catalog::scan(paths, &single(source))?;
+    let gates = crate::hook::Gates::load(paths, &registry)?;
     let mut plan: Vec<crate::hook::consent::PlannedHook> = keys
         .iter()
         .filter_map(|k| items.iter().find(|it| it.key().as_str() == k))
-        .flat_map(|it| item_install_plan(paths, &registry, it, false, accept))
+        .flat_map(|it| item_install_plan(paths, &gates, it, false, accept))
         .collect();
     // spec: HOOK-198
     plan.extend(crate::hook::items::planned(

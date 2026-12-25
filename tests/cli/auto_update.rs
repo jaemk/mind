@@ -862,6 +862,43 @@ fn a_move_that_would_run_a_hook_is_held() {
     assert!(sb.installed_agent().contains("one-zero"));
 }
 
+/// A hook the policy settles either way does not hold the source: an accepted
+/// one runs in the run, a forbidden one is skipped.
+#[test]
+fn a_move_whose_hooks_the_policy_settles_is_not_held() {
+    // spec: POL-77 POL-78 AUP-17
+    for (body, runs) in [
+        ("[hooks]\naccept = [\"local/*/*\"]\n", true),
+        ("[hooks]\nlock = true\n", false),
+    ] {
+        let sb = melded("auto-policy", "", "--auto-update");
+        let log = sb.base.join("ran.log");
+        let hook = |word: &str| format!("echo {word} >> '{}'", log.display());
+        sb.commit(
+            &format!(
+                "---\nname: dev\ndescription: dev\nupdate: {}\n---\none-one\n",
+                hook("item")
+            ),
+            &toml(&format!(
+                "\n[[hooks]]\nrun = \"{}\"\nevent = \"update\"\n",
+                hook("source")
+            )),
+            Some("v1.1.0"),
+        );
+        let policy = sb.policy(body);
+        let env = [("MIND_POLICY_FILE", policy.as_str())];
+        let r = sb.mind_env(&["auto-update", "run"], &env, None);
+        let all = format!("{}{}", r.stdout, r.stderr);
+        assert!(r.success, "{all}");
+        assert!(!all.contains("held"), "{all}");
+        assert_eq!(sb.entry()["pin"]["value"]["resolved"], "1.1.0", "{all}");
+        assert!(sb.installed_agent().contains("one-one"), "{all}");
+        let ran = std::fs::read_to_string(&log).unwrap_or_default();
+        let expected = if runs { "source\nitem\n" } else { "" };
+        assert_eq!(ran, expected, "{all}");
+    }
+}
+
 #[test]
 fn a_run_steps_aside_while_another_mind_holds_the_lock() {
     // spec: AUP-18

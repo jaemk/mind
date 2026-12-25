@@ -509,6 +509,7 @@ fn empty_policy_has_controls_off() {
     assert_eq!(p.self_update_control(), &SelfUpdateControl::Allowed);
     // POL-57: absent allow-local defaults to true (existing behavior preserved).
     assert!(p.allow_local());
+    assert!(p.allow_accept_hooks());
 }
 
 // POL-56: allow-local = false parses and the accessor reflects it.
@@ -1570,4 +1571,65 @@ fn load_and_check_system_path_mode_secure_no_mode_warn() {
         "mode-secure file must not produce a group/world-writable warning: {warnings:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// spec: POL-77 POL-78 POL-79
+#[test]
+fn hooks_table_parses_and_defaults_to_off() {
+    for text in ["", "[hooks]\n"] {
+        let p = parse(text).unwrap();
+        assert!(p.hooks_accept().is_empty());
+        assert!(p.allow_accept_hooks());
+        assert_eq!(p.hook_ruling(Some("github.com/acme/a")), Ruling::Unruled);
+        assert_eq!(p.hook_ruling(None), Ruling::Unruled);
+    }
+    let p = parse("[hooks]\nallow-accept-hooks = false\n").unwrap();
+    assert!(!p.allow_accept_hooks());
+    assert_eq!(p.hook_ruling(Some("github.com/acme/a")), Ruling::Unruled);
+}
+
+// spec: POL-77 POL-78
+#[test]
+fn hooks_accept_and_lock_rule_on_a_source() {
+    let accept = "[hooks]\naccept = [\"github.com/acme/*\", \"github.com/one/tool\"]\n";
+    let p = parse(accept).unwrap();
+    assert_eq!(p.hook_ruling(Some("github.com/acme/a")), Ruling::Accept);
+    assert_eq!(p.hook_ruling(Some("github.com/one/tool")), Ruling::Accept);
+    assert_eq!(p.hook_ruling(Some("github.com/one/other")), Ruling::Unruled);
+    // A `*` stays within its segment, as in `allow` (POL-10).
+    assert_eq!(p.hook_ruling(Some("github.com/acme/a/b")), Ruling::Unruled);
+    assert_eq!(p.hook_ruling(None), Ruling::Unruled);
+
+    let p = parse(&format!("{accept}lock = true\n")).unwrap();
+    assert_eq!(p.hook_ruling(Some("github.com/acme/a")), Ruling::Accept);
+    assert_eq!(p.hook_ruling(Some("github.com/one/other")), Ruling::Forbid);
+    assert_eq!(p.hook_ruling(None), Ruling::Forbid);
+
+    // `lock` alone forbids every hook.
+    let p = parse("[hooks]\nlock = true\n").unwrap();
+    assert_eq!(p.hook_ruling(Some("github.com/acme/a")), Ruling::Forbid);
+}
+
+// spec: POL-78
+#[test]
+fn an_auto_meld_entry_cannot_run_build_hooks_the_policy_forbids() {
+    let entry = |repo: &str| {
+        format!(
+            "[[sources.auto_meld]]\nrepo = \"{repo}\"\ninstall = true\nrun-build-hooks = true\n"
+        )
+    };
+    let locked = "[hooks]\nlock = true\naccept = [\"github.com/acme/*\"]\n";
+    // Matched on the parsed identity, so a shorthand spec counts.
+    assert!(parse(&format!("{locked}{}", entry("acme/baseline"))).is_ok());
+    match parse(&format!("{locked}{}", entry("other/baseline"))).unwrap_err() {
+        MindError::InvalidPolicy { reason, .. } => {
+            assert!(reason.contains("other/baseline"), "{reason}");
+            assert!(reason.contains("[hooks].accept"), "{reason}");
+        }
+        other => panic!("expected InvalidPolicy, got {other:?}"),
+    }
+    // Without the lock, or without build hooks, the entry stands.
+    assert!(parse(&entry("other/baseline")).is_ok());
+    let plain = "[[sources.auto_meld]]\nrepo = \"other/baseline\"\n";
+    assert!(parse(&format!("{locked}{plain}")).is_ok());
 }

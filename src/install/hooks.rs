@@ -237,7 +237,8 @@ fn expand_content(
 
 /// Run an item's build hook in its staging directory. Disclosed and prompted on
 /// a TTY (two-way: run, or skip and install unbuilt); a non-TTY context skips it
-/// (HOOK-72); `accepted` runs it unattended (HOOK-74). A non-zero exit
+/// (HOOK-72); `accepted` runs it unattended (HOOK-74). The managed policy may
+/// settle it either way first (POL-77, POL-78). A non-zero exit
 /// is a hard stop (HOOK-71) the caller rolls back.
 pub(super) fn run_build_hook(
     item: &CatalogItem,
@@ -254,6 +255,13 @@ pub(super) fn run_build_hook(
         commit: Some(commit),
         replaced: &[],
     };
+    let consent = hook_env.gate.consent(accepted, false);
+    if consent == crate::hook::Consent::Forbidden {
+        let note = crate::hook::forbidden_note("build hook", &item.display_key());
+        crate::render::note(format!("{note}; its tooling is not built"));
+        crate::hook::log::forbidden(&item.source, site, "build", "build", build);
+        return Ok(());
+    }
     // spec: HOOK-181 HOOK-185 -- the unified plan's answer, when it listed
     // this build hook.
     let planned = crate::hook::consent::answer_for(&crate::hook::consent::HookKey::item_hook(
@@ -262,7 +270,7 @@ pub(super) fn run_build_hook(
         "build",
         build,
     ));
-    let run = if accepted {
+    let run = if consent.accepted() {
         true
     } else if !crate::hook::is_tty() {
         // spec: CLI-217
@@ -307,7 +315,7 @@ pub(super) fn run_build_hook(
             site,
         )?;
     } else {
-        if crate::hook::is_tty() && !accepted {
+        if crate::hook::is_tty() {
             // spec: CLI-217
             crate::render::note(format!(
                 "note: skipped build hook for {}; its tooling is not built",
@@ -349,7 +357,8 @@ pub(super) struct ItemHookSite<'a> {
 /// HOOK-120/125, or "uninstall", HOOK-82) in the item's store directory: the
 /// final step of an install/update, or the step before a removal. Disclosed and
 /// prompted two-way (run / skip) on a TTY; a non-TTY context skips it;
-/// `accepted` runs it unattended (HOOK-83). A non-zero exit is a
+/// `accepted` runs it unattended (HOOK-83). The managed policy may settle it
+/// either way first (POL-77, POL-78). A non-zero exit is a
 /// `HookFailed` hard stop the caller acts on (install/update rolls back;
 /// uninstall leaves the item installed).
 ///
@@ -390,6 +399,20 @@ pub(super) fn run_item_hook(
         _ => "its cleanup is not run",
     };
     let cwd = hook_cwd(store);
+    // The frame and the record are headed with the event, as the frame always
+    // was for an item hook (`HookFailed.label`).
+    let site = crate::hook::log::Site {
+        item: Some(display_key),
+        commit: Some(commit),
+        replaced: &[],
+    };
+    let consent = hook_env.gate.consent(accepted, false);
+    if consent == crate::hook::Consent::Forbidden {
+        let note = crate::hook::forbidden_note(&format!("{event} hook"), display_key);
+        crate::render::note(format!("{note}; {effect}"));
+        crate::hook::log::forbidden(source, site, event, event, cmd);
+        return Ok(false);
+    }
     // spec: HOOK-181 HOOK-185 -- the unified plan's answer, when it listed
     // this hook.
     let planned = crate::hook::consent::answer_for(&crate::hook::consent::HookKey::item_hook(
@@ -398,7 +421,7 @@ pub(super) fn run_item_hook(
         event,
         cmd,
     ));
-    let run = if accepted {
+    let run = if consent.accepted() {
         true
     } else if !crate::hook::is_tty() {
         // spec: CLI-217
@@ -434,13 +457,6 @@ pub(super) fn run_item_hook(
             crate::hook::OptionalChoice::Run
         )
     };
-    // The frame and the record are headed with the event, as the frame always
-    // was for an item hook (`HookFailed.label`).
-    let site = crate::hook::log::Site {
-        item: Some(display_key),
-        commit: Some(commit),
-        replaced: &[],
-    };
     if run {
         // Same as the build-hook line above: a progress line on stdout in text
         // mode, unreachable from `--json` stdout by the process-wide redirect.
@@ -448,7 +464,7 @@ pub(super) fn run_item_hook(
         println!("running {event} hook for {display_key}");
         crate::hook::run_hook(cmd, &cwd, source, event, event, hook_env, site)?;
     } else {
-        if crate::hook::is_tty() && !accepted {
+        if crate::hook::is_tty() {
             // spec: CLI-217
             crate::render::note(format!(
                 "note: skipped {event} hook for {display_key}; {effect}"

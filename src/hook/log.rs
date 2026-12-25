@@ -38,6 +38,9 @@ pub enum Outcome {
     Declined,
     /// The user was asked and aborted the operation.
     Aborted,
+    /// It was not run because the managed policy forbids it.
+    // spec: POL-78
+    Forbidden,
     /// `mind` was interrupted (Ctrl-C) while the hook ran.
     // spec: HOOK-171
     Interrupted,
@@ -51,6 +54,7 @@ impl Outcome {
             Outcome::Skipped => "skipped",
             Outcome::Declined => "declined",
             Outcome::Aborted => "aborted",
+            Outcome::Forbidden => "forbidden",
             Outcome::Interrupted => "interrupted",
         }
     }
@@ -316,11 +320,7 @@ pub fn skipped_note(records: &[HookRecord]) -> Option<String> {
             None => r.source.clone(),
         };
         // spec: CLI-225 -- the identity is source-controlled.
-        let command = format!(
-            "mind hooks run {} --event {event} --accept-hooks={event}",
-            crate::sanitize::shell_quote(&target),
-            event = r.event
-        );
+        let (_, command) = crate::hook::rerun(&crate::sanitize::shell_quote(&target), &r.event);
         if !commands.contains(&command) {
             commands.push(command);
         }
@@ -332,8 +332,14 @@ pub fn skipped_note(records: &[HookRecord]) -> Option<String> {
         1 => ("hook", "it"),
         _ => ("hooks", "them"),
     };
+    // spec: POL-79
+    let from = if crate::hook::accept_hooks_off() {
+        " from a terminal"
+    } else {
+        ""
+    };
     let mut note = format!(
-        "note: {} {hooks} skipped (not a terminal); to run {them}:",
+        "note: {} {hooks} skipped (not a terminal); to run {them}{from}:",
         skipped.len()
     );
     for command in commands.iter().take(SKIPPED_NOTE_MAX) {
@@ -367,6 +373,19 @@ pub fn not_run(source: &str, site: Site, event: &str, label: &str, command: &str
 /// File a record for a required hook whose prompt was answered with abort.
 pub fn aborted(source: &str, site: Site, event: &str, label: &str, command: &str) {
     file(base(source, site, event, label, command, Outcome::Aborted));
+}
+
+/// File a record for a hook the managed policy forbids.
+// spec: POL-78
+pub fn forbidden(source: &str, site: Site, event: &str, label: &str, command: &str) {
+    file(base(
+        source,
+        site,
+        event,
+        label,
+        command,
+        Outcome::Forbidden,
+    ));
 }
 
 /// The record for a hook that ran (or failed to start). `run_hook` fills in

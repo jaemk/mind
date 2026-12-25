@@ -3,17 +3,20 @@
 use super::*;
 
 /// The action chosen for a hook: the decision ladder shared by every source-hook
-/// site. `Abort` is reached only by a required hook the user declines.
+/// site. `Abort` is reached only by a required hook the user declines, `Forbid`
+/// only under a managed policy (POL-78).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookAct {
     Run,
     Skip,
     Abort,
+    Forbid,
 }
 
-/// Resolve whether to run a hook from its disclosure and flags: a
-/// `--accept-hooks` run is unattended (HOOK-23), a non-TTY skips (HOOK-22),
-/// an optional hook prompts two-way (run/skip, HOOK-52), and a required hook
+/// Resolve whether to run a hook from its disclosure and consent: a hook the
+/// managed policy forbids never runs (POL-78), one it or `--accept-hooks`
+/// accepts runs unattended (POL-77, HOOK-23), a non-TTY skips (HOOK-22), an
+/// optional hook prompts two-way (run/skip, HOOK-52), and a required hook
 /// prompts three-way (run/skip/abort, HOOK-20). An optional hook never aborts.
 ///
 /// `key` is the hook's identity within the run: when a unified plan listed it,
@@ -23,10 +26,12 @@ pub fn decide(
     key: &crate::hook::consent::HookKey,
     disclosure: &str,
     optional: bool,
-    accepted: bool,
+    consent: Consent,
 ) -> Result<HookAct> {
-    if accepted {
-        return Ok(HookAct::Run);
+    match consent {
+        Consent::Forbidden => return Ok(HookAct::Forbid),
+        Consent::Flag | Consent::Policy => return Ok(HookAct::Run),
+        Consent::Ask => {}
     }
     if !is_tty() {
         return Ok(HookAct::Skip);

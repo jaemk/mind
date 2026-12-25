@@ -57,34 +57,61 @@ fn read_sources<'a>(
     Ok((read, unread))
 }
 
-/// A source's hooks as `hooks list` shows them, each with the consumer's
-/// `--install-hook` command that runs in its place, if one does. The override
-/// comes first, under each event it covers.
+/// A source hook as `hooks list` shows it.
+struct SourceRow {
+    hook: ResolvedHook,
+    /// The consumer's `--install-hook` command that runs in its place.
+    replaced_by: Option<String>,
+    /// A curator declares it, not the source.
+    curated: bool,
+}
+
+/// A source's hooks as `hooks list` shows them. The consumer's override comes
+/// first, under each event it covers.
 // spec: HOOK-206 HOOK-56
-fn source_rows(paths: &Paths, source: &Source) -> Result<Vec<(ResolvedHook, Option<String>)>> {
-    let mut hooks = crate::commands::hooks::source_hooks(source, &source.clone_dir(paths))?;
-    if !hooks.iter().any(|h| h.event == HookEvent::Items) {
+fn source_rows(paths: &Paths, source: &Source) -> Result<Vec<SourceRow>> {
+    let dir = source.clone_dir(paths);
+    // A source with curated hooks declares none itself (DSC-60).
+    let curated = crate::commands::hooks::curated_source_hooks(source, &dir);
+    let mut hooks: Vec<(ResolvedHook, bool)> = crate::commands::hooks::source_hooks(source, &dir)?
+        .into_iter()
+        .map(|h| {
+            let curated = curated.contains(&h);
+            (h, curated)
+        })
+        .collect();
+    if !hooks.iter().any(|(h, _)| h.event == HookEvent::Items) {
         // spec: HOOK-190 HOOK-196 -- a curator's are recorded on the source.
         hooks.extend(
             crate::hook::items::effective_hooks(paths, source)
                 .into_iter()
-                .map(|h| ResolvedHook {
-                    name: Some(h.label),
-                    run: h.run,
-                    optional: h.optional,
-                    event: HookEvent::Items,
+                .map(|h| {
+                    let hook = ResolvedHook {
+                        name: Some(h.label),
+                        run: h.run,
+                        optional: h.optional,
+                        event: HookEvent::Items,
+                    };
+                    (hook, h.curated)
                 }),
         );
     }
     let Some(cmd) = source.override_command() else {
-        return Ok(hooks.into_iter().map(|h| (h, None)).collect());
+        return Ok(hooks
+            .into_iter()
+            .map(|(hook, curated)| SourceRow {
+                hook,
+                replaced_by: None,
+                curated,
+            })
+            .collect());
     };
     let covered = |event| match event {
         HookEvent::Install => true,
-        HookEvent::Update => hooks.iter().any(|h| h.event == HookEvent::Update),
+        HookEvent::Update => hooks.iter().any(|(h, _)| h.event == HookEvent::Update),
         _ => false,
     };
-    let mut rows: Vec<(ResolvedHook, Option<String>)> = [HookEvent::Install, HookEvent::Update]
+    let mut rows: Vec<SourceRow> = [HookEvent::Install, HookEvent::Update]
         .into_iter()
         .filter(|event| covered(*event))
         .map(|event| {
@@ -94,20 +121,42 @@ fn source_rows(paths: &Paths, source: &Source) -> Result<Vec<(ResolvedHook, Opti
                 optional: false,
                 event,
             };
-            (hook, None)
+            SourceRow {
+                hook,
+                replaced_by: None,
+                curated: false,
+            }
         })
         .collect();
     let replaces = |h: &ResolvedHook| matches!(h.event, HookEvent::Install | HookEvent::Update);
     rows.extend(
         hooks
             .into_iter()
-            .filter(|h| !(replaces(h) && h.run == cmd))
-            .map(|h| {
-                let by = replaces(&h).then(|| cmd.to_string());
-                (h, by)
+            .filter(|(h, _)| !(replaces(h) && h.run == cmd))
+            .map(|(hook, curated)| SourceRow {
+                replaced_by: replaces(&hook).then(|| cmd.to_string()),
+                hook,
+                curated,
             }),
     );
     Ok(rows)
+}
+
+/// What the managed policy settles about a hook that no flag accepts, as the
+/// `--json` word.
+// spec: POL-77 POL-78
+fn policy_word(consent: crate::hook::Consent) -> Option<&'static str> {
+    match consent {
+        crate::hook::Consent::Policy => Some("accepted"),
+        crate::hook::Consent::Forbidden => Some("forbidden"),
+        crate::hook::Consent::Ask | crate::hook::Consent::Flag => None,
+    }
+}
+
+/// [`policy_word`] as the end of a text row.
+fn policy_suffix(word: Option<&str>) -> String {
+    word.map(|w| format!("  ({w} by the managed policy)"))
+        .unwrap_or_default()
 }
 
 /// List hooks for matching sources (and their installed items) without running.
@@ -129,10 +178,12 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
 
     let has_items = |s: &Source| manifest.items.values().any(|it| it.source == s.name);
     let (matching, unread) = read_sources(paths, matching, has_items)?;
+    let gates = crate::hook::Gates::load(paths, &registry)?;
     let mut sources_json: Vec<SourceHooksJson> = Vec::new();
 
     for (source, catalog_items) in matching {
         let resolved = source_rows(paths, source)?;
+        let gate = gates.source(source);
 
         // spec: DSC-95 -- `source.name` is attacker-controlled (a local-path
         // meld derives it from directory names).
@@ -143,7 +194,15 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
         if resolved.is_empty() {
             println!("  (no source-level hooks declared)");
         } else {
-            for (h, replaced_by) in &resolved {
+            for row in &resolved {
+                let SourceRow {
+                    hook: h,
+                    replaced_by,
+                    curated,
+                } = row;
+                // A replaced hook does not run, so nothing about it is settled.
+                let policy =
+                    policy_word(gate.consent(false, *curated)).filter(|_| replaced_by.is_none());
                 let kind_str = if h.optional { "optional" } else { "required" };
                 let event_str = h.event.as_str();
                 // spec: HOOK-124 -- an update hook is recorded in the same
@@ -159,9 +218,10 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
                         .map(|rec_event| install_hook_status(source, &h.run, rec_event, current))
                 };
                 println!(
-                    "  [{event_str}] {kind_str}  {:?}  {}",
+                    "  [{event_str}] {kind_str}  {:?}  {}{}",
                     h.run,
-                    status.as_deref().unwrap_or("(not recorded)")
+                    status.as_deref().unwrap_or("(not recorded)"),
+                    policy_suffix(policy)
                 );
                 // spec: HOOK-168
                 let last = last_result(&history, &source.name, None, event_str, &h.run);
@@ -174,6 +234,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
                     command: h.run.clone(),
                     status,
                     replaced_by: replaced_by.clone(),
+                    policy,
                     last: last.cloned(),
                 });
             }
@@ -186,6 +247,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
             .filter(|it| it.source == source.name)
             .collect();
 
+        let policy = policy_word(gate.consent(false, false));
         let mut items_json: Vec<ItemHooksJson> = Vec::new();
         for installed in source_items {
             let item_hooks = installed
@@ -198,7 +260,10 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
                 let mut item_hooks_json: Vec<ItemHookJson> = Vec::new();
                 for (event_str, optional, run) in item_hooks {
                     let kind_str = if optional { "optional" } else { "required" };
-                    println!("    [{event_str}] {kind_str}  {run:?}");
+                    println!(
+                        "    [{event_str}] {kind_str}  {run:?}{}",
+                        policy_suffix(policy)
+                    );
                     // spec: HOOK-168
                     let key = installed.display_key();
                     let last = last_result(&history, &source.name, Some(&key), event_str, &run);
@@ -209,6 +274,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
                         event: event_str,
                         required: !optional,
                         command: run,
+                        policy,
                         last: last.cloned(),
                     });
                 }
@@ -270,6 +336,7 @@ pub(super) fn list_item_hooks(
         .iter()
         .filter(|s| matches.iter().any(|it| it.source == s.name));
     let (read, unread) = read_sources(paths, matching.collect(), |_| true)?;
+    let gates = crate::hook::Gates::load(paths, &registry)?;
     let mut items_json: Vec<ItemHooksJson> = Vec::new();
 
     for installed in matches {
@@ -290,13 +357,17 @@ pub(super) fn list_item_hooks(
             .map(item_hook_rows)
             .unwrap_or_default();
 
+        let policy = policy_word(gates.named(&installed.source).consent(false, false));
         let mut hooks_json: Vec<ItemHookJson> = Vec::new();
         if hooks.is_empty() {
             println!("  (no hooks declared)");
         } else {
             for (event_str, optional, run) in hooks {
                 let kind_str = if optional { "optional" } else { "required" };
-                println!("  [{event_str}] {kind_str}  {run:?}");
+                println!(
+                    "  [{event_str}] {kind_str}  {run:?}{}",
+                    policy_suffix(policy)
+                );
                 // spec: HOOK-168
                 let key = installed.display_key();
                 let last = last_result(&history, &installed.source, Some(&key), event_str, &run);
@@ -307,6 +378,7 @@ pub(super) fn list_item_hooks(
                     event: event_str,
                     required: !optional,
                     command: run,
+                    policy,
                     last: last.cloned(),
                 });
             }

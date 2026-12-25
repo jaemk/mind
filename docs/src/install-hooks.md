@@ -69,6 +69,10 @@ shows both the declared and the overriding command. The override is kept: a
 later `upgrade`, `hooks run`, or `meld` of the same source runs it in place of
 the source's declared install and update hooks.
 
+A [managed policy](policy.md#hooks) can answer for the user: it may run a
+source's hooks without the prompt, keep them from running, or refuse
+`--accept-hooks`.
+
 The disclosure also shows a version-control browse URL pinned to the disclosed
 commit alongside the on-disk clone path, so you can read the exact code that will
 run either locally or in the forge before approving. The URL is produced only for
@@ -262,9 +266,9 @@ hook history, when there is one.
 ## Hook results and logs
 
 Every hook `mind` considers gets a result: `ok`, `failed` (with its exit code
-or signal), `skipped` (no terminal to ask on), `declined`, `aborted`, or
-`interrupted` (see below). The closing frame line shows how a hook that ran
-exited:
+or signal), `skipped` (no terminal to ask on), `declined`, `aborted`,
+`forbidden` (by a [managed policy](policy.md#hooks)), or `interrupted` (see
+below). The closing frame line shows how a hook that ran exited:
 
 ```
 ====== (hook: setup) ======

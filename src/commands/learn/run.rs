@@ -329,9 +329,10 @@ fn confirm_plan(
     if crate::render::ctx().json {
         return Ok(PlanOutcome::Proceed);
     }
+    let gates = crate::hook::Gates::load(paths, registry)?;
     let mut hooks: Vec<crate::hook::consent::PlannedHook> = closure
         .iter()
-        .flat_map(|t| item_install_plan(paths, registry, t, false, accept))
+        .flat_map(|t| item_install_plan(paths, &gates, t, false, accept))
         .collect();
     // spec: HOOK-198 -- then the items hooks of the sources it installs into.
     let sources: Vec<&str> = closure.iter().map(|t| t.source.as_str()).collect();

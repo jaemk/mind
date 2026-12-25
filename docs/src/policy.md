@@ -116,6 +116,16 @@ version = "^2"
 lock = true
 targets = ["~/.claude"]
 
+[hooks]
+# Sources whose hooks run without the prompt, in the same form as `allow`.
+accept = ["github.com/acme/*"]
+
+# Skip every hook of any other source. Default false: the user is asked.
+lock = true
+
+# Refuse --accept-hooks on every command. Default true (allowed).
+allow-accept-hooks = false
+
 [binary]
 # Control `mind evolve` (binary self-update). Absent or true: unrestricted.
 # false: evolve and evolve --check fail before any network call.
@@ -255,8 +265,10 @@ to run them, equivalent to `--accept-hooks=build`. Only
 set this for sources you control or have audited, since build hooks are arbitrary
 code.
 
-Install hooks follow the same non-TTY path: they are skipped in a non-interactive
-context. A failed item install is soft-failed (warn, record, continue);
+Install hooks are skipped too, and no key on the entry runs them. To run all of a
+source's hooks, list it in [`[hooks].accept`](#hooks).
+
+A failed item install is soft-failed (warn, record, continue);
 other items and sources still process, and `sync` exits non-zero if any item
 failed.
 
@@ -286,6 +298,44 @@ configured `lobes`.
 `mind config lobes list` and `mind config show` mark the policy's lobes with
 `(managed policy)`. With `--json`, `policy_lobes` lists them and `lobes_locked`
 says whether they are the only ones; `lobes` is what `config.toml` says.
+
+### Hooks
+
+A [hook](install-hooks.md) is a shell command from a source, so by default `mind`
+asks before it runs one and skips it when there is no terminal. The `[hooks]`
+table settles that for the whole machine:
+
+```toml
+[hooks]
+accept = ["github.com/acme/*"]   # run these sources' hooks without asking
+lock = true                      # and no others
+allow-accept-hooks = false       # refuse --accept-hooks
+```
+
+- `accept` takes patterns like `[sources].allow`. A matching source's hooks run
+  without the prompt on every event, its items' and build hooks included, also
+  in an `auto_meld` install and in `mind auto-update run`.
+- `lock = true` skips the hooks of every other source, whatever the user passes.
+  The item still installs or is removed, so a tool with a build hook installs
+  unbuilt. `mind` prints a note for each skipped hook, and `hooks history` shows
+  it as `forbidden`. `hooks run` is refused (`hooks-forbidden`). With no `accept`
+  list no hook runs at all.
+- `allow-accept-hooks = false` refuses `--accept-hooks` on every command
+  (`accept-hooks-forbidden`). The user can still say yes at the prompt, so
+  combine it with `lock` to leave no choice.
+
+A hook that a [curator](curating.md) declares for a source it lists needs
+both the source and the curator in `accept`. The user's own `--install-hook`
+command follows the source it is for. `mind hooks list <source>` shows which
+hooks the policy accepts or forbids.
+
+Note that `accept` trusts what the source ships next, not only what it ships
+now. Combine it with `pinned = true`, or `review --policy` reports
+`unpinned-accepted-hooks`. As with `allow`, a pattern such as `local/*/*` matches
+any repo the user has on disk.
+
+`[hooks]` needs `mind` 0.59.0. An older one refuses the whole file, so see
+[Schema evolution](#schema-evolution-and-deployment-ordering) before you deploy it.
 
 ### Binary self-update
 
@@ -416,14 +466,6 @@ are well formed and `auto_meld` repo specs parse, enforces that every `auto_meld
 entry is pinned when `pinned = true`, and that every `auto_meld` entry
 satisfies `allow` when locked. It reports hard errors and advisories and
 exits non-zero on a hard error.
-
-## Caveat: install hooks are not gated
-
-The policy does not currently gate install-hook execution. A source's build
-command is arbitrary code, and it still runs under the normal hook safety prompt
-rather than under any policy control. How a policy should govern install hooks is
-an open research item, not yet specified. See [Run setup with hooks](install-hooks.md)
-for the disclosure and prompt model that applies.
 
 ## Example
 

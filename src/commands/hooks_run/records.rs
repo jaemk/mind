@@ -120,10 +120,10 @@ pub(super) fn source_skip_note(event_name: &str, label: &str, source_name: &str)
     let label = strip_ansi(label);
     let source_name = strip_ansi(source_name);
     let quoted = crate::sanitize::shell_quote(&source_name);
+    let (how, command) = crate::hook::rerun(&quoted, event_name);
     format!(
         "note: skipped {event_name} hook '{label}' for {source_name} (not a terminal); \
-         re-run unattended with:\n  mind hooks run {quoted} --event {event_name} \
-         --accept-hooks={event_name}"
+         re-run {how}:\n  {command}"
     )
 }
 

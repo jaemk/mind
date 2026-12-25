@@ -159,6 +159,7 @@ fn rerun_install_hooks(
     selection: Option<&(crate::profile::Selection, bool)>,
 ) -> Result<HookOutcome> {
     let mut registry = Registry::load(paths)?;
+    let gate = crate::hook::Gates::load(paths, &registry)?.named(source_name);
     let Some(source) = registry.sources.iter_mut().find(|s| s.name == source_name) else {
         return Ok(HookOutcome::Proceed);
     };
@@ -176,10 +177,11 @@ fn rerun_install_hooks(
             Some((_, true)) => None,
             _ => source.profiles.as_ref(),
         },
+        gate,
     );
     // spec: HOOK-180 HOOK-183 -- as for a fresh meld, an interactive re-meld
     // lists the pending hooks in its plan instead of asking here.
-    let defer = defers_meld_hooks(accept);
+    let defer = defers_meld_hooks(accept, gate);
     // spec: HOOK-207 -- the hooks in effect are the recorded ones too: the
     // consumer's override, and what a curator supplied.
     let install_override = source.override_command().map(str::to_string);

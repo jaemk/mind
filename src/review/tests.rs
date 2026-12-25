@@ -1855,6 +1855,24 @@ fn policy_review_unpinned_auto_meld_is_advisory_only() {
     dispatch_policy(&policy_path).expect("advisory-only policy must dispatch Ok");
 }
 
+/// spec: POL-80
+#[test]
+fn policy_review_accepted_hooks_on_moving_sources_are_advisory_only() {
+    let kinds = |text: &str| {
+        let tmp = TmpDir::new();
+        let path = tmp.path().join("policy.toml");
+        std::fs::write(&path, text).unwrap();
+        let result = review_policy(&path).unwrap();
+        assert!(result.hard.is_empty(), "{:?}", result.hard);
+        dispatch_policy(&path).expect("an advisory never fails the review");
+        result.advisory.iter().map(|f| f.kind).collect::<Vec<_>>()
+    };
+    let accept = "[hooks]\naccept = [\"github.com/acme/*\"]\n";
+    assert_eq!(kinds(accept), ["unpinned-accepted-hooks"]);
+    assert!(kinds(&format!("[sources]\npinned = true\n{accept}")).is_empty());
+    assert!(kinds("[hooks]\nlock = true\n").is_empty());
+}
+
 /// `dispatch_policy` contract, success arm: a valid policy returns Ok(())
 /// and does not raise ReviewFailed. Drives the real dispatch path that the
 /// CLI routes `review --policy` through.
