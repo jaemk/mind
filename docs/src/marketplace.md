@@ -71,10 +71,9 @@ plugin scope), so two sources shipping a same-named agent collide and `mind`
 surfaces the collision rather than silently resolving it. See
 [namespacing](namespacing.md).
 
-A plugin's `version` and `description` describe its source: `recall --sources`
-shows the description, and has both with `--json`. Drift and upgrade still
-compare source content, not the declared version, so bumping `version`
-alone is not what triggers an upgrade.
+A plugin's `version` and `description` describe its source. `recall --sources`
+shows both. Drift and upgrade still compare source content, not the declared
+version, so bumping `version` alone is not what triggers an upgrade.
 
 ## A marketplace catalog (`marketplace.json`)
 
@@ -120,12 +119,11 @@ the name, it names the one of the only other plugin that does: `{{ns:lint}}` in
 plugin `b` becomes `a:lint`. If several others do, the item does not install, and
 `mind review` reports it.
 
-The post-meld `probe` hint and the `sync` re-walk apply to a marketplace exactly
-as they do to any super-source. A melded catalog that lists external plugins is a
-curator for [`mind curate`](curate.md) too: it registers a new plugin, follows a
-changed pin, upgrades what you installed, and reports a plugin that was renamed
-or dropped. A catalog has no way to mark a plugin for install, so `curate`
-installs nothing from a new one. Run `mind learn` for that.
+A melded catalog that lists external plugins is a super-source like any other.
+`sync` registers a plugin added to it. [`mind curate`](curate.md) does too, and
+it follows a changed pin, upgrades what you installed, and reports a plugin that
+was renamed or dropped. A catalog has no way to mark a plugin for install, so
+`curate` installs nothing from a new one. Run `mind learn` for that.
 
 ## Installing items the manifest does not list
 
@@ -200,10 +198,10 @@ to the same guards as `mind.toml`:
 
 ## Provenance
 
-`recall --sources` and the `probe` source view label a source whose items came
-from a plugin manifest with its origin (`claude-plugin` or `claude-marketplace`),
-so you can tell a native-plugin source from a convention or `mind.toml` source at
-a glance.
+`recall --sources` and a source's details in the `probe` TUI label a source whose
+items came from a plugin manifest with its origin (`claude-plugin` or
+`claude-marketplace`) and the plugin's version, so you can tell a native-plugin
+source from a convention or `mind.toml` source at a glance.
 
 ## Authoring a plugin or marketplace
 

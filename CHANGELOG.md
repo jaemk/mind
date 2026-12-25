@@ -17,6 +17,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `config show` reports `absorb-to`.
 - `curate` handles the plugins a marketplace lists in other repos like any curated source: it registers a new one, follows a changed pin, and reports a renamed one. It only upgraded them, and proposed to drop a renamed one.
 - `recall --sources` takes a source filter (`recall --sources 'acme/*'`, or `--source`), which was ignored.
+- `recall --sources` shows the version a Claude plugin declares (`plugin-version:1.2.0`), which only `--json` had.
 
 ### Changed
 
@@ -93,6 +94,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The TUI's preview of a suggested source refuses one the managed policy does not allow, before it clones, and uses `ssh = true`.
 - A source melded over SSH is no longer suggested in the TUI, and a repo listed under two namespaces is suggested for both.
 - A confirm in the TUI that is taller than the terminal keeps its keys on screen and says how many lines are cut. The details dialog wraps a long description, which was cut after one line, and long lists scroll.
+- A source's details in the TUI name its plugin manifest origin, and every plugin's namespace for a marketplace. They showed no origin, and only the first plugin's namespace.
+- The note after `meld` that a source curates others no longer appears for a marketplace whose plugins are all in its own repo.
 - `Enter` on a dependency in the TUI finds its line when the Installed or Available group is collapsed, and goes to the one of its own source.
 - The TUI draws its borders in ASCII with `--ascii` or a non-UTF-8 locale.
 - `install.sh` runs only once it has arrived in full, so a dropped connection no longer runs part of it. An interrupted install removes its temp directory.

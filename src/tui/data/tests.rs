@@ -380,6 +380,66 @@ fn snapshot_carries_declared_and_enabled_profiles() {
 }
 
 #[test]
+fn a_marketplaces_plugins_are_each_named_as_a_namespace() {
+    // spec: TUI-53 MKT-5
+    let (paths, base) = temp_paths();
+    crate::paths::mkdir_p(&paths.mind_home).unwrap();
+    let skill = "---\ndescription: x\n---\n";
+    meld_fixture(
+        &paths,
+        &base,
+        &[
+            (
+                ".claude-plugin/marketplace.json",
+                r#"{"name":"m","plugins":[{"name":"b","source":"./b"},{"name":"a","source":"./a"}]}"#,
+            ),
+            ("a/skills/one/SKILL.md", skill),
+            ("b/skills/two/SKILL.md", skill),
+            ("b/skills/three/SKILL.md", skill),
+        ],
+    );
+    let snap = load(&paths).unwrap();
+    let name = snap.source_names[0].clone();
+    assert_eq!(snap.source_namespaces[&name].as_deref(), Some("b, a"));
+    // spec: MKT-10
+    assert_eq!(snap.source_origins[&name], "claude-marketplace");
+    cleanup(&base);
+}
+
+#[test]
+fn a_plugins_origin_carries_its_version() {
+    // spec: MKT-10 MKT-6 TUI-60
+    let (paths, base) = temp_paths();
+    crate::paths::mkdir_p(&paths.mind_home).unwrap();
+    meld_fixture(
+        &paths,
+        &base,
+        &[
+            (
+                ".claude-plugin/plugin.json",
+                r#"{"name":"p","version":"1.2.0"}"#,
+            ),
+            ("skills/one/SKILL.md", "---\ndescription: x\n---\n"),
+        ],
+    );
+    let mut reg = Registry::load(&paths).unwrap();
+    let name = reg.sources[0].name.clone();
+    assert_eq!(
+        load(&paths).unwrap().source_origins[&name],
+        "claude-plugin 1.2.0"
+    );
+
+    // The registry is a file anyone can edit.
+    reg.sources[0].plugin_version = Some("1\u{1b}[31m.3".to_string());
+    reg.save(&paths).unwrap();
+    assert_eq!(
+        load(&paths).unwrap().source_origins[&name],
+        "claude-plugin 1.3"
+    );
+    cleanup(&base);
+}
+
+#[test]
 fn snapshot_has_no_profiles_entry_for_a_plain_source() {
     // spec: TUI-78 - no `[profiles]`, no entry.
     let (paths, base) = temp_paths();
@@ -389,7 +449,10 @@ fn snapshot_has_no_profiles_entry_for_a_plain_source() {
         &base,
         &[("skills/a/SKILL.md", "---\ndescription: a\n---\n# a\n")],
     );
-    assert!(load(&paths).unwrap().source_profiles.is_empty());
+    let snap = load(&paths).unwrap();
+    assert!(snap.source_profiles.is_empty());
+    // spec: MKT-10 - nor an origin.
+    assert!(snap.source_origins.is_empty());
     cleanup(&base);
 }
 

@@ -40,6 +40,7 @@ fn make_snapshot() -> Snapshot {
         policy_lobes: vec![],
         lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
+        source_origins: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
@@ -2001,6 +2002,7 @@ fn snapshot_with_namespace(prefix: Option<&str>) -> Snapshot {
         policy_lobes: vec![],
         lobes_locked: false,
         source_namespaces: ns,
+        source_origins: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
@@ -2058,11 +2060,11 @@ fn source_dialog_shows_namespace_editable_when_no_items_installed() {
     );
 }
 
-/// A source in an extra mind home names it in its details dialog; one in
-/// the default home does not.
+/// A source in an extra mind home names it in its details dialog, and one read
+/// from a plugin manifest its origin; another shows neither.
 #[test]
-fn source_dialog_shows_an_extra_home() {
-    // spec: HOME-13
+fn source_dialog_shows_an_extra_home_and_a_manifest_origin() {
+    // spec: HOME-13 MKT-10
     let open = |snap: Snapshot| {
         let mut app = App::new(String::new(), None, None);
         app.apply_snapshot(snap);
@@ -2076,13 +2078,25 @@ fn source_dialog_shows_an_extra_home() {
     };
     let detail = open(snapshot_with_namespace(None));
     assert!(!detail.iter().any(|l| l.starts_with("home:")), "{detail:?}");
+    assert!(
+        !detail.iter().any(|l| l.starts_with("origin:")),
+        "{detail:?}"
+    );
 
     let mut snap = snapshot_with_namespace(None);
     snap.source_homes.insert(
         "local/agents".to_string(),
         std::path::PathBuf::from("/work/.mind"),
     );
+    snap.source_origins.insert(
+        "local/agents".to_string(),
+        "claude-plugin 1.2.0".to_string(),
+    );
     let detail = open(snap);
+    assert!(
+        detail.iter().any(|l| l == "origin:    claude-plugin 1.2.0"),
+        "{detail:?}"
+    );
     assert!(
         detail.iter().any(|l| l == "home:      /work/.mind"),
         "{detail:?}"
@@ -2169,6 +2183,7 @@ fn source_dialog_shows_namespace_read_only_when_items_installed() {
         policy_lobes: vec![],
         lobes_locked: false,
         source_namespaces: ns,
+        source_origins: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
@@ -3554,6 +3569,7 @@ fn snapshot_installed_only() -> Snapshot {
         policy_lobes: vec![],
         lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
+        source_origins: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
@@ -3583,6 +3599,7 @@ fn snapshot_available_only() -> Snapshot {
         policy_lobes: vec![],
         lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
+        source_origins: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
@@ -3967,6 +3984,7 @@ fn make_dep_snapshot() -> Snapshot {
         policy_lobes: vec![],
         lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
+        source_origins: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
@@ -4237,6 +4255,7 @@ fn make_cross_group_dep_snapshot() -> Snapshot {
         policy_lobes: vec![],
         lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
+        source_origins: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
@@ -4332,6 +4351,7 @@ fn make_transitive_dep_snapshot() -> Snapshot {
         policy_lobes: vec![],
         lobes_locked: false,
         source_namespaces: std::collections::HashMap::new(),
+        source_origins: std::collections::HashMap::new(),
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),

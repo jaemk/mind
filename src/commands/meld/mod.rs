@@ -197,9 +197,8 @@ pub(crate) fn meld_with_profiles(
     })
 }
 
-/// DSC-56: after melding a source that curates other sources (`[discover].sources`),
-/// point the user at `mind probe` to browse what is now available. No-op for a
-/// source with no nested sources, and silent under `--json`.
+/// DSC-56: after melding a source that lists other sources, point the user at
+/// `mind probe` to browse what is now available. Silent under `--json`.
 pub fn maybe_probe_hint(paths: &Paths, source_name: &str) -> Result<()> {
     let out = crate::render::ctx();
     if out.json {
@@ -209,19 +208,7 @@ pub fn maybe_probe_hint(paths: &Paths, source_name: &str) -> Result<()> {
     let Some(source) = registry.find(source_name) else {
         return Ok(());
     };
-    // spec: LNK-8 MKT-19 -- one item or plugin of a repo adopts no curator
-    // layer, so the browse hint would be misleading.
-    if !source.is_whole_repo() {
-        return Ok(());
-    }
-    let clone_dir = source.clone_dir(paths);
-    let curates = MindToml::load(&clone_dir)?
-        .and_then(|m| m.discover)
-        .is_some_and(|d| !d.sources.is_empty());
-    // MKT-7: a marketplace source is also a curated super-source; fire the
-    // probe hint so the user knows to browse what became available.
-    let has_marketplace = plugin_manifest::find_marketplace_manifest(&clone_dir).is_some();
-    if curates || has_marketplace {
+    if !listed_sources(paths, source)?.is_empty() {
         println!(
             "note: this source curates other sources; run `mind probe` to browse and search what is available"
         );

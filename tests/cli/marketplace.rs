@@ -232,7 +232,7 @@ fn marketplace_plugin_namespace_empty_clears_prefix() {
 fn marketplace_plugin_description_and_version_recorded() {
     // spec: MKT-6
     // The plugin.json `description` is recorded on the source and appears in
-    // `recall --sources`.  The `version` is stored and visible in JSON output.
+    // `recall --sources`, as does the `version`.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
     assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
@@ -245,7 +245,13 @@ fn marketplace_plugin_description_and_version_recorded() {
         sources.stdout
     );
 
-    // plugin_version is recorded; confirm via --json output.
+    assert!(
+        sources
+            .stdout
+            .contains("origin:claude-plugin plugin-version:1.0.0]"),
+        "{}",
+        sources.stdout
+    );
     let jsrc = sb.mind(&["recall", "--sources", "--json"]);
     assert!(jsrc.success, "{}", jsrc.stderr);
     assert!(
@@ -453,23 +459,6 @@ fn marketplace_catalog_melds_in_repo_plugins() {
     assert!(
         body.contains("name: 'beta:ship-it'"),
         "the token must expand to the entry-prefixed name: {body}"
-    );
-}
-
-#[test]
-fn marketplace_catalog_probe_hint_fires() {
-    // spec: MKT-7
-    // After melding a marketplace catalog, `maybe_probe_hint` prints the
-    // curated-source hint (DSC-56) so the user knows to browse with `probe`.
-    let sb = Sandbox::from_example("marketplace-catalog");
-    let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
-    assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
-
-    let combined = format!("{}\n{}", r.stdout, r.stderr);
-    assert!(
-        combined.contains("mind probe"),
-        "meld of a marketplace catalog must print the probe hint: {combined}"
     );
 }
 
