@@ -31,6 +31,7 @@ mod recall;
 mod refresh;
 mod review;
 mod shared;
+mod source_meta;
 mod sync;
 #[cfg(test)]
 mod test_support;

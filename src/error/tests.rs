@@ -483,12 +483,12 @@ fn skill_collision_renders_conflict_list_and_namespace_hint() {
     );
 }
 
-// L18: `DuplicateItem` and `InvalidRoot` carry source-controlled fields
-// (`source_name`, `root`, `name`) that `main.rs` prints verbatim via
+// L18: `DuplicateItem`, `InvalidRoot`, and `PluginDirectoryMissing` carry
+// source-controlled fields (`source_name`, `root`, `path`, `name`) that `main.rs` prints verbatim via
 // `eprintln!("error: {err}")`, so a hostile repo's own rejection must not
 // carry attacker escape bytes to the terminal.
 #[test]
-fn duplicate_item_and_invalid_root_sanitize_source_controlled_fields() {
+fn errors_about_a_sources_layout_sanitize_source_controlled_fields() {
     // spec: DSC-95
     let evil = "\x1b[31mevil\u{202E}".to_string();
 
@@ -504,12 +504,28 @@ fn duplicate_item_and_invalid_root_sanitize_source_controlled_fields() {
 
     let root = MindError::InvalidRoot {
         source_name: evil.clone(),
-        root: evil,
+        root: evil.clone(),
     }
     .to_string();
     assert!(!root.contains('\x1b'), "must strip raw ESC: {root:?}");
     assert!(!root.contains('\u{202E}'), "must strip raw bidi: {root:?}");
     assert!(root.contains("evil"), "must still name the value: {root}");
+
+    // spec: MKT-19
+    let plugin = MindError::PluginDirectoryMissing {
+        source_name: evil.clone(),
+        path: evil,
+    }
+    .to_string();
+    assert!(!plugin.contains('\x1b'), "must strip raw ESC: {plugin:?}");
+    assert!(
+        !plugin.contains('\u{202E}'),
+        "must strip raw bidi: {plugin:?}"
+    );
+    assert!(
+        plugin.contains("lists the plugin at 'evil'"),
+        "must still name the value: {plugin}"
+    );
 }
 
 /// A git failure's message sanitizes the remote's stderr (its `remote:`

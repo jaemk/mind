@@ -86,21 +86,22 @@ The on-disk layout and the two persisted JSON files.
   schema version (STO-50): each entry's `host`/`owner`/`repo` are re-checked
   with the same per-part rules `make_source` applies at parse time (CLI-204),
   its `as_alias` (when present) is re-checked with `validate_prefix` (NS-25,
-  NS-28, NS-29), and its pin value (when the pin carries one - `follow-branch`,
-  `tag`, or `ref`; `default-branch` has none) is re-checked with
-  `git::validate_ref_value` (DSC-66). This closes the gap a schema-version
-  check alone leaves open: an entry can be structurally valid JSON at the
-  current schema version while carrying a value an older, looser `parse_spec`
-  accepted and a newer one would refuse (e.g. 0.21.0's parser accepted
-  `repo: ".."`). A failing entry is DROPPED from the in-memory registry, not
-  treated as a load error: hard-erroring would brick every `mind` verb for a
-  user who happens to be carrying such a stale entry, whereas dropping it
-  degrades gracefully to "that one source is gone, everything else still
-  works." Each drop prints one warning to stderr naming `sources.json`, the
-  dropped entry's `name`, and which part failed. The drop is not written back
-  immediately; it becomes permanent the next time `Registry::save` runs (e.g.
-  as part of the same command's normal write-back), same as any other
-  in-memory registry mutation.
+  NS-28, NS-29), its `plugin_path` (STO-102) is re-checked with the MKT-9 path
+  rule, and its pin value (when the pin carries one: a branch, tag, or ref, or
+  the tag a release range resolved to; `default-branch` has none) is re-checked
+  with `git::validate_ref_value` (DSC-66), and a release range (VER-30) must
+  parse. This closes the gap a schema-version check alone leaves open: an entry
+  can be structurally valid JSON at the current schema version while carrying a
+  value an older, looser `parse_spec` accepted and a newer one would refuse
+  (e.g. 0.21.0's parser accepted `repo: ".."`). A failing entry is DROPPED from
+  the in-memory registry, not treated as a load error: hard-erroring would brick
+  every `mind` verb for a user who happens to be carrying such a stale entry,
+  whereas dropping it degrades gracefully to "that one source is gone,
+  everything else still works." Each drop prints one warning to stderr naming
+  `sources.json`, the dropped entry's `name`, and which part failed. The drop is
+  not written back immediately; it becomes permanent the next time
+  `Registry::save` runs (e.g. as part of the same command's normal write-back),
+  same as any other in-memory registry mutation.
 - `STO-13` A source's identity is its `name`, `host/owner/repo` (equal to its
   clone path under `sources/`, absent an alias or item-link suffix; see STO-58).
   Repos that share a basename, or even an `owner/repo` across different hosts,
@@ -243,6 +244,10 @@ The on-disk layout and the two persisted JSON files.
   `--flat-skills` override (see DSC-75). Persisted at meld and not changed by
   `sync`. Absent or false means convention discovery uses `[source].flat-skills`
   or the `skills/` container (DSC-74).
+- `STO-102` The sub-source of a marketplace entry that lists a plugin in a
+  directory of its repo records that directory, relative to the repo's root, as
+  `plugin_path` (MKT-19). It follows the entry (MKT-22). Absent when the source is
+  the whole repo.
 - `STO-81` An item-link source records an optional `item_kind`: the consumer's
   explicit `--kind` / curator `kind =` value for a file link (LNK-21, LNK-22).
   Persisted at meld and not changed by `sync`. Absent means the kind is resolved

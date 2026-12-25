@@ -36,8 +36,8 @@ pub(crate) fn install_curated_sources(
         let Some(source) = registry.find(&name) else {
             continue;
         };
-        // spec: LNK-8 -- an item-link instance curates nothing.
-        if source.item_path.is_some() {
+        // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.
+        if !source.is_whole_repo() {
             continue;
         }
         let nested = MindToml::load(&source.clone_dir(paths))?
@@ -103,16 +103,12 @@ pub(crate) fn install_curated_sources(
                 queue.push(spec.name);
             }
         }
-        // MKT-7: a marketplace catalog is a curated super-source too. Its in-repo
-        // plugins are offered for install on meld like the catalog's own items
-        // (CLI-23); its external plugins are register-only unless `all`
-        // (--recursive, DSC-55), mirroring the DSC-54 default for nested sources.
-        for (spec, in_repo) in marketplace_subsources(paths, source)? {
-            if !visited.insert(spec.name.clone()) {
-                continue;
-            }
-            if registry.find(&spec.name).is_some() {
-                if all || in_repo {
+        // MKT-7: a marketplace catalog is a curated super-source too. Its
+        // external plugins are register-only unless `all` (--recursive, DSC-55),
+        // mirroring the DSC-54 default for nested sources.
+        for (spec, _) in marketplace_subsources(paths, source)? {
+            if visited.insert(spec.name.clone()) && registry.find(&spec.name).is_some() {
+                if all {
                     all_keys.extend(install_source_items(paths, &spec.name, flow)?.installed);
                 }
                 queue.push(spec.name);
@@ -122,15 +118,19 @@ pub(crate) fn install_curated_sources(
     Ok(all_keys)
 }
 
-/// Resolve the marketplace sub-sources a source curates (MKT-7): each
-/// `.claude-plugin/marketplace.json` entry mapped to `(parsed source spec,
-/// is_in_repo)`. Empty when the source has no marketplace manifest or an
-/// authoritative `mind.toml` suppresses it (MKT-2). In-repo entries install by
-/// default; external entries are register-only unless `--recursive`.
+/// The marketplace sub-sources a source curates (MKT-7): each external
+/// `.claude-plugin/marketplace.json` entry, with the source it registers. The
+/// in-repo ones are items of the source itself (MKT-14). Empty when the source
+/// has no marketplace manifest or an authoritative `mind.toml` suppresses it
+/// (MKT-2).
 pub(crate) fn marketplace_subsources(
     paths: &Paths,
     source: &crate::source::Source,
-) -> Result<Vec<(crate::source::Source, bool)>> {
+) -> Result<Vec<(crate::source::Source, plugin_manifest::MarketplaceEntry)>> {
+    // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.
+    if !source.is_whole_repo() {
+        return Ok(Vec::new());
+    }
     let clone = source.clone_dir(paths);
     if MindToml::load(&clone)?.is_some_and(|m| m.is_authoritative()) {
         return Ok(Vec::new());
@@ -140,16 +140,16 @@ pub(crate) fn marketplace_subsources(
     };
     let mut out = Vec::new();
     for entry in plugin_manifest::load_marketplace_manifest(&mp)?.into_entries() {
-        let in_repo = matches!(entry.source, plugin_manifest::PluginSource::InRepo { .. });
+        let plugin_manifest::PluginSource::External { spec, .. } = &entry.source else {
+            continue;
+        };
         // spec: CLI-216 -- resolving a marketplace entry to the identity it was
         // melded under; the meld already happened, so this parse is quiet.
-        if let Some(spec) = marketplace_entry_spec(&entry, &clone)
-            && let Ok(mut spec) = parse_spec_quiet(&spec)
-        {
+        if let Ok(mut spec) = parse_spec_quiet(spec) {
             // spec: STO-58/MKT-8 -- an external entry was melded under the entry
             // name as its alias, so its registered identity carries `@<name>`.
             spec.apply_alias(Some(entry.name.clone()));
-            out.push((spec, in_repo));
+            out.push((spec, entry));
         }
     }
     Ok(out)

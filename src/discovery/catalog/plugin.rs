@@ -26,6 +26,42 @@ pub(super) struct PluginLayer {
     pub(super) prefix: Option<String>,
 }
 
+/// Whether the items of a whole-repo source are declared another way than by a
+/// plugin manifest: by its `mind.toml`, or by the consumer's `--root` or
+/// `--flat-skills`.
+// spec: MKT-2 MKT-15
+pub(super) fn declares_own_items(source: &Source, mindfile: Option<&MindToml>) -> bool {
+    source.roots.is_some()
+        || source.flat_skills
+        || mindfile.is_some_and(|m| m.is_authoritative() || m.declares_scan_layout())
+}
+
+/// The plugin a source is, when a marketplace lists it in a directory of its
+/// repo. An error when the clone has no such directory.
+// spec: MKT-19
+pub(super) fn listed_plugin(
+    clone_root: &Path,
+    source: &Source,
+    prefix: &Option<String>,
+) -> Result<Option<Plugin>> {
+    let Some(path) = &source.plugin_path else {
+        return Ok(None);
+    };
+    if !has_directory(clone_root, path) {
+        return Err(MindError::PluginDirectoryMissing {
+            source_name: source.name.clone(),
+            path: path.clone(),
+        });
+    }
+    Ok(Some(Plugin {
+        root: clone_root.join(path),
+        prefix: prefix.clone(),
+        name: None,
+        skills: Vec::new(),
+        declared: Default::default(),
+    }))
+}
+
 /// The plugins that define the items of `source`: the repo's own `plugin.json`,
 /// then each in-repo entry of its `marketplace.json`. `None` when it ships
 /// neither, or when its items are declared another way: by its `mind.toml`
@@ -41,10 +77,7 @@ pub(super) fn own_plugins(
     mindfile: Option<&MindToml>,
     prefix: &Option<String>,
 ) -> Result<Option<PluginLayer>> {
-    if source.roots.is_some()
-        || source.flat_skills
-        || mindfile.is_some_and(|m| m.is_authoritative() || m.declares_scan_layout())
-    {
+    if declares_own_items(source, mindfile) {
         return Ok(None);
     }
     let own = plugin_manifest::find_plugin_manifest(clone_root)
@@ -82,17 +115,16 @@ pub(super) fn own_plugins(
             declared: Default::default(),
         });
     }
-    let clone = canonical(clone_root);
     for entry in marketplace.into_iter().flat_map(|m| m.into_entries()) {
         let plugin_manifest::PluginSource::InRepo { path } = &entry.source else {
             continue;
         };
-        let root = clone_root.join(path);
         // spec: MKT-14 MKT-9 -- one that is not there, or that a symlink takes
         // out of the clone, is skipped.
-        if !root.canonicalize().is_ok_and(|p| p.starts_with(&clone)) {
+        if !has_directory(clone_root, path) {
             continue;
         }
+        let root = clone_root.join(path);
         let name = crate::sanitize::strip_ansi(entry.name.trim());
         // spec: MKT-8 MKT-13 -- a chosen namespace goes in front of the entry's,
         // alone when the entry's name cannot be part of one.

@@ -23,13 +23,15 @@ and the manifest are defined in [storage.md](storage.md).
 - `DUMP-4` Each emitted entry carries the meld-time settings in effect for its
   source so the reproduction matches: the prefix (`namespace`, namespacing.md),
   the scan `roots` (STO-17), and the pin resolved to the current commit
-  (DUMP-1). A `namespace` re-melds as an identity alias (STO-58, DSC-78), so it
-  is emitted for an identity alias, and for a display prefix only when it
-  differs from the source's own `[source].namespace`. A source whose only prefix is
-  its own `[source].namespace` emits no `namespace`: the re-meld reads the prefix
-  from the source again and keeps the original identity. `dump` references each source
-  and does not inline its `[[items]]`, discovery globs, or hooks: those are read
-  from each source's own `mind.toml` when the output is melded.
+  (DUMP-1). An entry has no key for the directory of a plugin (STO-102), so that
+  is emitted as the one scan root. A `namespace` re-melds as an identity alias
+  (STO-58, DSC-78), so it is emitted for an identity alias, and for a display
+  prefix only when it differs from the source's own `[source].namespace`. A
+  source whose only prefix is its own `[source].namespace` emits no `namespace`:
+  the re-meld reads the prefix from the source again and keeps the original
+  identity. `dump` references each source and does not inline its `[[items]]`,
+  discovery globs, or hooks: those are read from each source's own `mind.toml`
+  when the output is melded.
 - `DUMP-10` When a source carries the consumer `--flat-skills` override (STO-44),
   `dump` emits `flat-skills = true` on that source's `[discover].sources` entry
   (DSC-77), so melding the output reproduces the override. This mirrors DUMP-4

@@ -563,6 +563,11 @@ pub enum MindError {
     #[error("{}", invalid_root_message(source_name, root))]
     InvalidRoot { source_name: String, root: String },
 
+    /// The directory a marketplace entry names for its plugin (MKT-19) is not
+    /// in the clone. Both fields are sanitized by the message builder.
+    #[error("{}", plugin_directory_missing_message(source_name, path))]
+    PluginDirectoryMissing { source_name: String, path: String },
+
     #[error(
         "source '{source_name}': linked path '{path}' is not a skill directory in the clone (no SKILL.md)"
     )]

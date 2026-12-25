@@ -71,9 +71,9 @@ plugin scope), so two sources shipping a same-named agent collide and `mind`
 surfaces the collision rather than silently resolving it. See
 [namespacing](namespacing.md).
 
-A plugin's `version` and `description` are read as metadata (the `description`
-overrides frontmatter; the `version` is recorded for display). Drift and upgrade
-still compare source content, not the declared version, so bumping `version`
+A plugin's `version` and `description` describe its source: `recall --sources`
+shows the description, and has both with `--json`. Drift and upgrade still
+compare source content, not the declared version, so bumping `version`
 alone is not what triggers an upgrade.
 
 ## A marketplace catalog (`marketplace.json`)
@@ -89,7 +89,10 @@ reuses that machinery: each listed plugin becomes a sub-source.
 - An **external plugin** is a nested git source, melded and registered like any
   `[discover].sources` entry, tracking its own upstream commit. Like other nested
   sources it is registered and left available; `meld --recursive` extends install
-  to the whole chain. A `git-subdir` source is scanned at its `path` only.
+  to the whole chain. A `git-subdir` source is the plugin in the directory `path`
+  names. Nothing else of its repo is offered, whatever the `mind.toml` or
+  manifest at the root lists. `sync` and `upgrade` follow the entry when the
+  plugin moves.
 - A plugin from a package registry (`"source": "npm"`) is skipped with a warning.
 - An entry's `skills` (a path or a list of paths, relative to the plugin root)
   limits an in-repo plugin's skills to those. Its agents, commands, and
@@ -98,10 +101,10 @@ reuses that machinery: each listed plugin becomes a sub-source.
 A repo that ships both manifests offers its own plugin's items and those of the
 marketplace's other in-repo plugins.
 
-Each entry's `name` namespaces that plugin's items, and an entry may carry a
-`version` read as metadata. Where a marketplace entry and an in-repo `plugin.json`
-supply the same field, the entry wins (mirroring Claude's non-strict mode, where
-the marketplace overrides the plugin manifest).
+Each entry's `name` namespaces that plugin's items. An external entry's `version`
+and `description` describe its source, over those in the plugin's own
+`plugin.json` (mirroring Claude's non-strict mode, where the marketplace overrides
+the plugin manifest).
 
 Two plugins of one catalog may ship items of the same name. `a:setup` and
 `b:setup` install side by side, and `upgrade` and `forget` treat them as separate
@@ -210,8 +213,8 @@ You don't need a `mind.toml` to make a Claude plugin repo meldable: the manifest
 layer is enough on its own, and everything below is Claude's own format, not
 something `mind` adds.
 
-**A single plugin.** Put `.claude-plugin/plugin.json` at the repo root (or at a
-scan root) with `name`, and optionally `version` and `description`:
+**A single plugin.** Put `.claude-plugin/plugin.json` at the repo root with
+`name`, and optionally `version` and `description`:
 
 ```json
 {
@@ -254,8 +257,8 @@ in-repo plugin, or a git URL for an external one), plus optional `version` /
 ```
 
 Each in-repo entry's `source` must resolve inside the repo (no `..`, no
-absolute path, no `~`) or `mind` rejects it ([Safety](#safety)). An entry's
-`version`/`description` override the same fields in that plugin's own
+absolute path, no `~`) or `mind` rejects it ([Safety](#safety)). An external
+entry's `version`/`description` override the same fields in that plugin's own
 `plugin.json` if it has one, so a curator can relabel a plugin without editing
 its manifest.
 

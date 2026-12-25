@@ -12,6 +12,7 @@ pub(super) struct Acquire<'a> {
     pub(super) alias: Option<String>,
     pub(super) item_kind: Option<ItemKind>,
     pub(super) curated_by: Option<String>,
+    pub(super) plugin: Option<&'a plugin_manifest::MarketplaceEntry>,
     pub(super) full_history: bool,
     pub(super) top_level: bool,
     pub(super) curated: Option<CuratedConfig>,
@@ -42,6 +43,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         alias,
         item_kind,
         curated_by,
+        plugin,
         full_history,
         top_level,
         curated,
@@ -58,6 +60,11 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     // read back by `curate` to tell an unlisted source from a directly melded
     // one (curate.md CUR-7).
     source.curated_by = curated_by;
+    // spec: MKT-19 STO-102
+    if let Some(plugin_manifest::PluginSource::External { subdir, .. }) = plugin.map(|p| &p.source)
+    {
+        source.plugin_path = subdir.clone();
+    }
     // NS-25: reject a reserved-kind-word prefix at the chokepoint where any alias
     // (top-level `--namespace`, or a nested source's `as =`) is applied. An empty alias
     // ("no prefix") is accepted by validate_prefix.
@@ -144,7 +151,7 @@ struct Settle {
 fn settle_tree(
     paths: &Paths,
     policy: Option<&Policy>,
-    mut source: Source,
+    source: Source,
     mut dir: PathBuf,
     settle: Settle,
 ) -> Result<Acquired> {
@@ -163,8 +170,6 @@ fn settle_tree(
         home: paths.source_home(&source.name),
         explicit: false,
     });
-    describe(&mut source, mindfile.as_ref());
-
     // The curator pin is always extracted (DSC-65: authoritative, not gated).
     let curated_pin = curated.pin.clone();
     let toml_path = dir.join("mind.toml");
@@ -355,9 +360,6 @@ impl Tree {
         // default branch. Reload it so downstream in-memory reads see the
         // pinned content.
         self.mindfile = MindToml::load(&self.dir)?;
-        // spec: DSC-94 -- B4: sanitize at every re-read of the pinned mind.toml
-        // too.
-        describe(&mut self.source, self.mindfile.as_ref());
         Ok(())
     }
 }
@@ -720,15 +722,6 @@ fn load_tip(dir: &Path) -> Result<(Option<MindToml>, Option<MindError>)> {
         },
         loaded => Ok((loaded?, None)),
     }
-}
-
-/// Record the description of the mind.toml just read.
-// spec: DSC-94 -- B4: a `mind.toml [source].description` is source-controlled
-// text, sanitized here at the store point exactly like the plugin-manifest path.
-fn describe(source: &mut Source, mindfile: Option<&MindToml>) {
-    source.description = mindfile
-        .and_then(|m| m.source.description.clone())
-        .map(|d| strip_ansi(&d));
 }
 
 /// Whether the curator-supplied configuration applies, warning when the source

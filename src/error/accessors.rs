@@ -144,6 +144,7 @@ impl MindError {
             MindError::SettingsJson { .. } => "settings-json",
             MindError::NoMatchingRelease { .. } => "no-matching-release",
             MindError::InvalidRoot { .. } => "invalid-root",
+            MindError::PluginDirectoryMissing { .. } => "plugin-directory-missing",
             MindError::LinkNotASkill { .. } => "link-not-a-skill",
             MindError::BadKindFlag { .. } => "bad-kind-flag",
             MindError::LinkNotAFile { .. } => "link-not-a-file",

@@ -33,11 +33,11 @@ pub(super) fn sync_scope(paths: &Paths, registry: &Registry) -> HashSet<String> 
             scope.insert(curator.clone());
             continue;
         }
-        // spec: LNK-8 -- past this point the question is "could this source be
-        // a CURATOR?", which a link instance never is: it exports one item and
+        // spec: LNK-8 MKT-19 -- past this point the question is "could this
+        // source be a CURATOR?", which one item or plugin of a repo never is: it
         // has no list of its own, so any `mind.toml` sitting in its clone is
-        // read as an item's file, never as a registry.
-        if source.item_path.is_some() {
+        // never read as a registry.
+        if !source.is_whole_repo() {
             continue;
         }
         let clone = source.clone_dir(paths);

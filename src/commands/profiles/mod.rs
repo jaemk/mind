@@ -124,12 +124,13 @@ impl ProfilePlan {
 }
 
 /// The `[profiles]` table of a registered source's root `mind.toml` (PROF-1),
-/// or `None` when it declares none. An item-link instance has none (PROF-8).
+/// or `None` when it declares none. An item link has none (PROF-8), nor has a
+/// plugin in a directory of its repo (MKT-19).
 pub(crate) fn source_profile_table(
     paths: &Paths,
     source: &crate::source::Source,
 ) -> Result<Option<crate::profile::ProfileTable>> {
-    if source.item_path.is_some() {
+    if !source.is_whole_repo() {
         return Ok(None);
     }
     Ok(MindToml::load(&source.clone_dir(paths))?.and_then(|m| m.profiles))

@@ -338,6 +338,17 @@ pub(super) fn invalid_root_message(source_name: &str, root: &str) -> String {
     )
 }
 
+/// The [`MindError::PluginDirectoryMissing`] message (MKT-19), sanitized like
+/// [`invalid_root_message`].
+pub(super) fn plugin_directory_missing_message(source_name: &str, path: &str) -> String {
+    format!(
+        "source '{}': its marketplace lists the plugin at '{}', which is not a directory in \
+         the clone",
+        crate::sanitize::strip_ansi(source_name),
+        crate::sanitize::strip_ansi(path)
+    )
+}
+
 /// The [`MindError::LinkKindMismatch`] message (LNK-21). `kind` is usually one
 /// of the five item-kind words ("agent" is the one that needs "an"), but for
 /// the frontmatter-parse-failure call site it is arbitrary source-controlled

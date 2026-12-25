@@ -47,6 +47,7 @@ mod lobes;
 mod malformed_config;
 mod manifest_recovery;
 mod marketplace;
+mod marketplace_external;
 mod meld;
 mod mind_homes;
 mod namespace;

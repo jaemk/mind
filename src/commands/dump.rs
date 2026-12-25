@@ -378,8 +378,9 @@ fn build_entry(
     // source would not pick up again by itself.
     let effective_alias = dump_namespace(paths, source);
 
-    // spec: DUMP-4 — scan roots recorded at meld time (STO-17).
-    let roots = source.roots.clone();
+    // spec: DUMP-4 — scan roots recorded at meld time (STO-17), or the
+    // directory of the plugin the source is (STO-102).
+    let roots = emitted_roots(source);
 
     // spec: DUMP-11 — the consumer `--add-root` roots recorded at meld time
     // (STO-55). Emitted so re-melding the output composes the same extra
@@ -516,22 +517,41 @@ fn dump_namespace(paths: &Paths, source: &Source) -> Option<String> {
     (own.as_ref() != Some(alias)).then(|| alias.clone())
 }
 
+/// The `roots` of a source's dump entry. An entry has no key for a plugin
+/// directory (MKT-19), so it is emitted as the one scan root.
+fn emitted_roots(source: &Source) -> Option<Vec<String>> {
+    match &source.plugin_path {
+        Some(path) => Some(vec![path.clone()]),
+        None => source.roots.clone(),
+    }
+}
+
 /// The source as a re-meld of its dump entry sees it, when that differs from
 /// the recorded source: the entry's roots, add-roots, and flat-skills are
 /// curator values on re-meld, which the source's own `mind.toml` can gate
-/// off (DSC-60). `None` when the re-meld applies them, or there are none.
+/// off (DSC-60). `None` when the re-meld sees the recorded source.
 fn remeld_view(paths: &Paths, source: &Source) -> Option<Source> {
-    if source.roots.is_none() && source.add_roots.is_none() && !source.flat_skills {
+    let roots = emitted_roots(source);
+    if roots.is_none() && source.add_roots.is_none() && !source.flat_skills {
         return None;
     }
     let gated = MindToml::load(&source.clone_dir(paths))
         .ok()
         .flatten()
         .is_some_and(|m| m.gates_curated_config());
-    gated.then(|| Source {
-        roots: None,
-        add_roots: None,
-        flat_skills: false,
+    if gated {
+        return Some(Source {
+            roots: None,
+            plugin_path: None,
+            add_roots: None,
+            flat_skills: false,
+            ..source.clone()
+        });
+    }
+    // A scan root is read by convention, which finds more than a plugin has.
+    source.plugin_path.is_some().then(|| Source {
+        roots,
+        plugin_path: None,
         ..source.clone()
     })
 }

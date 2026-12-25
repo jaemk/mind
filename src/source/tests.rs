@@ -2149,6 +2149,25 @@ fn revalidate_rejects_unsafe_as_alias_and_pin_ref() {
     assert!(default_pin.revalidate().is_ok());
 }
 
+// spec: STO-102
+#[test]
+fn a_plugin_path_round_trips_and_is_absent_for_a_whole_repo() {
+    let whole = parse_spec("acme/agents").unwrap();
+    assert!(whole.is_whole_repo());
+    assert!(
+        !serde_json::to_string(&whole)
+            .unwrap()
+            .contains("plugin_path"),
+    );
+
+    let mut plugin = whole;
+    plugin.plugin_path = Some("tools/fmt".to_string());
+    let back: Source = serde_json::from_str(&serde_json::to_string(&plugin).unwrap()).unwrap();
+    assert_eq!(back.plugin_path.as_deref(), Some("tools/fmt"));
+    assert!(!back.is_whole_repo());
+    assert!(back.revalidate().is_ok());
+}
+
 // spec: STO-68
 // The `Registry::load` end-to-end path: a hand-written sources.json
 // carrying an entry that predates the CLI-204 tightening (a `host` of
@@ -2192,6 +2211,9 @@ fn revalidate_names_whichever_single_part_is_unsafe() {
         ("repo", |s: &mut Source| s.repo = "..".to_string()),
         ("as_alias", |s: &mut Source| {
             s.as_alias = Some("../evil".to_string())
+        }),
+        ("plugin_path", |s: &mut Source| {
+            s.plugin_path = Some("../../etc".to_string())
         }),
         ("pin", |s: &mut Source| {
             s.pin = Pin::Tag("--upload-pack=evil".to_string())

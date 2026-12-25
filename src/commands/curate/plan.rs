@@ -77,8 +77,8 @@ pub(super) fn curators(paths: &Paths, registry: &Registry) -> Result<(Vec<Curato
     let mut out = Vec::new();
     let mut unreadable = Vec::new();
     for source in &registry.sources {
-        // spec: LNK-8 -- an item-link instance curates nothing.
-        if source.item_path.is_some() {
+        // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.
+        if !source.is_whole_repo() {
             continue;
         }
         let clone = source.clone_dir(paths);
@@ -107,16 +107,9 @@ pub(super) fn curators(paths: &Paths, registry: &Registry) -> Result<(Vec<Curato
             }
         };
         // `marketplace_subsources` already applies the MKT-2 suppression (an
-        // authoritative mind.toml wins) and each entry's MKT-8 alias. Drop
-        // in-repo entries explicitly (MKT-14: they are items of the curator
-        // source itself, never separately registered) rather than relying on
-        // their synthesized identity never colliding with a real one.
+        // authoritative mind.toml wins) and each entry's MKT-8 alias.
         let market: Vec<Source> = match commands::marketplace_subsources(paths, source) {
-            Ok(list) => list
-                .into_iter()
-                .filter(|(_, in_repo)| !in_repo)
-                .map(|(spec, _)| spec)
-                .collect(),
+            Ok(list) => list.into_iter().map(|(spec, _)| spec).collect(),
             Err(e) => {
                 unreadable.push((source.name.clone(), e));
                 continue;

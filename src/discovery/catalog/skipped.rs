@@ -5,33 +5,52 @@ use std::collections::{BTreeMap, HashSet};
 use serde_json::{Map, Value};
 
 use super::*;
-use crate::discovery::plugin_manifest::{SkippedComponents, is_safe_manifest_path};
+use crate::discovery::plugin_manifest::{
+    MarketplaceEntry, SkippedComponents, is_safe_manifest_path,
+};
 
 /// The plugin components of `source` that no item stands for, over every
-/// plugin that defines its items ([`own_plugins`]). Never an error: a manifest
-/// that does not load counts nothing here, since the scan reports it.
+/// plugin that defines its items ([`listed_plugin`], [`own_plugins`]). `entry`
+/// is the marketplace entry the source is melded for: it makes a plugin of a
+/// repo without a manifest, and may declare components itself. Never an error:
+/// a manifest that does not load counts nothing here, since the scan reports it.
 // spec: MKT-4
 pub fn skipped_components(
     clone_root: &Path,
     source: &Source,
     mindfile: Option<&MindToml>,
+    entry: Option<&MarketplaceEntry>,
 ) -> SkippedComponents {
     let mut skipped = SkippedComponents::default();
     // spec: LNK-7 -- an item link takes one item of the repo, not its plugins.
     if source.item_path.is_some() {
         return skipped;
     }
-    let Ok(Some(layer)) = own_plugins(clone_root, source, mindfile, &None) else {
-        return skipped;
+    let plugins = match listed_plugin(clone_root, source, &None) {
+        Ok(Some(plugin)) => vec![plugin],
+        Ok(None) => match own_plugins(clone_root, source, mindfile, &None) {
+            Ok(layer) => layer.map(|l| l.plugins).unwrap_or_default(),
+            Err(_) => return skipped,
+        },
+        Err(_) => return skipped,
     };
+    let is_listed = source.plugin_path.is_some() || !declares_own_items(source, mindfile);
+    let listed = entry.filter(|_| is_listed).map(|entry| {
+        let root = match &source.plugin_path {
+            Some(path) => clone_root.join(path),
+            None => clone_root.to_path_buf(),
+        };
+        (root, &entry.declared)
+    });
     let clone = canonical(clone_root);
     let mut roots: BTreeMap<PathBuf, Declared> = BTreeMap::new();
-    for plugin in &layer.plugins {
+    let declared = plugins.iter().map(|p| (p.root.clone(), &p.declared));
+    for (root, keys) in declared.chain(listed) {
         // Plugins that share a root share its files.
         roots
-            .entry(canonical(&plugin.root))
+            .entry(canonical(&root))
             .or_insert_with_key(|root| Declared::by_plugin(&clone, root))
-            .add_keys(&plugin.declared);
+            .add_keys(keys);
     }
     for (root, declared) in &roots {
         declared.count_into(&mut skipped);
