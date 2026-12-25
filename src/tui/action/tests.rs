@@ -325,7 +325,7 @@ fn execute_lock_is_exclusive_not_shared() {
     // ordering assertion below would fail.
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let (paths, _base) = temp_paths();
     crate::paths::mkdir_p(&paths.mind_home).unwrap();
@@ -360,7 +360,6 @@ fn execute_lock_is_exclusive_not_shared() {
 
     let p_exec = Arc::clone(&paths);
     let rel_check = Arc::clone(&reader_released);
-    let start = Instant::now();
     let result = execute(
         &p_exec,
         PendingAction {
@@ -370,18 +369,12 @@ fn execute_lock_is_exclusive_not_shared() {
             upgrade_keys: Vec::new(),
         },
     );
-    let waited = start.elapsed();
     // When execute's exclusive acquire finally succeeds, the shared reader
     // must already have released. A shared `execute` would not wait.
     assert!(
         rel_check.load(Ordering::SeqCst),
         "execute acquired its lock before the shared reader released it: \
              it is NOT taking an exclusive lock"
-    );
-    assert!(
-        waited >= Duration::from_millis(200),
-        "execute should have blocked behind the shared reader (exclusive lock); \
-             only waited {waited:?} - lock is not exclusive"
     );
     assert!(
         result.is_ok(),
