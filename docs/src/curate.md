@@ -63,12 +63,14 @@ changed. So does a source whose own curator you unmelded, or whose curator
 dropped it, when another curator lists it. Run the printed `--adopt` command to
 hand it to the curator; after that it is managed like any curated source.
 
-A failure on one source (an unreadable curator, a bad pin, a scan error) is
-listed under `skipped` and does not stop the run. A non-interactive run without
-`--yes` reports the plan and applies nothing. Registering and installing run
-the same hook prompts as `meld` and `learn`, so
-`--accept-hooks` works on `curate` too. Pending
-changes exit 0; under `--json`, `outcome` is `clean`, `pending`, or `applied`.
+A failure on one source (an unreadable curator, a bad pin, a scan error, a new
+entry that cannot be cloned) is listed under `skipped` and does not stop the
+run. A new entry whose repo refuses your credentials stops it, unless the
+curator set `on-auth-failure` or it is a marketplace's plugin. A non-interactive
+run without `--yes` reports the plan and applies nothing. Registering and
+installing run the same hook prompts as `meld` and `learn`, so `--accept-hooks`
+works on `curate` too. Pending changes exit 0; under `--json`, `outcome` is
+`clean`, `pending`, or `applied`.
 
 ## Make your own
 

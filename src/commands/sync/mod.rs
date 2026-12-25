@@ -3,11 +3,8 @@
 use std::collections::HashSet;
 use std::io::Write;
 
-use crate::discovery::mindfile::{AuthFailureAction, MindToml};
-use crate::discovery::plugin_manifest;
 use crate::error::{MindError, Result};
 use crate::git;
-use crate::kind::ItemKind;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
 use crate::resolve::parse_item_ref;
@@ -16,8 +13,8 @@ use crate::source::{Registry, parse_spec_quiet};
 
 use super::learn::install_provisioned_items;
 use super::meld::{
-    CuratedConfig, MeldRequest, MeldState, auth_failure_lines, clone_failure_lines,
-    curated_config_for, marketplace_subsources, meld_recursive, nested_skip_reason, plugin_config,
+    ListedMeld, ListedSource, MeldRequest, MeldState, discover_sources, marketplace_sources,
+    meld_listed, meld_recursive,
 };
 use super::pin::{
     BreakingMoveJson, PinRequest, pin_description, same_declared_pin, source_versions,

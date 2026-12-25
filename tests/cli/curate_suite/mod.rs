@@ -163,6 +163,7 @@ fn lib_and_curator(env: &Env, entry_extra: &str) -> (Repo, Repo) {
 mod adopt;
 mod apply;
 mod links_and_globs;
+mod marketplace;
 mod output;
 mod pins;
 mod plan;

@@ -114,7 +114,7 @@ pub struct OnAuthFailure {
 }
 
 /// A source referenced by a curated super-source.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NestedSource {
     /// A repo spec, parsed exactly like a `meld` argument.

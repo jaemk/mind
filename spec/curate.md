@@ -8,8 +8,11 @@ installed items, but neither applies a curator's own decisions after the meld
 that first registered them.
 
 A *curator* is a registered source that declares `[discover].sources` in its
-`mind.toml` (DSC-38) or ships a `.claude-plugin/marketplace.json` (MKT-7). A
-*curated source* is one registered from such a list.
+`mind.toml` (DSC-38) or ships a `.claude-plugin/marketplace.json` that lists
+external plugins (MKT-7). A *curated source* is one registered from such a list.
+An *entry* below is either: an external plugin stands for the
+`[discover].sources` entry with its repo as `source`, its name as `namespace`
+(MKT-8), its pin (MKT-9), and no install directive.
 
 ## The plan
 
@@ -48,23 +51,21 @@ A *curator* is a registered source that declares `[discover].sources` in its
   `detail` names the entry's resolved URL or filesystem path (from parsing its
   spec), not just the curator and the item refs, so a reader of the plan or
   `--json`'s `detail` field sees what is about to be cloned before it happens.
-- `CUR-4` `install` covers a registered curated source whose entry declares items
-  that are not installed, under the ordinary precedence (DSC-62 `install-items`
-  over DSC-58 `install`). An entry that declares neither is register-only by the
-  curator's choice, so it is never proposed for install; nor is an entry whose
-  declared items are all installed already. A marketplace catalog's entries
-  (MKT-7) declare no install directive, so they propose no install of their own:
-  what a catalog contributes to the plan is membership (an entry still listed is
-  not proposed for unlisting, CUR-7) and, subject to the same CUR-12 ownership
-  rule as any other entry, its registered entries' place in the CUR-6 upgrade
-  sweep. A catalog's in-repo plugins are items of the curator source itself
-  (MKT-14), not separately registered sources, so they install with that source
-  like any other item. "Not installed" is checked against the current
-  manifest, not against install history: `forget`ting one item of an
-  `install = true` (or `install-items`-listed) source makes `install` propose
-  it again on the next `curate`, same as it would for any other declared-but-
-  missing item. There is no per-item opt-out; the escapes are unmelding the
-  curated source or asking the curator to drop the entry.
+- `CUR-4` `install` covers a registered curated source whose entry declares
+  items that are not installed, under the ordinary precedence (DSC-62
+  `install-items` over DSC-58 `install`). An entry that declares neither is
+  register-only by the curator's choice, so it is never proposed for install;
+  nor is an entry whose declared items are all installed already. A
+  marketplace's external plugins (MKT-7) declare no install directive, so a new
+  one is registered (CUR-3) and none of them propose an install. A catalog's
+  in-repo plugins are items of the curator source itself (MKT-14), not
+  separately registered sources, so they install with that source like any other
+  item. "Not installed" is checked against the current manifest, not against
+  install history: `forget`ting one item of an `install = true` (or
+  `install-items`-listed) source makes `install` propose it again on the next
+  `curate`, same as it would for any other declared but missing item. There is
+  no per-item opt-out; the escapes are unmelding the curated source or asking
+  the curator to drop the entry.
 - `CUR-5` `repin` covers a curated source whose recorded pin (STO-18) differs
   from the pin directive its entry declares (DSC-59, authoritative by DSC-65).
   Applying it re-pins the source exactly as `meld --pin` does on a re-meld
@@ -72,8 +73,8 @@ A *curator* is a registered source that declares `[discover].sources` in its
   differs, record both. For an item link entry with no pin directive, the ref
   in its URL (LNK-3) is what it declares, so a curator moves a link by editing
   the URL. Any other entry with no pin directive proposes nothing: the
-  source keeps whatever pin it has, including a consumer's own. A marketplace
-  entry carries no pin directive, so it never proposes a repin.
+  source keeps whatever pin it has, including a consumer's own. The pin of a
+  marketplace's plugin is the pin key of its source object (MKT-9).
 - `CUR-6` `upgrade` covers a curated source with at least one installed item that
   is out of date by the CLI-75 test (source content hash changed, or effective
   name changed). Applying it runs the ordinary upgrade pass (CLI-53) scoped to
@@ -106,7 +107,9 @@ A *curator* is a registered source that declares `[discover].sources` in its
   it: `curate` registers the entry again (CUR-3), so its pin, install directive,
   and curator (STO-82) still apply, which a `meld` of its URL would lose. When
   the curator still lists the registered instance's namespace too, the entry is
-  not a change but a second instance, and is planned as `register`.
+  not a change but a second instance, and is planned as `register`. A plugin the
+  marketplace renames is a `namespace` change; one in another directory of the
+  same repo (MKT-19) is another source.
 
 ## Applying
 
@@ -127,15 +130,23 @@ A *curator* is a registered source that declares `[discover].sources` in its
   them with ordinary changes names how many are destructive `unlist`s instead
   of reporting a bare total.
 - `CUR-10` Changes apply in a fixed order: `register`, `install`, `repin`,
-  `upgrade`, then `unlist`. A newly registered entry's items therefore install in
-  the same run, a repin lands before the upgrade pass compares content (a
-  repinned source joins that pass even when no `upgrade` change was planned
-  for it, so its installed items follow the new pin in the same run), and a
-  removal never precedes work on the sources that remain. A failure applying one
-  change stops the run: a note on stderr names the change's kind and source and
-  how many changes ran before it. The changes already
-  applied stay applied (each is an ordinary meld/learn/upgrade/unmeld, each
-  individually transactional).
+  `upgrade`, then `unlist`. A newly registered entry's items therefore install
+  in the same run, a repin lands before the upgrade pass compares content (a
+  repinned source joins that pass even when no `upgrade` change was planned for
+  it, so its installed items follow the new pin in the same run), and a removal
+  never precedes work on the sources that remain. A failure applying one change,
+  other than those CUR-24 skips, stops the run: a note on stderr names the
+  change's kind and source and how many changes ran before it. The changes
+  already applied stay applied (each is an ordinary meld/learn/upgrade/unmeld,
+  each individually transactional).
+- `CUR-24` A `register` whose source cannot be had is skipped as the DSC-57
+  re-walk skips it, and the run goes on: a failed clone and an entry the meld
+  refuses (DSC-79), and an authentication failure under the entry's
+  `on-auth-failure` policy (DSC-68), which for a marketplace's plugin is `skip`
+  (MKT-7). The warning goes to stderr, `skipped` (CUR-13) names the entry and
+  the reason, and `applied` does not list the change. An authentication failure
+  without that policy, a hook that stops the run (HOOK-172), and a failure
+  below the entry (DSC-70) stop the run (CUR-10).
 - `CUR-11` Registering and installing run the ordinary consent-gated lifecycle
   hooks (HOOK-20, HOOK-50); `--accept-hooks` passes through as it does on
   `sync --upgrade`. `curate` adds no hook path of its own.
@@ -170,6 +181,10 @@ A *curator* is a registered source that declares `[discover].sources` in its
   - An `install-items` ref that names no item the source offers (DSC-63) is
     skipped with reason `install_item_not_offered`, when the entry is registered
     and on each later run. The entry's other items install.
+  - An unregistered entry that a meld of the curator would refuse as invalid
+    (`install` beside `install-items`, DSC-64; a bad `kind`, DSC-100; a hook
+    that does not resolve) is skipped with reason `entry_invalid`, and not
+    planned as `register`.
   - Every such failure appears in the `skipped` array (CUR-13) and, in text
     mode, as a `warning:` line naming the source and the error. A source that
     cannot be read is reported once: the checks that would scan its items are
@@ -209,14 +224,14 @@ A *curator* is a registered source that declares `[discover].sources` in its
     handing ownership to whichever the registry happens to list first; and
   - the claim resolves to the same upstream as the source is registered from.
     The comparison is on the identity the URL derives (`host`/`owner`/`repo`,
-    plus an item-link `#path`, plus the absolute path for a local source),
-    never on the URL text, so the ssh and https forms of one repo, a `.git`
-    suffix, and a trailing slash are all the same upstream, and a consumer's
-    `ssh = true` rewrite (DSC-66) changes nothing. A claim that resolves
-    elsewhere (another repo, another item-link path, another local directory
-    that happens to derive the same `local/<parent>/<dir>` identity) is
-    refused, naming both, so a curator cannot capture a source by listing
-    something that only shares its name.
+    plus an item-link `#path`, plus the absolute path for a local source) and
+    the directory of a marketplace's plugin (MKT-19), never on the URL text, so
+    the ssh and https forms of one repo, a `.git` suffix, and a trailing slash
+    are all the same upstream, and a consumer's `ssh = true` rewrite (DSC-66)
+    changes nothing. A claim that resolves elsewhere (another repo, another
+    item-link path, another local directory that happens to derive the same
+    `local/<parent>/<dir>` identity) is refused, naming both, so a curator
+    cannot capture a source by listing something that only shares its name.
 - `CUR-23` A source is also unowned, for CUR-16 and CUR-20, once its recorded
   curator gave it up: that curator is no longer registered, or no longer lists
   the source. Another curator that lists the source is then reported as an
@@ -285,13 +300,13 @@ A *curator* is a registered source that declares `[discover].sources` in its
   ```
 
   `outcome` is `clean` when the plan is empty, `pending` when a plan exists and
-  nothing was applied (no `--yes`, a non-TTY run, or `--check`), and `applied`
-  when at least one change was applied. `changes` always lists the whole plan,
-  including the changes an apply skipped (`unlist` without `--prune`, `namespace`
-  always), so a caller sees what was proposed as well as what ran. `changes`,
-  `applied`, and `skipped` are always present, each as `[]` when there is
-  nothing to report, never omitted: a caller can always index all three keys
-  without first checking they exist.
+  nothing was applied (no `--yes`, a non-TTY run, `--check`, or every change
+  skipped, CUR-24), and `applied` when at least one change was applied.
+  `changes` always lists the whole plan, including the changes an apply skipped
+  (`unlist` without `--prune`, `namespace` always), so a caller sees what was
+  proposed as well as what ran. `changes`, `applied`, and `skipped` are always
+  present, each as `[]` when there is nothing to report, never omitted: a caller
+  can always index all three keys without first checking they exist.
 - `CUR-22` In text mode, a run with an empty plan says the curated sources are up
   to date only when nothing was skipped (CUR-15). Otherwise it says there are no
   changes in what could be checked.

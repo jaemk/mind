@@ -62,17 +62,8 @@ fn apply_change(
     run: &mut Applied,
 ) -> Result<()> {
     match &change.action {
-        Action::Register {
-            curator,
-            toml_path,
-            entry,
-        } => {
-            let entry = commands::CuratedEntry {
-                curator,
-                toml_path,
-                entry,
-            };
-            apply_register(paths, &change.source, entry, flow, run)?;
+        Action::Register { curator, listed } => {
+            apply_register(paths, &change.source, curator, listed, flow, run)?;
         }
         Action::Install { source, refs } => {
             match refs {
@@ -166,24 +157,24 @@ impl Applied {
     }
 }
 
-/// Register a newly listed entry and install what it declares.
+/// Register a newly listed entry and install what it declares. One that cannot
+/// be had is reported as skipped, as `sync` does, and the run goes on.
+// spec: CUR-24 DSC-68 DSC-79
 fn apply_register(
     paths: &Paths,
     source: &str,
-    entry: commands::CuratedEntry,
+    curator: &str,
+    listed: &ListedSource,
     flow: InstallFlow,
     run: &mut Applied,
 ) -> Result<()> {
-    let (curator, nested) = (entry.curator, entry.entry);
-    let policy = paths.settings().policy()?;
-    let prefer_ssh = paths.settings().config()?.ssh;
+    let nested = &listed.entry;
     let mut registry = Registry::load(paths)?;
     let added = commands::meld_curated_entry(
         paths,
         &mut registry,
-        entry,
-        policy.as_ref(),
-        prefer_ssh,
+        curator,
+        listed,
         flow.accept,
         &mut run.skipped,
     )?;

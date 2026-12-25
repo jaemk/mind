@@ -304,7 +304,7 @@ pub(super) fn curated_route_selection(
 /// see the selection it applies (HOOK-142).
 pub(crate) enum MeldProfiles<'a> {
     /// No profile install follows (`--register-only`, absorb, a policy
-    /// auto-meld, a marketplace entry, a sync re-walk).
+    /// auto-meld, a sync re-walk).
     None,
     /// The consumer's own meld: the flags, plus the PROF-13 picker when they
     /// are absent and the source declares no `default`. `picked` receives the

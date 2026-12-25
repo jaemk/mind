@@ -4,18 +4,8 @@ use super::*;
 use crate::commands::pin::PinRequest;
 use crate::kind::ItemKind;
 
-/// A `[discover].sources` entry and the curator that lists it.
-#[derive(Clone, Copy)]
-pub(crate) struct CuratedEntry<'a> {
-    /// The curator source's identity (STO-82).
-    pub(crate) curator: &'a str,
-    /// The curator's `mind.toml`, for the entry's DSC-59 directives.
-    pub(crate) toml_path: &'a std::path::Path,
-    pub(crate) entry: &'a crate::discovery::mindfile::NestedSource,
-}
-
-/// Register one `[discover].sources` entry of `curator`, exactly as the meld
-/// nested loop and the DSC-57 re-walk do (curate.md CUR-3).
+/// Register one source `curator` lists, exactly as the meld nested loop and the
+/// DSC-57 re-walk do (curate.md CUR-3).
 ///
 /// Register-only: the entry's declared items are installed by the caller's
 /// install pass (CUR-4), so this is the registration half alone. Returns how
@@ -24,49 +14,33 @@ pub(crate) struct CuratedEntry<'a> {
 pub(crate) fn meld_curated_entry(
     paths: &Paths,
     registry: &mut Registry,
-    target: CuratedEntry<'_>,
-    policy: Option<&Policy>,
-    prefer_ssh: bool,
+    curator: &str,
+    listed: &ListedSource,
     accept: crate::hook::Accept,
     skipped: &mut Vec<SkippedEntry>,
 ) -> Result<usize> {
-    let CuratedEntry {
-        curator,
-        toml_path,
-        entry,
-    } = target;
-    entry.validate(toml_path)?; // spec: DSC-64
-    let curated = curated_config_for(entry, toml_path)?;
-    let item_kind = entry.item_kind(toml_path)?; // spec: DSC-100
+    let policy = paths.settings().policy()?;
     let mut visited: HashSet<String> = registry
         .sources
         .iter()
         .map(|s| format!("{}|{}", s.name, s.url))
         .collect();
-    // The curator's directive supplies the pin (DSC-65); there is no consumer
-    // install hook or --full-history (DSC-121).
-    meld_recursive(
-        &mut MeldState {
-            paths,
-            registry,
-            visited: &mut visited,
-            policy,
-            accept,
-            prefer_ssh,
-            skipped,
-            accept_newer_mind: false, // spec: DSC-116 -- no one to ask; refuse
-        },
-        MeldRequest {
-            alias: entry.namespace.clone(), // spec: DSC-39
-            // Non-interactive: `curate` has already taken the user's decision.
-            yes: true,
-            curated: Some(curated),
-            item_kind,
-            curated_by: Some(curator.to_string()), // spec: STO-82
-            // spec: HOOK-142
-            ..MeldRequest::new(&entry.source, &mut MeldProfiles::Curated(entry))
-        },
-    )
+    let mut st = MeldState {
+        paths,
+        registry,
+        visited: &mut visited,
+        policy: policy.as_ref(),
+        accept,
+        prefer_ssh: paths.settings().config()?.ssh,
+        skipped,
+        accept_newer_mind: false, // spec: DSC-116 -- no one to ask; refuse
+    };
+    // Non-interactive: `curate` has already taken the user's decision.
+    let profiles = &mut MeldProfiles::Curated(&listed.entry); // spec: HOOK-142
+    match meld_listed(&mut st, curator, listed, profiles, true, &HashSet::new())? {
+        ListedMeld::Registered(added) => Ok(added),
+        ListedMeld::AuthSkipped | ListedMeld::Skipped => Ok(0),
+    }
 }
 
 /// What `meld_verb` works out from the flags before it clones or re-melds.

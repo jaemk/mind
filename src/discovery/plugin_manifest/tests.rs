@@ -979,3 +979,40 @@ fn skipped_all_kinds_renders_all() {
         );
     }
 }
+
+// spec: MKT-7 MKT-8 MKT-9
+#[test]
+fn an_external_entry_is_the_nested_source_it_registers() {
+    use crate::source::Pin;
+    let entry = |source: &str| {
+        let json = format!(r#"{{"name":"m","plugins":[{{"name":"kit","source":{source}}}]}}"#);
+        let path = write_temp(&json, "as-nested");
+        let manifest = load_marketplace_manifest(&path).expect("a valid manifest");
+        let _ = std::fs::remove_file(&path);
+        manifest.into_entries().remove(0)
+    };
+    for (keys, pin) in [
+        ("", None),
+        (r#","sha":"abc1234""#, Some(Pin::Ref("abc1234".into()))),
+        (r#","pin-tag":"v1""#, Some(Pin::Tag("v1".into()))),
+        (
+            r#","branch":"next""#,
+            Some(Pin::FollowBranch("next".into())),
+        ),
+    ] {
+        let source = format!(r#"{{"source":"github","repo":"acme/kit"{keys}}}"#);
+        let nested = entry(&source).as_nested().expect("an external plugin");
+        assert_eq!(nested.source, "acme/kit");
+        assert_eq!(nested.namespace.as_deref(), Some("kit"));
+        assert_eq!(nested.pin_directive(Path::new("m")).unwrap(), pin, "{keys}");
+        assert!(!nested.install && nested.install_items.is_none() && nested.profiles.is_none());
+        let policy = nested.on_auth_failure.expect("a policy");
+        assert_eq!(policy.action, AuthFailureAction::Skip);
+    }
+    assert!(entry(r#""./plugins/kit""#).as_nested().is_none());
+    assert!(
+        entry(r#"{"source":"npm","package":"kit"}"#)
+            .as_nested()
+            .is_none()
+    );
+}

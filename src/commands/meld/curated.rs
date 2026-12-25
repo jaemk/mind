@@ -1,6 +1,127 @@
 //! Installing the sources a curator lists, and the sub-sources of a marketplace.
 
+use std::path::{Path, PathBuf};
+
 use super::*;
+use crate::discovery::mindfile::NestedSource;
+use crate::source::Source;
+
+/// One source a curator lists: an entry of its `[discover].sources`, or an
+/// external plugin of its marketplace (MKT-7).
+pub(crate) struct ListedSource {
+    /// How the source is registered. A plugin's is the equivalent entry
+    /// ([`plugin_manifest::MarketplaceEntry::as_nested`]).
+    pub(crate) entry: NestedSource,
+    /// The marketplace entry, for a plugin.
+    pub(crate) plugin: Option<plugin_manifest::MarketplaceEntry>,
+    /// The manifest that lists it.
+    pub(crate) manifest: PathBuf,
+}
+
+impl ListedSource {
+    /// The `[discover].sources` entries of the `mind.toml` read from `path`.
+    pub(super) fn from_mindfile(mindfile: Option<MindToml>, path: &Path) -> Vec<ListedSource> {
+        mindfile
+            .and_then(|m| m.discover)
+            .map(|d| d.sources)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|entry| ListedSource {
+                entry,
+                plugin: None,
+                manifest: path.to_path_buf(),
+            })
+            .collect()
+    }
+
+    /// The source a marketplace entry at `path` lists, `None` for one that is
+    /// not an external plugin.
+    pub(super) fn from_plugin(
+        plugin: plugin_manifest::MarketplaceEntry,
+        path: &Path,
+    ) -> Option<ListedSource> {
+        Some(ListedSource {
+            entry: plugin.as_nested()?,
+            plugin: Some(plugin),
+            manifest: path.to_path_buf(),
+        })
+    }
+
+    /// The source the entry registers.
+    // spec: STO-58 DSC-78 MKT-19
+    // spec: CLI-216 -- quiet: naming the source an entry stands for is a
+    // question, not a decision to clone.
+    pub(crate) fn source(&self) -> Result<Source> {
+        let mut source = parse_spec_quiet(&self.entry.source)?;
+        source.apply_alias(self.entry.namespace.clone());
+        if let Some(plugin_manifest::PluginSource::External { subdir, .. }) =
+            self.plugin.as_ref().map(|p| &p.source)
+        {
+            source.plugin_path = subdir.clone();
+        }
+        Ok(source)
+    }
+
+    /// Refuse an entry that contradicts itself or has a value `mind` cannot
+    /// read.
+    // spec: DSC-64 DSC-100 DSC-41 HOOK-3
+    pub(crate) fn check(&self) -> Result<()> {
+        self.entry.validate(&self.manifest)?;
+        self.entry.item_kind(&self.manifest)?;
+        curated_config_for(&self.entry, &self.manifest)?;
+        Ok(())
+    }
+
+    /// The name the source registers under, or the entry's text when that does
+    /// not parse.
+    pub(in crate::commands) fn name(&self) -> String {
+        self.source()
+            .map_or_else(|_| self.entry.source.clone(), |s| s.name)
+    }
+}
+
+/// Every source `source` curates: its `[discover].sources` entries, then the
+/// external plugins of its marketplace.
+pub(crate) fn listed_sources(paths: &Paths, source: &Source) -> Result<Vec<ListedSource>> {
+    let mut listed = discover_sources(paths, source)?;
+    listed.extend(marketplace_sources(paths, source)?);
+    Ok(listed)
+}
+
+/// The `[discover].sources` entries of `source`.
+pub(crate) fn discover_sources(paths: &Paths, source: &Source) -> Result<Vec<ListedSource>> {
+    // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.
+    if !source.is_whole_repo() {
+        return Ok(Vec::new());
+    }
+    let clone = source.clone_dir(paths);
+    Ok(ListedSource::from_mindfile(
+        MindToml::load(&clone)?,
+        &clone.join("mind.toml"),
+    ))
+}
+
+/// The external plugins the marketplace of `source` lists (MKT-7). The in-repo
+/// ones are items of the source itself (MKT-14). Empty when the source has no
+/// marketplace manifest, or an authoritative `mind.toml` suppresses it (MKT-2).
+pub(crate) fn marketplace_sources(paths: &Paths, source: &Source) -> Result<Vec<ListedSource>> {
+    // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.
+    if !source.is_whole_repo() {
+        return Ok(Vec::new());
+    }
+    let clone = source.clone_dir(paths);
+    if MindToml::load(&clone)?.is_some_and(|m| m.is_authoritative()) {
+        return Ok(Vec::new());
+    }
+    let Some(mp) = plugin_manifest::find_marketplace_manifest(&clone) else {
+        return Ok(Vec::new());
+    };
+    Ok(plugin_manifest::load_marketplace_manifest(&mp)?
+        .into_entries()
+        .into_iter()
+        .filter_map(|plugin| ListedSource::from_plugin(plugin, &mp))
+        .collect())
+}
 
 /// Install the items of the registered sources a super-source curates, walking
 /// its transitive `[discover].sources` chain. The whole chain is always traversed
@@ -36,25 +157,13 @@ pub(crate) fn install_curated_sources(
         let Some(source) = registry.find(&name) else {
             continue;
         };
-        // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.
-        if !source.is_whole_repo() {
-            continue;
-        }
-        let nested = MindToml::load(&source.clone_dir(paths))?
-            .and_then(|m| m.discover)
-            .map(|d| d.sources)
-            .unwrap_or_default();
-        for ns in nested {
-            // spec: CLI-216 -- the install walk only resolves already-registered
-            // identities; it clones nothing, so it must not repeat the CLI-215
-            // note the melding parse already printed for this same entry.
-            let Ok(mut spec) = parse_spec_quiet(&ns.source) else {
+        // spec: MKT-7 -- a marketplace's plugins have no install directive, so
+        // they install only under `all`, as DSC-54 has it for any entry.
+        for listed in listed_sources(paths, source)? {
+            let Ok(spec) = listed.source() else {
                 continue;
             };
-            // spec: STO-58 -- the nested source was melded under this entry's
-            // effective alias (DSC-78), so its registered identity carries the
-            // `@<alias>` suffix; resolve against that, not the bare name.
-            spec.apply_alias(ns.namespace.clone());
+            let ns = &listed.entry;
             if !visited.insert(spec.name.clone()) {
                 continue; // already seen (cycle guard / diamond dedup)
             }
@@ -68,7 +177,7 @@ pub(crate) fn install_curated_sources(
                 let keys = if all {
                     install_source_items(paths, &spec.name, flow)?.installed
                 } else if let Some(selection) =
-                    curated_profile_selection(paths, &registry, &ns, &spec.name, &name)?
+                    curated_profile_selection(paths, &registry, ns, &spec.name, &name)?
                 {
                     // spec: PROF-26 -- the entry's profiles / default-profile
                     // apply like the flags; `install-items` joins the batch.
@@ -103,54 +212,6 @@ pub(crate) fn install_curated_sources(
                 queue.push(spec.name);
             }
         }
-        // MKT-7: a marketplace catalog is a curated super-source too. Its
-        // external plugins are register-only unless `all` (--recursive, DSC-55),
-        // mirroring the DSC-54 default for nested sources.
-        for (spec, _) in marketplace_subsources(paths, source)? {
-            if visited.insert(spec.name.clone()) && registry.find(&spec.name).is_some() {
-                if all {
-                    all_keys.extend(install_source_items(paths, &spec.name, flow)?.installed);
-                }
-                queue.push(spec.name);
-            }
-        }
     }
     Ok(all_keys)
-}
-
-/// The marketplace sub-sources a source curates (MKT-7): each external
-/// `.claude-plugin/marketplace.json` entry, with the source it registers. The
-/// in-repo ones are items of the source itself (MKT-14). Empty when the source
-/// has no marketplace manifest or an authoritative `mind.toml` suppresses it
-/// (MKT-2).
-pub(crate) fn marketplace_subsources(
-    paths: &Paths,
-    source: &crate::source::Source,
-) -> Result<Vec<(crate::source::Source, plugin_manifest::MarketplaceEntry)>> {
-    // spec: LNK-8 MKT-19 -- one item or plugin of a repo curates nothing.
-    if !source.is_whole_repo() {
-        return Ok(Vec::new());
-    }
-    let clone = source.clone_dir(paths);
-    if MindToml::load(&clone)?.is_some_and(|m| m.is_authoritative()) {
-        return Ok(Vec::new());
-    }
-    let Some(mp) = plugin_manifest::find_marketplace_manifest(&clone) else {
-        return Ok(Vec::new());
-    };
-    let mut out = Vec::new();
-    for entry in plugin_manifest::load_marketplace_manifest(&mp)?.into_entries() {
-        let plugin_manifest::PluginSource::External { spec, .. } = &entry.source else {
-            continue;
-        };
-        // spec: CLI-216 -- resolving a marketplace entry to the identity it was
-        // melded under; the meld already happened, so this parse is quiet.
-        if let Ok(mut spec) = parse_spec_quiet(spec) {
-            // spec: STO-58/MKT-8 -- an external entry was melded under the entry
-            // name as its alias, so its registered identity carries `@<name>`.
-            spec.apply_alias(Some(entry.name.clone()));
-            out.push((spec, entry));
-        }
-    }
-    Ok(out)
 }

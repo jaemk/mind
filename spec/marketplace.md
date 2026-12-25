@@ -197,7 +197,11 @@ curated super-source, so it reuses that machinery.
   catalog repo's own in-repo plugins are offered for install on meld like a normal
   source's items (CLI-23), external nested plugins are registered and left
   available (DSC-54), and `--recursive` (DSC-55) extends install to the whole
-  chain. The post-meld `probe` hint (DSC-56) and `sync` re-walk (DSC-57) apply.
+  chain. The post-meld `probe` hint (DSC-56) and `sync` re-walk (DSC-57) apply,
+  and `curate` plans an external plugin like any other entry (curate.md). An
+  external plugin whose repo refuses the consumer's credentials is skipped, as
+  with `on-auth-failure = { action = "skip" }` (DSC-68), since the format has no
+  key for it: the other plugins meld.
 
 - `MKT-8` A marketplace entry's per-plugin `name` namespaces that plugin's items
   per MKT-5. The `version` and `description` of an external entry are the metadata

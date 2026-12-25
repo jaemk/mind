@@ -76,8 +76,8 @@ pub(super) fn run_adopt(paths: &Paths, identity: &str, check: bool) -> Result<()
                 "{} claims it via {} as {}, but it is registered from {}",
                 strip_ansi(&bad.curator),
                 bad.via,
-                strip_ansi(&bad.source.url),
-                strip_ansi(&registered.url)
+                upstream(&bad.source),
+                upstream(&registered)
             ),
         });
     }
@@ -145,32 +145,35 @@ pub(super) fn entry_claims<'a>(
     curator: &'a Curator,
     target: &'a str,
 ) -> impl Iterator<Item = Claim> + 'a {
-    let from_entries = curator.entries.iter().filter_map(move |entry| {
-        let mut spec = parse_spec_quiet(&entry.source).ok()?;
-        spec.apply_alias(entry.namespace.clone());
-        (spec.name == target && spec.name != curator.source.name).then(|| Claim {
+    curator.listed.iter().filter_map(move |listed| {
+        let source = listed.source().ok()?;
+        (source.name == target && source.name != curator.source.name).then(|| Claim {
             curator: curator.source.name.clone(),
-            via: "a [discover].sources entry",
-            source: spec,
+            via: match listed.plugin {
+                None => "a [discover].sources entry",
+                Some(_) => "its marketplace catalog",
+            },
+            source,
         })
-    });
-    let from_market = curator
-        .market
-        .iter()
-        .filter(move |spec| spec.name == target && spec.name != curator.source.name)
-        .map(|spec| Claim {
-            curator: curator.source.name.clone(),
-            via: "its marketplace catalog",
-            source: spec.clone(),
-        });
-    from_entries.chain(from_market)
+    })
+}
+
+/// What a source is melded from, as the refusal names it: the URL, and the
+/// directory of the plugin it is (MKT-19).
+fn upstream(source: &Source) -> String {
+    let url = strip_ansi(&source.url);
+    match &source.plugin_path {
+        Some(path) => format!("{url} (the plugin in '{}')", strip_ansi(path)),
+        None => url,
+    }
 }
 
 /// Whether a curator's claim resolves to the same upstream as the registered
 /// source (CUR-20).
 ///
 /// Compares the identity parts a URL derives -- `host`/`owner`/`repo` and an
-/// item-link `#path` -- never the URL text: an entry written `owner/repo`
+/// item-link `#path` -- and the plugin's directory (MKT-19), never the URL
+/// text: an entry written `owner/repo`
 /// resolves to `https://github.com/owner/repo`, or to `git@github.com:owner/repo`
 /// once the consumer's `ssh = true` config rewrites it (`Source::prefer_ssh`),
 /// and a URL may carry a trailing slash or a `.git` suffix. All of those are
@@ -185,6 +188,7 @@ pub(super) fn entry_claims<'a>(
 pub(super) fn same_upstream(claim: &Source, registered: &Source) -> bool {
     if claim.base_identity() != registered.base_identity()
         || claim.item_path != registered.item_path
+        || claim.plugin_path != registered.plugin_path
     {
         return false;
     }

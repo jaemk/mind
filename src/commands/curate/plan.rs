@@ -1,28 +1,24 @@
 //! Reading the registered curators and building the plan of changes.
 
 use super::*;
+use crate::discovery::plugin_manifest::MARKETPLACE_MANIFEST_SUBPATH;
 
 /// A registered curator and what it declares now (see [`curators`]).
 pub(super) struct Curator {
     /// The curator source itself.
     pub(super) source: Source,
-    /// Its `mind.toml` path, for the DSC-59 directives its entries carry.
-    pub(super) toml_path: std::path::PathBuf,
-    /// Its `[discover].sources` entries (DSC-38).
-    pub(super) entries: Vec<NestedSource>,
-    /// The sub-sources its marketplace catalog names (MKT-7), resolved to the
-    /// identities they register under.
-    pub(super) market: Vec<Source>,
+    /// Its `[discover].sources` entries (DSC-38) and the external plugins of its
+    /// marketplace (MKT-7).
+    pub(super) listed: Vec<ListedSource>,
 }
 
 impl Curator {
     /// The identities this curator lists. `None` when an entry's `source` does
     /// not parse: the list is then read only in part (CUR-15).
-    fn listed(&self) -> Option<HashSet<String>> {
-        self.entries
+    fn identities(&self) -> Option<HashSet<String>> {
+        self.listed
             .iter()
-            .map(|e| commands::curated_identity(&e.source, e.namespace.clone()))
-            .chain(self.market.iter().map(|s| Some(s.name.clone())))
+            .map(|l| Some(l.source().ok()?.name))
             .collect()
     }
 }
@@ -40,7 +36,7 @@ pub(super) fn given_up(
 ) -> HashSet<String> {
     let lists: HashMap<&str, Option<HashSet<String>>> = curators
         .iter()
-        .map(|c| (c.source.name.as_str(), c.listed()))
+        .map(|c| (c.source.name.as_str(), c.identities()))
         .chain(unreadable.iter().map(|(name, _)| (name.as_str(), None)))
         .collect();
     let gave_up = |curator: &str, source: &str| {
@@ -60,11 +56,10 @@ pub(super) fn given_up(
         .collect()
 }
 
-/// Every registered curator, paired with what it declares now: its
-/// `[discover].sources` entries (DSC-38) and the sub-sources of its marketplace
-/// catalog, if it ships one (MKT-7).
+/// Every registered curator, paired with what it lists now.
 ///
-/// A source with neither is not a curator and contributes nothing to the plan.
+/// A source that lists nothing is not a curator and contributes nothing to the
+/// plan.
 /// A source that curates ONLY through a marketplace manifest is still a curator:
 /// missing that is what would make its entries look unlisted (CUR-7).
 ///
@@ -98,32 +93,14 @@ pub(super) fn curators(paths: &Paths, registry: &Registry) -> Result<(Vec<Curato
             unreadable.push((source.name.clone(), e));
             continue;
         }
-        let entries = match MindToml::load(&clone) {
-            Ok(Some(m)) => m.discover.map(|d| d.sources).unwrap_or_default(),
-            Ok(None) => Vec::new(),
-            Err(e) => {
-                unreadable.push((source.name.clone(), e));
-                continue;
-            }
-        };
-        // `marketplace_subsources` already applies the MKT-2 suppression (an
-        // authoritative mind.toml wins) and each entry's MKT-8 alias.
-        let market: Vec<Source> = match commands::marketplace_subsources(paths, source) {
-            Ok(list) => list.into_iter().map(|(spec, _)| spec).collect(),
-            Err(e) => {
-                unreadable.push((source.name.clone(), e));
-                continue;
-            }
-        };
-        if entries.is_empty() && market.is_empty() {
-            continue;
+        match commands::listed_sources(paths, source) {
+            Ok(listed) if listed.is_empty() => {}
+            Ok(listed) => out.push(Curator {
+                source: source.clone(),
+                listed,
+            }),
+            Err(e) => unreadable.push((source.name.clone(), e)),
         }
-        out.push(Curator {
-            source: source.clone(),
-            toml_path: clone.join("mind.toml"),
-            entries,
-            market,
-        });
     }
     Ok((out, unreadable))
 }
@@ -201,38 +178,28 @@ struct Planner<'a> {
 }
 
 impl Planner<'_> {
-    /// Plan one curator's `[discover].sources` entries, then its marketplace.
+    /// Plan every source one curator lists.
     fn plan_curator(&mut self, curator: Curator) {
         let Curator {
             source: curator,
-            toml_path,
-            entries,
-            market,
+            listed,
         } = curator;
-        let identities: HashSet<String> = entries
+        let identities: HashSet<String> = listed
             .iter()
-            .filter_map(|e| commands::curated_identity(&e.source, e.namespace.clone()))
+            .filter_map(|l| Some(l.source().ok()?.name))
             .collect();
-        for entry in entries {
-            self.plan_entry(&curator, &toml_path, entry, &identities);
+        for entry in listed {
+            self.plan_entry(&curator, entry, &identities);
         }
-        self.plan_marketplace(&curator, market);
     }
 
-    /// Plan one `[discover].sources` entry: register it when new, otherwise
-    /// propose its installs and re-pin. `identities` are those of all of the
-    /// curator's entries.
-    fn plan_entry(
-        &mut self,
-        curator: &Source,
-        toml_path: &std::path::Path,
-        entry: NestedSource,
-        identities: &HashSet<String>,
-    ) {
+    /// Plan one listed source: register it when new, otherwise propose its
+    /// installs and re-pin. `identities` are those of everything the curator
+    /// lists.
+    fn plan_entry(&mut self, curator: &Source, listed: ListedSource, identities: &HashSet<String>) {
         let registry = self.registry;
-        // spec: CLI-216 -- resolving an entry to the identity it registers
-        // under is a question, not a decision to clone: quiet.
-        let mut spec = match parse_spec_quiet(&entry.source) {
+        let entry = &listed.entry;
+        let spec = match listed.source() {
             Ok(spec) => spec,
             // spec: CUR-15 -- an entry that stopped parsing (edited into a
             // malformed URL upstream) is a per-entry failure: report it.
@@ -254,10 +221,6 @@ impl Planner<'_> {
                 return;
             }
         };
-        // spec: STO-58/DSC-78 -- an entry registers under its effective
-        // alias, so compare against that identity.
-        spec.apply_alias(entry.namespace.clone());
-
         // spec: CUR-17 -- an entry naming the curator's OWN identity
         // contributes nothing, not even to `listed`: otherwise a source
         // could list itself and stay immune to CUR-7 unlisting forever,
@@ -268,9 +231,11 @@ impl Planner<'_> {
         self.listed.insert(spec.name.clone());
 
         let Some(registered) = registry.find(&spec.name) else {
-            self.plan_unregistered(curator, toml_path, entry, spec, identities);
+            self.plan_unregistered(curator, listed, spec, identities);
             return;
         };
+        // spec: CUR-20 -- marketplace membership is a claim exactly as a
+        // `[discover].sources` entry is.
         if registered.curated_by.as_deref() != Some(curator.name.as_str()) {
             self.plan_adopt(curator, registered);
             return;
@@ -278,16 +243,16 @@ impl Planner<'_> {
         self.curated.push(registered.name.clone());
 
         if !self.unreadable.contains(&registered.name) {
-            let routed = self.plan_profile_installs(curator, registered, &entry);
-            self.plan_declared_installs(curator, registered, &entry, routed);
+            let routed = self.plan_profile_installs(curator, registered, entry);
+            self.plan_declared_installs(curator, registered, entry, routed);
             self.skipped.extend(report_unoffered_items(
                 self.paths,
                 &curator.name,
                 registered,
-                &entry,
+                entry,
             ));
         }
-        self.plan_repin(curator, toml_path, registered, &entry, &spec);
+        self.plan_repin(curator, registered, &listed, &spec);
     }
 
     /// An entry whose identity is not registered: a namespace change, a
@@ -295,11 +260,11 @@ impl Planner<'_> {
     fn plan_unregistered(
         &mut self,
         curator: &Source,
-        toml_path: &std::path::Path,
-        entry: NestedSource,
+        listed: ListedSource,
         spec: Source,
         identities: &HashSet<String>,
     ) {
+        let entry = &listed.entry;
         // spec: CUR-8 -- an entry whose identity is not registered but
         // whose REPO is, under this same curator with a different
         // alias, is a namespace change rather than a new entry. The
@@ -312,6 +277,8 @@ impl Planner<'_> {
                 && !self.listed.contains(&s.name)
                 && s.base_identity() == spec.base_identity()
                 && s.item_path == spec.item_path
+                // spec: MKT-19 -- another plugin of the repo is another source.
+                && s.plugin_path == spec.plugin_path
                 && s.curated_by.as_deref() == Some(curator.name.as_str())
         }) {
             // Still listed, just under a different alias: not an unlist.
@@ -358,9 +325,9 @@ impl Planner<'_> {
         // accident of `git.rs`, not a policy decision. Same CUR-15
         // tolerance as the repin site: no `register` change, a
         // `skipped` entry and a warning, the run continues.
-        match entry.pin_directive(toml_path) {
+        match entry.pin_directive(&listed.manifest) {
             Ok(Some(pin)) => {
-                if let Err(e) = curator_pin_allowed(&pin, toml_path) {
+                if let Err(e) = curator_pin_allowed(&pin, &listed.manifest) {
                     warn_skip(&spec.name, "ignored the pin directive", &e);
                     self.skipped
                         .push(SkippedEntry::new(spec.name.clone(), "pin_ref_not_allowed"));
@@ -377,10 +344,17 @@ impl Planner<'_> {
                 return;
             }
         }
+        // spec: CUR-15 -- an entry a meld of the curator would refuse.
+        if let Err(e) = listed.check() {
+            warn_skip(&spec.name, "could not use the entry", &e);
+            self.skipped
+                .push(SkippedEntry::new(spec.name.clone(), "entry_invalid"));
+            return;
+        }
         // spec: CUR-3 -- name the resolved URL/path so a reader of the
         // plan (or `--json`'s `detail`) sees what is about to be
         // cloned, not just the curator and the item refs.
-        let detail = match declared_installs(&entry) {
+        let detail = match declared_installs(entry) {
             // spec: PROF-26 -- name the profiles an entry installs through.
             _ if entry.profiles.as_ref().is_some_and(|p| !p.is_empty()) => format!(
                 "listed by {}; register {} and install profiles {}",
@@ -412,8 +386,7 @@ impl Planner<'_> {
             detail,
             Action::Register {
                 curator: curator.name.clone(),
-                toml_path: toml_path.to_path_buf(),
-                entry: Box::new(entry),
+                listed: Box::new(listed),
             },
         ));
     }
@@ -554,12 +527,11 @@ impl Planner<'_> {
     fn plan_repin(
         &mut self,
         curator: &Source,
-        toml_path: &std::path::Path,
         registered: &Source,
-        entry: &NestedSource,
+        listed: &ListedSource,
         spec: &Source,
     ) {
-        match entry.pin_directive(toml_path) {
+        match listed.entry.pin_directive(&listed.manifest) {
             // spec: CUR-5 LNK-3 -- a branch or a tag is told apart when the
             // change is applied, so an offline plan still sees it.
             Ok(None)
@@ -594,7 +566,7 @@ impl Planner<'_> {
                 // like the CUR-15 tolerance cases: no `repin` change, a
                 // `skipped` entry and a warning, and every other change in
                 // the run still planned.
-                if let Err(e) = curator_pin_allowed(&pin, toml_path) {
+                if let Err(e) = curator_pin_allowed(&pin, &listed.manifest) {
                     warn_skip(&registered.name, "ignored the pin directive", &e);
                     self.skipped.push(SkippedEntry::new(
                         registered.name.clone(),
@@ -627,31 +599,6 @@ impl Planner<'_> {
                     "pin_directive_invalid",
                 ));
             }
-        }
-    }
-
-    /// The curator's marketplace catalog: membership only, no installs.
-    fn plan_marketplace(&mut self, curator: &Source, market: Vec<Source>) {
-        let registry = self.registry;
-        for spec in market {
-            // spec: CUR-17 -- same self-listing exclusion as the entry loop.
-            if spec.name == curator.name {
-                continue;
-            }
-            self.listed.insert(spec.name.clone());
-            let Some(registered) = registry.find(&spec.name) else {
-                continue;
-            };
-            if registered.curated_by.as_deref() == Some(curator.name.as_str()) {
-                self.curated.push(registered.name.clone());
-                continue;
-            }
-            // spec: CUR-20 -- marketplace membership is a claim exactly as a
-            // `[discover].sources` entry is: `--adopt` will resolve ownership
-            // from it, so it must appear in the plan the consumer reads first.
-            // Without this line a catalog could take ownership of a source the
-            // reviewed plan never mentioned.
-            self.plan_adopt(curator, registered);
         }
     }
 
@@ -784,7 +731,7 @@ fn adopt_detail(curator: &Source, registered: &Source) -> String {
 /// one-time choice. A curator's pin is different in kind -- `curate`
 /// re-applies it on every run, so it is a standing, repeating channel for
 /// substituting content, whether the source is new or already installed.
-pub(super) fn curator_pin_allowed(pin: &Pin, toml_path: &std::path::Path) -> Result<()> {
+pub(super) fn curator_pin_allowed(pin: &Pin, manifest: &std::path::Path) -> Result<()> {
     let value = match pin {
         // A range names no ref; the tags it resolves to are the source's own
         // releases (VER-110).
@@ -801,13 +748,16 @@ pub(super) fn curator_pin_allowed(pin: &Pin, toml_path: &std::path::Path) -> Res
     if named("heads/") || named("tags/") {
         return Ok(());
     }
-    Err(MindError::MindToml {
-        path: toml_path.to_path_buf(),
-        msg: format!(
-            "curator-declared pin '{}' is not a branch or a tag; a curator may pin only \
-             refs/heads/<branch>, refs/tags/<tag>, a plain branch/tag name, or a commit",
-            strip_ansi(value)
-        ),
+    let path = manifest.to_path_buf();
+    let msg = format!(
+        "curator-declared pin '{}' is not a branch or a tag; a curator may pin only \
+         refs/heads/<branch>, refs/tags/<tag>, a plain branch/tag name, or a commit",
+        strip_ansi(value)
+    );
+    Err(if manifest.ends_with(MARKETPLACE_MANIFEST_SUBPATH) {
+        MindError::Manifest { path, msg }
+    } else {
+        MindError::MindToml { path, msg }
     })
 }
 

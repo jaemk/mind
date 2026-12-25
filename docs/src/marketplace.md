@@ -93,7 +93,8 @@ reuses that machinery: each listed plugin becomes a sub-source.
   names. Nothing else of its repo is offered, whatever the `mind.toml` or
   manifest at the root lists. `sync` and `upgrade` follow the entry when the
   plugin moves.
-- A plugin from a package registry (`"source": "npm"`) is skipped with a warning.
+- A plugin from a package registry (`"source": "npm"`) is skipped with a
+  warning, as is an external one whose repo you cannot read.
 - An entry's `skills` (a path or a list of paths, relative to the plugin root)
   limits an in-repo plugin's skills to those. Its agents, commands, and
   workflows are scanned as usual.
@@ -120,15 +121,11 @@ plugin `b` becomes `a:lint`. If several others do, the item does not install, an
 `mind review` reports it.
 
 The post-meld `probe` hint and the `sync` re-walk apply to a marketplace exactly
-as they do to any super-source. A melded catalog is a curator for
-[`mind curate`](curate.md) too: its listed
-entries count toward what is still listed (so one is never proposed for
-`unlist` while the catalog still names it), and a registered one joins the
-`upgrade` sweep once you own it. A catalog entry declares no install
-directive of its own, though, so `curate` never proposes `install` for a
-newly published plugin the way it does for a `[discover].sources` entry with
-`install = true` -- `sync` still picks that up as a register-only entry, same
-as before.
+as they do to any super-source. A melded catalog that lists external plugins is a
+curator for [`mind curate`](curate.md) too: it registers a new plugin, follows a
+changed pin, upgrades what you installed, and reports a plugin that was renamed
+or dropped. A catalog has no way to mark a plugin for install, so `curate`
+installs nothing from a new one. Run `mind learn` for that.
 
 ## Installing items the manifest does not list
 
