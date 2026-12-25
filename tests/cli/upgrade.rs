@@ -476,18 +476,15 @@ fn upgrade_glob_upgrades_multiple_items() {
 }
 
 #[test]
-fn upgrade_glob_no_match_is_not_an_error() {
-    // spec: CLI-65 -- a glob that matches no installed item reports up-to-date
-    // and exits 0; it is NOT an error (unlike `forget`'s no-match glob).
+fn upgrade_glob_no_match_leaves_a_pending_item_alone() {
+    // spec: CLI-305
     let sb = melded();
     assert!(sb.mind(&["learn", "review"]).success);
     sb.edit_source();
     assert!(sb.mind(&["sync"]).success);
 
-    // A glob that matches nothing pending: exits 0, reports nothing to do.
     let ev = sb.mind(&["upgrade", "--yes", "xyz*"]);
-    assert!(ev.success, "no-match glob must exit 0: {}", ev.stderr);
-    // The item is still pending (unchanged by the no-match glob).
+    assert!(!ev.success, "{}", ev.stdout);
     let pending = sb.mind(&["upgrade"]);
     assert!(
         pending.stdout.contains("skill:review"),
@@ -627,22 +624,15 @@ fn upgrade_source_glob_isolates_to_named_source() {
 
 #[test]
 fn upgrade_exact_ref_no_match_is_up_to_date_not_error() {
-    // spec: CLI-63, CLI-64 -- an EXACT (non-glob) ref that matches no installed
-    // item reports up to date and exits 0 (like the glob no-match, CLI-65), rather
-    // than erroring; and it leaves a genuinely-pending item untouched. This guards
-    // the exact-ref path that the glob refactor left in place.
+    // spec: CLI-63, CLI-305 -- an exact (non-glob) ref that matches no installed
+    // item is an error, and leaves a pending item untouched.
     let sb = melded();
     assert!(sb.mind(&["learn", "review"]).success);
     sb.edit_source(); // review is now pending
     assert!(sb.mind(&["sync"]).success);
 
-    // An exact name that matches no installed item: not an error, nothing applied.
     let ev = sb.mind(&["upgrade", "--yes", "nonexistent"]);
-    assert!(
-        ev.success,
-        "exact no-match ref must exit 0, not error: {} {}",
-        ev.stdout, ev.stderr
-    );
+    assert!(!ev.success, "{} {}", ev.stdout, ev.stderr);
     assert!(
         !ev.stdout.contains("upgraded skill:review"),
         "a non-matching exact ref must not upgrade the pending item: {}",
@@ -660,32 +650,21 @@ fn upgrade_exact_ref_no_match_is_up_to_date_not_error() {
 
 #[test]
 fn json_upgrade_glob_outcomes() {
-    // spec: CLI-65, CLI-153 -- under --json a glob upgrade emits the standard
-    // mutation object: a glob that matches a pending item yields outcome
-    // "upgraded" with the installed keys; a glob that matches nothing yields
-    // "up-to-date" (NOT an error) even while a non-matching item is still pending.
+    // spec: CLI-65, CLI-153, CLI-305 -- under --json a glob upgrade emits the
+    // standard mutation object: a glob that matches a pending item yields outcome
+    // "upgraded" with the installed keys; a glob that matches nothing yields the
+    // error envelope.
     let sb = melded();
     assert!(sb.mind(&["learn", "review"]).success);
     sb.edit_source(); // review pending
     assert!(sb.mind(&["sync"]).success);
 
-    // A glob matching nothing: outcome up-to-date, single object, no prose.
     let none = sb.mind(&["upgrade", "--yes", "--json", "zzz*"]);
-    assert!(
-        none.success,
-        "no-match glob under --json failed: {}",
-        none.stderr
-    );
+    assert!(!none.success, "{}", none.stdout);
     let v = parse_json(&none.stdout);
-    assert_eq!(v["action"], "upgrade", "{}", none.stdout);
     assert_eq!(
-        v["outcome"], "up-to-date",
-        "a no-match glob must report up-to-date under --json: {}",
-        none.stdout
-    );
-    assert!(
-        !none.stdout.contains("up to date"),
-        "no prose under --json: {}",
+        v["error"]["kind"], "upgrade-target-not-found",
+        "{}",
         none.stdout
     );
 
@@ -860,34 +839,69 @@ fn upgrade_takes_a_plain_source_when_no_installed_item_matches() {
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     assert!(r.stdout.contains("upgraded skill:review"), "{}", r.stdout);
 
-    // With `--source` given, the positional is always an item filter: `tools`
-    // names no installed item, so nothing is upgraded.
+    // spec: CLI-305 -- with `--source` given, the positional is always an item
+    // filter: `tools` names no installed item, which is an error.
     tools.write_and_commit(
         "skills/deploy/SKILL.md",
         "---\nname: deploy\ndescription: Ship the build\n---\n# deploy skill\nagain\n",
     );
     let r = sb.mind(&["upgrade", "tools", "--source", "tools", "--yes"]);
-    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
     assert!(!r.stdout.contains("upgraded skill:deploy"), "{}", r.stdout);
+}
 
-    // A ref matching neither is still up to date, exit 0 (CLI-64), and says so.
-    let no_match = "no installed item or melded source matches";
-    let r = sb.mind(&["upgrade", "nothing-here"]);
-    assert!(r.success, "{}", r.stderr);
+#[test]
+fn upgrade_of_a_target_that_matches_nothing_is_an_error() {
+    // spec: CLI-305
+    let (sb, _tools) = melded_two_sources();
+    assert!(sb.mind(&["learn", "review"]).success);
+    assert!(sb.mind(&["learn", "deploy"]).success);
+
+    for args in [
+        &["upgrade", "nothing-here"][..],
+        &["upgrade", "nothing-here", "--dry-run"],
+        &["upgrade", "skill:nothing-*"],
+        &["upgrade", "acme/nothing-here"],
+        &["upgrade", "nothing-here#review"],
+    ] {
+        let r = sb.mind(args);
+        assert!(!r.success, "{args:?}: {}", r.stdout);
+        assert!(
+            r.stderr.contains(&format!(
+                "no installed item or melded source matches '{}'",
+                args[1]
+            )),
+            "{args:?}: {}",
+            r.stderr
+        );
+        assert!(r.stdout.is_empty(), "{args:?}: {}", r.stdout);
+    }
+
+    // `review` is installed, but not from `tools`.
+    let r = sb.mind(&["upgrade", "review", "--source", "tools"]);
+    assert!(!r.success, "{}", r.stdout);
     assert!(
-        r.stdout.contains("everything is up to date"),
-        "{}",
-        r.stdout
-    );
-    assert!(
-        r.stderr.contains(&format!("{no_match} 'nothing-here'")),
+        r.stderr
+            .contains("no installed item from a source matching 'tools' matches 'review'"),
         "{}",
         r.stderr
     );
-    for matched in ["review", "tools", "skill:*"] {
-        let r = sb.mind(&["upgrade", matched, "--yes"]);
-        assert!(r.success, "{matched}: {}", r.stderr);
-        assert!(!r.stderr.contains(no_match), "{matched}: {}", r.stderr);
+
+    // A malformed glob names the pattern.
+    let r = sb.mind(&["upgrade", "[bad"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stderr.contains("not a valid glob"), "{}", r.stderr);
+
+    // Up to date is not an error for a target that matches.
+    for args in [
+        &["upgrade", "review"][..],
+        &["upgrade", "tools"],
+        &["upgrade", "skill:*"],
+        &["upgrade", "deploy", "--source", "tools"],
+    ] {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {}", r.stderr);
+        assert!(r.stdout.contains("up to date"), "{args:?}: {}", r.stdout);
     }
 }
 

@@ -29,6 +29,17 @@ impl MindError {
         }
     }
 
+    /// `upgrade <target>` that matches nothing, with the `--source` filter it
+    /// was combined with.
+    // spec: CLI-305
+    pub fn upgrade_target_not_found(target: &str, source: Option<&str>) -> Self {
+        // spec: DSC-95
+        MindError::UpgradeTargetNotFound {
+            target: crate::sanitize::strip_ansi(target),
+            source_filter: source.map(crate::sanitize::strip_ansi),
+        }
+    }
+
     /// For a command with no `--force`: an occupied link's error does not
     /// suggest it.
     // spec: LIFE-41
@@ -125,6 +136,7 @@ impl MindError {
             MindError::AmbiguousItem { .. } => "ambiguous-item",
             MindError::UpgradeRenameCollision { .. } => "upgrade-rename-collision",
             MindError::NotInstalled { .. } => "not-installed",
+            MindError::UpgradeTargetNotFound { .. } => "upgrade-target-not-found",
             MindError::ItemDropped { .. } => "item-dropped",
             MindError::RebuildNeedsUpgrade { .. } => "rebuild-needs-upgrade",
             MindError::SyncFailed { .. } => "sync-failed",

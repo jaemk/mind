@@ -174,9 +174,8 @@ Specific cases:
 - `sync` exits 1 if any source failed to fetch, after saving the ones that
   succeeded.
 - `review` exits 1 on a hard finding and 0 on advisory findings only.
-- `upgrade <filter>` matching neither an installed item nor a melded source
-  reports up to date and exits 0; `sync <filter>` and `prune <filter>` with no
-  match are errors.
+- An item or source filter that matches nothing exits 1 on `forget`, `prune`,
+  `sync`, and `upgrade`.
 
 ## Output format
 

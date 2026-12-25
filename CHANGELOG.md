@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `upgrade <target>` that matches neither an installed item nor a melded source is an error (`upgrade-target-not-found`), as it is for `forget`, `prune`, and `sync`. It reported up to date and exited 0.
+
 ## [0.59.0] - 2026-12-25
 
 ### Added

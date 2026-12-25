@@ -70,9 +70,8 @@ Quote globs so the shell does not expand them. A glob matches the installed
 - A source filter is an exact name, a trailing part (`repo`, `owner/repo`), or a
   glob over the full `host/owner/repo` identity.
 
-With no match: `sync` and `upgrade --source` error, `upgrade <item>` reports up
-to date, `recall`/`probe --source` list nothing, and `meld --learn` errors with
-the source left melded.
+With no match: `forget`, `prune`, `sync`, and `upgrade` error, `recall`/`probe
+--source` list nothing, and `meld --learn` errors with the source left melded.
 
 ## meld
 

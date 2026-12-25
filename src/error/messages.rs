@@ -310,6 +310,21 @@ pub(super) fn not_installed_message(name: &str) -> String {
     }
 }
 
+/// The [`MindError::UpgradeTargetNotFound`] message.
+// spec: CLI-305
+pub(super) fn upgrade_target_not_found_message(target: &str, source: Option<&str>) -> String {
+    match source {
+        Some(source) => format!(
+            "no installed item from a source matching '{source}' matches '{target}'; \
+             run `mind recall` to see what is installed"
+        ),
+        None => format!(
+            "no installed item or melded source matches '{target}'; run `mind recall` to see \
+             what is installed"
+        ),
+    }
+}
+
 /// The [`MindError::SourceNotFound`] message.
 // spec: CLI-291
 pub(super) fn source_not_found_message(name: &str, near: &[String]) -> String {

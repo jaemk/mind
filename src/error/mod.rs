@@ -408,6 +408,17 @@ pub enum MindError {
     #[error("{}", not_installed_message(name))]
     NotInstalled { name: String },
 
+    /// `upgrade <target>` where the target names neither an installed item nor
+    /// a melded source, or, with `--source <source>`, no installed item of
+    /// those sources. Built by [`MindError::upgrade_target_not_found`], which
+    /// sanitizes both fields (DSC-95).
+    // spec: CLI-305
+    #[error("{}", upgrade_target_not_found_message(target, source_filter.as_deref()))]
+    UpgradeTargetNotFound {
+        target: String,
+        source_filter: Option<String>,
+    },
+
     /// An installed item cannot be worked on because its source no longer
     /// offers it, so what it declares cannot be read. Both fields are sanitized
     /// (DSC-95) by [`MindError::item_dropped`].

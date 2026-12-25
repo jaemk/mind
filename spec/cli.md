@@ -971,20 +971,24 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   owner/repo` syncs and upgrades that source. One that matches an installed
   item keeps its CLI-63 meaning; when it also matches a melded source and is
   not a glob, a note on stderr names the `mind upgrade --source <filter>`
-  spelling. One that
-  matches neither is unchanged (CLI-64: up to date, exit 0), with a note on
-  stderr that nothing matched it. With `--source`
+  spelling. One that matches neither is CLI-305's error. With `--source`
   given, the positional is always an item filter.
+- `CLI-305` An `upgrade` positional, exact or a glob, that matches neither an
+  installed item nor a melded source is an `UpgradeTargetNotFound` error
+  (`--json` kind `upgrade-target-not-found`) naming it, with or without
+  `--dry-run`, before anything is fetched. With `--source` it is that error
+  when no installed item from the matching sources matches it. A malformed glob
+  is `InvalidPattern`. This is what `forget` (CLI-41), `sync` (CLI-231), and
+  `prune` (CLI-261) do with a filter that matches nothing: a typo does not
+  pass for "up to date".
 - `CLI-65` When the `item` filter's name is a glob (`*`, `?`, `[`), `upgrade`
   limits the pass to every installed item whose effective name matches the
   glob, mirroring `forget`'s glob selection (CLI-41). The `kind:` prefix and
   `owner/repo#` source qualifier compose with the glob exactly as they do for
   an exact match (CLI-63), so `upgrade 'jk:*'` upgrades a namespace, `upgrade
   'skill:*'` a kind, and `upgrade 'owner/repo#*'` a whole source in one pass.
-  Like any filter, a glob that matches no installed item -- or matches only
-  items already up to date -- reports nothing pending and changes nothing
-  (CLI-64); it is not an error (this is where `upgrade` differs from
-  `forget`, whose no-match glob is `NotInstalled`, CLI-41).
+  A glob that matches only items already up to date reports nothing pending
+  and changes nothing (CLI-64); one that matches nothing is CLI-305's error.
 - `CLI-211` A source `upgrade` cannot scan (its clone is missing, or scanning it
   otherwise fails, e.g. an item-link instance whose linked path vanished) does not
   silently drop out of the delta computation: `upgrade` prints a warning naming the
