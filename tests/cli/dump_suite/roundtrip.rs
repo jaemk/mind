@@ -219,7 +219,7 @@ fn dump_of_a_curator_with_a_relative_nested_source_remelds_in_a_fresh_home() {
 fn dsc93_skip_is_reported_in_the_meld_json_skipped_array() {
     // spec: DSC-93 CLI-153 CLI-217
     // The prose warning above is the human channel. DSC-93 also pushes a
-    // `SkippedEntry` with `reason = "unresolvable_local_path"`, and that array
+    // `SkippedEntry` with `reason = "unresolvable-local-path"`, and that array
     // is the ONLY way a `--json` consumer can learn an entry was dropped: the
     // warning goes to stderr (CLI-217) and the meld still exits 0. Nothing read
     // that array, so the reason string -- the part a consumer branches on --
@@ -286,8 +286,8 @@ fn dsc93_skip_is_reported_in_the_meld_json_skipped_array() {
         .unwrap_or_else(|| panic!("the meld result must carry a `skipped` array: {doc:#}"));
     let entry = skipped
         .iter()
-        .find(|e| e["reason"] == "unresolvable_local_path")
-        .unwrap_or_else(|| panic!("DSC-93 must record reason=unresolvable_local_path: {doc:#}"));
+        .find(|e| e["reason"] == "unresolvable-local-path")
+        .unwrap_or_else(|| panic!("DSC-93 must record reason=unresolvable-local-path: {doc:#}"));
     let named = entry["source"].as_str().unwrap_or_default();
     assert!(
         named.contains("nested-lib"),

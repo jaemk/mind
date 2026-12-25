@@ -229,7 +229,7 @@ fn apply_profiles(
                 warn_skip(source, "could not install the entry's profiles", &e);
                 run.skipped.push(SkippedEntry::new(
                     source.clone(),
-                    "profile_selection_invalid",
+                    "profile-selection-invalid",
                 ));
                 return Ok(());
             }
@@ -315,7 +315,7 @@ pub(super) fn install_declared(
                         warn_skip(source, "could not install the entry's profiles", &e);
                         skipped.push(SkippedEntry::new(
                             source.to_string(),
-                            "profile_selection_invalid",
+                            "profile-selection-invalid",
                         ));
                         Ok(())
                     }
@@ -326,7 +326,7 @@ pub(super) fn install_declared(
                 warn_skip(source, "could not install the entry's profiles", &e);
                 skipped.push(SkippedEntry::new(
                     source.to_string(),
-                    "profile_selection_invalid",
+                    "profile-selection-invalid",
                 ));
                 return Ok(());
             }

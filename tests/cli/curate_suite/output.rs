@@ -261,7 +261,7 @@ fn a_skipped_entry_strips_invisible_unicode_from_the_identity_it_names() {
         env.sources_json()
     );
 
-    // The curator's clone disappears: CUR-15 reports it as `curator_unreadable`,
+    // The curator's clone disappears: CUR-15 reports it as `curator-unreadable`,
     // naming the identity.
     std::fs::rename(&curator.path, env.base.join("curator-moved")).unwrap();
 
@@ -285,7 +285,7 @@ fn a_skipped_entry_strips_invisible_unicode_from_the_identity_it_names() {
     );
     let doc: serde_json::Value = serde_json::from_str(&json.stdout).expect("json");
     assert_eq!(
-        doc["skipped"][0]["reason"], "curator_unreadable",
+        doc["skipped"][0]["reason"], "curator-unreadable",
         "fixture must produce the skipped entry under test: {doc}"
     );
     let named = doc["skipped"][0]["source"]
@@ -402,7 +402,7 @@ fn an_unreadable_curated_source_is_reported_once() {
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("json");
     assert_eq!(
         doc["skipped"],
-        serde_json::json!([{"source": env.ident("lib"), "reason": "curator_unreadable"}]),
+        serde_json::json!([{"source": env.ident("lib"), "reason": "curator-unreadable"}]),
         "{doc}"
     );
 }

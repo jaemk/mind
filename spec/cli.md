@@ -1987,8 +1987,9 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   }
   ```
 
-  `action` is the CLI verb (e.g. `"learn"`, `"forget"`, `"meld"`); `config lobes
-  add`/`remove` and `link-project` report `"lobe-add"`/`"lobe-remove"`.
+  `action` is the CLI verb (e.g. `"learn"`, `"forget"`, `"meld"`), with hyphens
+  for a verb of two words (`"auto-update-run"`); `config lobes add`/`remove` and
+  `link-project` report `"lobe-add"`/`"lobe-remove"`.
 
   `target` is the item ref, source ref, or filter the verb was given, and `"*"`
   for a run that takes one and got none (`sync`, `upgrade`, `prune`, `forget
@@ -2197,6 +2198,12 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   does not change it, so a reader ignores fields it does not know. The check is in
   the one serializer every document goes through, so a verb added without the
   field fails a debug build.
+
+- `CLI-309` A `--json` value from a fixed set (`action`, `outcome`, a `skipped`
+  entry's `reason`, a finding's or an error's `kind`) is lowercase words joined
+  by hyphens, e.g. `source-not-allowed`, `auto-update-run`. Field names are joined
+  by underscores (`duration_ms`). A debug build checks these values in every
+  document, where it checks CLI-270.
 
 - `CLI-168` The mutation result envelope (CLI-153) gains a top-level `"schema": 1`
   field. Existing stable fields (`action`, `target`, `outcome`, and verb-specific

@@ -258,7 +258,7 @@ fn an_unparseable_entry_is_reported_and_never_prunes_its_source() {
         serde_json::from_str(&env.mind(&["curate", "--json", "--check", "--prune"]).stdout)
             .expect("json");
     assert_eq!(
-        doc["skipped"][0]["reason"], "entry_spec_unparseable",
+        doc["skipped"][0]["reason"], "entry-spec-unparseable",
         "the CUR-13 skipped slug must name the cause: {doc}"
     );
 

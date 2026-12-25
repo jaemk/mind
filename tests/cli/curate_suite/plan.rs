@@ -263,7 +263,7 @@ fn a_curator_pin_version_resolves_and_a_changed_range_is_re_pinned() {
     curator.curate_list(&[entry("not-a-range")]);
     let plan = env.mind(&["curate", "--check", "--json"]);
     assert!(
-        plan.stdout.contains("pin_directive_invalid"),
+        plan.stdout.contains("pin-directive-invalid"),
         "{}",
         plan.stdout
     );
@@ -541,7 +541,7 @@ fn an_install_items_ref_the_source_does_not_offer_is_reported() {
     let j = env.mind(&["curate", "--check", "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&j.stdout).expect("curate --json");
     assert_eq!(
-        doc["skipped"][0]["reason"], "install_item_not_offered",
+        doc["skipped"][0]["reason"], "install-item-not-offered",
         "{doc}"
     );
 }

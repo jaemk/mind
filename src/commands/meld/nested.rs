@@ -64,11 +64,11 @@ pub(super) fn register_and_walk(
                         let why = format!(
                             "mind cannot fetch a plugin from '{kind}', only from a git repo"
                         );
-                        skip_plugin(st, &plugin.name, &why, "unsupported_source");
+                        skip_plugin(st, &plugin.name, &why, "unsupported-source");
                     }
                     // spec: MKT-29
                     plugin_manifest::PluginSource::Invalid { why } => {
-                        skip_plugin(st, &plugin.name, why, "entry_invalid");
+                        skip_plugin(st, &plugin.name, why, "entry-invalid");
                     }
                     _ => listed.extend(ListedSource::from_plugin(plugin, &path)),
                 }
@@ -157,7 +157,7 @@ fn skip_unresolvable(st: &mut MeldState<'_>, entry: &NestedSource, super_source:
             .display()
     );
     st.skipped
-        .push(SkippedEntry::new(&entry.source, "unresolvable_local_path"));
+        .push(SkippedEntry::new(&entry.source, "unresolvable-local-path"));
     true
 }
 
@@ -241,7 +241,7 @@ fn skip_failed(st: &mut MeldState<'_>, listed: &ListedSource, e: MindError) -> R
     }
     // The source is not registered; its transitive chain is unreachable and
     // therefore also skipped.
-    st.skipped.push(SkippedEntry::new(name, "auth_failure"));
+    st.skipped.push(SkippedEntry::new(name, "auth-failure"));
     Ok(ListedMeld::AuthSkipped)
 }
 

@@ -345,7 +345,7 @@ fn an_undeclared_profile_in_an_entry_is_a_bad_reference_that_skips_the_entry() {
     let doc: serde_json::Value = serde_json::from_str(&run.stdout).expect("json");
     assert_eq!(doc["changes"], serde_json::json!([]), "{}", run.stdout);
     assert_eq!(
-        doc["skipped"][0]["reason"], "profile_selection_invalid",
+        doc["skipped"][0]["reason"], "profile-selection-invalid",
         "{}",
         run.stdout
     );
@@ -774,13 +774,13 @@ fn lib_with_failing_hook(env: &Env) -> Repo {
 }
 
 /// Assert a curate run stopped on the hook (exit 3, `hook-failed`) rather
-/// than skipping the entry as `profile_selection_invalid`.
+/// than skipping the entry as `profile-selection-invalid`.
 fn assert_hook_stop(run: &Run) {
     assert_eq!(run.code, Some(3), "{} {}", run.stdout, run.stderr);
     let doc = json(run);
     assert_eq!(doc["error"]["kind"], "hook-failed", "{doc}");
     assert!(
-        !run.stdout.contains("profile_selection_invalid"),
+        !run.stdout.contains("profile-selection-invalid"),
         "{}",
         run.stdout
     );

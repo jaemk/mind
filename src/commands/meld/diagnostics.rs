@@ -112,12 +112,12 @@ pub(in crate::commands) fn clone_failure_lines(entry_name: &str, err: &MindError
 }
 
 /// The `skipped` reason for a nested entry that failed with `err` (DSC-79):
-/// `home_not_allowed` for a home refusal (HOME-5, HOME-10), else
-/// `clone_failure`.
+/// `home-not-allowed` for a home refusal (HOME-5, HOME-10), else
+/// `clone-failure`.
 pub(in crate::commands) fn nested_skip_reason(err: &MindError) -> String {
     match err {
-        MindError::HomeNotAllowed { .. } => "home_not_allowed".into(),
-        _ => "clone_failure".into(),
+        MindError::HomeNotAllowed { .. } => "home-not-allowed".into(),
+        _ => "clone-failure".into(),
     }
 }
 

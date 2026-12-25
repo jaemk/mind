@@ -391,7 +391,7 @@ fn report_skipped(json: bool) -> Result<()> {
     }
     print_json(&AutoUpdateJson {
         schema: 1,
-        action: "auto-update run",
+        action: "auto-update-run",
         target: "*",
         outcome: "skipped",
         moved: Vec::new(),
@@ -590,7 +590,7 @@ fn print_run(
     if json {
         return print_json(&AutoUpdateJson {
             schema: 1,
-            action: "auto-update run",
+            action: "auto-update-run",
             target: "*",
             outcome: if report.failed.is_empty() {
                 "ok"
@@ -695,7 +695,7 @@ pub fn config_auto_update(paths: &Paths, on: bool, every: &str) -> Result<()> {
     }
     if out.json {
         let mut result = MutationResult::new(
-            "config auto-update",
+            "config-auto-update",
             if on { "on" } else { "off" },
             if changed.is_empty() { "no-op" } else { "ok" },
         );

@@ -85,7 +85,7 @@ fn meld_new(
                 strip_ansi(&e.to_string())
             );
             st.skipped
-                .push(SkippedEntry::new(source.name(), "entry_invalid"));
+                .push(SkippedEntry::new(source.name(), "entry-invalid"));
             continue;
         }
         // Non-interactive, and nothing is installed (DSC-54). There is no DSC-80

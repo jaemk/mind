@@ -439,7 +439,7 @@ fn a_plugin_the_consumer_may_not_read_is_skipped() {
         );
         let doc = parse_json(&run.stdout);
         assert_eq!(
-            doc["skipped"][0]["reason"], "auth_failure",
+            doc["skipped"][0]["reason"], "auth-failure",
             "{after}: {doc}"
         );
         assert_eq!(source_names(&catalog).len(), 2, "{after}");

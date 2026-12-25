@@ -299,7 +299,7 @@ items only the old set wanted are then leftovers, which `prune` removes.
   listed entry routed to
   profiles installs through them at registration (CUR-3). An entry whose
   profile selection is invalid (an undeclared name, or an exact member naming
-  no item) is skipped with reason `profile_selection_invalid` (CUR-15) rather
+  no item) is skipped with reason `profile-selection-invalid` (CUR-15) rather
   than failing the run.
 - `PROF-28` `dump` emits each profile-tracked source's enabled profiles as
   `profiles = [...]`, with `default-profile = false` when `default` is not

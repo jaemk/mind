@@ -131,7 +131,7 @@ pub(super) fn build_plan(
         warn_skip(name, "could not read what it curates", e);
         planner
             .skipped
-            .push(SkippedEntry::new(name.clone(), "curator_unreadable"));
+            .push(SkippedEntry::new(name.clone(), "curator-unreadable"));
     }
     // spec: CUR-15 -- every curator whose declarations this run could not read
     // IN FULL: the `curators()` failures above, plus (in `plan_entry`) a curator
@@ -217,8 +217,8 @@ impl Planner<'_> {
                 warn_skip(&shown, "could not read the entry's source", &e);
                 // spec: MKT-29
                 let reason = match e {
-                    MindError::Manifest { .. } => "entry_invalid",
-                    _ => "entry_spec_unparseable",
+                    MindError::Manifest { .. } => "entry-invalid",
+                    _ => "entry-spec-unparseable",
                 };
                 self.skipped.push(SkippedEntry::new(shown, reason));
                 self.incomplete.insert(curator.name.clone());
@@ -334,7 +334,7 @@ impl Planner<'_> {
                 if let Err(e) = curator_pin_allowed(&pin, &listed.manifest) {
                     warn_skip(&spec.name, "ignored the pin directive", &e);
                     self.skipped
-                        .push(SkippedEntry::new(spec.name.clone(), "pin_ref_not_allowed"));
+                        .push(SkippedEntry::new(spec.name.clone(), "pin-ref-not-allowed"));
                     return;
                 }
             }
@@ -343,7 +343,7 @@ impl Planner<'_> {
                 warn_skip(&spec.name, "could not read the pin directive", &e);
                 self.skipped.push(SkippedEntry::new(
                     spec.name.clone(),
-                    "pin_directive_invalid",
+                    "pin-directive-invalid",
                 ));
                 return;
             }
@@ -352,7 +352,7 @@ impl Planner<'_> {
         if let Err(e) = listed.check() {
             warn_skip(&spec.name, "could not use the entry", &e);
             self.skipped
-                .push(SkippedEntry::new(spec.name.clone(), "entry_invalid"));
+                .push(SkippedEntry::new(spec.name.clone(), "entry-invalid"));
             return;
         }
         // spec: CUR-3 -- name the resolved URL/path so a reader of the
@@ -472,7 +472,7 @@ impl Planner<'_> {
                 warn_skip(&registered.name, "could not check the entry's profiles", &e);
                 self.skipped.push(SkippedEntry::new(
                     registered.name.clone(),
-                    "profile_selection_invalid",
+                    "profile-selection-invalid",
                 ));
             }
         }
@@ -519,7 +519,7 @@ impl Planner<'_> {
                     warn_skip(&registered.name, "could not check declared items", &e);
                     self.skipped.push(SkippedEntry::new(
                         registered.name.clone(),
-                        "declared_items_check_failed",
+                        "declared-items-check-failed",
                     ));
                 }
             }
@@ -574,7 +574,7 @@ impl Planner<'_> {
                     warn_skip(&registered.name, "ignored the pin directive", &e);
                     self.skipped.push(SkippedEntry::new(
                         registered.name.clone(),
-                        "pin_ref_not_allowed",
+                        "pin-ref-not-allowed",
                     ));
                 } else {
                     self.plan.push(Change::new(
@@ -600,7 +600,7 @@ impl Planner<'_> {
                 warn_skip(&registered.name, "could not read the pin directive", &e);
                 self.skipped.push(SkippedEntry::new(
                     registered.name.clone(),
-                    "pin_directive_invalid",
+                    "pin-directive-invalid",
                 ));
             }
         }
@@ -658,7 +658,7 @@ impl Planner<'_> {
                 Err(e) => {
                     warn_skip(&source, "could not check for drift", &e);
                     self.skipped
-                        .push(SkippedEntry::new(source.clone(), "drift_check_failed"));
+                        .push(SkippedEntry::new(source.clone(), "drift-check-failed"));
                 }
             }
         }
@@ -791,7 +791,7 @@ pub(super) fn report_unoffered_items(
         warn_skip(&source.name, "skipped an item the entry lists", e);
     }
     (!unoffered.is_empty())
-        .then(|| SkippedEntry::new(source.name.clone(), "install_item_not_offered"))
+        .then(|| SkippedEntry::new(source.name.clone(), "install-item-not-offered"))
 }
 
 pub(super) fn dedup(mut names: Vec<String>) -> Vec<String> {

@@ -190,6 +190,7 @@ and verified.
 | Removed flag spellings are usage errors that name the current flag | done | CLI-281, CLI-202, CLI-227, CLI-251 |
 | JSON envelopes: `{"schema": 1, "items": [...]}` for read verbs; `"schema": 1` on mutating results | done | CLI-167, CLI-168 |
 | Every `--json` document is an object with `"schema": 1`, checked in the shared serializer | done | CLI-270 |
+| `--json` values from a fixed set are hyphenated | done | CLI-309 |
 | `upgrade` syncs involved sources first; `--no-sync` opt-out | done | CLI-169 |
 | `MIND_DEFAULT_LOBE` env var; `CLAUDE_HOME` legacy fallback | done | CLI-170 |
 | `CLAUDE_CONFIG_DIR` names the default lobe of a new setup; `introspect` notes an existing one that does not link there | done | CLI-307, HARN-35 |

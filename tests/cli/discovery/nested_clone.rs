@@ -52,7 +52,7 @@ fn meld_nested_clone_failure_degrades_gracefully() {
 fn meld_nested_clone_failure_json_skipped() {
     // spec: DSC-79
     // Under --json, the skipped nested entry appears in the outer result's
-    // `skipped[]` array with `reason == "clone_failure"`.
+    // `skipped[]` array with `reason == "clone-failure"`.
     let tools = Sandbox::named("tools");
     let super_src = Sandbox::named("super");
     let toml = format!(
@@ -74,8 +74,8 @@ fn meld_nested_clone_failure_json_skipped() {
         r.stdout
     );
     assert_eq!(
-        skipped[0]["reason"], "clone_failure",
-        "reason must be clone_failure: {}",
+        skipped[0]["reason"], "clone-failure",
+        "reason must be clone-failure: {}",
         r.stdout
     );
     assert!(
@@ -154,7 +154,7 @@ fn meld_nested_clone_failure_descendant_propagates() {
     // discoverable items, so A's meld hard-fails (DSC-80). Because A itself is
     // already in the registry, that error came from a descendant and must
     // propagate as a hard failure -- it must NOT be silently swallowed as a
-    // clone_failure skip of A by T (the DSC-70 scoping applied to DSC-79).
+    // clone-failure skip of A by T (the DSC-70 scoping applied to DSC-79).
     let a = Sandbox::bare("source_a");
     a.write_and_commit(
         "mind.toml",
@@ -177,11 +177,11 @@ fn meld_nested_clone_failure_descendant_propagates() {
         "A's descendant failure must propagate as a hard error, not be absorbed as a skip: stderr={}",
         r.stderr
     );
-    // A must not be reported as a skipped clone_failure of T: the error is A's own
+    // A must not be reported as a skipped clone-failure of T: the error is A's own
     // hard failure, arriving after A was already registered.
     assert!(
         !r.stderr.contains("skipping 'source_a'"),
-        "A's failure must not be misattributed as a clone_failure skip of A: {}",
+        "A's failure must not be misattributed as a clone-failure skip of A: {}",
         r.stderr
     );
     let sources = t.mind(&["recall", "--sources"]).stdout;
@@ -306,7 +306,7 @@ fn sync_nested_clone_failure_json_has_skipped_entry() {
     // spec: DSC-79
     // Under sync --json, a non-auth clone failure discovered during the
     // DSC-57 re-walk must appear in the result's skipped[] array with
-    // reason = "clone_failure".
+    // reason = "clone-failure".
     let super_src = Sandbox::named("rewalk-json");
     let spec = super_src.source_spec();
 
@@ -332,8 +332,8 @@ fn sync_nested_clone_failure_json_has_skipped_entry() {
         rs.stdout
     );
     assert_eq!(
-        skipped[0]["reason"], "clone_failure",
-        "reason must be clone_failure: {}",
+        skipped[0]["reason"], "clone-failure",
+        "reason must be clone-failure: {}",
         rs.stdout
     );
     assert!(

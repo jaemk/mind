@@ -136,7 +136,7 @@ as one set.
   for that source. It is checked like `meld --home` (an allowed home,
   HOME-17, before the clone) and outranks the source's own `[source] mind-home`. A nested
   source refused for its home, by either key, is skipped with a warning like
-  an unreachable one (DSC-79), with the skip reason `home_not_allowed`. `dump` writes
+  an unreachable one (DSC-79), with the skip reason `home-not-allowed`. `dump` writes
   it for every source in an extra home, with a home-directory prefix written
   as `~`, so melding the dump puts each source back in its home; a source in
   the default home gets none.
