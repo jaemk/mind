@@ -13,7 +13,7 @@
 //! - `render`  - ratatui draw functions
 //! - `event`   - crossterm input -> Intent mapping
 //! - `action`  - execute a confirmed Intent under exclusive lock
-//! - `preview` - shallow-clone preview + suggested-registry union
+//! - `preview` - suggested sources, and what one offers
 //! - `term`    - enter/leave alt-screen + raw mode; RAII restore + panic hook
 
 pub mod app;
@@ -121,19 +121,19 @@ fn event_loop(paths: &Paths, app: &mut app::App) -> Result<()> {
         if app.should_quit() {
             break;
         }
+        // spec: TUI-92 -- after the draw, so the screen says what is running.
+        if run_deferred(paths, app) {
+            dirty = true;
+            continue;
+        }
 
         if event::poll(input_wait).unwrap_or(false)
             && let Ok(evt) = event::read()
         {
             dirty = true;
-            match evt {
-                CEvent::Key(k) => {
-                    handle_key(paths, app, k);
-                }
-                CEvent::Resize(w, h) => {
-                    app.set_size(w, h);
-                }
-                _ => {}
+            // Anything else, such as a resize, only needs the redraw.
+            if let CEvent::Key(k) = evt {
+                handle_key(paths, app, k);
             }
         }
 
@@ -156,6 +156,21 @@ fn event_loop(paths: &Paths, app: &mut app::App) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Run what the last key asked for that may take a while: the action it
+/// confirmed, or the preview of a suggested source. True when it ran something.
+// spec: TUI-92
+fn run_deferred(paths: &Paths, app: &mut app::App) -> bool {
+    if std::mem::take(&mut app.confirmed) {
+        run_confirmed_action(paths, app);
+        true
+    } else if let Some(meld) = app.pending_preview.take() {
+        run_preview(paths, app, meld);
+        true
+    } else {
+        false
+    }
 }
 
 /// Handle a single key event, routing to lobe-input, spec-input, or normal
@@ -187,6 +202,22 @@ fn handle_key(paths: &Paths, app: &mut app::App, k: crossterm::event::KeyEvent) 
         return;
     }
 
+    // spec: TUI-93 -- a text field takes no modified key as text.
+    let typing = app.namespace_input_active
+        || app.lobe_input_active
+        || app.spec_input_active
+        || app.search_focused;
+    if typing
+        && let KeyCode::Char(c) = k.code
+        && k.modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+    {
+        if c == 'u' && k.modifiers == KeyModifiers::CONTROL {
+            app.clear_input();
+        }
+        return;
+    }
+
     // Each modal input mode owns the keyboard while it is open.
     if app.namespace_input_active {
         handle_namespace_input_key(paths, app, k);
@@ -214,14 +245,12 @@ fn handle_normal_key(paths: &Paths, app: &mut app::App, k: crossterm::event::Key
         crate::tui::event::Intent::Quit => {
             app.quit = true;
         }
-        crate::tui::event::Intent::ConfirmAction => run_confirmed_action(paths, app),
+        crate::tui::event::Intent::ConfirmAction if app.pending_action.is_some() => {
+            app.confirm_pending();
+        }
+        crate::tui::event::Intent::ConfirmAction => app.confirm_selected(),
         other => {
             app.apply_intent(other);
-            // After intent: check if a preview was requested (TUI-31 suggestion expand).
-            // spec: TUI-31
-            if let Some(spec) = app.pending_preview_spec.take() {
-                run_preview(paths, app, spec);
-            }
             // After intent: if a Learn was initiated, compute its dependency tree
             // (I/O: reads files + manifest) and stash it onto the pending action so
             // the confirm modal shows what the closure will pull in (DEP-40).
@@ -438,65 +467,45 @@ fn key_intent(
     Some(crate::tui::event::Intent::ConfirmAction)
 }
 
-/// Confirm the pending action (or the selection when none is pending): run it
-/// under the exclusive lock, suspending the TUI when the verb may prompt.
-// spec: TUI-30 TUI-24 TUI-25 TUI-44
+/// Run the confirmed action under the exclusive lock, suspending the TUI when
+/// the verb may prompt.
+// spec: TUI-24 TUI-25 TUI-44
 fn run_confirmed_action(paths: &Paths, app: &mut app::App) {
-    if let Some(pending) = app.take_pending_action() {
-        // Kept for a TUI-80 retry if the install stops on a conflict.
-        let kind = pending.kind.clone();
-        // Execute the action under the exclusive lock (TUI-25).
-        // For Meld actions: the preview temp clone is discarded after the
-        // action regardless of outcome (TUI-30):
-        //   - On success, meld re-clones into the registry path; temp is redundant.
-        //   - On failure, temp is cleaned up by dropping active_preview (no orphan).
-        // spec: TUI-30 TUI-24 TUI-25 TUI-44
-        let result = if action_needs_suspension(&pending.kind) {
-            // Meld and unmeld may prompt interactively (hook HOOK-20,
-            // install confirm CLI-23, uninstall hook HOOK-54). Suspend the
-            // TUI and run on the normal terminal so its flow is identical to
-            // the CLI, then let the user read the output before the browser
-            // redraws over it (TUI-44).
-            term::with_suspended(|| {
-                let r = action::execute_interactive(paths, pending);
-                pause_for_return();
-                r
-            })
-        } else {
-            // spec: TUI-44 -- a captured verb that reached a prompt (a
-            // hook, or the plan that lists them, HOOK-180) refused it
-            // before acting; rerun it on the normal terminal.
-            execute_or_rerun(
-                pending,
-                |p| action::execute(paths, p),
-                |p| {
-                    term::with_suspended(|| {
-                        let r = action::execute_interactive(paths, p);
-                        pause_for_return();
-                        r
-                    })
-                },
-            )
-        };
-        // Drop active_preview unconditionally: on success meld owns its clone,
-        // on failure clean up the temp dir (SourcePreview::drop removes it).
-        app.active_preview = None;
-        match result {
-            Ok((snapshot, msg)) => {
-                app.apply_snapshot(snapshot);
-                // Show the verb's own summary line (captured, never printed
-                // to the alt-screen); fall back to a generic note.
-                app.set_status(if msg.is_empty() {
-                    "Done.".to_string()
-                } else {
-                    msg
-                });
-            }
-            // spec: TUI-80 -- a link conflict offers a --force retry.
-            Err(e) => app.offer_force_retry(kind, &e),
-        }
+    let Some(pending) = app.take_pending_action() else {
+        return;
+    };
+    // Kept for a TUI-80 retry if the install stops on a conflict.
+    let kind = pending.kind.clone();
+    // The verb owns the normal terminal, then the user reads its output before
+    // the browser redraws over it (TUI-44).
+    let suspended = |p| {
+        term::with_suspended(|| {
+            let r = action::execute_interactive(paths, p);
+            pause_for_return();
+            r
+        })
+    };
+    let result = if action_needs_suspension(&pending.kind) {
+        suspended(pending)
     } else {
-        app.confirm_selected();
+        // spec: TUI-44 -- a captured verb that reached a prompt (a hook, or the
+        // plan that lists them, HOOK-180) refused it before acting; rerun it on
+        // the normal terminal.
+        execute_or_rerun(pending, |p| action::execute(paths, p), suspended)
+    };
+    match result {
+        Ok((snapshot, msg)) => {
+            app.apply_snapshot(snapshot);
+            // Show the verb's own summary line (captured, never printed to the
+            // alt-screen); fall back to a generic note.
+            app.set_status(if msg.is_empty() {
+                "Done.".to_string()
+            } else {
+                msg
+            });
+        }
+        // spec: TUI-80 -- a link conflict offers a --force retry.
+        Err(e) => app.offer_force_retry(kind, &e),
     }
 }
 
@@ -609,8 +618,6 @@ fn run_interactive_meld(paths: &Paths, app: &mut app::App, args: crate::cli::Mel
         pause_for_return();
         r
     });
-    // Any preview clone is now redundant (a real meld owns its clone) or unwanted.
-    app.active_preview = None;
     match result {
         Ok((snapshot, msg)) => {
             app.apply_snapshot(snapshot);
@@ -627,30 +634,22 @@ fn run_interactive_meld(paths: &Paths, app: &mut app::App, args: crate::cli::Mel
     }
 }
 
-/// Run `preview::preview()` for the given spec and update App state with the result.
-///
-/// On success: stores the SourcePreview in `app.active_preview` and opens the
-/// Meld confirm modal (TUI-30).
-/// On error: surfaces the error inline (TUI-24); any partial clone is cleaned
-/// up by preview() itself before returning Err.
-// spec: TUI-30
-fn run_preview(paths: &Paths, app: &mut app::App, spec: String) {
-    match preview::preview(paths, &spec) {
-        Ok(prev) => {
-            let name = prev.name.clone();
-            let items_count = prev.items.len();
-            app.active_preview = Some(prev);
-            app.apply_intent(crate::tui::event::Intent::PreviewReady {
-                spec,
-                name: format!("{name} ({items_count} items)"),
-            });
-        }
-        Err(e) => {
-            app.apply_intent(crate::tui::event::Intent::PreviewError {
-                message: format!("{e}"),
-            });
-        }
-    }
+/// Read what a suggested source offers and open the confirm for its meld, or
+/// show why it could not be read (TUI-24).
+// spec: TUI-31
+fn run_preview(paths: &Paths, app: &mut app::App, meld: crate::cli::MeldArgs) {
+    // Captured: the policy check prints its hint and advisory.
+    let result = action::captured(|| preview::preview(paths, &meld));
+    app.apply_intent(match result {
+        Ok(p) => crate::tui::event::Intent::PreviewReady {
+            meld: Box::new(meld),
+            name: p.name,
+            items: p.items,
+        },
+        Err(e) => crate::tui::event::Intent::PreviewError {
+            message: format!("{e}"),
+        },
+    });
 }
 
 /// Compute the dependency tree for a Learn selection and stash it onto the
@@ -663,7 +662,13 @@ fn run_preview(paths: &Paths, app: &mut app::App, spec: String) {
 /// pending action is cleared so we never confirm an install we could not plan.
 // spec: DEP-40
 fn run_learn_preview(paths: &Paths, app: &mut app::App, item_ref: &str) {
-    match crate::commands::learn_preview(paths, item_ref) {
+    // spec: TUI-25
+    let plan = crate::lock::open(paths).and_then(|lock| {
+        let _guard = lock.read()?;
+        crate::transaction::refuse_pending(paths)?;
+        crate::commands::learn_preview(paths, item_ref)
+    });
+    match plan {
         Ok(plan) => {
             if plan.adds_dependencies {
                 // spec: TUI-60 - the tree renders catalog item names (source-

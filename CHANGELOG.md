@@ -22,6 +22,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An `[[items]]` entry whose path is missing or is not what the kind is made of (a file for a skill, a directory for an agent) is skipped with a warning, and the source's other items install. A missing path stopped the install partway, and the others installed as something the harness does not load.
 - An `[[items]]` skill may name its `SKILL.md` as the `path`. It installed as a link to the file, which the harness does not load.
 - `config lobes` and the other commands that change `config.toml` keep your comments and layout. They wrote the whole file again.
+- The TUI lists the items a suggested source offers before it asks to meld it. It gave only their number.
+- The TUI closes the confirm and shows `Working...` while an action runs. The confirm stayed on screen, as if `y` had done nothing.
+- `Ctrl-u` empties the TUI's search box and inputs. It typed a `u`, as `Ctrl` or `Alt` with any other letter did.
 - Installs and upgrades sync the installed files to disk before they are recorded, so a power cut does not leave a recorded item with empty or missing files.
 
 ### Fixed
@@ -67,6 +70,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A blank `bin` in a `TOOL.md` or `[[items]]` entry falls back to the file named after the tool, as a missing one does.
 - A managed policy file that cannot be reached (its directory is not searchable, or it is a symlink that leads nowhere) is an error on every command. It was ignored, without a message.
 - `init-source --namespace` and `--flat-skills` edit a `[source]` table in any form TOML allows. With a quoted key, `source.namespace = ...`, or an inline table they wrote a `mind.toml` that does not parse. A `--namespace` that is not a valid namespace is refused. It was written, and `mind` then refused the source.
+- Melding a suggested source in the TUI applies the namespace, pin, and kind its curator gives it. It melded the plain repo.
+- The TUI's preview of a suggested source refuses one the managed policy does not allow, before it clones, and uses `ssh = true`.
+- A source melded over SSH is no longer suggested in the TUI, and a repo listed under two namespaces is suggested for both.
+- A confirm in the TUI that is taller than the terminal keeps its keys on screen and says how many lines are cut. The details dialog wraps a long description, which was cut after one line, and long lists scroll.
+- `Enter` on a dependency in the TUI finds its line when the Installed or Available group is collapsed, and goes to the one of its own source.
+- The TUI draws its borders in ASCII with `--ascii` or a non-UTF-8 locale.
 - A command whose output cannot be written, e.g. to a full disk, finishes, prints the error, and exits 1. It crashed partway, or with `--json` exited 0 with the output missing.
 
 ## [0.58.0] - 2026-12-24

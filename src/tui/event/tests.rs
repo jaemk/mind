@@ -207,19 +207,24 @@ fn spec_input_intents_are_distinct_and_constructible() {
 
 #[test]
 fn preview_ready_and_error_intents_carry_payload() {
-    // spec: TUI-30
+    // spec: TUI-31
     let ready = Intent::PreviewReady {
-        spec: "github.com/a/b".to_string(),
-        name: "b (3 items)".to_string(),
+        meld: Box::new(crate::cli::MeldArgs {
+            repo: Some("github.com/a/b".to_string()),
+            ..Default::default()
+        }),
+        name: "github.com/a/b".to_string(),
+        items: vec!["skill:x".to_string()],
     };
     let err = Intent::PreviewError {
         message: "clone failed".to_string(),
     };
     // These must not equal each other or their components.
     assert_ne!(std::mem::discriminant(&ready), std::mem::discriminant(&err));
-    if let Intent::PreviewReady { spec, name } = &ready {
-        assert_eq!(spec, "github.com/a/b");
-        assert_eq!(name, "b (3 items)");
+    if let Intent::PreviewReady { meld, name, items } = &ready {
+        assert_eq!(meld.repo.as_deref(), Some("github.com/a/b"));
+        assert_eq!(name, "github.com/a/b");
+        assert_eq!(items, &["skill:x"]);
     } else {
         panic!("expected PreviewReady");
     }

@@ -138,6 +138,16 @@ pub enum LinkKindArg {
 }
 
 impl LinkKindArg {
+    /// The `--kind` value for `kind`, or `None` for a kind no file link takes.
+    pub fn from_kind(kind: ItemKind) -> Option<Self> {
+        match kind {
+            ItemKind::Agent => Some(LinkKindArg::Agent),
+            ItemKind::Rule => Some(LinkKindArg::Rule),
+            ItemKind::Command => Some(LinkKindArg::Command),
+            _ => None,
+        }
+    }
+
     pub fn to_kind(self) -> ItemKind {
         match self {
             LinkKindArg::Agent => ItemKind::Agent,

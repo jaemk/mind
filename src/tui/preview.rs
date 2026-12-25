@@ -1,155 +1,116 @@
-//! Preview (shallow-clone) and suggested-registry support for the TUI.
-//!
-//! TUI-30: entering a repo spec shallow-clones it to a temp area and shows its
-//! catalog under Available without registering it. Confirming promotes it to a
-//! real meld; declining discards the temp clone.
-//!
-//! TUI-31: the suggested-registry union is built from `[discover].sources`
-//! declared by all melded sources, de-duplicated by URL and excluding already-
-//! melded sources.
+//! Suggested sources: the entries melded sources curate that are not melded
+//! themselves, and a preview of what one offers (TUI-31).
 
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::HashSet;
 
-use crate::discovery::catalog::{self, CatalogItem};
-use crate::discovery::mindfile::MindToml;
+use crate::cli::{LinkKindArg, MeldArgs};
+use crate::commands::{self, PinRequest};
+use crate::discovery::mindfile::{MindToml, NestedSource};
 use crate::error::Result;
-use crate::git;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 // spec: CLI-216 -- every parse here runs while the TUI holds the terminal, so
 // it is the quiet one: the CLI-215 note would print onto the alternate screen.
 // The meld a preview leads to runs with the TUI suspended and notes it there.
-use crate::source::{Registry, parse_spec_quiet as parse_spec};
+use crate::source::{Pin, Registry, parse_spec_quiet as parse_spec};
 
-/// Process-wide counter ensuring each `preview` call gets a unique temp dir,
-/// even when multiple previews for repos with the same bare name run in the
-/// same process (M4 fix: prevents path collisions between concurrent previews).
-static PREVIEW_NONCE: AtomicU64 = AtomicU64::new(0);
-
-/// A preview of a not-yet-melded source: a temp clone with its catalog.
-/// Constructed by `preview()` and dropped (which cleans up the temp clone)
-/// when the user declines or cancels (TUI-30).
-#[derive(Debug, Clone)]
+/// What a not-yet-melded source offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourcePreview {
-    /// The temp directory where the clone lives.
-    pub temp_dir: PathBuf,
-    /// Catalog items found in the preview clone.
-    pub items: Vec<CatalogItem>,
-    /// Source name as parsed from the spec.
+    /// The name the source would register under.
     pub name: String,
+    /// The `kind:name` of each item it offers.
+    // spec: TUI-60
+    pub items: Vec<String>,
 }
 
-impl Drop for SourcePreview {
-    fn drop(&mut self) {
-        // Discard the temp clone on decline (TUI-30).
-        let _ = crate::paths::remove_tree(&self.temp_dir);
-    }
-}
-
-/// Build the temp-dir name for a preview, incorporating a per-call nonce so
-/// two previews of repos with the same bare name never collide.
-// spec: TUI-30
-fn preview_temp_name(repo: &str, pid: u32, nonce: u64) -> String {
-    format!("preview-{repo}-{pid}-{nonce}")
-}
-
-/// Shallow-clone a repo spec to a temp area and return its preview catalog.
-/// Does not register the source. On error, any partial clone is cleaned up.
-// spec: TUI-30
-pub fn preview(paths: &Paths, spec: &str) -> Result<SourcePreview> {
-    let source = parse_spec(spec)?;
-    let nonce = PREVIEW_NONCE.fetch_add(1, Ordering::SeqCst);
-    // spec: HOME-14
-    let temp_dir =
-        paths
-            .scratch_dir()?
-            .join(preview_temp_name(&source.repo, std::process::id(), nonce));
-    if temp_dir.exists() {
-        crate::paths::remove_tree(&temp_dir)
-            .map_err(|e| crate::error::MindError::io(&temp_dir, e))?;
-    }
-    crate::paths::mkdir_p(&temp_dir)?;
-
-    // Clone at the default branch for the preview.
-    // spec: DSC-120 -- a throwaway clone stays shallow regardless of history.
-    if let Err(e) =
-        git::clone_shallow_at(&source.url, &temp_dir, &crate::source::Pin::DefaultBranch)
-    {
-        let _ = crate::paths::remove_tree(&temp_dir);
-        return Err(e);
-    }
-
-    // Scan the clone for items.
-    let mut items = Vec::new();
-    let result = catalog::scan_source_at(&temp_dir, &source, &mut items);
-    if let Err(e) = result {
-        let _ = crate::paths::remove_tree(&temp_dir);
-        return Err(e);
-    }
-
+/// Read what melding with `meld` would offer. Registers nothing and leaves no
+/// clone behind.
+// spec: TUI-31
+pub fn preview(paths: &Paths, meld: &MeldArgs) -> Result<SourcePreview> {
+    let mut source = parse_spec(meld.repo.as_deref().unwrap_or_default())?;
+    source.apply_alias(meld.alias.clone());
+    source.item_kind = meld.kind.map(LinkKindArg::to_kind);
+    let pin = match commands::parse_pin_flag(meld.pin.clone())? {
+        PinRequest::None | PinRequest::Freeze(None) => None,
+        // The range is resolved by the meld; the default branch stands in here.
+        PinRequest::Follow(Pin::Version(_)) => Some(Pin::DefaultBranch),
+        PinRequest::Follow(pin) => Some(pin),
+        PinRequest::Freeze(Some(r)) => Some(Pin::Ref(r)),
+    };
+    let offer = commands::unmelded_items(paths, &mut source, pin)?;
     Ok(SourcePreview {
-        temp_dir,
-        items,
-        name: source.name,
+        name: strip_ansi(&source.name),
+        items: offer
+            .items
+            .iter()
+            .map(|i| strip_ansi(i.key().as_str()))
+            .collect(),
     })
 }
 
-/// A registry suggestion: a not-yet-melded source declared by a melded super-source.
+/// A registry suggestion: a not-yet-melded source a melded one curates.
 // `PartialEq` so `Snapshot` can be compared by value across poll ticks (TUI-15).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegistrySuggestion {
-    /// The repo spec for this source.
-    pub spec: String,
-    /// Source name (as it would be parsed).
+    /// The meld that registers it as the entry lists it.
+    pub meld: MeldArgs,
+    /// The name it would register under.
     pub name: String,
-    /// URL.
-    pub url: String,
-    /// The namespace the super-source's `[discover].sources` entry imposes.
-    pub alias: Option<String>,
 }
 
-/// Build the union of `[discover].sources` from all melded sources, excluding
-/// any that are already melded, de-duplicated by URL.
+/// The `[discover].sources` entries of every melded source that are not melded,
+/// each identity once.
 // spec: TUI-31
-// spec: TUI-60 - suggestion fields are source-controlled (a melded source's
-// own `[discover].sources` entries) and are sanitized through strip_ansi
-// before entering the snapshot model, matching the installed/available path.
 pub fn suggested_registry(paths: &Paths) -> Result<Vec<RegistrySuggestion>> {
     let registry = Registry::load(paths)?;
-    let melded_urls: std::collections::HashSet<String> =
-        registry.sources.iter().map(|s| s.url.clone()).collect();
-
-    let mut seen_urls = melded_urls.clone();
+    let mut seen: HashSet<String> = registry.sources.iter().map(|s| s.name.clone()).collect();
     let mut suggestions = Vec::new();
-
     for source in &registry.sources {
+        // spec: LNK-8 -- an item link adopts nothing its repo curates.
+        if source.item_path.is_some() {
+            continue;
+        }
         let clone_dir = source.clone_dir(paths);
         let Ok(Some(mt)) = MindToml::load(&clone_dir) else {
             continue;
         };
-        let Some(discover) = &mt.discover else {
-            continue;
-        };
-        for entry in &discover.sources {
-            // Parse the spec to get the URL for dedup.
-            let Ok(parsed) = parse_spec(&entry.source) else {
-                continue;
-            };
-            if seen_urls.contains(&parsed.url) {
+        let toml_path = clone_dir.join("mind.toml");
+        for entry in mt.discover.iter().flat_map(|d| &d.sources) {
+            // spec: DSC-93
+            if commands::unresolvable_managed_local_entry(paths, &entry.source).is_some() {
                 continue;
             }
-            seen_urls.insert(parsed.url.clone());
-            suggestions.push(RegistrySuggestion {
-                spec: strip_ansi(&entry.source),
-                name: strip_ansi(&parsed.name),
-                url: strip_ansi(&parsed.url),
-                alias: entry.namespace.as_deref().map(strip_ansi),
-            });
+            let Some(name) = commands::curated_identity(&entry.source, entry.namespace.clone())
+            else {
+                continue;
+            };
+            let Ok(meld) = entry_meld(entry, &toml_path) else {
+                continue;
+            };
+            if seen.insert(name.clone()) {
+                suggestions.push(RegistrySuggestion {
+                    meld,
+                    name: strip_ansi(&name),
+                });
+            }
         }
     }
-
     Ok(suggestions)
+}
+
+/// The `meld` that registers `entry` under its own identity, at its pin.
+// spec: TUI-31 TUI-60
+fn entry_meld(entry: &NestedSource, toml_path: &std::path::Path) -> Result<MeldArgs> {
+    let pin = entry.pin_directive(toml_path)?;
+    let kind = entry.item_kind(toml_path)?;
+    Ok(MeldArgs {
+        repo: Some(strip_ansi(&entry.source)),
+        alias: entry.namespace.as_deref().map(strip_ansi),
+        pin: pin.as_ref().and_then(commands::pin_flag_value),
+        kind: kind.and_then(LinkKindArg::from_kind),
+        ..MeldArgs::default()
+    })
 }
 
 #[cfg(test)]

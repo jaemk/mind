@@ -1,10 +1,6 @@
 #![cfg(test)]
 
-use super::{
-    HELP_TEXT, HINTS, confirm_modal_text, dim_style, draw_lobes_modal, expand_marker, modal_width,
-    node_icon, node_style, scroll_offset, selection_style, stale_suffix, status_height,
-    wrapped_rows,
-};
+use super::*;
 use crate::tui::app::{ActionKind, App, PendingAction};
 use crate::tui::tree::{InstalledInfo, SourceInfo, TreeNode};
 use ratatui::style::Modifier;
@@ -375,18 +371,96 @@ fn modal_width_clamps_to_the_terminal() {
     assert_eq!(modal_width(40, 50, 10), 10);
 }
 
-/// The lobes window as drawn on a 100x30 terminal, one string per row.
-fn lobes_window(app: &App) -> String {
-    let backend = ratatui::backend::TestBackend::new(100, 30);
+/// What `draw` puts on a `w` x `h` terminal, one string per row.
+fn drawn(w: u16, h: u16, draw: impl Fn(&mut Frame)) -> String {
+    let backend = ratatui::backend::TestBackend::new(w, h);
     let mut terminal = ratatui::Terminal::new(backend).unwrap();
-    terminal
-        .draw(|frame| draw_lobes_modal(frame, app, frame.area()))
-        .unwrap();
+    terminal.draw(|frame| draw(frame)).unwrap();
     let buffer = terminal.backend().buffer();
-    let rows: Vec<String> = (0..30)
-        .map(|y| (0..100).map(|x| buffer[(x, y)].symbol()).collect())
+    let rows: Vec<String> = (0..h)
+        .map(|y| (0..w).map(|x| buffer[(x, y)].symbol()).collect())
         .collect();
     rows.join("\n")
+}
+
+/// The lobes window as drawn on a 100x30 terminal.
+fn lobes_window(app: &App) -> String {
+    drawn(100, 30, |f| draw_lobes_modal(f, app, f.area()))
+}
+
+#[test]
+fn a_confirm_too_long_for_the_terminal_keeps_its_keys() {
+    // spec: TUI-91
+    let mut app = App::new(String::new(), None, None);
+    let items: Vec<String> = (1..=40).map(|i| format!("skill:s{i} (src)")).collect();
+    app.pending_action = Some(PendingAction::new(
+        ActionKind::Upgrade,
+        format!("Upgrade 40 pending item(s)?\n\n{}", items.join("\n")),
+    ));
+    let long = drawn(80, 20, |f| draw_modal(f, &app, f.area()));
+    // 18 rows inside the border: 16 of text, the note, and the keys.
+    assert!(long.contains("skill:s14 (src)"), "{long}");
+    assert!(!long.contains("skill:s15 (src)"), "{long}");
+    assert!(long.contains("... 26 more line(s) do not fit"), "{long}");
+    assert!(long.contains("[y] confirm   [n/Esc] cancel"), "{long}");
+
+    let all = drawn(80, 50, |f| draw_modal(f, &app, f.area()));
+    assert!(all.contains("skill:s40 (src)"), "{all}");
+    assert!(!all.contains("do not fit"), "{all}");
+}
+
+#[test]
+fn the_details_dialog_wraps_a_long_description() {
+    // spec: TUI-42 TUI-91
+    let words: Vec<String> = (1..=30).map(|i| format!("word{i}")).collect();
+    let action = |label: String| crate::tui::app::DialogAction {
+        label,
+        kind: ActionKind::Sync,
+        description: String::new(),
+        learn_ref: None,
+    };
+    let mut dialog = crate::tui::app::Dialog {
+        title: "review".to_string(),
+        detail: vec!["kind:   skill".to_string(), String::new(), words.join(" ")],
+        actions: vec![action("Install".to_string())],
+        selected: 0,
+    };
+    let shown = drawn(80, 24, |f| draw_dialog(f, &dialog, f.area()));
+    assert!(shown.contains("word30"), "{shown}");
+    assert!(shown.contains("Install"), "{shown}");
+
+    // More actions than rows: the highlighted one is scrolled into view.
+    dialog.actions = (1..=30).map(|i| action(format!("Action {i}."))).collect();
+    dialog.selected = 29;
+    let shown = drawn(80, 24, |f| draw_dialog(f, &dialog, f.area()));
+    assert!(shown.contains("Action 30."), "{shown}");
+    assert!(shown.contains("kind:   skill"), "{shown}");
+    assert!(shown.contains("[Enter/y] run"), "{shown}");
+}
+
+#[test]
+fn the_lobes_window_scrolls_to_the_selected_lobe() {
+    // spec: TUI-91
+    let mut app = App::new(String::new(), None, None);
+    app.lobes = (1..=60).map(|i| format!("/lobe/{i}.")).collect();
+    assert!(lobes_window(&app).contains("/lobe/1."));
+    app.lobes_selected = 59;
+    let end = lobes_window(&app);
+    assert!(end.contains("/lobe/60."), "{end}");
+    assert!(end.contains("[a] add lobe"), "{end}");
+}
+
+#[test]
+fn a_terminal_without_unicode_is_drawn_in_ascii() {
+    // spec: TUI-65 - borders, input marks, and hints included. The test context
+    // has no Unicode.
+    let mut app = App::new(String::new(), None, None);
+    app.spec_input_active = true;
+    app.spec_input_text = "owner/repo".to_string();
+    let shown = drawn(100, 30, |f| draw_frame(f, &app));
+    assert!(shown.contains("> owner/repo"), "{shown}");
+    assert!(shown.is_ascii(), "{shown}");
+    assert!(hints(true).contains('\u{b7}'));
 }
 
 #[test]
@@ -445,23 +519,15 @@ fn confirm_modal_includes_dependency_tree_for_learn() {
             "confirm modal must show the dependency tree line {line:?}; body was:\n{body}"
         );
     }
-    // The prompt and key hint must still be present.
     assert!(
         body.contains("Install skill:review from local/agents?"),
         "modal must keep the action description"
     );
-    assert!(
-        body.contains("[y] confirm"),
-        "modal must keep the confirm hint"
-    );
 }
 
 #[test]
-fn confirm_modal_places_tree_between_prompt_and_key_hint() {
-    // spec: DEP-40 - ORDER is load-bearing: the dependency tree must appear AFTER
-    // the prompt line and BEFORE the key-hint/confirm line. The previous test only
-    // checks the tree lines are present somewhere; this pins their position, so a
-    // regression that reordered (tree before prompt, or hint before tree) fails.
+fn confirm_modal_places_tree_after_the_prompt() {
+    // spec: DEP-40 - the tree comes after the prompt line, whole and in order.
     let tree = "- skill:review [selected]\n  - agent:dev [dep]\n    - skill:build [installed]";
     let mut action = PendingAction::new(
         ActionKind::Learn {
@@ -491,18 +557,10 @@ fn confirm_modal_places_tree_between_prompt_and_key_hint() {
         .iter()
         .position(|l| l.contains("skill:build [installed]"))
         .expect("tree leaf line must be present");
-    let hint_idx = lines
-        .iter()
-        .position(|l| l.contains("[y] confirm"))
-        .expect("key-hint line must be present");
 
     assert!(
         prompt_idx < tree_first_idx,
         "the tree must come AFTER the prompt line: {body:?}"
-    );
-    assert!(
-        tree_last_idx < hint_idx,
-        "the key hint must come AFTER the whole tree: {body:?}"
     );
     // The tree lines are contiguous and in source order.
     assert!(
@@ -510,13 +568,11 @@ fn confirm_modal_places_tree_between_prompt_and_key_hint() {
         "tree lines must keep their source order (root before leaf): {body:?}"
     );
 
-    // A 3-line tree, a 1-line prompt, a 1-line hint, plus the two blank
-    // separators -> exactly 6 lines. This pins that NO tree line was dropped or
-    // truncated (a truncation regression would change the count).
+    // This pins that NO tree line was dropped or truncated.
     assert_eq!(
         lines.len(),
-        6,
-        "prompt + blank + 3 tree lines + blank + hint = 6 lines; got {}: {body:?}",
+        5,
+        "prompt + blank + 3 tree lines = 5 lines; got {}: {body:?}",
         lines.len()
     );
     // And every one of the three tree rows survived verbatim.
@@ -532,12 +588,12 @@ fn confirm_modal_places_tree_between_prompt_and_key_hint() {
 fn confirm_modal_omits_tree_when_no_dependencies() {
     // spec: DEP-40 - when no dependency tree is attached (closure adds
     // nothing, or a non-Learn action), the confirm stays a plain prompt: no
-    // stray tree, just the description and the key hint.
+    // stray tree, just the description.
     let action = PendingAction::new(ActionKind::Sync, "Sync all sources?".to_string());
     let body = confirm_modal_text(&action);
     assert_eq!(
-        body, "Sync all sources?\n\n  [y] confirm   [n/Esc] cancel",
-        "a treeless confirm must be exactly the prompt plus the key hint"
+        body, "Sync all sources?",
+        "a treeless confirm must be exactly the prompt"
     );
 }
 
@@ -549,10 +605,10 @@ fn confirm_modal_offers_force_only_for_an_install() {
         item_key: "skill:b".to_string(),
         source: "s".to_string(),
     };
-    let body = confirm_modal_text(&PendingAction::new(learn.clone(), "Install?".to_string()));
+    let body = confirm_modal_hint(&PendingAction::new(learn.clone(), "Install?".to_string()));
     assert!(body.contains("[f] confirm with --force"), "{body}");
     for kind in [ActionKind::Forced(Box::new(learn)), ActionKind::Sync] {
-        let body = confirm_modal_text(&PendingAction::new(kind, "x".to_string()));
+        let body = confirm_modal_hint(&PendingAction::new(kind, "x".to_string()));
         assert!(!body.contains("[f]"), "{body}");
     }
 }

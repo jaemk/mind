@@ -29,7 +29,7 @@ pub enum TreeNode {
     /// A single available (not installed) item.
     AvailableItem(AvailableInfo),
     /// A not-yet-melded source suggested by the registry (TUI-31).
-    /// Expanding this node triggers a preview (TUI-30).
+    /// Expanding this node triggers a preview.
     SuggestedSource(SuggestedSourceInfo),
     /// The synthetic "unmanaged" group header (UNM-6): lobe items mind did not
     /// install, distinct from any source.
@@ -118,8 +118,8 @@ pub struct UnmanagedInfo {
 /// Info about a not-yet-melded suggested source (TUI-31).
 #[derive(Debug, Clone)]
 pub struct SuggestedSourceInfo {
-    /// The repo spec (for meld/preview).
-    pub spec: String,
+    /// The meld that registers it, which is also what a preview reads.
+    pub meld: crate::cli::MeldArgs,
     /// Display name.
     pub name: String,
 }
@@ -687,10 +687,10 @@ fn build_available_group(
             continue;
         }
         source_nodes.push(Node {
-            id: format!("suggested:{}", sug.url),
+            id: format!("suggested:{}", sug.name),
             label: format!("{} [suggested]", sug.name),
             node: TreeNode::SuggestedSource(SuggestedSourceInfo {
-                spec: sug.spec.clone(),
+                meld: sug.meld.clone(),
                 name: sug.name.clone(),
             }),
             // No children yet: expanding triggers a preview (handled in event loop).

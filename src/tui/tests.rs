@@ -301,6 +301,63 @@ fn double_ctrl_c_force_exits_from_input_mode() {
 }
 
 #[test]
+fn a_text_field_takes_no_modified_key_as_text() {
+    // spec: TUI-93 - Ctrl-u empties the field and leaves it open; every other
+    // key with Ctrl or Alt is ignored.
+    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let paths = temp_paths();
+    type Field = (fn(&mut App), fn(&App) -> &str);
+    let fields: [Field; 4] = [
+        (|a| a.search_focused = true, |a| &a.search),
+        (|a| a.spec_input_active = true, |a| &a.spec_input_text),
+        (|a| a.lobe_input_active = true, |a| &a.lobe_input_text),
+        (
+            |a| a.namespace_input_active = true,
+            |a| &a.namespace_input_text,
+        ),
+    ];
+    for (i, (open, text)) in fields.into_iter().enumerate() {
+        let mut app = seeded_app();
+        open(&mut app);
+        handle_key(&paths, &mut app, key(KeyCode::Char('a')));
+        handle_key(&paths, &mut app, ctrl('w'));
+        handle_key(
+            &paths,
+            &mut app,
+            KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT),
+        );
+        assert_eq!(text(&app), "a", "field {i}");
+        handle_key(&paths, &mut app, ctrl('u'));
+        assert_eq!(text(&app), "", "field {i}");
+        handle_key(&paths, &mut app, key(KeyCode::Char('c')));
+        assert_eq!(text(&app), "c", "field {i} is still open");
+    }
+}
+
+#[test]
+fn a_confirmed_action_runs_after_a_draw() {
+    // spec: TUI-92 - `y` closes the confirm and says so; the loop then runs it.
+    let base = std::env::temp_dir().join(format!("mind-tui-deferred-{}", std::process::id()));
+    let _owned = OwnedTemp(base.clone());
+    let paths = Paths::new(base.join("mind"), base.join("claude"));
+    crate::paths::mkdir_p(&paths.mind_home).unwrap();
+    let mut app = seeded_app();
+    assert!(!run_deferred(&paths, &mut app), "nothing to run yet");
+    app.pending_action = Some(PendingAction::new(ActionKind::Sync, "Sync?".to_string()));
+    app.modal_visible = true;
+
+    handle_key(&paths, &mut app, key(KeyCode::Char('y')));
+    assert!(!app.modal_visible);
+    assert_eq!(app.status.as_deref(), Some("Working..."));
+    assert!(app.pending_action.is_some(), "not run by the key itself");
+
+    assert!(run_deferred(&paths, &mut app));
+    assert!(app.pending_action.is_none());
+    assert_ne!(app.status.as_deref(), Some("Working..."));
+    assert!(!run_deferred(&paths, &mut app), "it runs once");
+}
+
+#[test]
 fn a_key_between_ctrl_c_disarms_force_exit() {
     // spec: TUI-43 - the two Ctrl-C must be consecutive; any other key resets
     // the arm so a single stray Ctrl-C never quits.

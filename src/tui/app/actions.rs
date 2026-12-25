@@ -372,43 +372,50 @@ impl App {
         }
     }
 
-    /// Jump the cursor to the canonical item line for `target_key` (TUI-51).
-    ///
-    /// Searches the visible tree for a non-DepChild node (InstalledItem or
-    /// AvailableItem) whose key equals `target_key`. If found, moves the cursor
-    /// to it. If the node is not currently visible (its ancestors are collapsed),
-    /// the method expands ancestors in the `collapsed` set so the node becomes
-    /// visible, rebuilds the tree, and then sets the cursor.
-    ///
-    /// Returns true if the target was found and the cursor was moved.
+    /// Move the cursor to the item line for `target_key` (TUI-51), expanding
+    /// whatever is collapsed when that is what hides it. An item of the selected
+    /// row's source wins over another source's of the same key, since a
+    /// dependency stays within its source (DEP-2). Returns false, with nothing
+    /// changed, when the tree has no such line.
     // spec: TUI-51
     pub(super) fn jump_to_canonical_item(&mut self, target_key: &str) -> bool {
-        // First try to find the node already visible.
-        if let Some(idx) = self.visible.iter().position(|n| match &n.node {
-            TreeNode::InstalledItem(it) => it.key == target_key,
-            TreeNode::AvailableItem(it) => it.key == target_key,
-            _ => false,
-        }) {
+        let source = self.row_source(self.selected).map(str::to_string);
+        if let Some(idx) = self.item_row(target_key, source.as_deref()) {
             self.selected = idx;
             return true;
         }
-        // The node is not currently visible: remove its ancestors from the
-        // `collapsed` set to reveal it. Ancestors are Source and KindBucket nodes
-        // that might be hiding the target item. We speculatively expand all
-        // collapsed nodes and rebuild, then search again.
-        // spec: TUI-51
-        if !self.collapsed.is_empty() {
-            self.collapsed.clear();
-            self.rebuild_tree();
-            if let Some(idx) = self.visible.iter().position(|n| match &n.node {
-                TreeNode::InstalledItem(it) => it.key == target_key,
-                TreeNode::AvailableItem(it) => it.key == target_key,
-                _ => false,
-            }) {
-                self.selected = idx;
-                return true;
-            }
+        let collapsed = std::mem::take(&mut self.collapsed);
+        let groups = (self.installed_collapsed, self.available_collapsed);
+        if collapsed.is_empty() && groups == (false, false) {
+            return false;
         }
+        (self.installed_collapsed, self.available_collapsed) = (false, false);
+        self.rebuild_tree();
+        if let Some(idx) = self.item_row(target_key, source.as_deref()) {
+            self.selected = idx;
+            return true;
+        }
+        self.collapsed = collapsed;
+        (self.installed_collapsed, self.available_collapsed) = groups;
+        self.rebuild_tree();
         false
+    }
+
+    /// The visible item line for `key`, preferring the one from `source`.
+    fn item_row(&self, key: &str, source: Option<&str>) -> Option<usize> {
+        let rows = || {
+            self.visible
+                .iter()
+                .enumerate()
+                .filter_map(|(i, n)| match &n.node {
+                    TreeNode::InstalledItem(it) if it.key == key => Some((i, it.source.as_str())),
+                    TreeNode::AvailableItem(it) if it.key == key => Some((i, it.source.as_str())),
+                    _ => None,
+                })
+        };
+        rows()
+            .find(|(_, s)| Some(*s) == source)
+            .or_else(|| rows().next())
+            .map(|(i, _)| i)
     }
 }

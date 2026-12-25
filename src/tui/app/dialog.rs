@@ -27,7 +27,9 @@ impl App {
             }
             let key = dep.key.clone();
             if !self.jump_to_canonical_item(&key) {
-                self.set_error(format!("Could not locate canonical line for {key}"));
+                self.set_error(format!(
+                    "{key} is not in the tree; a search or filter may hide it"
+                ));
             }
             return;
         }

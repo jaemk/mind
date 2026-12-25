@@ -6,7 +6,6 @@
 use crate::kind::ItemKind;
 use crate::tui::data::Snapshot;
 use crate::tui::event::Intent;
-use crate::tui::preview::SourcePreview;
 use crate::tui::tree::{TreeNode, flatten_tree, is_auto_expanded};
 
 mod actions;
@@ -151,8 +150,8 @@ impl ActionKind {
         )
     }
 
-    /// A Meld of `spec` with no flags: what confirming a preview meld runs
-    /// (TUI-31).
+    /// A Meld of `spec` with no flags.
+    #[cfg(test)]
     pub fn meld(spec: impl Into<String>) -> Self {
         ActionKind::Meld {
             args: Box::new(crate::cli::MeldArgs {
@@ -329,16 +328,17 @@ pub struct App {
     pub status: Option<String>,
     pub error: Option<String>,
 
-    // --- spec-input / preview state (TUI-30) ---
+    // --- spec-input / preview state (TUI-30, TUI-31) ---
     /// True when the user is entering a repo spec via the `m` key flow.
     pub spec_input_active: bool,
     /// The text being typed into the spec input box.
     pub spec_input_text: String,
-    /// An active preview (shallow clone awaiting confirm/decline). Dropping this
-    /// field discards the temp clone (via SourcePreview::drop, TUI-30).
-    pub active_preview: Option<SourcePreview>,
     /// Set by expand of a SuggestedSource; the event loop consumes this to call preview().
-    pub pending_preview_spec: Option<String>,
+    // spec: TUI-31
+    pub pending_preview: Option<crate::cli::MeldArgs>,
+    /// The pending action was confirmed; the event loop runs it after a draw.
+    // spec: TUI-92
+    pub confirmed: bool,
     /// Set by `initiate_learn`; the event loop consumes this to call
     /// `commands::learn_preview` (I/O) and stash the resulting dependency tree
     /// onto the pending Learn action so the confirm modal can show it (DEP-40).
@@ -381,7 +381,6 @@ pub struct App {
     pub namespace_input_source: Option<String>,
 
     // --- misc ---
-    pub size: (u16, u16),
     pub mutating: bool,
     /// Bumped each time a snapshot other than a poll result is applied (an
     /// action's own reload), so a poll begun before it is dropped (TUI-86).
@@ -445,8 +444,8 @@ impl App {
             error: None,
             spec_input_active: false,
             spec_input_text: String::new(),
-            active_preview: None,
-            pending_preview_spec: None,
+            pending_preview: None,
+            confirmed: false,
             pending_learn_ref: None,
             pending_profile_preview: None,
             lobes_modal_visible: false,
@@ -459,7 +458,6 @@ impl App {
             namespace_input_active: false,
             namespace_input_text: String::new(),
             namespace_input_source: None,
-            size: (80, 24),
             mutating: false,
             snapshot_epoch: 0,
             quit: false,
@@ -503,36 +501,35 @@ impl App {
     /// of the item it sits under (DEP-2 keeps edges within a source).
     // spec: TUI-87
     pub fn sources_on_screen(&self) -> std::collections::HashSet<String> {
-        fn source_of(node: &TreeNode) -> Option<&str> {
-            match node {
-                TreeNode::Source(s) => Some(&s.name),
-                TreeNode::KindBucket { source, .. } => Some(source),
-                TreeNode::InstalledItem(i) => Some(&i.source),
-                TreeNode::AvailableItem(a) => Some(&a.source),
-                _ => None,
-            }
-        }
-        // A dependency row takes the source of the nearest row above it that
-        // has one.
-        let owner = |idx: usize| {
-            self.visible[..=idx]
-                .iter()
-                .rev()
-                .find_map(|n| match n.node {
-                    TreeNode::DepChild(_) => None,
-                    ref other => Some(source_of(other)),
-                })?
-        };
         let start = self.scroll.get().min(self.visible.len());
         let end = (start + self.view_rows.get()).min(self.visible.len());
-        let mut out: std::collections::HashSet<String> =
-            (start..end).filter_map(owner).map(str::to_string).collect();
+        let mut out: std::collections::HashSet<String> = (start..end)
+            .filter_map(|i| self.row_source(i))
+            .map(str::to_string)
+            .collect();
         if self.selected < self.visible.len()
-            && let Some(s) = owner(self.selected)
+            && let Some(s) = self.row_source(self.selected)
         {
             out.insert(s.to_string());
         }
         out
+    }
+
+    /// The source the row at `idx` belongs to. A dependency row takes that of
+    /// the nearest row above it that has one.
+    fn row_source(&self, idx: usize) -> Option<&str> {
+        self.visible
+            .get(..=idx)?
+            .iter()
+            .rev()
+            .find_map(|n| match &n.node {
+                TreeNode::DepChild(_) => None,
+                TreeNode::Source(s) => Some(Some(s.name.as_str())),
+                TreeNode::KindBucket { source, .. } => Some(Some(source.as_str())),
+                TreeNode::InstalledItem(i) => Some(Some(i.source.as_str())),
+                TreeNode::AvailableItem(a) => Some(Some(a.source.as_str())),
+                _ => Some(None),
+            })?
     }
 
     /// Apply a snapshot only if the data changed (used for poll ticks). A poll
@@ -689,10 +686,7 @@ impl App {
             Intent::Expand => {
                 if let Some(node) = self.visible.get(self.selected).cloned() {
                     if let TreeNode::SuggestedSource(ref sug) = node.node {
-                        // Expanding a suggested source triggers a preview (TUI-31).
-                        // spec: TUI-31
-                        self.pending_preview_spec = Some(sug.spec.clone());
-                        self.set_status(format!("Previewing {}...", sug.name));
+                        self.request_preview(sug);
                     } else if self.set_expanded(&node, Some(true)) {
                         self.rebuild_tree();
                     }
@@ -721,10 +715,7 @@ impl App {
             Intent::ToggleExpand => {
                 if let Some(node) = self.visible.get(self.selected).cloned() {
                     if let TreeNode::SuggestedSource(ref sug) = node.node {
-                        // Toggle-expand on a suggested source triggers a preview (TUI-31).
-                        // spec: TUI-31
-                        self.pending_preview_spec = Some(sug.spec.clone());
-                        self.set_status(format!("Previewing {}...", sug.name));
+                        self.request_preview(sug);
                     } else if self.set_expanded(&node, None) {
                         self.rebuild_tree();
                     } else if !is_auto_expanded(&node.node) {
@@ -807,9 +798,6 @@ impl App {
             // Cancel a pending confirm modal (decline preview meld too).
             self.pending_action = None;
             self.modal_visible = false;
-            // Discard any active preview on decline (TUI-30).
-            // spec: TUI-30
-            self.active_preview = None;
             // Drop any queued learn-preview request: declining installs
             // nothing (DEP-41), so the closure tree is never fetched.
             // spec: DEP-41
@@ -839,22 +827,28 @@ impl App {
             // (`handle_spec_input_key`), which needs I/O.
             // Set a preview result (called by the event loop after preview() succeeds).
             // This creates a Meld PendingAction and shows the confirm modal.
-            // spec: TUI-30
-            Intent::PreviewReady { spec, name } => {
+            // spec: TUI-31
+            Intent::PreviewReady { meld, name, items } => {
                 self.spec_input_active = false;
-                // Active preview already set by the event loop.
-                let desc = format!("Preview: {} - confirm meld?", name);
+                let mut desc = match items.len() {
+                    0 => format!("Meld {name}? It offers no items."),
+                    1 => format!("Meld {name}? It offers 1 item:\n"),
+                    n => format!("Meld {name}? It offers {n} items:\n"),
+                };
+                for item in &items {
+                    desc.push_str("\n  ");
+                    desc.push_str(item);
+                }
                 self.pending_action =
-                    Some(PendingAction::new(ActionKind::meld(spec.clone()), desc));
+                    Some(PendingAction::new(ActionKind::Meld { args: meld }, desc));
                 self.modal_visible = true;
                 self.status = None;
                 self.error = None;
             }
-            // spec: TUI-30
+            // spec: TUI-31
             Intent::PreviewError { message } => {
                 self.spec_input_active = false;
                 self.spec_input_text.clear();
-                self.active_preview = None;
                 self.set_error(message);
             }
             _ => {}
@@ -928,9 +922,41 @@ impl App {
         }
     }
 
+    /// The rows a page key moves: what the last draw showed.
     fn page_size(&self) -> usize {
-        let h = self.size.1 as usize;
-        h.saturating_sub(6).max(1)
+        self.view_rows.get().max(1)
+    }
+
+    /// Ask the event loop for what a suggested source offers.
+    // spec: TUI-31
+    fn request_preview(&mut self, suggestion: &crate::tui::tree::SuggestedSourceInfo) {
+        self.pending_preview = Some(suggestion.meld.clone());
+        self.set_status(format!("Previewing {}...", suggestion.name));
+    }
+
+    /// Empty the text field being typed into, keeping it open.
+    // spec: TUI-93
+    pub fn clear_input(&mut self) {
+        if self.namespace_input_active {
+            self.namespace_input_text.clear();
+        } else if self.lobe_input_active {
+            self.lobe_input_text.clear();
+        } else if self.spec_input_active {
+            self.spec_input_text.clear();
+            self.error = None;
+        } else if self.search_focused {
+            self.search.clear();
+            self.rebuild_tree();
+        }
+    }
+
+    /// The user confirmed the pending action: close the confirm and hand the
+    /// action to the event loop, which runs it once the screen says so.
+    // spec: TUI-92
+    pub fn confirm_pending(&mut self) {
+        self.confirmed = true;
+        self.modal_visible = false;
+        self.set_status("Working...".to_string());
     }
 
     /// Set the expansion state for `node`.  `want = None` toggles;
@@ -1034,10 +1060,7 @@ impl App {
         } else if let Some(node) = self.visible.get(self.selected).cloned() {
             // Toggle expand on Enter, routing by node type (spec: TUI-11).
             if let TreeNode::SuggestedSource(ref sug) = node.node {
-                // Enter on a SuggestedSource triggers a preview (TUI-31).
-                // spec: TUI-31
-                self.pending_preview_spec = Some(sug.spec.clone());
-                self.set_status(format!("Previewing {}...", sug.name));
+                self.request_preview(sug);
             } else if self.set_expanded(&node, None) {
                 self.rebuild_tree();
             }
@@ -1071,10 +1094,6 @@ impl App {
         self.error = Some(s);
         self.status = None;
         self.mutating = false;
-    }
-
-    pub fn set_size(&mut self, w: u16, h: u16) {
-        self.size = (w, h);
     }
 }
 

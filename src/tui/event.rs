@@ -55,9 +55,13 @@ pub enum Intent {
     SpecInputChar(char),
     /// Delete the last character in the spec-input box (TUI-30).
     SpecInputBackspace,
-    /// Preview result ready: spec and name from the shallow clone (TUI-30).
-    PreviewReady { spec: String, name: String },
-    /// Preview failed with the given error message (TUI-30).
+    /// A suggested source was read: offer `meld`, listing its items (TUI-31).
+    PreviewReady {
+        meld: Box<crate::cli::MeldArgs>,
+        name: String,
+        items: Vec<String>,
+    },
+    /// Preview failed with the given error message (TUI-31).
     PreviewError { message: String },
     /// Open the lobes management modal (TUI-23, CLI-111).
     // spec: TUI-23

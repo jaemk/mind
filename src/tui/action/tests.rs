@@ -1397,43 +1397,6 @@ fn execute_unmeld_without_forget_keeps_installed_items() {
     );
 }
 
-#[test]
-fn decline_preview_leaves_nothing_registered_and_no_temp_dir() {
-    // spec: TUI-30 - declining a preview (CancelAction) must not register the
-    // source and must discard the temp clone (no orphan temp dir).
-    use crate::tui::preview;
-
-    let (paths, base) = temp_paths();
-    crate::paths::mkdir_p(&paths.mind_home).unwrap();
-    let src = make_source_repo(&base);
-    let spec = src.to_str().unwrap().to_string();
-
-    // Run a preview (shallow clone to temp area).
-    let prev = preview::preview(&paths, &spec).expect("preview should succeed");
-    let temp_dir = prev.temp_dir.clone();
-    assert!(
-        temp_dir.exists(),
-        "temp dir should exist while preview is live"
-    );
-
-    // Simulate declining: drop the preview (no meld action issued).
-    // SourcePreview::Drop removes the temp clone.
-    drop(prev);
-
-    assert!(
-        !temp_dir.exists(),
-        "temp dir must be removed when preview is dropped (decline)"
-    );
-
-    // Registry should be empty (meld was never called).
-    let registry = crate::source::Registry::load(&paths).unwrap();
-    assert!(
-        registry.sources.is_empty(),
-        "registry must remain empty after declining a preview: {:?}",
-        registry.sources
-    );
-}
-
 // --- TUI-23: lobe add / remove dispatch ---
 
 #[test]

@@ -41,6 +41,11 @@ pub fn execute_interactive(paths: &Paths, action: PendingAction) -> Result<(Snap
     execute_inner(paths, action, false)
 }
 
+/// Run `f` with whatever it prints kept off the alternate screen (TUI-24).
+pub fn captured<R>(f: impl FnOnce() -> R) -> R {
+    with_captured_stdout(f).0
+}
+
 /// Shared body of `execute` / `execute_interactive`. With `capture` true the
 /// verb's stdout is redirected to a buffer (so stray output cannot corrupt the
 /// alt-screen) and reduced to a one-line summary; with `capture` false the verb
@@ -259,7 +264,6 @@ fn dispatch(paths: &Paths, kind: ActionKind, upgrade_keys: &[String], force: boo
             },
         )?,
         // spec: TUI-23 CLI-112
-        // `yes: true` so backfill applies without prompting on stdin in the TUI.
         ActionKind::LobeAdd { path } => commands::lobe_add(paths, &path)?,
         // spec: TUI-23 CLI-113
         ActionKind::LobeRemove { path } => {

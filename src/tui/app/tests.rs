@@ -1205,36 +1205,38 @@ fn cancel_while_spec_input_active_clears_input() {
 }
 
 #[test]
-fn preview_ready_sets_meld_pending_action_and_modal() {
-    // spec: TUI-30 - PreviewReady intent opens the confirm modal for a Meld action.
+fn preview_ready_offers_the_meld_and_lists_the_items() {
+    // spec: TUI-31 - the confirm names what the source offers, and confirming
+    // runs the meld the curator's entry describes.
     let mut app = App::new(String::new(), None, None);
-    app.spec_input_active = true;
-    app.spec_input_text = "github.com/a/repo".to_string();
+    let meld = crate::cli::MeldArgs {
+        repo: Some("github.com/a/repo".to_string()),
+        alias: Some("jk".to_string()),
+        pin: Some("tag=v1".to_string()),
+        ..Default::default()
+    };
     app.apply_intent(Intent::PreviewReady {
-        spec: "github.com/a/repo".to_string(),
-        name: "repo (2 items)".to_string(),
+        meld: Box::new(meld.clone()),
+        name: "github.com/a/repo@jk".to_string(),
+        items: vec!["skill:jk:x".to_string(), "agent:jk:y".to_string()],
     });
-    assert!(
-        !app.spec_input_active,
-        "spec input should be inactive after preview ready"
+    assert!(app.modal_visible, "the confirm opens");
+    let action = app.pending_action.as_ref().expect("a pending meld");
+    assert_eq!(
+        action.kind,
+        ActionKind::Meld {
+            args: Box::new(meld)
+        }
     );
-    assert!(
-        app.modal_visible,
-        "confirm modal should be visible after preview ready"
-    );
-    let action = app
-        .pending_action
-        .as_ref()
-        .expect("pending action should be set");
-    assert!(
-        matches!(&action.kind, ActionKind::Meld { args } if args.repo.as_deref() == Some("github.com/a/repo")),
-        "pending action should be Meld with the submitted spec"
+    assert_eq!(
+        action.description,
+        "Meld github.com/a/repo@jk? It offers 2 items:\n\n  skill:jk:x\n  agent:jk:y"
     );
 }
 
 #[test]
 fn preview_error_clears_input_and_sets_error_inline() {
-    // spec: TUI-30 TUI-24 - preview errors are surfaced inline, not to stderr.
+    // spec: TUI-31 TUI-24 - preview errors are surfaced inline, not to stderr.
     let mut app = App::new(String::new(), None, None);
     app.spec_input_active = true;
     app.spec_input_text = "bad/spec".to_string();
@@ -1244,10 +1246,6 @@ fn preview_error_clears_input_and_sets_error_inline() {
     assert!(
         !app.spec_input_active,
         "spec input should be inactive after preview error"
-    );
-    assert!(
-        app.active_preview.is_none(),
-        "no preview should remain after error"
     );
     assert_eq!(
         app.error.as_deref(),
@@ -1261,24 +1259,15 @@ fn preview_error_clears_input_and_sets_error_inline() {
 }
 
 #[test]
-fn cancel_action_drops_active_preview() {
-    // spec: TUI-30 - declining (CancelAction while modal is visible) discards the preview
-    // (active_preview = None -> SourcePreview::drop -> temp dir removed).
+fn cancel_action_declines_a_preview_meld() {
+    // spec: TUI-31
     let mut app = App::new(String::new(), None, None);
-    // Simulate a live preview (SourcePreview::Drop removes temp dir, but since
-    // we can't create a real temp clone in a unit test we just check state).
     app.pending_action = Some(PendingAction::new(
         ActionKind::meld("some/repo"),
         "Meld some/repo?".to_string(),
     ));
     app.modal_visible = true;
-    // Set a dummy (no-op) active_preview indication - can't construct SourcePreview
-    // directly in a unit test, so we just verify the field gets cleared.
     app.apply_intent(Intent::CancelAction);
-    assert!(
-        app.active_preview.is_none(),
-        "active_preview must be cleared on decline"
-    );
     assert!(
         app.pending_action.is_none(),
         "pending action must be cleared on decline"
@@ -1286,61 +1275,39 @@ fn cancel_action_drops_active_preview() {
     assert!(!app.modal_visible);
 }
 
+/// A suggestion of `repo` with no namespace, pin, or kind.
+fn suggestion(repo: &str, name: &str) -> crate::tui::preview::RegistrySuggestion {
+    crate::tui::preview::RegistrySuggestion {
+        meld: crate::cli::MeldArgs {
+            repo: Some(repo.to_string()),
+            ..Default::default()
+        },
+        name: name.to_string(),
+    }
+}
+
 // --- TUI-31: suggested sources in the Available tree ---
 
 #[test]
-fn expand_on_suggested_source_sets_pending_preview_spec() {
-    // spec: TUI-31 - expanding a SuggestedSource node queues a preview request.
-    use crate::tui::tree::TreeNode;
-    let mut app = App::new(String::new(), None, None);
-
-    // Build a snapshot with no items but inject a suggestion manually.
-    let mut snap = make_snapshot();
-    snap.suggestions = vec![crate::tui::preview::RegistrySuggestion {
-        spec: "/tmp/some-repo".to_string(),
-        name: "some-repo".to_string(),
-        url: "/tmp/some-repo".to_string(),
-        alias: None,
-    }];
-    app.apply_snapshot(snap);
-
-    // Find the SuggestedSource node in visible.
-    let idx = app
-        .visible
-        .iter()
-        .position(|n| matches!(&n.node, TreeNode::SuggestedSource(s) if s.name == "some-repo"));
-    if let Some(idx) = idx {
-        app.selected = idx;
-        app.apply_intent(Intent::Expand);
-        assert_eq!(
-            app.pending_preview_spec.as_deref(),
-            Some("/tmp/some-repo"),
-            "expanding a SuggestedSource should queue a preview request"
-        );
-    } else {
-        // If the node is not visible (e.g. it's filtered), the test is inconclusive.
-        // Build the tree manually to verify the suggestion node is built.
-        let nodes = crate::tui::tree::build_tree(
-            app.last_snapshot.as_ref().unwrap(),
-            "",
-            None,
-            None,
-            false,
-            false,
-        );
-        let flat = crate::tui::tree::flatten_tree(
-            &nodes,
-            &std::collections::HashSet::new(),
-            &std::collections::HashSet::new(),
-        );
-        let has_sug = flat
+fn opening_a_suggested_source_asks_for_its_preview() {
+    // spec: TUI-31 - Right, Space, and Enter all queue the preview.
+    for intent in [Intent::Expand, Intent::ToggleExpand, Intent::OpenDialog] {
+        let mut app = App::new(String::new(), None, None);
+        let mut snap = make_snapshot();
+        snap.suggestions = vec![suggestion("/tmp/some-repo", "some-repo")];
+        app.apply_snapshot(snap);
+        app.selected = app
+            .visible
             .iter()
-            .any(|n| matches!(&n.node, TreeNode::SuggestedSource(s) if s.name == "some-repo"));
-        assert!(
-            has_sug,
-            "SuggestedSource node should appear in the Available tree: {:?}",
-            flat.iter().map(|n| &n.label).collect::<Vec<_>>()
+            .position(|n| matches!(&n.node, TreeNode::SuggestedSource(s) if s.name == "some-repo"))
+            .expect("the suggestion has a row");
+        app.apply_intent(intent.clone());
+        assert_eq!(
+            app.pending_preview.and_then(|m| m.repo).as_deref(),
+            Some("/tmp/some-repo"),
+            "{intent:?}"
         );
+        assert_eq!(app.status.as_deref(), Some("Previewing some-repo..."));
     }
 }
 
@@ -1352,12 +1319,7 @@ fn suggestion_node_appears_in_available_tree() {
     use std::collections::HashSet;
 
     let mut snap = make_snapshot();
-    snap.suggestions = vec![crate::tui::preview::RegistrySuggestion {
-        spec: "github.com/owner/suggested".to_string(),
-        name: "suggested".to_string(),
-        url: "https://github.com/owner/suggested".to_string(),
-        alias: None,
-    }];
+    snap.suggestions = vec![suggestion("github.com/owner/suggested", "suggested")];
 
     let nodes = build_tree(&snap, "", None, None, false, false);
     let flat = flatten_tree(&nodes, &HashSet::new(), &HashSet::new());
@@ -4138,6 +4100,102 @@ fn enter_on_dep_child_expands_collapsed_ancestors_to_reveal_target() {
         "cursor must land on the canonical agent:dev InstalledItem after ancestor expansion: {:?}",
         sel.node
     );
+}
+
+/// Select `parent`'s dependency row for `key`, expanding the parent.
+fn select_dep_row(app: &mut App, parent: &str, key: &str) {
+    app.selected = app
+        .visible
+        .iter()
+        .position(|n| match &n.node {
+            TreeNode::InstalledItem(i) => i.key == parent,
+            TreeNode::AvailableItem(i) => i.key == parent,
+            _ => false,
+        })
+        .expect("the parent has a row");
+    app.apply_intent(Intent::Expand);
+    app.selected = app
+        .visible
+        .iter()
+        .position(|n| matches!(&n.node, TreeNode::DepChild(d) if d.key == key))
+        .expect("the dependency has a row");
+}
+
+#[test]
+fn enter_on_dep_child_expands_a_collapsed_group() {
+    // spec: TUI-51 - the target sits in the other group, which is collapsed.
+    let mut app = App::new(String::new(), None, None);
+    app.apply_snapshot(make_cross_group_dep_snapshot());
+    app.installed_collapsed = true;
+    app.rebuild_tree();
+    select_dep_row(&mut app, "skill:review", "agent:dev");
+    app.apply_intent(Intent::OpenDialog);
+    assert!(app.error.is_none(), "{:?}", app.error);
+    assert!(
+        matches!(&app.visible[app.selected].node, TreeNode::InstalledItem(i) if i.key == "agent:dev")
+    );
+}
+
+#[test]
+fn enter_on_dep_child_hidden_by_the_search_says_so() {
+    // spec: TUI-51 - nothing is expanded when that does not reveal the target.
+    let mut app = App::new(String::new(), None, None);
+    app.apply_snapshot(make_dep_snapshot());
+    app.search = "review".to_string();
+    app.collapsed.insert("some-node".to_string());
+    app.rebuild_tree();
+    select_dep_row(&mut app, "skill:review", "agent:dev");
+    let row = app.selected;
+    app.apply_intent(Intent::OpenDialog);
+    assert_eq!(
+        app.error.as_deref(),
+        Some("agent:dev is not in the tree; a search or filter may hide it")
+    );
+    assert_eq!(app.selected, row, "the cursor stays");
+    assert!(app.collapsed.contains("some-node"), "the tree stays");
+}
+
+#[test]
+fn enter_on_dep_child_stays_in_its_own_source() {
+    // spec: TUI-51 DEP-2 - another source's item of the same key is listed
+    // first, and is not the one meant.
+    let mut snap = make_cross_group_dep_snapshot();
+    let dev = |source: &str| SnapshotAvailable {
+        key: "agent:dev".to_string(),
+        display_key: "agent:dev".to_string(),
+        name: "dev".to_string(),
+        source: source.to_string(),
+        kind: ItemKind::Agent,
+        description: None,
+        path: std::path::PathBuf::from("/fake/dev"),
+        deps: vec![],
+    };
+    snap.installed.clear();
+    snap.available.push(dev("a/first"));
+    snap.available.push(dev("local/agents"));
+    let mut app = App::new(String::new(), None, None);
+    app.apply_snapshot(snap);
+    select_dep_row(&mut app, "skill:review", "agent:dev");
+    app.apply_intent(Intent::OpenDialog);
+    assert!(
+        matches!(&app.visible[app.selected].node, TreeNode::AvailableItem(i) if i.source == "local/agents"),
+        "{:?}",
+        app.visible[app.selected].node
+    );
+}
+
+#[test]
+fn a_page_is_the_rows_the_tree_shows() {
+    // spec: TUI-11
+    let mut app = App::new(String::new(), None, None);
+    app.apply_snapshot(make_snapshot());
+    assert!(app.visible.len() > 4);
+    app.selected = 0;
+    app.view_rows.set(3);
+    app.apply_intent(Intent::PageDown);
+    assert_eq!(app.selected, 3);
+    app.apply_intent(Intent::PageUp);
+    assert_eq!(app.selected, 0);
 }
 
 /// Snapshot where an AVAILABLE skill depends on an INSTALLED agent. Used to
