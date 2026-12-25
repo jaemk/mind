@@ -231,6 +231,7 @@ and verified.
 | A repo spec may leave out `https://` (`github.com/owner/repo`), and its SSH form takes any login name | done | CLI-297 |
 | A remote repo whose host is `local`, the identity of a repo on disk, is refused | done | CLI-298 |
 | Marketplace entries in a repo's subdirectory (`git-subdir`), under `metadata.pluginRoot`, or from a package registry (skipped); entries found by `sync` keep their pin, and sub-sources follow their entry's directory and metadata | done | MKT-19..22, STO-102 |
+| A marketplace entry's `ref` follows the branch, or the tag, it names | done | MKT-25 |
 | `ssh://user@host/owner/repo` parses: the identity host strips a userinfo prefix (split on the last `@`), the full authority is preserved in the clone url for the ssh scheme; userinfo is refused for `http`/`https` so a credential is never persisted into `sources.json` or emitted by `dump` | done | STO-67 |
 | `Registry::load` revalidates identity parts, the identity alias, and pin values, dropping an offending entry with a warning rather than failing | done | STO-68 |
 | Clone-path confinement: a destructive or clone operation refuses a resolved clone path that escapes the sources dir | done | STO-69 |

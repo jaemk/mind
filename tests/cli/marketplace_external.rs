@@ -376,3 +376,46 @@ fn a_plugin_the_consumer_may_not_read_is_skipped() {
     expect_skip(catalog.mind_env(&["meld", &spec, "--json"], &envs), "meld");
     expect_skip(catalog.mind_env(&["sync", "--json"], &envs), "sync");
 }
+
+// spec: MKT-25 DSC-79
+// `ref` is a branch or a tag. A branch moves with the plugin's repo.
+#[test]
+fn a_ref_follows_the_branch_or_the_tag_it_names() {
+    let (ext, v1, v2) = make_pinnable_repo("ref-ext");
+    let catalog = Sandbox::bare("ref-catalog");
+    let plugin = |name: &str| {
+        format!(
+            r#"{{"name":"{name}","source":{{"url":"file://{}","ref":"{name}"}}}}"#,
+            ext.source_spec()
+        )
+    };
+    let plugins = ["main", "stable", "v1.0", "gone"].map(plugin).join(",");
+    catalog.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        &format!(r#"{{"name":"m","plugins":[{plugins}]}}"#),
+    );
+    let r = ok(catalog.mind(&["meld", &catalog.source_spec()]));
+    assert!(
+        r.stderr.contains("'gone'") && r.stderr.contains("branch or tag"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(
+        source_names(&catalog).len(),
+        4,
+        "the catalog and three plugins"
+    );
+    let expect = |name: &str, kind: &str, commit: &str| {
+        let sub = source_named(&catalog, &format!("@{name}"));
+        assert_eq!(sub["pin"], serde_json::json!({"kind": kind, "value": name}));
+        assert_eq!(sub["commit"], *commit, "{sub}");
+    };
+    expect("main", "follow-branch", &v2);
+    expect("stable", "follow-branch", &v1);
+    expect("v1.0", "tag", &v1);
+
+    git(&ext.source, &["branch", "-f", "stable", "main"]);
+    ok(catalog.mind(&["sync"]));
+    expect("stable", "follow-branch", &v2);
+    expect("v1.0", "tag", &v1);
+}

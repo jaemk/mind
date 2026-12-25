@@ -6,7 +6,7 @@ use super::*;
 /// (a pin `git clone` never fetches, a value a newer rule now refuses), yet a
 /// registry written by an older binary can hold them. Writing the state
 /// directly is the only hermetic way to plan against it.
-fn set_recorded_pin(env: &Env, identity: &str, value: &str) {
+pub(super) fn set_recorded_pin(env: &Env, identity: &str, value: &str) {
     let path = env.mind_home.join("sources.json");
     let mut doc: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&path).expect("sources.json"))

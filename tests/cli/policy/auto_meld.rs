@@ -172,6 +172,29 @@ fn auto_meld_pin_bump_reconciles_on_sync() {
 }
 
 #[test]
+fn an_auto_meld_ref_that_names_a_branch_is_resolved_once() {
+    // spec: POL-55 CLI-55
+    let (sb, sha_v1, sha_v2) = make_pinnable_repo("automeld-named-ref");
+    let spec = sb.source_spec();
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(read_source_commit(&sb), sha_v1);
+
+    let escaped = spec.replace('\\', "\\\\");
+    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\nref = \"main\"\n");
+    let policy = write_policy(&sb, &body);
+    let sync = || {
+        let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
+        assert!(r.success, "{} {}", r.stdout, r.stderr);
+        read_source_commit(&sb)
+    };
+    assert_eq!(sync(), sha_v2, "the new pin is applied");
+
+    sb.write_and_commit("agents/dev.md", "---\nname: dev\ndescription: v3\n---\n");
+    assert_eq!(sync(), sha_v2, "and stays at its commit");
+}
+
+#[test]
 fn auto_meld_repin_default_branch_to_follow_branch_reconciles() {
     // spec: POL-55
     // A re-pin transition with NO Tag on either side: the recorded pin is the

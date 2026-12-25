@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use crate::discovery::mindfile::{AuthFailureAction, NestedSource, OnAuthFailure};
 use crate::error::{MindError, Result};
-use crate::source::Pin;
+use crate::source::{Pin, Source};
 
 // ---------------------------------------------------------------------------
 // Manifest file locators
@@ -270,6 +270,15 @@ impl SkippedComponents {
 // MarketplaceManifest — catalog of plugins (MKT-7, MKT-8)
 // ---------------------------------------------------------------------------
 
+/// What the source object of an external plugin pins it to (MKT-9).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PluginPin {
+    /// The same pin a curator's directive declares.
+    Exact(Pin),
+    /// A `ref`: a branch or a tag, which only the remote tells apart (MKT-25).
+    Named(String),
+}
+
 /// A resolved plugin source: either an in-repo relative path (validated safe)
 /// or an external git source spec (validated via `source::parse_spec`).
 #[derive(Debug, PartialEq)]
@@ -283,7 +292,7 @@ pub enum PluginSource {
     /// `subdir` is where the plugin sits in that repo (MKT-19).
     External {
         spec: String,
-        pin: Option<Pin>,
+        pin: Option<PluginPin>,
         subdir: Option<String>,
     },
     /// A source kind that is not a git repo, e.g. `npm` (MKT-20).
@@ -312,6 +321,7 @@ impl MarketplaceEntry {
     /// The `[discover].sources` entry that registers the same source as an
     /// external plugin: its repo at its pin, under its name, and skipped when
     /// the consumer's credentials do not reach it. `None` for any other plugin.
+    /// [`Self::apply_to`] gives the source what such an entry has no key for.
     // spec: MKT-7 MKT-8 MKT-9
     pub fn as_nested(&self) -> Option<NestedSource> {
         let PluginSource::External { spec, pin, .. } = &self.source else {
@@ -326,13 +336,29 @@ impl MarketplaceEntry {
             }),
             ..NestedSource::default()
         };
-        match pin.clone() {
-            Some(Pin::FollowBranch(branch)) => nested.follow_branch = Some(branch),
-            Some(Pin::Tag(tag)) => nested.pin_tag = Some(tag),
-            Some(Pin::Ref(name)) => nested.pin_ref = Some(name),
-            Some(Pin::DefaultBranch | Pin::Version(_)) | None => {}
+        if let Some(PluginPin::Exact(pin)) = pin.clone() {
+            match pin {
+                Pin::FollowBranch(branch) => nested.follow_branch = Some(branch),
+                Pin::Tag(tag) => nested.pin_tag = Some(tag),
+                Pin::Ref(name) => nested.pin_ref = Some(name),
+                Pin::DefaultBranch | Pin::Version(_) => {}
+            }
         }
         Some(nested)
+    }
+
+    /// Set the plugin's directory and `ref` on the `source` parsed from its
+    /// repo. A `ref` is the pin an item link's URL gives: a branch, until the
+    /// remote says it is a tag.
+    // spec: MKT-19 MKT-25 STO-102
+    pub fn apply_to(&self, source: &mut Source) {
+        let PluginSource::External { pin, subdir, .. } = &self.source else {
+            return;
+        };
+        source.plugin_path = subdir.clone();
+        if let Some(PluginPin::Named(name)) = pin {
+            source.pin = Pin::FollowBranch(name.clone());
+        }
     }
 }
 
@@ -647,24 +673,25 @@ fn extract_external_spec(obj: &HashMap<String, Value>, manifest_path: &Path) -> 
 }
 
 /// Read the pin a source object declares (MKT-9), validating each value
-/// (DSC-66). `sha`, `ref` and `pin-ref` pin a commit, branch or tag
-/// (`Pin::Ref`), with `sha` winning over the other two since Claude's format
+/// (DSC-66). `sha` and `pin-ref` pin a commit, and `ref` a branch or a tag
+/// ([`named_pin`]), with `sha` winning over the other two since Claude's format
 /// pairs it with `ref`; `pin-tag` pins a tag; `follow-branch` and `branch`
 /// follow a branch. A non-string value, or keys of two different pin kinds,
 /// is a manifest error.
-fn object_pin(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<Option<Pin>> {
+fn object_pin(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<Option<PluginPin>> {
     let bad = |msg: String| MindError::Manifest {
         path: manifest_path.to_path_buf(),
         msg: format!("marketplace.json: {msg}"),
     };
-    let mut found: Vec<(&str, Pin)> = Vec::new();
-    for key in [
-        "sha",
-        "ref",
-        "pin-ref",
-        "pin-tag",
-        "follow-branch",
-        "branch",
+    // Each key's kind of pin, then the pin.
+    let mut found: Vec<(&str, u8, PluginPin)> = Vec::new();
+    for (key, kind) in [
+        ("sha", 0),
+        ("ref", 0),
+        ("pin-ref", 0),
+        ("pin-tag", 1),
+        ("follow-branch", 2),
+        ("branch", 2),
     ] {
         let Some(value) = obj.get(key) else { continue };
         let Value::String(val) = value else {
@@ -672,24 +699,37 @@ fn object_pin(obj: &HashMap<String, Value>, manifest_path: &Path) -> Result<Opti
         };
         crate::git::validate_ref_value(val)?;
         let pin = match key {
-            "pin-tag" => Pin::Tag(val.clone()),
-            "follow-branch" | "branch" => Pin::FollowBranch(val.clone()),
-            _ => Pin::Ref(val.clone()),
+            "ref" => named_pin(val),
+            "pin-tag" => PluginPin::Exact(Pin::Tag(val.clone())),
+            "follow-branch" | "branch" => PluginPin::Exact(Pin::FollowBranch(val.clone())),
+            _ => PluginPin::Exact(Pin::Ref(val.clone())),
         };
-        found.push((key, pin));
+        found.push((key, kind, pin));
     }
-    let kinds: Vec<std::mem::Discriminant<Pin>> = found
-        .iter()
-        .map(|(_, p)| std::mem::discriminant(p))
-        .collect();
-    if kinds.iter().any(|k| *k != kinds[0]) {
-        let names: Vec<&str> = found.iter().map(|(k, _)| *k).collect();
+    if found.iter().any(|(_, kind, _)| *kind != found[0].1) {
+        let names: Vec<&str> = found.iter().map(|(k, ..)| *k).collect();
         return Err(bad(format!(
             "conflicting source pins: {}",
             names.join(", ")
         )));
     }
-    Ok(found.into_iter().next().map(|(_, p)| p))
+    Ok(found.into_iter().next().map(|(.., p)| p))
+}
+
+/// The pin a `ref` value stands for. A full commit sha, and a ref outside
+/// branches and tags (which a clone refuses), is taken as written.
+// spec: MKT-25
+fn named_pin(value: &str) -> PluginPin {
+    if let Some(branch) = value.strip_prefix("refs/heads/") {
+        return PluginPin::Exact(Pin::FollowBranch(branch.to_string()));
+    }
+    if let Some(tag) = value.strip_prefix("refs/tags/") {
+        return PluginPin::Exact(Pin::Tag(tag.to_string()));
+    }
+    if value.starts_with("refs/") || crate::git::is_full_sha(value) {
+        return PluginPin::Exact(Pin::Ref(value.to_string()));
+    }
+    PluginPin::Named(value.to_string())
 }
 
 // ---------------------------------------------------------------------------

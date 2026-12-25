@@ -1,6 +1,7 @@
 //! The policy's auto-meld provisioning pass (POL-32), run before the fetch.
 
 use super::*;
+use crate::source::Pin;
 
 /// Meld each `auto_meld` entry of the managed policy not already registered,
 /// re-pin one whose declared pin drifted, and install its items when the entry
@@ -52,6 +53,11 @@ pub(super) fn provision_auto_meld(
                 // spec: POL-55 -- pin drift: update the recorded pin so the
                 // per-source sync fetch below lands the new ref.
                 src.pin = am.pin.clone();
+                // spec: CLI-55 -- a ref that names a branch or a tag stays at
+                // the commit on record, which is still the old pin's.
+                if matches!(&src.pin, Pin::Ref(name) if !git::is_full_sha(name)) {
+                    src.commit = None;
+                }
                 provisioned += 1; // mark registry dirty to trigger save below
                 if !out.json {
                     println!(
