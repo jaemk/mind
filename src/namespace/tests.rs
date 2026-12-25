@@ -896,7 +896,7 @@ fn hardcoded_detects_env_and_absolute_home_forms() {
 }
 
 #[test]
-fn hardcoded_classifies_own_tool_and_other() {
+fn hardcoded_classifies_what_the_path_names_and_where_it_resolves() {
     // spec: CLI-145
     let store = Path::new("/m/store");
     let none = None;
@@ -909,16 +909,26 @@ fn hardcoded_classifies_own_tool_and_other() {
         "own ~/.claude/skills/review/resources/pr.py \
              tool ~/.mind/store/tool/detect/detect \
              other ~/.mind/store/skill/release/x.sh \
-             foreign ~/.claude/skills/unknown/y.sh",
+             foreign ~/.claude/skills/unknown/y.sh \
+             own-store ~/.mind/store/skill/review/resources/pr.py \
+             tool-lobe ~/.claude/tools/detect/detect",
         &c,
     );
-    assert_eq!(found.len(), 4);
-    assert_eq!(found[0].kind, HardcodedKind::OwnResource);
-    assert_eq!(found[1].kind, HardcodedKind::SharedTool);
+    assert_eq!(found.len(), 6);
+    assert_eq!(found[0].kind, HardcodedKind::OwnResource(Reach::AgentHome));
+    assert_eq!(found[1].kind, HardcodedKind::SharedTool(Reach::Store));
     assert_eq!(found[2].kind, HardcodedKind::OtherItem);
     // A recognized layout naming no sibling is OtherItem with no suggestion.
     assert_eq!(found[3].kind, HardcodedKind::OtherItem);
     assert_eq!(found[3].suggestion, None);
+    assert_eq!(found[4].kind, HardcodedKind::OwnResource(Reach::Store));
+    // A tool is not linked into an agent home, its own files included.
+    let nowhere = Reach::Nowhere(ItemKind::Tool);
+    assert_eq!(found[5].kind, HardcodedKind::SharedTool(nowhere));
+    assert_eq!(found[5].suggestion.as_deref(), Some("{{tools:detect}}"));
+    let c = ctx(store, &none, ItemKind::Tool, "detect", &sibs);
+    let found = detect_hardcoded_paths("own ~/.claude/tools/detect/lib.sh", &c);
+    assert_eq!(found[0].kind, HardcodedKind::OwnResource(nowhere));
 }
 
 #[test]

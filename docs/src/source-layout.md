@@ -159,6 +159,8 @@ review` classifies those as the advisory `hardcoded-path` finding:
   second agent home is configured. `{{self}}` generalizes it. Fragile, not broken.
 - A reference to a **tool** item by an agent-home path never resolves: a tool is
   not linked there. Use `{{tools:name}}` (or install it elsewhere via a hook).
+- A **store path** (`~/.mind/store/tool/<name>/x`) resolves in the default mind
+  home, but not under a prefix or another `MIND_HOME`.
 - Any reference under a **prefix** points at the wrong effective name, since a
   literal path does not track the rename.
 

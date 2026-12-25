@@ -1513,15 +1513,16 @@ only appear at meld or install time. It is read-only and installs nothing.
   never touches it: adopting a shared tool is an opt-in structural change the
   author re-references deliberately.
 - `CLI-145` The `hardcoded-path` advisory (CLI-136) classifies the reference by
-  what it resolves to at runtime, because the cases differ in severity. A skill
-  that hardcodes its OWN resources (the `{{self}}` case) works as written but
-  assumes every install lands at that exact agent-home path; it breaks once a
-  prefix renames the item or a second home is configured, and `{{self}}`
-  generalizes it (fragile, not broken). A reference to a
-  `tool` is broken regardless of prefix: a tool is store-only and never linked
-  into an agent home (tooling.md TOOL-3), so the hardcoded location does not
+  what it resolves to at runtime, because the cases differ in severity. An item
+  that hardcodes its OWN resources (the `{{self}}` case) or a sibling `tool` works
+  as written but assumes one location, and the token generalizes it (fragile, not
+  broken): a path through an agent home breaks once a prefix renames the item or
+  a second home is configured, and a store path (`~/.mind/store/...`) once a
+  prefix renames it or `MIND_HOME` names another directory. A tool's path
+  through an agent home is broken regardless of prefix: a tool is store-only and
+  never linked there (tooling.md TOOL-3), so the hardcoded location does not
   exist. Any other hardcoded item path is reached by a token, not an install
-  path. The advisory's message states which of the three cases it is.
+  path. The advisory's message states which of these cases it is.
 - `CLI-146` The `hardcoded-path` (CLI-136) and `bare-tool-reference` (CLI-137)
   advisory messages note that a location the source's own install hook populates
   is safe: when a `[[hooks]]` step installs the resource or
