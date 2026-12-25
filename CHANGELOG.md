@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-25
+
 ### Added
 
 - `review` reports each `[discover]` pattern that matches no item (`empty-glob`, advisory) and each item the source declares or ships that is not offered (`item-not-offered`, hard), e.g. an `[[items]]` path that does not exist. It called such a source publishable.
@@ -39,6 +41,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Installs and upgrades sync the installed files to disk before they are recorded, so a power cut does not leave a recorded item with empty or missing files.
 - `--json` with `--dry-run` has outcome `dry-run` for `forget`, `prune`, `unmeld`, and `upgrade`, as `learn` has (was `preview`), and a `target`.
 - The `target` of `--json` is the filter given, or `*` when there is none, for every verb that takes one. `sync` left it empty, `upgrade` gave `all` even with a source filter, and `forget --dropped` gave the flag's name.
+- Update dependencies.
 
 ### Fixed
 
@@ -2961,7 +2964,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovery, frontmatter descriptions, transactional install/upgrade/uninstall
   with a file registry, and a tag-driven release pipeline with a Homebrew tap.
 
-[Unreleased]: https://github.com/jaemk/mind/compare/v0.58.0...HEAD
+[Unreleased]: https://github.com/jaemk/mind/compare/v0.59.0...HEAD
+[0.59.0]: https://github.com/jaemk/mind/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/jaemk/mind/compare/v0.57.0...v0.58.0
 [0.57.0]: https://github.com/jaemk/mind/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/jaemk/mind/compare/v0.55.3...v0.56.0
