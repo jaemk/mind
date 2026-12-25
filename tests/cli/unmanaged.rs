@@ -212,6 +212,22 @@ fn forget_unmanaged_removes_after_warning() {
 }
 
 #[test]
+fn an_exact_forget_of_an_unmanaged_item_names_the_ref_given_under_json() {
+    // spec: CLI-153 CLI-264 UNM-4
+    let sb = melded();
+    let agent = sb.claude_home.join("agents/custom.md");
+    write(&agent, "---\nname: custom\n---\n# custom\n");
+    for (flag, outcome) in [("--dry-run", "dry-run"), ("--yes", "removed")] {
+        let r = sb.mind(&["forget", "custom", flag, "--json"]);
+        assert!(r.success, "{flag}: {} {}", r.stdout, r.stderr);
+        let v = parse_json(&r.stdout);
+        assert_eq!(v["target"], "custom", "{flag}: {v}");
+        assert_eq!(v["outcome"], outcome, "{flag}: {v}");
+    }
+    assert!(!agent.exists());
+}
+
+#[test]
 fn forget_unmanaged_refuses_without_yes_in_non_tty() {
     // spec: UNM-5
     let sb = melded();

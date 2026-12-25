@@ -29,7 +29,7 @@ use super::shared::{
 struct Removal<'a> {
     /// `forget` or `prune`.
     action: &'static str,
-    /// The item ref, source filter, or `--dropped` label echoed in the output.
+    /// The item ref or source filter echoed in the output, or `*` for all.
     target: &'a str,
     yes: bool,
     force: bool,
@@ -57,10 +57,9 @@ pub fn forget(
         // spec: CLI-245
         let manifest = Manifest::load(paths)?;
         let keys = dropped_item_keys(paths, &manifest, item_ref, None)?;
-        let target = item_ref.unwrap_or("--dropped");
         let removal = Removal {
             action: "forget",
-            target,
+            target: item_ref.unwrap_or("*"),
             yes,
             force,
             accept,
@@ -71,8 +70,7 @@ pub fn forget(
     let mut manifest = Manifest::load(paths)?;
     // clap guarantees `item_ref` is Some without --unmanaged or --dropped.
     let item_ref = item_ref.expect("item_ref required without --unmanaged or --dropped");
-    let parsed = parse_item_ref(item_ref)?;
-    let keys = forget_ref_keys(paths, &manifest, &parsed, yes)?;
+    let keys = forget_ref_keys(paths, &manifest, item_ref, yes)?;
     if keys.is_empty() {
         // An exact ref that named an unmanaged item, already removed.
         return Ok(());
@@ -101,17 +99,20 @@ pub fn forget_preview(
     if unmanaged {
         let scanned = crate::unmanaged::scan(paths, &manifest)?;
         let items = crate::unmanaged::select(&scanned, parsed.as_ref());
+        let target = item_ref.unwrap_or("*");
         if items.is_empty() {
             return Err(MindError::NotInstalled {
-                name: item_ref.unwrap_or("*").to_string(),
+                name: target.to_string(),
             });
         }
-        return preview_unmanaged(&items);
+        return preview_unmanaged(&items, target);
     }
     if dropped {
         let keys = dropped_item_keys(paths, &manifest, item_ref, None)?;
-        return preview_removals(paths, &manifest, keys, "forget", accept, None);
+        let target = item_ref.unwrap_or("*");
+        return preview_removals(paths, &manifest, keys, "forget", target, accept, None);
     }
+    let target = item_ref.expect("clap requires an item");
     let parsed = parsed.expect("clap requires an item");
     let keys = if is_glob(&parsed.name) {
         let matches = select_installed(&manifest.items, &parsed);
@@ -127,12 +128,12 @@ pub fn forget_preview(
             Err(MindError::NotInstalled { .. }) => {
                 let scanned = crate::unmanaged::scan(paths, &manifest)?;
                 let item = crate::unmanaged::resolve(&scanned, &parsed)?;
-                return preview_unmanaged(&[item]);
+                return preview_unmanaged(&[item], target);
             }
             Err(e) => return Err(e),
         }
     };
-    preview_removals(paths, &manifest, keys, "forget", accept, None)
+    preview_removals(paths, &manifest, keys, "forget", target, accept, None)
 }
 
 pub fn prune_preview(
@@ -142,14 +143,17 @@ pub fn prune_preview(
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
     let keys = prune_keys(paths, &manifest, source)?;
-    preview_removals(paths, &manifest, keys, "prune", accept, None)
+    let target = source.unwrap_or("*");
+    preview_removals(paths, &manifest, keys, "prune", target, accept, None)
 }
 
 /// The `--json` document of a removal preview. Field order is key order.
+// spec: CLI-153 CLI-264
 #[derive(Serialize)]
 struct PreviewJson<'a, R> {
     schema: u32,
     action: &'a str,
+    target: &'a str,
     outcome: &'static str,
     items: &'a [R],
     hooks: Vec<crate::hook::consent::PreviewRow>,
@@ -199,7 +203,7 @@ pub(super) struct KeptRow {
     pub(super) dependents: Vec<String>,
 }
 
-fn preview_unmanaged(items: &[&crate::unmanaged::UnmanagedItem]) -> Result<()> {
+fn preview_unmanaged(items: &[&crate::unmanaged::UnmanagedItem], target: &str) -> Result<()> {
     let rows: Vec<UnmanagedRow> = items
         .iter()
         .map(|item| UnmanagedRow {
@@ -212,7 +216,8 @@ fn preview_unmanaged(items: &[&crate::unmanaged::UnmanagedItem]) -> Result<()> {
         return print_json(&PreviewJson {
             schema: 1,
             action: "forget",
-            outcome: "preview",
+            target,
+            outcome: "dry-run",
             items: &rows,
             hooks: Vec::new(),
             managed: None,
@@ -260,6 +265,7 @@ pub(super) fn preview_removals(
     manifest: &Manifest,
     keys: Vec<String>,
     action: &'static str,
+    target: &str,
     accept: crate::hook::Accept,
     profile: Option<ProfilePreview>,
 ) -> Result<()> {
@@ -318,7 +324,8 @@ pub(super) fn preview_removals(
         return print_json(&PreviewJson {
             schema: 1,
             action,
-            outcome: "preview",
+            target,
+            outcome: "dry-run",
             items: &rows,
             hooks: hook_rows,
             managed: Some(ManagedPreview {
@@ -379,10 +386,9 @@ pub fn prune(
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
     let keys = prune_keys(paths, &manifest, source)?;
-    let target = source.unwrap_or("*");
     let removal = Removal {
         action: "prune",
-        target,
+        target: source.unwrap_or("*"),
         yes,
         force: false,
         accept,
@@ -542,9 +548,10 @@ fn dropped_item_keys(
 fn forget_ref_keys(
     paths: &Paths,
     manifest: &Manifest,
-    parsed: &crate::resolve::ItemRef,
+    item_ref: &str,
     yes: bool,
 ) -> Result<Vec<String>> {
+    let parsed = &parse_item_ref(item_ref)?;
     Ok(if is_glob(&parsed.name) {
         let matches = select_installed(&manifest.items, parsed);
         if matches.is_empty() {
@@ -561,7 +568,7 @@ fn forget_ref_keys(
             Err(MindError::NotInstalled { .. }) => {
                 let unmanaged_items = crate::unmanaged::scan(paths, manifest)?;
                 let item = crate::unmanaged::resolve(&unmanaged_items, parsed)?;
-                forget_unmanaged_single(item, yes)?;
+                forget_unmanaged_single(item, item_ref, yes)?;
                 Vec::new()
             }
             Err(e) => return Err(e),
@@ -766,7 +773,11 @@ fn forget_keys(
 /// `forget` of a single unmanaged lobe item (UNM-4/5): remove the lobe entry
 /// itself after a prompt that states it is not managed by mind. There is no
 /// store copy or manifest entry, so the manifest is left untouched.
-fn forget_unmanaged_single(item: &crate::unmanaged::UnmanagedItem, yes: bool) -> Result<()> {
+fn forget_unmanaged_single(
+    item: &crate::unmanaged::UnmanagedItem,
+    item_ref: &str,
+    yes: bool,
+) -> Result<()> {
     let out = crate::render::ctx();
     // spec: DSC-95 -- sanitize each path before joining, not the
     // joined string after (an unterminated escape in one path would
@@ -808,7 +819,7 @@ fn forget_unmanaged_single(item: &crate::unmanaged::UnmanagedItem, yes: bool) ->
     }
     item.remove()?;
     if out.json {
-        let mut result = MutationResult::new("forget", &item.display_key(), "removed");
+        let mut result = MutationResult::new("forget", item_ref, "removed");
         result.removed = vec![item.display_key()];
         return print_json(&result);
     }

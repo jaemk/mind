@@ -139,8 +139,9 @@ pub(crate) struct MeldSummary {
 }
 
 /// The structured result a mutating verb emits under `--json` (CLI-153).
-/// `action` is the verb, `target` the item/source ref it acted on, and `outcome`
-/// a stable token (`installed|removed|melded|synced|upgraded|renamed|no-op|...`).
+/// `action` is the verb, `target` the ref or filter it was given (`*` for none,
+/// the source's identity for a verb on one source), and `outcome` a stable
+/// token (`installed|removed|melded|synced|upgraded|renamed|no-op|...`).
 /// Optional fields are only serialized when a verb genuinely returns more (e.g.
 /// `learn` fills `installed` with its closure keys; `sync` fills `count`).
 #[derive(Serialize, Debug, PartialEq, Eq)]

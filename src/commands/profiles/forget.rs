@@ -197,6 +197,7 @@ pub fn forget_source_profile_preview(
             &manifest,
             Vec::new(),
             "forget",
+            source_ref,
             accept,
             Some(ProfilePreview {
                 source: strip_ansi(&source_name),
@@ -227,7 +228,15 @@ pub fn forget_source_profile_preview(
             })
             .collect(),
     };
-    preview_removals(paths, &manifest, remove, "forget", accept, Some(extra))
+    preview_removals(
+        paths,
+        &manifest,
+        remove,
+        "forget",
+        source_ref,
+        accept,
+        Some(extra),
+    )
 }
 
 /// What disabling one profile of a source resolves to (PROF-25), before any

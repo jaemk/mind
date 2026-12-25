@@ -533,6 +533,14 @@ fn unmeld_glob_json_reports_every_matched_source() {
             .success
     );
 
+    // spec: CLI-264 -- the dry run names the same target.
+    let r = a.mind(&["--json", "unmeld", "*agents", "--dry-run"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+    assert_eq!(doc["target"], "*agents", "{doc}");
+    assert_eq!(doc["outcome"], "dry-run", "{doc}");
+    assert_eq!(doc["sources"].as_array().unwrap().len(), 2, "{doc}");
+
     let r = a.mind(&["--json", "unmeld", "*agents", "--yes"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();

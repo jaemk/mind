@@ -27,6 +27,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The TUI closes the confirm and shows `Working...` while an action runs. The confirm stayed on screen, as if `y` had done nothing.
 - `Ctrl-u` empties the TUI's search box and inputs. It typed a `u`, as `Ctrl` or `Alt` with any other letter did.
 - Installs and upgrades sync the installed files to disk before they are recorded, so a power cut does not leave a recorded item with empty or missing files.
+- `--json` with `--dry-run` has outcome `dry-run` for `forget`, `prune`, `unmeld`, and `upgrade`, as `learn` has (was `preview`), and a `target`.
+- The `target` of `--json` is the filter given, or `*` when there is none, for every verb that takes one. `sync` left it empty, `upgrade` gave `all` even with a source filter, and `forget --dropped` gave the flag's name.
 
 ### Fixed
 

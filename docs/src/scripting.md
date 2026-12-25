@@ -24,10 +24,10 @@ install.
 ## Hooks
 
 Install, update, uninstall, build, and items hooks are skipped without a
-terminal, with a note. `--accept-hooks` runs them unattended on every verb that runs
-hooks (`meld`, `learn`, `forget`, `unmeld`, `upgrade`, `sync --upgrade`,
-`curate`, `hooks run`). Bare, it accepts every hook; with a list, only those
-events:
+terminal, with a note. `--accept-hooks` runs them unattended on every verb that
+runs hooks (`meld`, `learn`, `forget`, `prune`, `unmeld`, `upgrade`, `sync
+--upgrade`, `curate`, `hooks run`). Bare, it accepts every hook; with a list,
+only those events:
 
 ```sh
 mind upgrade --yes --accept-hooks                   # every hook
@@ -106,7 +106,9 @@ Shapes:
 - Every changing verb (`meld`, `learn`, `forget`, `prune`, `sync`, `upgrade`,
   `unmeld`, `absorb`, `link-project`, `config lobes add` and `remove`) returns
   an object with `"schema": 1` and at least `action`, `target`, and `outcome`.
-  (`link-project` has action `lobe-add` or `lobe-remove`.) `forget`,
+  (`link-project` has action `lobe-add` or `lobe-remove`.) `target` is the ref,
+  filter, or path given, or `*` for a run over everything (`mind sync`,
+  `mind upgrade`). `--dry-run` has outcome `dry-run`. `forget`,
   `prune`, `upgrade`, and `sync --upgrade` list the keys they removed in
   `removed` (absent when none); an `upgrade` that only pruned (a source declaring `prune = true`)
   has outcome `pruned`. `learn`, `sync`, and `upgrade` list the sources they
