@@ -295,6 +295,9 @@ and verified.
 | TUI poll re-scans a source's catalog only when its registry record changes (linked sources on the TUI-87 schedule) | done | TUI-85 |
 | TUI poll runs on a background thread, off the input thread | done | TUI-86 |
 | TUI lobes window shows the managed policy's lobes, and takes no change under a lobe lock | done | TUI-90 |
+| TUI overlays taller than the terminal keep their keys and scroll to the highlighted row | done | TUI-91 |
+| TUI redraws with a status line before it runs a confirmed action or a preview | done | TUI-92 |
+| TUI text fields: `Ctrl-u` empties the field, other modified keys are not typed | done | TUI-93 |
 | TUI poll reads on-screen sources every tick, off-screen ones every 10s | done | TUI-87 |
 | TUI builds dependency subtrees only below expanded nodes | done | TUI-88 |
 | TUI loads with a source that cannot be scanned and shows its error | done | TUI-89 |

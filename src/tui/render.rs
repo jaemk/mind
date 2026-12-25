@@ -26,6 +26,16 @@ use crate::tui::tree::TreeNode;
 // spec: TUI-64
 const HINTS: &str = " j/k move \u{b7} h/l collapse/expand \u{b7} PgUp/PgDn page \u{b7} / search \u{b7} Enter details \u{b7} Space expand \u{b7} i install \u{b7} d delete \u{b7} s sync \u{b7} u upgrade \u{b7} m meld \u{b7} M unmeld \u{b7} C lobes \u{b7} ? help \u{b7} q quit";
 
+/// [`HINTS`] in the glyphs the terminal shows.
+// spec: TUI-65
+fn hints(unicode: bool) -> std::borrow::Cow<'static, str> {
+    if unicode {
+        HINTS.into()
+    } else {
+        HINTS.replace('\u{b7}', "|").into()
+    }
+}
+
 /// The full keymap listing shown by the `?` help overlay (TUI-64). Grouped by
 /// category so a user can find a binding without reading `HINTS` (which is
 /// necessarily abbreviated to fit one status-bar row).
@@ -163,7 +173,8 @@ fn draw_frame(frame: &mut Frame, app: &App) {
     // at this width (bounded), so neither is truncated on a narrow terminal.
     let status_text = status_text(app);
     let status_h = status_height(&status_text, size.width, size.height);
-    let hint_h = wrapped_rows(HINTS, size.width).clamp(1, 3);
+    let hints = hints(crate::render::ctx().tui_unicode);
+    let hint_h = wrapped_rows(&hints, size.width).clamp(1, 3);
 
     // Layout: search bar at top, main tree in middle, status + hints at bottom.
     let layout = Layout::default()
@@ -179,7 +190,7 @@ fn draw_frame(frame: &mut Frame, app: &App) {
     draw_search_bar(frame, app, layout[0]);
     draw_tree(frame, app, layout[1]);
     draw_status(frame, &status_text, app.error.is_some(), layout[2]);
-    draw_hints(frame, layout[3]);
+    draw_hints(frame, &hints, layout[3]);
 
     // If a modal is visible, overlay it.
     if app.modal_visible {
@@ -240,12 +251,40 @@ fn draw_help(frame: &mut Frame, area: Rect) {
     frame.render_widget(widget, inner);
 }
 
-/// A rounded-border block with a title, the common frame for panes and modals.
+/// A border of ASCII characters, for a terminal that shows no others.
+const ASCII_BORDER: ratatui::symbols::border::Set<'static> = ratatui::symbols::border::Set {
+    top_left: "+",
+    top_right: "+",
+    bottom_left: "+",
+    bottom_right: "+",
+    vertical_left: "|",
+    vertical_right: "|",
+    horizontal_top: "-",
+    horizontal_bottom: "-",
+};
+
+/// A bordered block with a title, the common frame for panes and modals.
+// spec: TUI-65
 fn titled_block(title: &str) -> Block<'_> {
-    Block::default()
-        .title(title)
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
+    let block = Block::default().title(title).borders(Borders::ALL);
+    if crate::render::ctx().tui_unicode {
+        block.border_type(BorderType::Rounded)
+    } else {
+        block.border_set(ASCII_BORDER)
+    }
+}
+
+/// The mark before the selected row or an input's text.
+// spec: TUI-65
+fn pointer(unicode: bool) -> &'static str {
+    if unicode { "\u{276f} " } else { "> " }
+}
+
+/// Draw `items` in `area`, scrolled so that `selected` shows.
+// spec: TUI-91
+fn draw_scrolled_list(frame: &mut Frame, items: Vec<ListItem>, selected: usize, area: Rect) {
+    let mut state = ListState::default().with_selected(Some(selected));
+    frame.render_stateful_widget(List::new(items), area, &mut state);
 }
 
 /// Center a `w x h` overlay inside `area` (clamping to fit), render a
@@ -330,12 +369,11 @@ fn draw_tree(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         Style::default().add_modifier(Modifier::REVERSED)
     };
-    let highlight_symbol = if rc.tui_unicode { "\u{276f} " } else { "> " };
 
     let list = List::new(items)
         .block(titled_block("Items"))
         .highlight_style(highlight_style)
-        .highlight_symbol(highlight_symbol);
+        .highlight_symbol(pointer(rc.tui_unicode));
 
     frame.render_stateful_widget(list, area, &mut state);
 }
@@ -532,14 +570,14 @@ fn draw_status(frame: &mut Frame, text: &str, is_error: bool, area: Rect) {
     frame.render_widget(widget, area);
 }
 
-fn draw_hints(frame: &mut Frame, area: Rect) {
+fn draw_hints(frame: &mut Frame, hints: &str, area: Rect) {
     // spec: TUI-65 - no color under NO_COLOR.
     let style = if crate::render::ctx().color {
         Style::default().fg(Color::DarkGray)
     } else {
         Style::default()
     };
-    let widget = Paragraph::new(HINTS)
+    let widget = Paragraph::new(hints)
         .style(style)
         .wrap(Wrap { trim: false });
     frame.render_widget(widget, area);
@@ -552,8 +590,13 @@ fn draw_spec_input(frame: &mut Frame, app: &App, area: Rect) {
     let hint = "Enter a repo spec, optionally followed by meld flags, then press Enter. Esc to cancel.\n\
                 Examples: owner/repo  |  /path/to/repo  |  https://github.com/owner/repo  |  git@github.com:owner/repo\n\
                 Flags: --pin branch=NAME|tag=NAME|REF  --profile NAME  --no-default-profile  --all-profiles  --namespace PREFIX  --learn GLOB";
-    let input = format!("\u{276f} {}", app.spec_input_text);
-    draw_input_modal(frame, area, "Meld: enter repo spec", hint, &input);
+    draw_input_modal(
+        frame,
+        area,
+        "Meld: enter repo spec",
+        hint,
+        &app.spec_input_text,
+    );
 }
 
 /// Draw the lobes management modal (TUI-23): shows the configured agent homes
@@ -604,8 +647,8 @@ fn draw_lobes_modal(frame: &mut Frame, app: &App, area: Rect) {
         .constraints([Constraint::Min(list_h), Constraint::Length(hint_h)])
         .split(inner);
 
-    let list = List::new(items).highlight_style(selection_style(rc.color));
-    frame.render_widget(list, splits[0]);
+    let selected = app.policy_lobes.len() + app.lobes_selected;
+    draw_scrolled_list(frame, items, selected, splits[0]);
 
     let hint = Paragraph::new(hint_line)
         .style(dim_style(rc.color))
@@ -620,7 +663,9 @@ fn draw_lobes_modal(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_dialog(frame: &mut Frame, dialog: &crate::tui::app::Dialog, area: Rect) {
     let rc = crate::render::ctx();
     let w = modal_width(area.width * 2 / 3, 40, area.width);
-    let detail_h = dialog.detail.len() as u16;
+    let text = dialog.detail.join("\n");
+    // spec: TUI-91
+    let detail_h = wrapped_rows(&text, w.saturating_sub(2));
     let actions_h = (dialog.actions.len() as u16).max(1);
     let content_h = detail_h
         .saturating_add(1)
@@ -630,13 +675,17 @@ fn draw_dialog(frame: &mut Frame, dialog: &crate::tui::app::Dialog, area: Rect) 
         .saturating_add(2)
         .clamp(6.min(area.height.max(1)), area.height.max(1));
     let inner = overlay(frame, area, &dialog.title, w, h);
+    // On a terminal too short for both, the detail gives way to the actions,
+    // down to a third of the dialog.
+    let room = inner.height.saturating_sub(2);
+    let detail_h = detail_h.min(room.saturating_sub(actions_h).max(room / 3));
 
     let splits = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(detail_h),
             Constraint::Length(1), // blank separator
-            Constraint::Min(actions_h),
+            Constraint::Min(1),
             Constraint::Length(1), // hint
         ])
         .split(inner);
@@ -646,14 +695,14 @@ fn draw_dialog(frame: &mut Frame, dialog: &crate::tui::app::Dialog, area: Rect) 
     } else {
         Style::default()
     };
-    let detail = Paragraph::new(dialog.detail.join("\n"))
+    let detail = Paragraph::new(text)
         .style(detail_style)
         .wrap(Wrap { trim: false });
     frame.render_widget(detail, splits[0]);
 
     // spec: TUI-65 - the marker glyph respects the TUI glyph capability
     // (tui_unicode, which NO_COLOR does not turn off).
-    let marker_glyph = if rc.tui_unicode { "\u{276f} " } else { "> " };
+    let marker_glyph = pointer(rc.tui_unicode);
     let items: Vec<ListItem> = dialog
         .actions
         .iter()
@@ -675,7 +724,7 @@ fn draw_dialog(frame: &mut Frame, dialog: &crate::tui::app::Dialog, area: Rect) 
             )]))
         })
         .collect();
-    frame.render_widget(List::new(items), splits[2]);
+    draw_scrolled_list(frame, items, dialog.selected, splits[2]);
 
     let hint = Paragraph::new("  [j/k] move   [Enter/y] run   [Esc/n] close")
         .style(dim_style(rc.color))
@@ -688,8 +737,13 @@ fn draw_dialog(frame: &mut Frame, dialog: &crate::tui::app::Dialog, area: Rect) 
 // spec: TUI-23 CLI-112
 fn draw_lobe_input(frame: &mut Frame, app: &App, area: Rect) {
     let hint = "Enter the agent home path (e.g. ~/.other-ai) then press Enter. Esc to cancel.";
-    let input = format!("\u{276f} {}", app.lobe_input_text);
-    draw_input_modal(frame, area, "Add Agent Home (Lobe)", hint, &input);
+    draw_input_modal(
+        frame,
+        area,
+        "Add Agent Home (Lobe)",
+        hint,
+        &app.lobe_input_text,
+    );
 }
 
 /// Draw the namespace-input box (TUI-53): where the user types a namespace
@@ -699,8 +753,13 @@ fn draw_lobe_input(frame: &mut Frame, app: &App, area: Rect) {
 // spec: TUI-53 NS-30
 fn draw_namespace_input(frame: &mut Frame, app: &App, area: Rect) {
     let hint = "Enter a namespace prefix (e.g. jk) to install items as jk:<name>. Leave empty for no prefix. Enter to save, Esc to cancel.";
-    let input = format!("\u{276f} {}", app.namespace_input_text);
-    draw_input_modal(frame, area, "Set Namespace", hint, &input);
+    draw_input_modal(
+        frame,
+        area,
+        "Set Namespace",
+        hint,
+        &app.namespace_input_text,
+    );
 }
 
 /// A centered single-field input dialog: a wrapped hint, a blank line, and the
@@ -709,11 +768,12 @@ fn draw_namespace_input(frame: &mut Frame, app: &App, area: Rect) {
 fn draw_input_modal(frame: &mut Frame, area: Rect, title: &str, hint: &str, input: &str) {
     let w = modal_width(area.width / 2, 50, area.width);
     let inner_w = w.saturating_sub(2).max(1); // minus the side borders
+    let input = format!("{}{input}", pointer(crate::render::ctx().tui_unicode));
     let body = format!("{hint}\n\n{input}");
     // hint rows + 1 blank + input rows + 2 borders.
     let content_h = wrapped_rows(hint, inner_w)
         .saturating_add(1)
-        .saturating_add(wrapped_rows(input, inner_w));
+        .saturating_add(wrapped_rows(&input, inner_w));
     let h = content_h
         .saturating_add(2)
         .clamp(5.min(area.height.max(1)), area.height.max(1));
@@ -723,25 +783,23 @@ fn draw_input_modal(frame: &mut Frame, area: Rect, title: &str, hint: &str, inpu
     frame.render_widget(widget, inner);
 }
 
-/// Build the confirm-modal body text. When the (Learn) action carries a
-/// dependency tree (DEP-40), the tree is included between the prompt and the key
-/// hint so a regression that drops it from the confirm is observable without a
-/// TTY. Otherwise the modal stays as a single prompt line plus the hint.
+/// The confirm modal's text: the prompt, with the dependency tree below it
+/// when a Learn carries one (DEP-40).
 // spec: DEP-40
 fn confirm_modal_text(action: &crate::tui::app::PendingAction) -> String {
-    // spec: TUI-82 -- an install offers its --force confirm in the hint.
-    let hint = if action.kind.can_force() {
+    match action.dep_tree.as_deref() {
+        Some(tree) => format!("{}\n\n{}", action.description, tree.trim_end_matches('\n')),
+        None => action.description.clone(),
+    }
+}
+
+/// The confirm modal's key hint; an install offers its `--force` confirm.
+// spec: TUI-82
+fn confirm_modal_hint(action: &crate::tui::app::PendingAction) -> &'static str {
+    if action.kind.can_force() {
         "  [y] confirm   [f] confirm with --force   [n/Esc] cancel"
     } else {
         "  [y] confirm   [n/Esc] cancel"
-    };
-    match action.dep_tree.as_deref() {
-        Some(tree) => format!(
-            "{}\n\n{}\n{hint}",
-            action.description,
-            tree.trim_end_matches('\n')
-        ),
-        None => format!("{}\n\n{hint}", action.description),
     }
 }
 
@@ -750,14 +808,8 @@ fn draw_modal(frame: &mut Frame, app: &App, area: Rect) {
         return;
     };
 
-    // When a Learn action carries a dependency tree (DEP-40), show it between the
-    // prompt and the key hint so the user sees the closure the confirm will pull
-    // in (the selected / dependency / already-installed distinction comes from
-    // the rendered tree itself). The tree is multi-line ASCII; size the modal to
-    // fit it (bounded by the available width/height, and wrapping a row that is
-    // still wider than the terminal rather than truncating it, TUI-42).
-    // spec: DEP-40
     let text = confirm_modal_text(action);
+    let hint = confirm_modal_hint(action);
 
     // Center a dialog sized to the content. Width grows to fit the widest line
     // (tree rows can be long), bounded by the terminal; height to the wrapped
@@ -766,22 +818,46 @@ fn draw_modal(frame: &mut Frame, app: &App, area: Rect) {
     // spec: TUI-67
     let content_w = text
         .lines()
+        .chain([hint])
         .map(crate::render::visible_width)
         .max()
         .unwrap_or(0) as u16;
-    let w = (content_w + 4)
+    let w = content_w
+        .saturating_add(4)
         .max(area.width / 2)
         .max(40)
         .min(area.width.max(1));
     let inner_w = w.saturating_sub(2).max(1);
-    // +2 for the top/bottom borders.
-    let h = wrapped_rows(&text, inner_w)
-        .saturating_add(2)
+    let text_h = wrapped_rows(&text, inner_w);
+    let hint_h = wrapped_rows(hint, inner_w);
+    // A blank row between the text and the hint, and the two borders.
+    let h = text_h
+        .saturating_add(hint_h)
+        .saturating_add(3)
         .clamp(5.min(area.height.max(1)), area.height.max(1));
-    // overlay() clears and draws the border; render the body paragraph on top.
     let inner = overlay(frame, area, "Confirm", w, h);
-    let widget = Paragraph::new(text).wrap(Wrap { trim: false });
-    frame.render_widget(widget, inner);
+
+    // spec: TUI-91 -- the keys stay on screen; the text above them is cut, and
+    // says so.
+    let splits = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length(1),
+            Constraint::Length(hint_h),
+        ])
+        .split(inner);
+    let wrapped = |s: String| Paragraph::new(s).wrap(Wrap { trim: false });
+    let hidden = text_h.saturating_sub(splits[0].height);
+    frame.render_widget(wrapped(text), splits[0]);
+    if hidden > 0 {
+        let more = format!("  ... {hidden} more line(s) do not fit");
+        frame.render_widget(
+            Paragraph::new(more).style(dim_style(crate::render::ctx().color)),
+            splits[1],
+        );
+    }
+    frame.render_widget(wrapped(hint.to_string()), splits[2]);
 }
 
 #[cfg(test)]

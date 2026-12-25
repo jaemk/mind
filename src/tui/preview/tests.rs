@@ -1,8 +1,7 @@
 #![cfg(test)]
 
 use super::*;
-use crate::paths::Paths;
-use crate::source::Registry;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -57,264 +56,233 @@ fn make_source_repo(base: &std::path::Path) -> PathBuf {
     src
 }
 
+/// `meld <repo>` with no flags.
+fn plain(repo: &std::path::Path) -> MeldArgs {
+    MeldArgs {
+        repo: Some(repo.to_str().unwrap().to_string()),
+        ..MeldArgs::default()
+    }
+}
+
+/// `Paths` whose registry holds one linked source: a directory with `mind_toml`.
+fn with_curator(base: &std::path::Path, mind: PathBuf, mind_toml: &str) -> Paths {
+    let curator = base.join("curator");
+    std::fs::create_dir_all(&curator).unwrap();
+    std::fs::write(curator.join("mind.toml"), mind_toml).unwrap();
+    let paths = Paths::new(mind, base.join("claude"));
+    let source = parse_spec(curator.to_str().unwrap()).unwrap();
+    let registry = Registry {
+        sources: vec![source],
+    };
+    registry.save(&paths).unwrap();
+    paths
+}
+
+/// The names under `dir`, or none when it does not exist.
+fn entries(dir: &std::path::Path) -> Vec<PathBuf> {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    read.map(|e| e.unwrap().path()).collect()
+}
+
 #[test]
-fn preview_clones_and_scans_catalog() {
-    // spec: TUI-30
+fn preview_lists_the_items_and_leaves_nothing_behind() {
+    // spec: TUI-31 - at the entry's pin and under its namespace; nothing is
+    // registered, and the clone is gone.
     let (base, mind) = temp_base();
     let src = make_source_repo(&base);
-    let paths = Paths::new(mind.clone(), base.join("claude"));
+    let git = |args: &[&str]| {
+        let out = Command::new("git").args(args).current_dir(&src).output();
+        assert!(out.unwrap().status.success(), "git {args:?}");
+    };
+    git(&["tag", "v1"]);
+    std::fs::create_dir_all(src.join("skills/later")).unwrap();
+    std::fs::write(src.join("skills/later/SKILL.md"), "# later\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "later"]);
+    let paths = Paths::new(mind, base.join("claude"));
 
-    let prev = preview(&paths, src.to_str().unwrap());
-    assert!(prev.is_ok(), "preview should succeed: {:?}", prev.err());
-    let prev = prev.unwrap();
-    assert!(!prev.items.is_empty(), "preview should have catalog items");
-    assert!(
-        prev.items.iter().any(|it| it.name == "meld"),
-        "preview catalog should contain the 'meld' skill"
-    );
-    // The temp dir should exist while the preview is live.
-    assert!(
-        prev.temp_dir.exists(),
-        "temp clone should exist while preview is live"
-    );
-    // Dropping the preview discards the clone.
-    let temp = prev.temp_dir.clone();
-    drop(prev);
-    assert!(
-        !temp.exists(),
-        "temp clone should be removed after preview is dropped"
+    let plain = plain(&src);
+    let tip = preview(&paths, &plain).unwrap();
+    assert_eq!(tip.items, ["skill:later", "skill:meld"]);
+
+    let pinned = MeldArgs {
+        alias: Some("jk".to_string()),
+        pin: Some("tag=v1".to_string()),
+        ..plain
+    };
+    let at_tag = preview(&paths, &pinned).unwrap();
+    assert_eq!(at_tag.items, ["skill:jk:meld"]);
+    assert_eq!(at_tag.name, format!("{}@jk", tip.name));
+
+    assert!(Registry::load(&paths).unwrap().sources.is_empty());
+    assert_eq!(
+        entries(&paths.scratch_dir().unwrap()),
+        Vec::<PathBuf>::new()
     );
     cleanup(&base);
 }
 
 #[test]
-fn suggested_registry_empty_when_no_sources_melded() {
+fn preview_of_a_source_that_cannot_be_read_is_an_error() {
     // spec: TUI-31
     let (base, mind) = temp_base();
     let paths = Paths::new(mind, base.join("claude"));
-    let suggestions = suggested_registry(&paths).unwrap();
+    let missing = preview(&paths, &plain(&base.join("missing")));
     assert!(
-        suggestions.is_empty(),
-        "no suggestions with no melded sources"
+        matches!(missing, Err(crate::error::MindError::NotADirectory { .. })),
+        "{missing:?}"
     );
     cleanup(&base);
 }
 
 #[test]
-fn suggested_registry_excludes_already_melded() {
-    // spec: TUI-31 - a source listed in [discover].sources but already melded
-    // must not appear in the suggestion list.
-    let (base, mind) = temp_base();
-
-    // Build a "super-source" repo with a mind.toml listing a nested source.
-    let nested_src = make_source_repo(&base);
-    let super_src = base.join("super-source");
-    std::fs::create_dir_all(&super_src).unwrap();
-    std::fs::write(super_src.join("README.md"), "# super\n").unwrap();
-    // mind.toml pointing at the nested source.
-    std::fs::write(
-            super_src.join("mind.toml"),
-            format!(
-                "[source]\ndescription = \"super\"\n\n[discover]\n[[discover.sources]]\nsource = \"{}\"\n",
-                nested_src.to_str().unwrap()
-            ),
-        ).unwrap();
-    init_git_repo(&super_src);
-    Command::new("git")
-        .args(["add", "-A"])
-        .current_dir(&super_src)
-        .output()
-        .unwrap();
-    Command::new("git")
-        .args(["commit", "-qm", "init"])
-        .current_dir(&super_src)
-        .output()
-        .unwrap();
-
-    // Build paths with the super-source melded.
-    let paths = Paths::new(mind.clone(), base.join("claude"));
-    // Manually register the super-source.
-    let mut super_source_parsed = parse_spec(super_src.to_str().unwrap()).unwrap();
-    super_source_parsed.commit = Some("abc".to_string());
-    // Clone the super-source into the sources dir.
-    let clone_dir = super_source_parsed.clone_dir(&paths);
-    crate::paths::mkdir_p(clone_dir.parent().unwrap()).unwrap();
-    Command::new("git")
-        .args([
-            "clone",
-            super_src.to_str().unwrap(),
-            clone_dir.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-
-    let registry = Registry {
-        sources: vec![super_source_parsed.clone()],
-    };
-    registry.save(&paths).unwrap();
-
-    // Nested source NOT yet melded -> should appear in suggestions.
-    let suggestions = suggested_registry(&paths).unwrap();
-    let has_nested = suggestions.iter().any(|s| {
-        s.url
-            .contains(nested_src.file_name().unwrap().to_str().unwrap())
-    });
-    assert!(
-        has_nested,
-        "nested source should be suggested when not yet melded: {suggestions:?}"
-    );
-
-    // Now meld the nested source (add it to registry).
-    if let Ok(n) = parse_spec(nested_src.to_str().unwrap()) {
-        // Don't actually add duplicate super-source; just add nested.
-        let mut new_reg = Registry::load(&paths).unwrap();
-        new_reg.sources.push(n);
-        new_reg.save(&paths).unwrap();
-    }
-
-    let suggestions2 = suggested_registry(&paths).unwrap();
-    // The nested source is now melded, so it must NOT appear in suggestions.
-    // For local-path specs the source URL is the literal path, so the
-    // discover entry's parsed URL equals the melded source's URL and the
-    // dedup-by-URL exclusion (TUI-31) applies exactly. This is the core
-    // exclusion assertion: a previously-suggested source disappears from the
-    // list once melded. (Mutation-check: if `seen_urls` were not seeded with
-    // the melded URLs, the nested source would still be suggested here.)
-    let nested_url = parse_spec(nested_src.to_str().unwrap()).unwrap().url;
-    let still_has = suggestions2.iter().any(|s| s.url == nested_url);
-    assert!(
-        !still_has,
-        "a source that is now melded must be excluded from suggestions (dedup by URL): {suggestions2:?}"
-    );
-
-    cleanup(&base);
-}
-
-/// A melded source's `[discover].sources` entry carries source-controlled
-/// text (the nested source's own `namespace`/`as` alias is a free string,
-/// never validated the way host/owner/repo identity parts are). B4-TUI /
-/// TUI-60: it must be sanitized before it reaches `RegistrySuggestion`,
-/// matching the `Snapshot.installed` sanitize boundary.
-#[test]
-fn suggested_registry_strips_ansi_from_alias() {
-    // spec: TUI-60
-    let (base, mind) = temp_base();
-
-    let nested_src = make_source_repo(&base);
-    let super_src = base.join("super-source");
-    std::fs::create_dir_all(&super_src).unwrap();
-    std::fs::write(super_src.join("README.md"), "# super\n").unwrap();
-    // The `namespace` value is a free TOML string: inject an ANSI
-    // color escape via a  TOML unicode-escape so the parsed String
-    // actually contains ESC (0x1B), not literal backslash-u.
-    std::fs::write(
-            super_src.join("mind.toml"),
-            format!(
-                "[source]\ndescription = \"super\"\n\n[discover]\n[[discover.sources]]\nsource = \"{}\"\nnamespace = \"\\u001b[31mevil\\u001b[0m\"\n",
-                nested_src.to_str().unwrap()
-            ),
-        )
-        .unwrap();
-    init_git_repo(&super_src);
-    Command::new("git")
-        .args(["add", "-A"])
-        .current_dir(&super_src)
-        .output()
-        .unwrap();
-    Command::new("git")
-        .args(["commit", "-qm", "init"])
-        .current_dir(&super_src)
-        .output()
-        .unwrap();
-
-    let paths = Paths::new(mind.clone(), base.join("claude"));
-    let mut super_source_parsed = parse_spec(super_src.to_str().unwrap()).unwrap();
-    super_source_parsed.commit = Some("abc".to_string());
-    let clone_dir = super_source_parsed.clone_dir(&paths);
-    crate::paths::mkdir_p(clone_dir.parent().unwrap()).unwrap();
-    Command::new("git")
-        .args([
-            "clone",
-            super_src.to_str().unwrap(),
-            clone_dir.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-
-    let registry = Registry {
-        sources: vec![super_source_parsed],
-    };
-    registry.save(&paths).unwrap();
-
-    let suggestions = suggested_registry(&paths).unwrap();
-    assert_eq!(suggestions.len(), 1, "one nested suggestion expected");
-    let alias = suggestions[0]
-        .alias
-        .as_deref()
-        .expect("alias must be present");
-    assert!(
-        !alias.contains('\x1b'),
-        "ANSI escape must be stripped from suggestion alias; got: {alias:?}"
-    );
-    assert_eq!(
-        alias, "evil",
-        "alias text must be preserved once the ANSI color sequences are stripped"
-    );
-
-    cleanup(&base);
-}
-
-#[test]
-fn preview_invalid_spec_returns_error() {
-    // spec: TUI-30
+fn suggested_registry_is_empty_when_no_sources_melded() {
+    // spec: TUI-31
     let (base, mind) = temp_base();
     let paths = Paths::new(mind, base.join("claude"));
-    let result = preview(&paths, "not-a-valid/url-that-has-no-slash");
-    // Should fail with some error (parse or git).
-    // Either InvalidRepoSpec or a Git error.
-    assert!(result.is_err(), "invalid spec should return an error");
+    assert_eq!(suggested_registry(&paths).unwrap(), []);
     cleanup(&base);
 }
 
-/// Two successive calls to `preview_temp_name` with the same repo and pid
-/// but distinct nonces must produce distinct names. This proves the M4 fix:
-/// previewing `alice/agents` then `bob/agents` (same bare repo name "agents")
-/// in one process no longer maps to the same temp path.
-// spec: TUI-30
 #[test]
-fn preview_temp_names_are_unique_for_same_repo() {
-    let pid = std::process::id();
-    let name1 = preview_temp_name("agents", pid, 0);
-    let name2 = preview_temp_name("agents", pid, 1);
-    assert_ne!(
-        name1, name2,
-        "successive preview temp names for the same repo must differ: {name1} vs {name2}"
+fn a_suggestion_melds_as_its_entry_says() {
+    // spec: TUI-31 - under the entry's namespace, at its pin, and as its kind.
+    let (base, mind) = temp_base();
+    let paths = with_curator(
+        &base,
+        mind,
+        r#"
+[[discover.sources]]
+source = "o/plain"
+
+[[discover.sources]]
+source = "o/plain"
+namespace = "jk"
+pin-tag = "v1"
+
+[[discover.sources]]
+source = "o/ranged"
+pin-version = "^1.2"
+
+[[discover.sources]]
+source = "https://github.com/o/links/blob/main/notes/x.md"
+kind = "rule"
+
+[[discover.sources]]
+source = "o/two-pins"
+pin-tag = "v1"
+follow-branch = "dev"
+"#,
     );
-    // Both must contain the repo name so they remain identifiable.
-    assert!(
-        name1.contains("agents"),
-        "name1 must contain repo name: {name1}"
+    let got = suggested_registry(&paths).unwrap();
+    let shown: Vec<_> = got
+        .iter()
+        .map(|s| {
+            let m = &s.meld;
+            (
+                s.name.as_str(),
+                m.repo.as_deref().unwrap(),
+                m.alias.as_deref(),
+                m.pin.as_deref(),
+                m.kind,
+            )
+        })
+        .collect();
+    let link = "https://github.com/o/links/blob/main/notes/x.md";
+    assert_eq!(
+        shown,
+        [
+            ("github.com/o/plain", "o/plain", None, None, None),
+            (
+                "github.com/o/plain@jk",
+                "o/plain",
+                Some("jk"),
+                Some("tag=v1"),
+                None
+            ),
+            (
+                "github.com/o/ranged",
+                "o/ranged",
+                None,
+                Some("version=^1.2"),
+                None
+            ),
+            (
+                "github.com/o/links#notes/x.md",
+                link,
+                None,
+                None,
+                Some(LinkKindArg::Rule)
+            ),
+        ],
+        "an entry `meld` would refuse is left out"
     );
-    assert!(
-        name2.contains("agents"),
-        "name2 must contain repo name: {name2}"
-    );
+    cleanup(&base);
 }
 
-/// The nonce increments across two real `preview` calls, so the temp dirs
-/// they would occupy are always distinct even when the bare repo names match.
-// spec: TUI-30
 #[test]
-fn preview_nonce_advances_across_calls() {
-    // Read two successive nonce values from the global counter to verify
-    // monotone advancement; no clone needed.
-    let n1 = PREVIEW_NONCE.fetch_add(1, Ordering::SeqCst);
-    let n2 = PREVIEW_NONCE.fetch_add(1, Ordering::SeqCst);
-    assert!(n2 > n1, "PREVIEW_NONCE must advance: got {n1} then {n2}");
-    let pid = std::process::id();
-    assert_ne!(
-        preview_temp_name("agents", pid, n1),
-        preview_temp_name("agents", pid, n2),
-        "names built from consecutive nonces must differ"
+fn a_melded_entry_is_not_suggested() {
+    // spec: TUI-31 - by identity, so one melded over SSH counts, and the same
+    // repo under another namespace does not.
+    let (base, mind) = temp_base();
+    let paths = with_curator(
+        &base,
+        mind,
+        r#"
+[[discover.sources]]
+source = "o/agents"
+
+[[discover.sources]]
+source = "o/agents"
+namespace = "jk"
+"#,
     );
+    let mut registry = Registry::load(&paths).unwrap();
+    registry
+        .sources
+        .push(parse_spec("git@github.com:o/agents").unwrap());
+    registry.save(&paths).unwrap();
+    let got = suggested_registry(&paths).unwrap();
+    let names: Vec<_> = got.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["github.com/o/agents@jk"]);
+    cleanup(&base);
+}
+
+#[test]
+fn a_relative_entry_of_a_cloned_curator_is_not_suggested() {
+    // spec: TUI-31 DSC-93 - it names a directory in mind's own sources tree.
+    let (base, mind) = temp_base();
+    let paths = Paths::new(mind, base.join("claude"));
+    let curator = parse_spec("o/curator").unwrap();
+    let clone = curator.clone_dir(&paths);
+    std::fs::create_dir_all(&clone).unwrap();
+    std::fs::write(
+        clone.join("mind.toml"),
+        "[[discover.sources]]\nsource = \"../sibling\"\n",
+    )
+    .unwrap();
+    let registry = Registry {
+        sources: vec![curator],
+    };
+    registry.save(&paths).unwrap();
+    assert_eq!(suggested_registry(&paths).unwrap(), []);
+    cleanup(&base);
+}
+
+#[test]
+fn a_suggestion_carries_no_escapes() {
+    // spec: TUI-60
+    let (base, mind) = temp_base();
+    let paths = with_curator(
+        &base,
+        mind,
+        "[[discover.sources]]\nsource = \"o/r\"\nnamespace = \"\\u001b[31mevil\\u001b[0m\"\n",
+    );
+    let got = suggested_registry(&paths).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].meld.alias.as_deref(), Some("evil"));
+    assert_eq!(got[0].name, "github.com/o/r@evil");
+    cleanup(&base);
 }

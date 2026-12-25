@@ -583,27 +583,12 @@ pub fn learn_link(
     learn(paths, &format!("{}#*", spec.name), dry_run, flow)
 }
 
-/// `mind learn <url> --dry-run` for a link that is not melded: read the item from
-/// a throwaway clone and list what would be installed. Nothing is registered and
-/// no hook runs.
+/// `mind learn <url> --dry-run` for a link that is not melded: list what would
+/// be installed.
 // spec: LNK-25
 fn preview_link(paths: &Paths, mut link: Source, item_kind: Option<ItemKind>) -> Result<()> {
-    let settings = paths.settings();
     link.item_kind = item_kind;
-    link.prefer_ssh(settings.config()?.ssh);
-    if let Some(policy) = settings.policy()? {
-        check_policy(paths, &policy, &link)?;
-    }
-    if link.is_local() && !std::path::Path::new(&link.url).is_dir() {
-        return Err(MindError::NotADirectory {
-            path: link.url.clone(),
-        });
-    }
-    let tree = paths.scratch_tree("learn-preview")?;
-    let pin = resolve_link_ref(&link.url, link.pin.clone())?;
-    crate::git::clone_shallow_at(&link.url, &tree, &pin)?;
-    let mut items: Vec<CatalogItem> = Vec::new();
-    catalog::scan_source_at(&tree, &link, &mut items)?;
+    let offer = unmelded_items(paths, &mut link, None)?;
     if !crate::render::ctx().json {
         println!(
             "would meld {} from {}",
@@ -611,7 +596,56 @@ fn preview_link(paths: &Paths, mut link: Source, item_kind: Option<ItemKind>) ->
             strip_ansi(&link.url)
         );
     }
-    learn_unmelded_preview(paths, &format!("{}#*", link.name), &items)
+    learn_unmelded_preview(paths, &format!("{}#*", link.name), &offer.items)
+}
+
+/// See [`unmelded_items`].
+pub(crate) struct UnmeldedItems {
+    pub items: Vec<CatalogItem>,
+    /// The throwaway clone the items' paths point into, removed on drop.
+    _tree: Option<crate::paths::ScratchTree>,
+}
+
+/// What a source that is not melded offers, read at `pin` (`None` takes the
+/// point the spec names) from a throwaway clone, or from the working tree of a
+/// local source a meld would link. The checks a meld makes before it clones
+/// apply. Nothing is registered and no hook runs.
+// spec: LNK-25 TUI-31
+pub(crate) fn unmelded_items(
+    paths: &Paths,
+    source: &mut Source,
+    pin: Option<Pin>,
+) -> Result<UnmeldedItems> {
+    let settings = paths.settings();
+    source.prefer_ssh(settings.config()?.ssh);
+    if let Some(policy) = settings.policy()? {
+        check_policy(paths, &policy, source)?;
+    }
+    let mut items: Vec<CatalogItem> = Vec::new();
+    if source.is_local() {
+        let dir = std::path::Path::new(&source.url);
+        if !dir.is_dir() {
+            return Err(MindError::NotADirectory {
+                path: source.url.clone(),
+            });
+        }
+        // spec: CLI-27
+        if pin.is_none() && source.item_path.is_none() {
+            catalog::scan_source_at(dir, source, &mut items)?;
+            return Ok(UnmeldedItems { items, _tree: None });
+        }
+    }
+    let pin = match pin {
+        Some(pin) => pin,
+        None => resolve_link_ref(&source.url, source.pin.clone())?,
+    };
+    let tree = paths.scratch_tree("preview")?;
+    crate::git::clone_shallow_at(&source.url, &tree, &pin)?;
+    catalog::scan_source_at(&tree, source, &mut items)?;
+    Ok(UnmeldedItems {
+        items,
+        _tree: Some(tree),
+    })
 }
 
 /// Whether `repo` is an item link (spec/item-link.md): a deep tree/blob URL

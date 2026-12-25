@@ -75,7 +75,8 @@ end of the list the highlight may sit at the edge.
 
 A search box filters the visible tree by case-insensitive substring over item
 name and description, across both groups, and composes with the active kind and
-source filters. Clearing the search restores the full tree.
+source filters. Clearing the search restores the full tree. `Ctrl-u` empties the
+search box, as it does every other input.
 
 ## Live refresh
 
@@ -169,12 +170,10 @@ bucket, or suggested source there is no dialog: `Enter` keeps its toggle/preview
 
 ## Registry preview
 
-The Available group lists suggested, not-yet-melded sources: the union of the
-`[discover].sources` entries declared by all melded sources, de-duplicated by URL
-and excluding sources already melded. Expanding a registry entry shallow-clones
-it to a temporary preview area and shows its catalog tree under Available without
-registering it. Confirming promotes the preview to a real meld; declining
-discards the temp clone.
+The Available group lists suggested sources: the `[discover].sources` entries of
+the melded sources that are not melded themselves. Expanding one reads it from a
+throwaway clone and lists the items it offers in a confirm. Confirming melds it
+with the namespace, pin, and kind its curator gives it; declining changes nothing.
 
 ## Terminal handling
 

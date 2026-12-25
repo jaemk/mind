@@ -326,7 +326,7 @@ pub(crate) fn single(source: &crate::source::Source) -> Registry {
 /// walk is required, and identity (`host/owner/repo`), which the two readings
 /// disagree on, is never consulted.
 // spec: DSC-93
-pub(super) fn unresolvable_managed_local_entry(
+pub(crate) fn unresolvable_managed_local_entry(
     paths: &Paths,
     spec: &str,
 ) -> Option<std::path::PathBuf> {

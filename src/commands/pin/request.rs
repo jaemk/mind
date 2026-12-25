@@ -61,6 +61,17 @@ fn parse_pin_value(value: String) -> Result<PinRequest> {
     Ok(PinRequest::Freeze(Some(value)))
 }
 
+/// The `--pin` value that asks for `pin`, or `None` for the default branch.
+pub(crate) fn pin_flag_value(pin: &Pin) -> Option<String> {
+    match pin {
+        Pin::DefaultBranch => None,
+        Pin::FollowBranch(b) => Some(format!("branch={b}")),
+        Pin::Tag(t) => Some(format!("tag={t}")),
+        Pin::Ref(r) => Some(r.clone()),
+        Pin::Version(v) => Some(format!("version={}", v.range)),
+    }
+}
+
 /// Resolve a consumer `--pin` request against the lower-precedence base point
 /// (CLI-17, CLI-200, CLI-201): what a bare `--pin HEAD` freezes. `meld_recursive`
 /// passes the curator/link/directive-resolved base (Step 2); `repin_source`

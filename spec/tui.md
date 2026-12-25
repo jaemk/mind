@@ -139,7 +139,8 @@ manifest, and store.
 - `TUI-51` Pressing Enter on a dependency child node (TUI-50) moves the cursor to
   that dependency's canonical item line (its node under its source -> kind bucket),
   expanding any collapsed ancestors needed to reveal it, rather than opening the
-  details dialog. Enter on a normal item line keeps the TUI-26 details dialog. So
+  details dialog. When a search or filter hides that line, an error says so and
+  the tree stays as it is. Enter on a normal item line keeps the TUI-26 details dialog. So
   Enter on a dependency navigates to the real item, where its own actions and
   dependency subtree are then available.
 
@@ -165,11 +166,14 @@ manifest, and store.
   flags.
 - `TUI-31` The Available registry of suggested, not-yet-melded sources is the
   union of the `[discover].sources` entries declared by all melded sources
-  (DSC-38), de-duplicated by URL and excluding sources already melded. Expanding a
-  registry entry shallow-clones it to a temporary preview area and shows its
-  catalog tree under Available without registering it; confirming promotes the
-  preview to a real meld (the suspended interactive flow, TUI-44/TUI-21) and
-  declining discards the temp clone.
+  (DSC-38), each identity (STO-58) once, without the sources already melded, the
+  relative entries DSC-93 skips, and an entry whose pin or kind `meld` refuses.
+  Expanding a registry entry reads it as LNK-25 reads a link: a throwaway clone at
+  the entry's pin (the default branch for a version range), under the checks a
+  meld makes before it clones, and nothing registered. A confirm then lists the
+  items the source offers. Confirming runs the meld of the entry with its
+  `namespace`, pin, and `kind` (the suspended interactive flow, TUI-44/TUI-21);
+  declining changes nothing.
 
 ## Terminal handling
 
@@ -317,6 +321,16 @@ manifest, and store.
   that row. The row is hidden during a search and by a kind filter, which it has
   nothing to match, and by a source filter that does not select it. The source is
   tried again on every load, so the row goes away once the source can be read.
+- `TUI-91` An overlay too tall for the terminal keeps what the user needs to act:
+  the confirm's keys stay on its last row, above them a count of the lines that do
+  not fit, and the details dialog and the lobes window scroll their list to the
+  highlighted row. The dialog's detail text wraps, and gives way to the actions
+  down to a third of the dialog.
+- `TUI-92` A confirmed action and a suggested source's preview run after the
+  screen is redrawn without the confirm and with a status line saying that work is
+  under way, so a slow one does not leave the confirm on screen.
+- `TUI-93` In a text field (search, meld, lobe path, namespace), Ctrl-u empties
+  the field and any other key with Ctrl or Alt is ignored, except Ctrl-C (TUI-43).
 - `TUI-54` `probe --no-tui` is long-only; its former short `-n` is removed (CLI-164,
   CLI-163). `mind probe --no-tui` is the only accepted form; `mind probe -n` is now
   a usage error.
@@ -469,7 +483,8 @@ manifest, and store.
   locale (the same `detect_utf8_locale` check) disables the Unicode geometric
   markers, disclosure triangles, and highlight symbol in favor of an ASCII
   fallback (`+`/`o`/`*`/`-`/`?`/`^`/`>` for node kinds, `v`/`>` for disclosure,
-  `>` for the highlight symbol and the dialog action marker), so a non-UTF-8
+  `>` for the highlight symbol, the dialog action marker, and the mark before an
+  input's text, `+`/`-`/`|` for borders, `|` between key hints), so a non-UTF-8
   terminal never renders mojibake in place of a box-drawing or geometric glyph.
 - `TUI-67` Text measurement for wrapping and modal sizing (TUI-42) is in display
   columns (`unicode-width`), not a raw char count, so a line containing a wide
