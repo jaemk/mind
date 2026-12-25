@@ -951,38 +951,25 @@ fn install_sh_cut_short_runs_nothing() {
 // spec: STO-101
 fn install_sh_interrupted_removes_its_temp_dir() {
     let fx = Fixture::new("interrupted", "9.9.9");
-    let tmp = fx.dir.join("tmp");
-    std::fs::create_dir_all(&tmp).unwrap();
     write_fake_uname_linux_x86_64(&fx.bin_dir);
     write_fake_gh_always_fails(&fx.bin_dir);
-    // The download signals the shell that runs the script.
+    // The download records the directory it is to write to (the last argument
+    // is the file) and signals the shell that runs the script. `TMPDIR` does
+    // not say where that is: the `mktemp` of macOS ignores it.
+    let seen = fx.dir.join("seen");
     write_exec(
         &fx.bin_dir.join("curl"),
-        "#!/bin/sh\nls \"$TMPDIR\" > \"$TMPDIR/../seen\"\nkill -TERM \"$PPID\"\nexit 0\n",
+        &format!(
+            "#!/bin/sh\nfor dest in \"$@\"; do :; done\ndir=$(dirname \"$dest\")\n\
+             [ -d \"$dir\" ] && printf '%s' \"$dir\" > {seen:?}\n\
+             kill -TERM \"$PPID\"\nexit 0\n"
+        ),
     );
-    let out = Command::new("sh")
-        .arg(install_sh_path())
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                fx.bin_dir.display(),
-                std::env::var("PATH").unwrap_or_default()
-            ),
-        )
-        .env("TMPDIR", &tmp)
-        .env("MIND_INSTALL_DIR", &fx.install_dir)
-        .env("MIND_VERSION", "9.9.9")
-        .locked_output()
-        .unwrap();
+    let out = run_install_sh_pinned(&fx.bin_dir, &fx.install_dir, "9.9.9");
     assert!(!out.status.success());
-    assert!(
-        !std::fs::read_to_string(fx.dir.join("seen"))
-            .unwrap()
-            .is_empty(),
-        "the script had a temp dir when it was interrupted"
-    );
-    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+    let tmp =
+        std::fs::read_to_string(&seen).expect("the script had a temp dir when it was interrupted");
+    assert!(!Path::new(&tmp).exists(), "{tmp} is left");
     assert!(!fx.install_dir.exists());
 }
 
