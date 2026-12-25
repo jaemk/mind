@@ -205,6 +205,30 @@ curated super-source, so it reuses that machinery.
   A plugin root, and each explicit `skills` path, whose canonical path (symlinks
   resolved) falls outside the clone is skipped without error.
 
+- `MKT-23` The in-repo plugins of a marketplace are items of one source, and two
+  of them may each have an item of one kind and bare name. An item's stable
+  identity there is `(source, kind, plugin, bare_name)`, `plugin` being the
+  entry's name: `a:setup` and `b:setup` install side by side, and each verb that
+  matches an installed item with the catalog (`upgrade`, `recall`, `probe`,
+  `introspect`, `prune`, `hooks`, ...) finds the one of its own plugin. An item
+  whose plugin dropped it is dropped, whatever the other plugins offer.
+  - The manifest records `plugin` (STO-21). An item without it matches by its
+    installed name: the item of that name, else the plugin named by the last part
+    of its namespace, else, for a repo that became a marketplace, the first
+    plugin's item under the namespace it has. The next `upgrade` that changes the
+    item records it.
+  - A file that several entries reach (plugins that share a root and list their
+    own `skills` all reach the root's agents and commands) is the first entry's
+    item. Another file whose kind and effective name an earlier entry has is not
+    offered, with a warning.
+  - An agent links under its own name (NS-40), so of two plugins' agents of one
+    name only one installs. An install that covers several items (`meld`, a glob,
+    `--learn`, a profile, an item's dependencies, the new items of `upgrade`)
+    leaves out an agent whose link an agent of another plugin has, with a warning
+    that names both, and installs the rest; the dependency tree marks it
+    `[skipped]`, and `--json` lists it in `skipped` as `{"source": "<identity>",
+    "item": "<key>", "reason": "agent_link_taken"}`. `learn` of that agent by
+    name is refused (NS-41).
 - `MKT-19` An external source object with `"source": "git-subdir"` names the
   plugin's directory in its repo with `path`. The sub-source is convention-scanned
   with that directory as its scan root (STO-17), so nothing else in the repo is

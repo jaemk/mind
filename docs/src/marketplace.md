@@ -101,6 +101,13 @@ Each entry's `name` namespaces that plugin's items, and an entry may carry a
 supply the same field, the entry wins (mirroring Claude's non-strict mode, where
 the marketplace overrides the plugin manifest).
 
+Two plugins of one catalog may ship items of the same name. `a:setup` and
+`b:setup` install side by side, and `upgrade` and `forget` treat them as separate
+items. Agents are the exception, since they link without the namespace: when two
+plugins ship an agent of one name, `meld` installs the first and names the one it
+skips. To use the other, `mind forget 'agent:a:helper'`, then `mind learn
+'agent:b:helper'`.
+
 The post-meld `probe` hint and the `sync` re-walk apply to a marketplace exactly
 as they do to any super-source. A melded catalog is a curator for
 [`mind curate`](curate.md) too: its listed

@@ -188,9 +188,8 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
 
         let mut items_json: Vec<ItemHooksJson> = Vec::new();
         for installed in source_items {
-            let item_hooks = catalog_items
-                .iter()
-                .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
+            let item_hooks = installed
+                .in_catalog(&catalog_items)
                 .map(item_hook_rows)
                 .unwrap_or_default();
 
@@ -287,8 +286,7 @@ pub(super) fn list_item_hooks(
         let hooks = read
             .iter()
             .filter(|(s, _)| s.name == installed.source)
-            .flat_map(|(_, items)| items)
-            .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
+            .find_map(|(_, items)| installed.in_catalog(items))
             .map(item_hook_rows)
             .unwrap_or_default();
 

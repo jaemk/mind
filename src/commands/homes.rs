@@ -427,12 +427,7 @@ pub(super) fn move_would_skip_build(
             if normalize_home(&paths.home_of_item_store(&it.store)) == target {
                 continue;
             }
-            if catalog.iter().any(|c| {
-                c.kind == it.kind
-                    && c.name == it.bare_name
-                    && c.source == it.source
-                    && c.build.is_some()
-            }) {
+            if it.in_catalog(&catalog).is_some_and(|c| c.build.is_some()) {
                 return Ok(Some(it.display_key()));
             }
         }

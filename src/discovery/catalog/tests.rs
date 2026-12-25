@@ -818,6 +818,7 @@ fn make_test_item(name: &str, description: Option<&str>) -> CatalogItem {
         kind: ItemKind::Skill,
         name: name.to_string(),
         source: "test-source".to_string(),
+        plugin: None,
         prefix: None,
         path: PathBuf::from("/tmp/fake"),
         description: description.map(|s| s.to_string()),
@@ -894,6 +895,7 @@ fn resolved_bin_convention_default_requires_the_file() {
         kind: ItemKind::Tool,
         name: "empty".to_string(),
         source: "s".to_string(),
+        plugin: None,
         prefix: None,
         path: dir,
         description: None,
@@ -1730,6 +1732,7 @@ fn authoritative_mind_toml_duplicate_items_is_duplicate_item_error() {
 fn agent_item(path: std::path::PathBuf, bare_name: &str) -> CatalogItem {
     CatalogItem {
         source: "src".to_string(),
+        plugin: None,
         kind: ItemKind::Agent,
         name: bare_name.to_string(),
         prefix: None,

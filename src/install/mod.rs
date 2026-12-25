@@ -139,6 +139,8 @@ pub fn install(
         name,
         bare_name: item.name.clone(),
         source: item.source.clone(),
+        // spec: MKT-23
+        plugin: item.plugin.clone(),
         commit: commit.to_string(),
         hash,
         store: paths.store_rel_of(&item.source, kind, &item.effective_name()),

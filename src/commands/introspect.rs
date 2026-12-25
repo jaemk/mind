@@ -164,12 +164,9 @@ impl Offered {
         Self { catalog, unscanned }
     }
 
-    /// The catalog entry an item was installed from, matched on stable identity
-    /// (source, kind, bare_name).
+    /// The catalog entry an item was installed from.
     fn upstream(&self, it: &InstalledItem) -> Option<&CatalogItem> {
-        self.catalog
-            .iter()
-            .find(|c| c.kind == it.kind && c.name == it.bare_name && c.source == it.source)
+        it.in_catalog(&self.catalog)
     }
 }
 

@@ -72,11 +72,7 @@ pub(in crate::commands) fn source_status(paths: &Paths, source_name: &str) -> Re
         items.len()
     );
     for it in &items {
-        let installed = manifest
-            .items
-            .values()
-            .find(|m| m.source == it.source && m.kind == it.kind && m.bare_name == it.name);
-        match installed {
+        match manifest.install_of(it) {
             Some(m) => {
                 // spec: CLI-75
                 let stale = crate::commands::recall::lags(paths, it, m);

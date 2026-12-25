@@ -806,11 +806,7 @@ pub(super) fn catalog_item_hook_env(
 ) -> Result<crate::hook::HookEnv> {
     let manifest = Manifest::load(paths)?;
     let mut reasons = crate::hook::scoped_item_reasons(&item.source, item.key().as_str());
-    if let Some(prev) = manifest
-        .items
-        .values()
-        .find(|m| m.source == item.source && m.kind == item.kind && m.bare_name == item.name)
-    {
+    if let Some(prev) = manifest.install_of(item) {
         reasons.extend(prev.profiles.iter().cloned());
     }
     item_hook_env(paths, &item.source, reasons)

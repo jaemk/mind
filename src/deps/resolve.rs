@@ -101,11 +101,13 @@ pub struct Resolution {
     pub(super) installed: HashSet<usize>,
     /// Dependency-first install order, excluding already-installed items.
     pub(super) order: Vec<usize>,
+    /// Indices [`Resolution::leave_out`] took out of the order; shown as such.
+    pub(super) left_out: HashSet<usize>,
 }
 
 /// Resolve the dependency closure of `selected` over `items`.
 ///
-/// - `items`: the full catalog (each is a unique `(source, kind, bare_name)`).
+/// - `items`: the full catalog.
 /// - `selected`: indices into `items` the user explicitly chose (the roots).
 /// - `installed`: manifest keys already installed (`CatalogItem::key()` form,
 ///   `kind:effective_name`).
@@ -212,6 +214,7 @@ pub fn resolve(
         pulled,
         installed: installed_idx,
         order,
+        left_out: HashSet::new(),
     }
 }
 
@@ -261,6 +264,15 @@ impl Resolution {
         &self.order
     }
 
+    /// Take `nodes` out of the install. They stay in the tree, marked
+    /// `[skipped]`, and no longer count as added dependencies.
+    // spec: MKT-23
+    pub fn leave_out(&mut self, nodes: HashSet<usize>) {
+        self.order.retain(|i| !nodes.contains(i));
+        self.pulled.retain(|i| !nodes.contains(i));
+        self.left_out.extend(nodes);
+    }
+
     /// The explicitly selected items, installed or not.
     pub fn roots(&self) -> &[usize] {
         &self.roots
@@ -274,7 +286,8 @@ impl Resolution {
 
     /// Render an ASCII dependency tree (DEP-21): one line per node, roots are the
     /// selected items, each transitive dependency a descendant indented by depth.
-    /// Each node is tagged `[selected]`, `[dep]`, or `[installed]`; a reference
+    /// Each node is tagged `[selected]`, `[dep]`, `[installed]`, or `[skipped]`
+    /// ([`leave_out`](Self::leave_out)); a reference
     /// back to an item already on the current path is shown as a `(cycle)`
     /// back-edge rather than expanded again (DEP-22, DEP-23).
     ///
@@ -337,6 +350,8 @@ impl Resolution {
 
         let role = if self.installed.contains(&node) {
             "installed"
+        } else if self.left_out.contains(&node) {
+            "skipped"
         } else if self.pulled.contains(&node) {
             "dep"
         } else {

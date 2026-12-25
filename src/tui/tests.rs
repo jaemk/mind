@@ -885,6 +885,7 @@ fn run_set_namespace_surfaces_lock_error_when_items_installed() {
         name: "solo".to_string(),
         bare_name: "solo".to_string(),
         source: source_name.clone(),
+        plugin: None,
         commit: "deadbeef".to_string(),
         hash: "abc123".to_string(),
         store: "store/solo".to_string(),

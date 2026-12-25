@@ -30,9 +30,9 @@ pub(in crate::commands) fn learn_selected(
         registry,
         items,
         resolution,
-        blocked,
+        left_out,
     } = resolve_learn(paths, selection).map_err(|e| explain_item_not_found(paths, e))?;
-    let skipped = report_blocked(&blocked);
+    let skipped = report_left_out(&left_out);
 
     // The full closure to install, dependency-first (DEP-21, DEP-30), excluding
     // already-installed items (DEP-23).
@@ -46,18 +46,14 @@ pub(in crate::commands) fn learn_selected(
     if closure.is_empty() {
         note_missing_store(paths, resolution.roots().iter().map(|&i| &items[i]))?;
         if !dry_run {
-            let nothing_allowed = !skipped.is_empty();
+            let some_left_out = !skipped.is_empty();
             if out.json {
-                let outcome = if nothing_allowed {
-                    "no-op"
-                } else {
-                    "up-to-date"
-                };
+                let outcome = if some_left_out { "no-op" } else { "up-to-date" };
                 let mut result = MutationResult::new("learn", item_ref, outcome);
                 result.skipped = skipped;
                 return print_json(&result);
             }
-            if !nothing_allowed {
+            if !some_left_out {
                 println!("already installed; nothing to do");
             }
             return Ok(());
@@ -144,19 +140,26 @@ fn check_closure(paths: &Paths, closure: &[&CatalogItem]) -> Result<()> {
     crate::install::refuse_item_symlinks(closure.iter().copied())
 }
 
-/// Name each selected item a locked policy keeps from installing, and return
-/// their sources for the `--json` result's `skipped`, each once.
-// spec: POL-12
-pub(super) fn report_blocked(blocked: &[CatalogItem]) -> Vec<SkippedEntry> {
+/// Name each item left out, and return the `--json` result's `skipped`: the
+/// sources a locked policy refuses, each once, and the agents.
+// spec: POL-12 MKT-23
+pub(in crate::commands) fn report_left_out(left_out: &[LeftOut]) -> Vec<SkippedEntry> {
     let mut skipped: Vec<SkippedEntry> = Vec::new();
-    for item in blocked {
-        // spec: DSC-95
-        crate::render::warn(format!(
-            "skipping {} from {}: {NOT_ALLOWED}",
-            item.display_key(),
-            strip_ansi(&item.source)
-        ));
-        let entry = SkippedEntry::not_allowed(&item.source);
+    for left in left_out {
+        let entry = match left {
+            LeftOut::NotAllowed { item, source } => {
+                crate::render::warn(format!("skipping {item} from {source}: {NOT_ALLOWED}"));
+                SkippedEntry::not_allowed(source)
+            }
+            LeftOut::LinkTaken(c) => {
+                crate::render::warn(format!(
+                    "skipping {} from {}: {} links as {} too, and only one of them can be \
+                     installed",
+                    c.item, c.source, c.holder, c.link
+                ));
+                SkippedEntry::agent_link_taken(c)
+            }
+        };
         if !skipped.contains(&entry) {
             skipped.push(entry);
         }
@@ -259,7 +262,8 @@ pub(in crate::commands) fn learn_unmelded_preview(
     item_ref: &str,
     items: &[CatalogItem],
 ) -> Result<()> {
-    let installed: HashSet<String> = Manifest::load(paths)?.items.into_keys().collect();
+    let manifest = Manifest::load(paths)?;
+    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
     let all: Vec<usize> = (0..items.len()).collect();
     let resolution = crate::deps::resolve(items, &all, &installed, read_item_text);
     let closure: Vec<&CatalogItem> = resolution
@@ -504,9 +508,9 @@ pub(in crate::commands) fn learn_collecting(
         registry,
         items,
         resolution,
-        blocked,
+        left_out,
     } = resolve_learn(paths, selection)?;
-    report_blocked(&blocked);
+    report_left_out(&left_out);
     let closure: Vec<&CatalogItem> = resolution
         .install_order()
         .iter()

@@ -21,7 +21,8 @@ use super::homes::{HomeMoveJson, clone_dir_checked, follow_declared_homes, item_
 use super::hooks::{hook_ran_at, record_install_hook, source_hook_env};
 use super::init_source::read_item_text;
 use super::learn::{
-    Clobber, InstallFlow, InstallOpts, LearnTarget, install_item, learn_plans, uninstall_item,
+    Clobber, InstallFlow, InstallOpts, LearnTarget, install_item, learn_plans, report_left_out,
+    uninstall_item,
 };
 use super::link::{link_reconciled, siblings_of};
 use super::missing_deps::missing_dependencies;

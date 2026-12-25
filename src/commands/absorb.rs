@@ -22,16 +22,14 @@ use super::shared::{
 };
 use super::unmeld::unmeld_one;
 
-/// The catalog item matching an installed item by stable identity (source, kind,
-/// bare name), used to read its live uninstall hooks (HOOK-82/86; nothing is
-/// recorded for them, HOOK-84). `None` when the item is gone from the catalog.
+/// The catalog item `item` is an install of, used to read its live uninstall
+/// hooks (HOOK-82/86; nothing is recorded for them, HOOK-84). `None` when the
+/// item is gone from the catalog.
 pub(super) fn item_catalog_match<'a>(
     catalog: &'a [CatalogItem],
     item: &crate::manifest::InstalledItem,
 ) -> Option<&'a CatalogItem> {
-    catalog
-        .iter()
-        .find(|c| c.kind == item.kind && c.name == item.bare_name && c.source == item.source)
+    item.in_catalog(catalog)
 }
 
 /// Derive the convention path for a `(kind, name)` pair within a source root,

@@ -20,6 +20,7 @@ pub(super) fn link_skill(name: &str, requires: Vec<String>) -> CatalogItem {
         kind: ItemKind::Skill,
         name: name.to_string(),
         source: "local/test/repo#skills/review".to_string(),
+        plugin: None,
         prefix: None,
         path: PathBuf::from("/nonexistent"),
         description: None,
@@ -38,6 +39,7 @@ pub(super) fn catalog_skill(name: &str, source: &str, prefix: Option<&str>) -> C
     CatalogItem {
         prefix: prefix.map(str::to_string),
         source: source.to_string(),
+        plugin: None,
         ..link_skill(name, vec![])
     }
 }
@@ -82,6 +84,7 @@ pub(super) fn item(name: &str, source: &str) -> InstalledItem {
         name: name.to_string(),
         bare_name: name.to_string(),
         source: source.to_string(),
+        plugin: None,
         commit: "deadbeef".to_string(),
         hash: "h".to_string(),
         store: format!("store/skills/{name}"),

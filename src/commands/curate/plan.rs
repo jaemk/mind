@@ -889,16 +889,13 @@ pub(super) fn outdated_count(
         return Ok(None);
     };
     let items = catalog::scan(paths, &commands::single(source))?;
-    let by_identity: HashMap<(crate::kind::ItemKind, &str), &catalog::CatalogItem> = items
-        .iter()
-        .map(|it| ((it.kind, it.name.as_str()), it))
-        .collect();
+    let index = crate::manifest::CatalogIndex::new(&items);
     let mut count = 0usize;
     for installed in manifest.items.values() {
         if installed.source != source_name {
             continue;
         }
-        let Some(cat) = by_identity.get(&(installed.kind, installed.bare_name.as_str())) else {
+        let Some(cat) = index.get(installed) else {
             continue; // gone upstream: `upgrade` reports it, `curate` does not
         };
         // spec: CLI-75

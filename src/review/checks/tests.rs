@@ -28,6 +28,7 @@ fn item(kind: ItemKind, name: &str, path: PathBuf) -> CatalogItem {
         kind,
         name: name.to_string(),
         source: SOURCE.to_string(),
+        plugin: None,
         prefix: None,
         path,
         description: None,

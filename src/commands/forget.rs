@@ -517,6 +517,7 @@ fn dropped_item_keys(
         Some(r) => select_installed(&manifest.items, &parse_item_ref(r)?),
         None => manifest.items.values().collect(),
     };
+    let offered = crate::manifest::CatalogIndex::new(&catalog);
     let mut keys: Vec<String> = candidates
         .into_iter()
         .filter(|m| source.is_none_or(|sel| crate::resolve::source_matches_glob(&m.source, sel)))
@@ -528,9 +529,7 @@ fn dropped_item_keys(
                 clone_dir_checked(paths, s).is_ok_and(|d| d.is_dir())
                     // A scan error must not make every item look dropped.
                     && !unread.iter().any(|(name, _)| *name == s.name)
-                    && !catalog.iter().any(|it| {
-                        it.source == m.source && it.kind == m.kind && it.name == m.bare_name
-                    })
+                    && offered.get(m).is_none()
                     && !catalog::dropped_as_unreadable(&m.source, m.kind, &m.bare_name)
             }
         })
@@ -687,7 +686,7 @@ fn forget_keys(
     }
 
     let mut removed: Vec<String> = Vec::new();
-    let mut removed_identities: BTreeSet<(String, &'static str, String)> = BTreeSet::new();
+    let mut removed_items: Vec<crate::manifest::InstalledItem> = Vec::new();
     // spec: CLI-226 -- a BTreeSet (not HashSet) so the per-source forget hints
     // below print in a deterministic order rather than HashSet's random
     // iteration order.
@@ -713,11 +712,7 @@ fn forget_keys(
             return Err(e);
         }
         removed_sources.insert(item.source.clone());
-        removed_identities.insert((
-            item.source.clone(),
-            item.kind.as_str(),
-            item.bare_name.clone(),
-        ));
+        removed_items.push(item);
         // spec: DSC-95 -- the display copy pushed for `--json`'s
         // `removed` array and the human line are sanitized; `key` itself stays
         // raw (used above to key `manifest.items`).
@@ -736,8 +731,7 @@ fn forget_keys(
     // spec: DEP-65 -- the prompt already listed what a confirmed removal breaks.
     if !confirmed_broken {
         for m in missing_dependencies(&catalog, manifest, |m| removed_sources.contains(&m.source)) {
-            let d = m.dependency;
-            if removed_identities.contains(&(d.source.clone(), d.kind.as_str(), d.name.clone())) {
+            if removed_items.iter().any(|i| i.is_install_of(m.dependency)) {
                 eprintln!("warning: {m}");
             }
         }

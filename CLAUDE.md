@@ -228,7 +228,11 @@ The catalog is source truth: `CatalogItem.name` is the *bare* name, and the
 prefix is an install-time transform (`CatalogItem::effective_name()`), not baked
 in during the scan. So an item's stable identity is `(source, kind, bare_name)`,
 which `upgrade`/`introspect` match on. That is what lets a prefix change be seen
-as a *rename* of the same item rather than an orphan plus a new item.
+as a *rename* of the same item rather than an orphan plus a new item. The in-repo
+plugins of a marketplace share one source, so their items' identity includes the
+plugin (`CatalogItem.plugin`, MKT-23). Match installed and catalog items with
+`InstalledItem::is_install_of` or the lookups built on it (`in_catalog`,
+`Manifest::install_of`, `CatalogIndex`, `InstalledIndex`), not field by field.
 
 Prefixing changes an item's identity, and the Claude harness resolves agents and
 skills at runtime by that identity (the name in the text). So a source whose

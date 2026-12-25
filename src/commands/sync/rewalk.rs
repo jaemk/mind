@@ -221,10 +221,7 @@ fn meld_nested(
                     eprintln!("{line}");
                 }
                 if cfg.action == AuthFailureAction::Skip {
-                    sync_skipped.push(SkippedEntry {
-                        source: entry_name,
-                        reason: "auth_failure".into(),
-                    });
+                    sync_skipped.push(SkippedEntry::new(entry_name, "auth_failure"));
                     continue;
                 }
                 return Err(e);
@@ -245,10 +242,7 @@ fn meld_nested(
                 for line in clone_failure_lines(&entry_name, &e) {
                     eprintln!("{line}");
                 }
-                sync_skipped.push(SkippedEntry {
-                    source: entry_name,
-                    reason: nested_skip_reason(&e),
-                });
+                sync_skipped.push(SkippedEntry::new(entry_name, nested_skip_reason(&e)));
                 continue;
             }
         }

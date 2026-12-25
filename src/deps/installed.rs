@@ -309,14 +309,14 @@ impl InstalledGraph {
     }
 
     /// [`render_subtree`](Self::render_subtree) for the node that is `item`
-    /// itself (same source, kind and bare name), so two sources' same-key
+    /// itself (same source and name), so two sources' same-key
     /// items each render their own subtree (DEP-62). `None` when `item` is not
     /// a node.
     pub fn render_item_subtree(&self, item: &CatalogItem) -> Option<String> {
         let idx = self
             .nodes
             .iter()
-            .position(|n| n.source == item.source && n.kind == item.kind && n.name == item.name)?;
+            .position(|n| n.source == item.source && n.key() == item.key())?;
         Some(self.render_subtree_at(idx))
     }
 

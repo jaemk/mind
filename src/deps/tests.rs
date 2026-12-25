@@ -28,6 +28,7 @@ fn item(kind: ItemKind, name: &str, source: &str) -> CatalogItem {
         kind,
         name: name.to_string(),
         source: source.to_string(),
+        plugin: None,
         prefix: None,
         path: PathBuf::from("/tmp/fake"),
         description: None,
@@ -2877,4 +2878,26 @@ fn deep_chain_forest_nodes_truncates_without_stack_overflow() {
             "must truncate well before the full chain depth (stuck at depth {depth})"
         );
     }
+}
+
+#[test]
+fn an_item_left_out_leaves_the_install_and_stays_in_the_tree() {
+    // spec: MKT-23
+    let items = vec![
+        item(ItemKind::Skill, "root", "s"),
+        item(ItemKind::Agent, "helper", "s"),
+        item(ItemKind::Skill, "other", "s"),
+    ];
+    let texts = HashMap::from([("skill:root".to_string(), ns_token("helper"))]);
+    let mut r = resolve(&items, &[0], &no_installed(), reader(texts));
+    assert_eq!(r.install_order(), [1, 0]);
+    assert!(r.adds_dependencies());
+
+    r.leave_out(HashSet::from([1]));
+    assert_eq!(r.install_order(), [0]);
+    assert!(!r.adds_dependencies(), "nothing is added beyond the root");
+    assert_eq!(
+        r.render_tree(&items),
+        "- skill:root [selected]\n  - agent:helper [skipped]\n"
+    );
 }

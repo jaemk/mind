@@ -1,6 +1,6 @@
 //! Items new to a source since the last upgrade, for whole sources and profiles.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -8,13 +8,14 @@ use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::Result;
 use crate::kind::ItemKind;
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledIndex, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use crate::source::Registry;
 
+use super::collisions::AgentLinks;
 use super::learn::{
-    Clobber, InstallFlow, LearnTarget, Selection, learn_collecting, learn_selected,
+    Clobber, InstallFlow, LearnTarget, LeftOut, Selection, learn_collecting, learn_selected,
 };
 use super::profiles::{
     ProfileInstall, ProfileMember, ProfilePlan, apply_profile_plan, plan_profile_install,
@@ -366,30 +367,62 @@ pub(super) fn track_profiles_for_upgrade(
     Ok(tracking)
 }
 
-/// A catalog item's bare `kind:name` key, the form the profile and whole
-/// snapshots record.
-pub(super) fn bare_key(item: &CatalogItem) -> String {
-    format!("{}:{}", item.kind.as_str(), item.name)
+/// The key the whole snapshot records an item by: `kind:name`, or
+/// `kind:plugin:name` for an item of a plugin of a marketplace.
+// spec: LIFE-53 MKT-23
+fn snapshot_key(kind: ItemKind, plugin: Option<&str>, name: &str) -> String {
+    match plugin {
+        Some(plugin) => format!("{}:{plugin}:{name}", kind.as_str()),
+        None => format!("{}:{name}", kind.as_str()),
+    }
+}
+
+fn whole_key(item: &CatalogItem) -> String {
+    snapshot_key(item.kind, item.plugin.as_deref(), &item.name)
+}
+
+/// The keys of `snapshot` the source still offers as `items`. A key without a
+/// plugin that no item has is the first item of its kind and name: the one an
+/// older `mind` meant, which knew no other, or what a repo that became a
+/// marketplace had.
+// spec: LIFE-54 MKT-23
+fn still_offered(snapshot: &[String], items: &[&CatalogItem]) -> BTreeSet<String> {
+    let current: HashSet<String> = items.iter().map(|c| whole_key(c)).collect();
+    let mut first: HashMap<String, &CatalogItem> = HashMap::new();
+    for c in items {
+        first
+            .entry(snapshot_key(c.kind, None, &c.name))
+            .or_insert(c);
+    }
+    snapshot
+        .iter()
+        .filter_map(|k| {
+            if current.contains(k) {
+                return Some(k.clone());
+            }
+            first.get(k).map(|c| whole_key(c))
+        })
+        .collect()
 }
 
 /// Mark whole-tracked (LIFE-53) every source that is not yet tracked (by
 /// profile or whole) and whose catalog items are all installed, recording
-/// their bare keys. `catalog` is the full catalog when the caller has one;
-/// `None` scans each candidate source, skipping one that fails to scan.
+/// their keys. An agent left out because one of another plugin has its link
+/// (MKT-23) counts as installed. `catalog` is the full catalog when the caller
+/// has one; `None` scans each candidate source, skipping one that fails to scan.
 // spec: LIFE-53
 pub(super) fn record_whole_sources(paths: &Paths, catalog: Option<&[CatalogItem]>) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    let installed: HashSet<(&str, ItemKind, &str)> = manifest
-        .items
-        .values()
-        .map(|m| (m.source.as_str(), m.kind, m.bare_name.as_str()))
-        .collect();
+    let installed = InstalledIndex::new(&manifest);
+    let links = AgentLinks::new(&manifest);
+    let sources_installed: HashSet<&str> =
+        manifest.items.values().map(|m| m.source.as_str()).collect();
     let mut registry = Registry::load(paths)?;
     let mut changed = false;
     for source in &mut registry.sources {
         if source.is_profile_tracked()
             || source.whole_snapshot.is_some()
-            || !installed.iter().any(|(s, _, _)| *s == source.name)
+            || !sources_installed.contains(source.name.as_str())
         {
             continue;
         }
@@ -405,14 +438,14 @@ pub(super) fn record_whole_sources(paths: &Paths, catalog: Option<&[CatalogItem]
                 scanned.iter().collect()
             }
         };
-        if items.is_empty()
-            || !items
-                .iter()
-                .all(|c| installed.contains(&(c.source.as_str(), c.kind, c.name.as_str())))
-        {
+        let mut whole = !items.is_empty();
+        for c in &items {
+            whole = whole && (installed.get(c).is_some() || links.taken(paths, c)?.is_some());
+        }
+        if !whole {
             continue;
         }
-        let keys: BTreeSet<String> = items.iter().map(|c| bare_key(c)).collect();
+        let keys: BTreeSet<String> = items.iter().map(|c| whole_key(c)).collect();
         source.whole_snapshot = Some(keys.into_iter().collect());
         changed = true;
     }
@@ -441,6 +474,9 @@ pub(super) struct WholeTracking {
     pub(super) ignored: Vec<NewItem>,
     /// Left out of this run (`--skip-new`).
     pub(super) skipped: usize,
+    /// Recorded as seen without installing: agents whose link one of another
+    /// plugin has (MKT-23).
+    pub(super) left_out: Vec<LeftOut>,
 }
 
 /// The upgrade pass's whole-source tracking (LIFE-54, LIFE-55), run for each
@@ -451,8 +487,9 @@ pub(super) struct WholeTracking {
 /// gate, recorded as seen (`Ignore`), or left alone (`Skip`). A snapshot key no
 /// longer in the catalog is dropped. Snapshot changes are persisted now,
 /// whatever the gate later decides; a fresh addition joins the snapshot only
-/// once it installs.
-// spec: LIFE-54 LIFE-55
+/// once it installs. An agent that cannot install next to the one of another
+/// plugin (MKT-23) joins it now, so it is reported once.
+// spec: LIFE-54 LIFE-55 MKT-23
 pub(super) fn track_whole_for_upgrade(
     paths: &Paths,
     sources: &[String],
@@ -465,11 +502,8 @@ pub(super) fn track_whole_for_upgrade(
         return Ok(tracking);
     }
     let manifest = Manifest::load(paths)?;
-    let installed: HashSet<(&str, ItemKind, &str)> = manifest
-        .items
-        .values()
-        .map(|m| (m.source.as_str(), m.kind, m.bare_name.as_str()))
-        .collect();
+    let installed = InstalledIndex::new(&manifest);
+    let mut links = AgentLinks::new(&manifest);
     let mut registry = Registry::load(paths)?;
     let mut changed = false;
     for name in sources {
@@ -480,35 +514,34 @@ pub(super) fn track_whole_for_upgrade(
             continue;
         };
         // Every item forgotten: the consumer no longer installs this source.
-        if !installed.iter().any(|(s, _, _)| *s == name.as_str()) {
+        if !manifest.items.values().any(|m| m.source == *name) {
             source.whole_snapshot = None;
             changed = true;
             continue;
         }
         let items: Vec<&CatalogItem> = catalog.iter().filter(|c| c.source == *name).collect();
-        let current: HashSet<String> = items.iter().map(|c| bare_key(c)).collect();
-        let mut next: BTreeSet<String> = snapshot
-            .iter()
-            .filter(|k| current.contains(*k))
-            .cloned()
-            .collect();
+        let mut next = still_offered(&snapshot, &items);
         let safe_source = strip_ansi(name);
         let mut fresh: Vec<LearnTarget> = Vec::new();
         for c in items {
-            let bare = bare_key(c);
-            if next.contains(&bare) {
+            let key = whole_key(c);
+            if next.contains(&key) {
                 continue;
             }
-            let is_installed = installed.contains(&(c.source.as_str(), c.kind, c.name.as_str()));
             let item = NewItem {
                 key: c.display_key(),
                 source: safe_source.clone(),
             };
-            match (is_installed, mode) {
+            match (installed.get(c).is_some(), mode) {
                 (true, _) => {
-                    next.insert(bare);
+                    next.insert(key);
                 }
                 (false, NewItems::Install) => {
+                    if let Some(conflict) = links.take(paths, c)? {
+                        next.insert(key);
+                        tracking.left_out.push(LeftOut::LinkTaken(conflict));
+                        continue;
+                    }
                     fresh.push(LearnTarget {
                         source: name.clone(),
                         key: c.key().as_str().to_string(),
@@ -516,7 +549,7 @@ pub(super) fn track_whole_for_upgrade(
                     tracking.additions.push(item);
                 }
                 (false, NewItems::Ignore) => {
-                    next.insert(bare);
+                    next.insert(key);
                     tracking.ignored.push(item);
                 }
                 (false, NewItems::Skip) => tracking.skipped += 1,
@@ -566,7 +599,7 @@ pub(super) fn apply_whole_additions(
         let landed: Vec<String> = targets
             .iter()
             .filter_map(|t| manifest.items.get(&t.key))
-            .map(|m| format!("{}:{}", m.kind.as_str(), m.bare_name))
+            .map(|m| snapshot_key(m.kind, m.plugin.as_deref(), &m.bare_name))
             .collect();
         let mut registry = Registry::load(paths)?;
         if let Some(source) = registry.sources.iter_mut().find(|s| s.name == *source_name) {
@@ -661,4 +694,39 @@ pub(super) fn print_profile_additions(tracking: &ProfileTracking) {
         );
     }
     println!();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::catalog_skill;
+    use super::*;
+
+    fn of_plugin(name: &str, plugin: &str) -> CatalogItem {
+        CatalogItem {
+            plugin: Some(plugin.to_string()),
+            ..catalog_skill(name, "s", Some(plugin))
+        }
+    }
+
+    #[test]
+    fn a_snapshot_key_without_a_plugin_is_the_first_item_of_that_name() {
+        // spec: LIFE-54 MKT-23
+        let (a, b, solo) = (
+            of_plugin("setup", "a"),
+            of_plugin("setup", "b"),
+            catalog_skill("solo", "s", None),
+        );
+        let items = [&a, &b, &solo];
+        let keys = |snapshot: &[&str]| -> Vec<String> {
+            let snapshot: Vec<String> = snapshot.iter().map(|s| s.to_string()).collect();
+            still_offered(&snapshot, &items).into_iter().collect()
+        };
+        assert_eq!(
+            keys(&["skill:setup", "skill:solo"]),
+            ["skill:a:setup", "skill:solo"]
+        );
+        assert_eq!(keys(&["skill:b:setup"]), ["skill:b:setup"]);
+        // Dropped upstream, or of another kind.
+        assert!(keys(&["skill:c:setup", "skill:gone", "rule:setup"]).is_empty());
+    }
 }

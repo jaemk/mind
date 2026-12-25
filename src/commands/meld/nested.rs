@@ -150,10 +150,8 @@ fn skip_unresolvable(st: &mut MeldState<'_>, entry: &NestedSource, super_source:
             .unwrap_or_else(|| paths.sources_dir())
             .display()
     );
-    st.skipped.push(SkippedEntry {
-        source: entry.source.clone(),
-        reason: "unresolvable_local_path".into(),
-    });
+    st.skipped
+        .push(SkippedEntry::new(&entry.source, "unresolvable_local_path"));
     true
 }
 
@@ -227,10 +225,8 @@ fn meld_listed(
         }
         // The source is not registered; its transitive chain is
         // unreachable and therefore also skipped.
-        st.skipped.push(SkippedEntry {
-            source: entry_name,
-            reason: "auth_failure".into(),
-        });
+        st.skipped
+            .push(SkippedEntry::new(entry_name, "auth_failure"));
         return Ok(false);
     }
     // spec: HOOK-172 -- the nested source's own install hook failing (or a
@@ -263,10 +259,8 @@ fn skip_failed_clone(
     for line in clone_failure_lines(&name, &e) {
         eprintln!("{line}");
     }
-    st.skipped.push(SkippedEntry {
-        source: name,
-        reason: nested_skip_reason(&e),
-    });
+    st.skipped
+        .push(SkippedEntry::new(name, nested_skip_reason(&e)));
     walk.clone_failures += 1;
     Ok(())
 }
@@ -382,10 +376,8 @@ fn skip_unsupported(st: &mut MeldState<'_>, entry: &plugin_manifest::Marketplace
          repo",
         strip_ansi(kind)
     );
-    st.skipped.push(SkippedEntry {
-        source: name,
-        reason: "unsupported_source".into(),
-    });
+    st.skipped
+        .push(SkippedEntry::new(name, "unsupported_source"));
 }
 
 /// The configuration an external marketplace entry gives its sub-source.

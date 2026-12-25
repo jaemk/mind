@@ -264,6 +264,7 @@ pub(super) fn build_item(
         kind,
         name,
         source: source.name.clone(),
+        plugin: None,
         prefix: prefix.clone(),
         path,
         description,

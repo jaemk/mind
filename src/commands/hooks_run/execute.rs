@@ -719,9 +719,8 @@ pub(super) fn run_item_build(
     let mut catalog_items = Vec::new();
     crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
 
-    let catalog_item = catalog_items
-        .iter()
-        .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
+    let catalog_item = installed
+        .in_catalog(&catalog_items)
         .ok_or_else(|| MindError::item_dropped(installed))?;
     // spec: HOOK-201 -- the store copy is not compared: a rebuild may well be
     // how a damaged one is put right.
@@ -804,9 +803,8 @@ pub(super) fn run_item_lifecycle_hooks(
     let mut catalog_items: Vec<CatalogItem> = Vec::new();
     crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
 
-    let catalog_item = catalog_items
-        .iter()
-        .find(|c| c.kind == installed.kind && c.name == installed.bare_name)
+    let catalog_item = installed
+        .in_catalog(&catalog_items)
         .ok_or_else(|| MindError::item_dropped(installed))?;
 
     let store = paths.mind_home.join(&installed.store);

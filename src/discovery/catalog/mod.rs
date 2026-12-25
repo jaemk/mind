@@ -50,8 +50,11 @@ pub(crate) use safety::*;
 /// The catalog is source truth: `name` is the item's *bare* name exactly as it
 /// appears in the repo. The namespace prefix and `{{ns:}}` token expansion are
 /// install-time transforms, applied by `install.rs`, not baked in here. The
-/// stable identity of an item is therefore `(source, kind, name)`, which is what
-/// `upgrade` matches on across a prefix change.
+/// stable identity of an item is therefore `(source, kind, name)`, with `plugin`
+/// for an item of a marketplace, which is what `upgrade` matches on across a
+/// prefix change ([`InstalledItem::is_install_of`]).
+///
+/// [`InstalledItem::is_install_of`]: crate::manifest::InstalledItem::is_install_of
 #[derive(Debug, Clone)]
 pub struct CatalogItem {
     pub kind: ItemKind,
@@ -59,6 +62,11 @@ pub struct CatalogItem {
     pub name: String,
     /// The source `name` it belongs to.
     pub source: String,
+    /// The marketplace entry that offers the item, for an in-repo plugin of a
+    /// marketplace: one source holds several plugins, and two of them may ship
+    /// the same kind and name.
+    // spec: MKT-23
+    pub plugin: Option<String>,
     /// The source's effective namespace prefix, if any (applied at install).
     pub prefix: Option<String>,
     /// Path to the item root on disk (a dir for skills, a file for agents/rules).

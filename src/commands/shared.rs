@@ -90,6 +90,9 @@ pub(super) const NOT_ALLOWED: &str = "source not permitted by the managed policy
 #[derive(Serialize, Debug, PartialEq, Eq)]
 pub(crate) struct SkippedEntry {
     pub(super) source: String,
+    /// The one item skipped, when it is not the whole source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) item: Option<String>,
     pub(super) reason: String,
 }
 
@@ -107,6 +110,7 @@ impl SkippedEntry {
     pub(crate) fn new(source: impl Into<String>, reason: impl Into<String>) -> Self {
         SkippedEntry {
             source: crate::sanitize::strip_ansi(&source.into()),
+            item: None,
             reason: crate::sanitize::strip_ansi(&reason.into()),
         }
     }
@@ -115,6 +119,16 @@ impl SkippedEntry {
     // spec: POL-12
     pub(crate) fn not_allowed(source: &str) -> Self {
         SkippedEntry::new(source, "source_not_allowed")
+    }
+
+    /// An agent was left alone because one of another plugin of its marketplace
+    /// has its link.
+    // spec: MKT-23
+    pub(crate) fn agent_link_taken(conflict: &crate::error::LinkConflict) -> Self {
+        SkippedEntry {
+            item: Some(conflict.item.clone()),
+            ..SkippedEntry::new(&conflict.source, "agent_link_taken")
+        }
     }
 
     /// A one-line, ANSI-stripped `source: reason` rendering for text-mode

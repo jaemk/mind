@@ -50,8 +50,9 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   installed, else a `mind learn` of one of the two. In an `upgrade` this covers
   an upstream edit that moves an item onto another's link, and the check comes
   after the pending report, as in LIFE-46. `learn --dry-run` and `upgrade
-  --dry-run` refuse too. An item with the same identity `(source, kind, bare_name)` is a re-install, not a
-  match.
+  --dry-run` refuse too. An item with the same stable identity (LIFE-10) is a
+  re-install, not a match. Of two agents from different plugins of one
+  marketplace, the later one is left out instead (MKT-23).
 - `LIFE-42` A melded source's item file tree must not contain symlinks. During
   staging, `copy_recursive` uses `symlink_metadata` (which does not follow
   symlinks) and rejects any entry that is a symlink with an `ItemSymlink` error
@@ -111,7 +112,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 ## Upgrade
 
 - `LIFE-10` upgrade matches each installed item to a catalog item by stable
-  identity `(source, kind, bare_name)`, not by effective name.
+  identity `(source, kind, bare_name)`, with the plugin for an item of a
+  marketplace (MKT-23), not by effective name.
 - `LIFE-11` An item is pending when its source-content hash changed, or its
   effective name changed (a namespace change), or its store copy is gone
   (CLI-271).
@@ -195,7 +197,9 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-53` A source that is not profile-tracked (PROF-19), at least one of
   whose items is installed, is *whole-tracked* once every item in its catalog
   is installed: its registry entry records the bare `kind:name` keys of that
-  catalog (`whole_snapshot`). This is checked after each `learn` or `meld`
+  catalog (`whole_snapshot`), `kind:plugin:name` for an item of a marketplace's
+  plugin. An agent left out next to another plugin's (MKT-23) counts as
+  installed here. This is checked after each `learn` or `meld`
   install (so the CLI-23 install-all offer, `learn '<source>#*'`, `learn '*'`,
   and `learn <source> --all` all record it) and at the start of `sync` and
   `upgrade`, before either fetches, so a source installed whole before this
@@ -209,8 +213,10 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   applying the upgrade installs it under `upgrade`'s gate through the `learn`
   path, dependency closure included. An installed new item joins the snapshot;
   one that is declined or fails stays out and is offered again. A new item that
-  is already installed joins the snapshot without being offered, and a snapshot
-  key no longer in the catalog is dropped. An item the consumer `forget`s stays
+  is already installed joins the snapshot without being offered, and so does an
+  agent that is left out next to another plugin's (MKT-23), which the pass names
+  once. A snapshot key no longer in the catalog is dropped; one without a plugin
+  stands for the first item of its kind and name. An item the consumer `forget`s stays
   in the snapshot, so it is not offered again. A whole-tracked source with none
   of its items installed (every one forgotten) is no longer whole-tracked: the
   pass drops its snapshot and offers it nothing.
