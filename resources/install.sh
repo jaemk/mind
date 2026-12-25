@@ -10,6 +10,10 @@
 #                      1 requires a valid gh build-provenance check; default: soft
 set -eu
 
+# The shell reads up to the closing brace before it runs anything, so a script
+# cut short on its way through the pipe installs nothing (STO-101).
+{
+
 REPO="jaemk/mind"
 INSTALL_DIR="${MIND_INSTALL_DIR:-$HOME/.local/bin}"
 
@@ -44,32 +48,27 @@ wget_deadline() {
 	fi
 	kill "$watchdog_pid" 2>/dev/null || :
 	wait "$watchdog_pid" 2>/dev/null || :
-	trap - HUP INT TERM
+	trap 'exit 1' HUP INT TERM
 	return "$status"
 }
 
-# A downloader: curl or wget, whichever exists.
 fetch() {
 	# fetch <url> -> stdout
-	if command -v curl >/dev/null 2>&1; then
+	if [ "$downloader" = curl ]; then
 		curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
 			--connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" "$1"
-	elif command -v wget >/dev/null 2>&1; then
-		wget_deadline --https-only --tries=1 --timeout="$CONNECT_TIMEOUT" -qO- "$1"
 	else
-		err "need curl or wget on PATH"
+		wget_deadline --https-only --tries=1 --timeout="$CONNECT_TIMEOUT" -qO- "$1"
 	fi
 }
 
 fetch_to() {
 	# fetch_to <url> <dest-file>
-	if command -v curl >/dev/null 2>&1; then
+	if [ "$downloader" = curl ]; then
 		curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
 			--connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" "$1" -o "$2"
-	elif command -v wget >/dev/null 2>&1; then
-		wget_deadline --https-only --tries=1 --timeout="$CONNECT_TIMEOUT" -qO "$2" "$1"
 	else
-		err "need curl or wget on PATH"
+		wget_deadline --https-only --tries=1 --timeout="$CONNECT_TIMEOUT" -qO "$2" "$1"
 	fi
 }
 
@@ -90,6 +89,16 @@ aarch64 | arm64) arch_part="aarch64" ;;
 *) err "unsupported architecture: $arch" ;;
 esac
 target="${arch_part}-${os_part}"
+
+# curl, else GNU wget. BusyBox's wget has neither --version nor the options
+# `wget_deadline` is called with (STO-74).
+if command -v curl >/dev/null 2>&1; then
+	downloader=curl
+elif wget --version >/dev/null 2>&1; then
+	downloader=wget
+else
+	err "need curl or GNU wget on PATH"
+fi
 
 # Resolve the version: explicit MIND_VERSION, else the latest release tag.
 version="${MIND_VERSION:-}"
@@ -119,6 +128,8 @@ url="https://github.com/${REPO}/releases/download/v${version}/${asset}"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+# Not every sh runs the EXIT trap when a signal ends it.
+trap 'exit 1' HUP INT TERM
 
 # Compatibility rule (STO-71): this script is served from `main` (see README.md
 # / docs/src/install.md / docs/landing/index.html, all fetching it from
@@ -168,22 +179,23 @@ echo "mind-install: checksum OK"
 # byte-identical to a possibly-substituted SHA256SUMS entry). By default it is
 # soft: it never fails the install when `gh` is absent or the check errors.
 # MIND_REQUIRE_ATTESTATION=1 makes it mandatory (STO-92): no `gh`, or a failed
-# check, stops the install before anything is extracted.
-require_attestation=0
-if [ "${MIND_REQUIRE_ATTESTATION:-}" = "1" ]; then
-	require_attestation=1
-fi
+# check, stops the install before anything is extracted. So does any other value
+# but 0, so that `true` is not read as "off".
+case "${MIND_REQUIRE_ATTESTATION:-0}" in
+0) require_attestation=0 ;;
+*) require_attestation=1 ;;
+esac
 if command -v gh >/dev/null 2>&1; then
 	if gh attestation verify "$tmp/$asset" --repo "$REPO" \
 		--signer-workflow "${REPO}/.github/workflows/release.yml" >/dev/null 2>&1; then
 		echo "mind-install: build provenance verified"
 	elif [ "$require_attestation" = "1" ]; then
-		err "build provenance could not be verified for ${asset} (MIND_REQUIRE_ATTESTATION=1)"
+		err "build provenance could not be verified for ${asset} (MIND_REQUIRE_ATTESTATION is set)"
 	else
 		echo "mind-install: build provenance could not be verified (continuing)" >&2
 	fi
 elif [ "$require_attestation" = "1" ]; then
-	err "MIND_REQUIRE_ATTESTATION=1 needs gh on PATH to verify build provenance"
+	err "MIND_REQUIRE_ATTESTATION needs gh on PATH to verify build provenance"
 fi
 
 tar -xzf "$tmp/$asset" -C "$tmp" || err "could not extract $asset"
@@ -205,3 +217,4 @@ case ":${PATH}:" in
 *":${INSTALL_DIR}:"*) ;;
 *) echo "mind-install: add ${INSTALL_DIR} to your PATH, e.g. export PATH=\"${INSTALL_DIR}:\$PATH\"" ;;
 esac
+}

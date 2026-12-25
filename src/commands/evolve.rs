@@ -917,9 +917,9 @@ pub(crate) fn mktemp_dir_prefixed(prefix: &str) -> Result<std::path::PathBuf> {
 
 /// Clamp the raw parsed value of `MIND_HTTP_TIMEOUT_SECS` to the usable range.
 ///
-/// A value of 0 is treated the same as a missing value and falls back to 15:
-/// both `--connect-timeout 0` (curl) and `--timeout=0` (wget) mean "no limit",
-/// which silently defeats the intent of the knob (STO-52).
+/// A value of 0 is treated the same as a missing value and falls back to 15: a
+/// request with no budget at all, or one that is spent at once, is not what the
+/// knob is for (STO-52).
 // spec: STO-52
 pub(crate) fn clamp_http_timeout(raw: Option<u64>) -> u64 {
     match raw {
@@ -928,7 +928,7 @@ pub(crate) fn clamp_http_timeout(raw: Option<u64>) -> u64 {
     }
 }
 
-/// Read the connect-timeout from `MIND_HTTP_TIMEOUT_SECS` (STO-52).
+/// `MIND_HTTP_TIMEOUT_SECS`, the whole-request budget in seconds (STO-52).
 /// Falls back to 15 on a missing, non-numeric, or zero value.
 fn http_timeout_secs() -> u64 {
     clamp_http_timeout(crate::settings::Env.http_timeout_secs())
@@ -947,8 +947,7 @@ fn lookup_timeout() -> std::time::Duration {
 
 /// The budget for the download (STO-52).
 ///
-/// The updater's timeout is a WHOLE-request budget, body included, not curl's
-/// connect timeout, so the 15 s that bounds a metadata request would abort a
+/// The updater's timeout is a WHOLE-request budget, body included, so the 15 s that bounds a metadata request would abort a
 /// perfectly healthy multi-megabyte download on a slow link. The download gets
 /// the 600 s ceiling instead, and a `MIND_HTTP_TIMEOUT_SECS` set ABOVE that wins
 /// (someone raising the knob wants more room, not less).

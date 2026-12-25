@@ -565,10 +565,11 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   once, never loops), and prints a note naming the version and the fallback
   before retrying.
 - `STO-74` `resources/install.sh`'s `fetch_to` (the downloader used for the
-  release asset and `SHA256SUMS`) requires curl or wget on `PATH`, matching
-  `fetch` (the downloader used for the `releases/latest` lookup): both run the
-  same downloader check and report `need curl or wget on PATH` when neither is
-  available. Latest-release metadata is parsed only after its transfer succeeds;
+  release asset and `SHA256SUMS`) requires curl or GNU wget on `PATH`, as does
+  `fetch` (the downloader used for the `releases/latest` lookup): the script
+  picks the downloader once, before its first request, and reports `need curl or
+  GNU wget on PATH` when neither is available. BusyBox's `wget` does not count,
+  since it refuses the options the script passes. Latest-release metadata is parsed only after its transfer succeeds;
   partial output from a failed transfer cannot select a version. This matters because
   `fetch_to` can be the *first* downloader call: when `MIND_VERSION` is set,
   the `releases/latest` lookup that goes through `fetch` is skipped entirely,
@@ -821,13 +822,18 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   when `gh` is on `PATH`. By default the check is soft: a failure prints a note
   and the install continues, and an absent `gh` skips it. With
   `MIND_REQUIRE_ATTESTATION=1`, an absent `gh` or a failed check exits non-zero
-  before the archive is extracted.
+  before the archive is extracted. Any other value but `0` and the empty string
+  means the same, so `true` is not taken for "off".
+- `STO-101` `resources/install.sh` runs nothing until the shell has read all of
+  it, so a script cut short on its way through `curl | sh` changes nothing. An
+  interrupted run removes its temp directory.
 - `STO-91` `resources/publish-release.sh` verifies that the version tag, when
   it exists, resolves (peeling an annotated tag) to the selected commit. A new
   release is created as a draft, its assets are downloaded back and checked
   for a complete set that matches `SHA256SUMS`, and only then is it published,
   which creates the tag. A draft left by a run that failed partway is
-  re-uploaded and published the same way. A published release is never changed:
+  re-uploaded and published the same way, at the selected commit even when an
+  older one created it. A published release is never changed:
   its asset set and checksums are verified, each archive must carry valid build
   provenance (`gh attestation verify`), and those archives are what the
   Homebrew formula pins. An inconsistent release, a missing tag, a tag on

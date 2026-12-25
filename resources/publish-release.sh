@@ -4,7 +4,7 @@
 # A new release is created as a draft, its assets are downloaded back and
 # checked, and only then is it published (which creates the tag). A draft left
 # by a run that failed partway is unpublished, so it is re-uploaded and
-# published. A published release is never changed: its assets are verified and
+# published, at this commit and with its notes. A published release is never changed: its assets are verified and
 # reused as they are.
 set -euo pipefail
 : "${VERSION:?}" "${GITHUB_SHA:?}" "${GITHUB_REPOSITORY:?}" "${GH_TOKEN:?}"
@@ -70,11 +70,13 @@ case $tag_status in
   *) exit 1 ;;
 esac
 
+notes="$scratch/mind-release-notes"
 publish_draft=no
 if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>"$scratch/mind-release-error"); then
   if [[ $draft == true ]]; then
     echo "$tag is an unpublished draft; re-uploading its assets"
     prepare_staged
+    bash resources/changelog-section.sh "$VERSION" > "$notes"
     gh release upload "$tag" "$staged"/*.tar.gz "$staged/SHA256SUMS" --clobber
     publish_draft=yes
   else
@@ -87,8 +89,8 @@ else
     exit 1
   fi
   prepare_staged
-  bash resources/changelog-section.sh "$VERSION" > "$scratch/mind-release-notes"
-  gh release create "$tag" "$staged"/*.tar.gz "$staged/SHA256SUMS" --draft --target "$GITHUB_SHA" --title "$tag" --notes-file "$scratch/mind-release-notes"
+  bash resources/changelog-section.sh "$VERSION" > "$notes"
+  gh release create "$tag" "$staged"/*.tar.gz "$staged/SHA256SUMS" --draft --target "$GITHUB_SHA" --title "$tag" --notes-file "$notes"
   publish_draft=yes
 fi
 
@@ -96,7 +98,9 @@ if [[ $publish_draft == yes ]]; then
   # Publish only what was uploaded in full: a short or altered upload stops here
   # with the release still a draft, and a re-run replaces it.
   download_and_validate "$scratch/mind-draft-assets"
-  gh release edit "$tag" --draft=false
+  # The draft may come from a run on an older commit; publishing creates the tag
+  # at the release's target.
+  gh release edit "$tag" --draft=false --target "$GITHUB_SHA" --notes-file "$notes"
 fi
 
 # Recheck after publishing as well, including a tag created concurrently.

@@ -17,7 +17,8 @@ Downloads the release binary for your platform (x86_64 or aarch64 Linux or
 macOS) and installs it to `~/.local/bin`. On Linux it fetches the
 `musl` build, which is statically linked and runs on any glibc version (Ubuntu
 22.04, Debian 12, RHEL 9, Amazon Linux 2, and newer). The script verifies the
-download against the published `SHA256SUMS` asset before extracting.
+download against the published `SHA256SUMS` asset before extracting. It needs
+`curl` or GNU `wget`; on Alpine, whose `wget` is BusyBox's, install `curl` first.
 
 Options, set as environment variables on the `sh` side of the pipe:
 

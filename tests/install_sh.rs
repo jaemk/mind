@@ -309,6 +309,7 @@ fn link_real_tools(bin_dir: &Path, tools: &[&str]) {
 fn write_fake_wget(bin_dir: &Path, fixture_dir: &Path, log_path: &Path) {
     let script = format!(
         "#!/bin/sh\n\
+         [ \"$1\" != --version ] || exit 0\n\
          LOG={log:?}\n\
          RELEASE_JSON={release:?}\n\
          SUMS={sums:?}\n\
@@ -826,7 +827,7 @@ fn install_sh_fetch_to_refuses_without_curl_or_wget() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("need curl or wget on PATH"),
+        stderr.contains("need curl or GNU wget on PATH"),
         "fetch_to must refuse with the same message fetch() uses, not an \
          opaque download failure: stderr: {stderr}"
     );
@@ -845,25 +846,8 @@ fn install_sh_fetch_to_refuses_without_curl_or_wget() {
 // spec: STO-74
 fn install_sh_fetch_refuses_without_curl_or_wget_when_version_is_not_pinned() {
     // The counterpart to `install_sh_fetch_to_refuses_without_curl_or_wget`:
-    // that test only ever exercises `fetch_to`'s missing-downloader arm,
-    // because it pins `MIND_VERSION` so `fetch`'s own `releases/latest` lookup
-    // is skipped. Nothing in this suite -- before or after the STO-74 fix --
-    // ever ran `fetch`'s pre-existing `else err "need curl or wget on PATH"`
-    // arm (the one `fetch_to`'s new arm was written to match). Same restricted,
-    // downloader-less `PATH` as the `fetch_to` test, but `MIND_VERSION` is left
-    // unset so `fetch` is reached first, exactly as an un-pinned install would.
-    //
-    // Unlike `fetch_to` (called directly in a top-level `if`), `fetch` is
-    // called inside a pipeline within a command substitution
-    // (`tag="$(fetch ... | sed ... | head -n 1)"`), and each pipeline stage in
-    // `sh`/`dash` runs in its own subshell. So `err`'s `exit 1` only kills
-    // that subshell, not the main script: the real-cause message still prints
-    // first, but the script then falls through to `[ -n "$tag" ] || err
-    // "could not determine the latest release; set MIND_VERSION"`, so a
-    // SECOND, derived error line trails it before the script actually exits.
-    // This is pre-existing `fetch`/version-resolution plumbing the STO-74 diff
-    // does not touch, so it is asserted here as documented behavior (the true
-    // cause still prints, first and un-swallowed) rather than tightened.
+    // with `MIND_VERSION` unset, the `releases/latest` lookup would be the
+    // first download. The missing downloader is the only error reported.
     let fx = Fixture::new("no-downloader-unpinned", "9.9.9");
     link_real_tools(&fx.bin_dir, REAL_TOOLS);
     write_fake_uname_linux_x86_64(&fx.bin_dir);
@@ -882,16 +866,9 @@ fn install_sh_fetch_refuses_without_curl_or_wget_when_version_is_not_pinned() {
         "install.sh must fail with no downloader on PATH and no pinned version"
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
-    let first_line = stderr.lines().next().unwrap_or_default();
-    assert!(
-        first_line.contains("need curl or wget on PATH"),
-        "the real cause must be the FIRST thing printed, not buried after a \
-         derived error: stderr: {stderr}"
-    );
-    assert!(
-        !stderr.contains("download failed:"),
-        "the real cause (no downloader) must never be masked by the generic \
-         download-failed wording: stderr: {stderr}"
+    assert_eq!(
+        stderr.trim_end(),
+        "mind-install: need curl or GNU wget on PATH"
     );
     assert_eq!(
         fx.requested(),
@@ -904,6 +881,96 @@ fn install_sh_fetch_refuses_without_curl_or_wget_when_version_is_not_pinned() {
         !fx.install_dir.join("mind").exists(),
         "nothing must be installed when there is no downloader"
     );
+}
+
+#[test]
+// spec: STO-74
+fn install_sh_refuses_a_busybox_wget() {
+    let fx = Fixture::new("busybox-wget", "9.9.9");
+    link_real_tools(&fx.bin_dir, REAL_TOOLS);
+    write_fake_uname_linux_x86_64(&fx.bin_dir);
+    write_exec(
+        &fx.bin_dir.join("wget"),
+        "#!/bin/sh\necho \"wget: unrecognized option: ${1#--}\" >&2\nexit 1\n",
+    );
+    let out = Command::new(which("sh").unwrap())
+        .arg(install_sh_path())
+        .env("PATH", &fx.bin_dir)
+        .env("MIND_INSTALL_DIR", &fx.install_dir)
+        .env_remove("MIND_VERSION")
+        .locked_output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim_end(),
+        "mind-install: need curl or GNU wget on PATH"
+    );
+}
+
+#[test]
+// spec: STO-101
+fn install_sh_cut_short_runs_nothing() {
+    let script = std::fs::read_to_string(install_sh_path()).unwrap();
+    let fx = Fixture::new("cut-short", "9.9.9");
+    write_fake_uname_linux_x86_64(&fx.bin_dir);
+    write_fake_gh_always_fails(&fx.bin_dir);
+    write_fake_curl(&fx.bin_dir, &fx.dir, &fx.log_path);
+    let musl = fx.publish("x86_64-unknown-linux-musl", b"MUSL");
+    fx.publish_sums(&[&musl]);
+    let path = format!(
+        "{}:{}",
+        fx.bin_dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    // Cut after a whole line, where the text so far would otherwise run.
+    let lines: Vec<&str> = script.split_inclusive('\n').collect();
+    let first = lines.iter().position(|l| l.trim() == "{").unwrap() + 1;
+    assert!(
+        lines[..first]
+            .iter()
+            .all(|l| l.starts_with('#') || matches!(l.trim(), "" | "set -eu" | "{")),
+        "only comments and `set` may come before the brace"
+    );
+    for end in [first, lines.len() / 2, lines.len() - 1] {
+        let cut = fx.dir.join("cut.sh");
+        std::fs::write(&cut, lines[..end].concat()).unwrap();
+        let out = Command::new("sh")
+            .arg(&cut)
+            .env("PATH", &path)
+            .env("MIND_INSTALL_DIR", &fx.install_dir)
+            .env_remove("MIND_VERSION")
+            .locked_output()
+            .unwrap();
+        assert!(!out.status.success(), "cut at line {end}");
+        assert_eq!(fx.requested(), "", "cut at line {end}");
+        assert!(!fx.install_dir.exists(), "cut at line {end}");
+    }
+}
+
+#[test]
+// spec: STO-101
+fn install_sh_interrupted_removes_its_temp_dir() {
+    let fx = Fixture::new("interrupted", "9.9.9");
+    write_fake_uname_linux_x86_64(&fx.bin_dir);
+    write_fake_gh_always_fails(&fx.bin_dir);
+    // The download records the directory it is to write to (the last argument
+    // is the file) and signals the shell that runs the script. `TMPDIR` does
+    // not say where that is: the `mktemp` of macOS ignores it.
+    let seen = fx.dir.join("seen");
+    write_exec(
+        &fx.bin_dir.join("curl"),
+        &format!(
+            "#!/bin/sh\nfor dest in \"$@\"; do :; done\ndir=$(dirname \"$dest\")\n\
+             [ -d \"$dir\" ] && printf '%s' \"$dir\" > {seen:?}\n\
+             kill -TERM \"$PPID\"\nexit 0\n"
+        ),
+    );
+    let out = run_install_sh_pinned(&fx.bin_dir, &fx.install_dir, "9.9.9");
+    assert!(!out.status.success());
+    let tmp =
+        std::fs::read_to_string(&seen).expect("the script had a temp dir when it was interrupted");
+    assert!(!Path::new(&tmp).exists(), "{tmp} is left");
+    assert!(!fx.install_dir.exists());
 }
 
 #[test]
@@ -1603,7 +1670,7 @@ fn install_sh_terminates_wget_at_wall_clock_deadline() {
     );
     write_exec(
         &fx.bin_dir.join("wget"),
-        "#!/bin/sh\nwhile :; do printf x; /bin/sleep 0.02; done\n",
+        "#!/bin/sh\n[ \"$1\" != --version ] || exit 0\nwhile :; do printf x; /bin/sleep 0.02; done\n",
     );
     let out = Command::new(which("sh").unwrap())
         .arg(install_sh_path())
@@ -1623,16 +1690,14 @@ fn install_sh_terminates_wget_at_wall_clock_deadline() {
     assert!(!fx.install_dir.exists());
 }
 
-/// A fixture with a `gh` stub that exits `gh_exit` (or no `gh` at all), run with
-/// `MIND_REQUIRE_ATTESTATION=1`.
-fn run_strict(tag: &str, gh_exit: Option<i32>) -> (Fixture, PathBuf, std::process::Output) {
+/// A fixture with a `gh` stub that exits `gh_exit`, run with
+/// `MIND_REQUIRE_ATTESTATION` set to `value`.
+fn run_strict(tag: &str, gh_exit: i32, value: &str) -> (Fixture, PathBuf, std::process::Output) {
     let fx = Fixture::new(tag, "9.9.9");
     let gh_log = fx.dir.join("gh.log");
     write_fake_uname_linux_x86_64(&fx.bin_dir);
     write_fake_curl(&fx.bin_dir, &fx.dir, &fx.log_path);
-    if let Some(code) = gh_exit {
-        write_fake_gh_logging(&fx.bin_dir, &gh_log, code);
-    }
+    write_fake_gh_logging(&fx.bin_dir, &gh_log, gh_exit);
     let musl = fx.publish("x86_64-unknown-linux-musl", b"MUSL");
     fx.publish_sums(&[&musl]);
     let out = Command::new("sh")
@@ -1646,7 +1711,7 @@ fn run_strict(tag: &str, gh_exit: Option<i32>) -> (Fixture, PathBuf, std::proces
             ),
         )
         .env("MIND_INSTALL_DIR", &fx.install_dir)
-        .env("MIND_REQUIRE_ATTESTATION", "1")
+        .env("MIND_REQUIRE_ATTESTATION", value)
         .env_remove("MIND_VERSION")
         .locked_output()
         .expect("spawn sh resources/install.sh");
@@ -1656,7 +1721,7 @@ fn run_strict(tag: &str, gh_exit: Option<i32>) -> (Fixture, PathBuf, std::proces
 #[test]
 // spec: STO-92
 fn install_sh_pins_the_signer_workflow_when_it_checks_provenance() {
-    let (_fx, gh_log, out) = run_strict("strict-ok", Some(0));
+    let (_fx, gh_log, out) = run_strict("strict-ok", 0, "1");
     assert!(
         out.status.success(),
         "{}",
@@ -1672,11 +1737,18 @@ fn install_sh_pins_the_signer_workflow_when_it_checks_provenance() {
 #[test]
 // spec: STO-92
 fn install_sh_required_attestation_stops_a_failed_check_before_install() {
-    let (fx, _log, out) = run_strict("strict-fails", Some(1));
-    assert!(!out.status.success());
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("MIND_REQUIRE_ATTESTATION=1"), "{stderr}");
-    assert!(!fx.install_dir.join("mind").exists());
+    for value in ["1", "true", "yes"] {
+        let (fx, _log, out) = run_strict("strict-fails", 1, value);
+        assert!(!out.status.success(), "{value}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("MIND_REQUIRE_ATTESTATION"), "{stderr}");
+        assert!(!fx.install_dir.join("mind").exists());
+    }
+    for value in ["", "0"] {
+        let (fx, _log, out) = run_strict("not-strict", 1, value);
+        assert!(out.status.success(), "{value:?}");
+        assert!(fx.install_dir.join("mind").exists());
+    }
 }
 
 #[test]
@@ -1730,6 +1802,194 @@ fn publish_release_expects_exactly_the_release_matrix_targets() {
         publish_release_targets(&script),
         release_matrix_targets(&yaml)
     );
+}
+
+/// A release host for `publish-release.sh`: `git ls-remote` and `gh` stubs over
+/// files in one directory (`tag` the commit the tag names, `draft`, `target`,
+/// and `notes` of the release, `assets/` its files).
+#[cfg(target_os = "linux")]
+struct ReleaseHost {
+    dir: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl ReleaseHost {
+    const SHA: &str = "1111111111111111111111111111111111111111";
+
+    fn new(tag: &str) -> ReleaseHost {
+        let dir = scratch_dir(tag);
+        for sub in ["bin", "staged", "assets", "tmp"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        let yaml = std::fs::read_to_string(release_yml_path()).unwrap();
+        for target in release_matrix_targets(&yaml) {
+            std::fs::write(
+                dir.join(format!("staged/mind-9.9.9-{target}.tar.gz")),
+                &target,
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            dir.join("CHANGELOG.md"),
+            "## [Unreleased]\n\n## [9.9.9]\n\n- the notes\n",
+        )
+        .unwrap();
+        // The script runs from the repo root and reads its helper from there.
+        std::fs::create_dir_all(dir.join("resources")).unwrap();
+        std::fs::copy(
+            repo_root().join("resources/changelog-section.sh"),
+            dir.join("resources/changelog-section.sh"),
+        )
+        .unwrap();
+        write_exec(
+            &dir.join("bin/git"),
+            "#!/bin/sh\n[ -f tag ] || exit 2\nprintf '%s\\trefs/tags/v9.9.9\\n' \"$(cat tag)\"\n",
+        );
+        write_exec(
+            &dir.join("bin/gh"),
+            r#"#!/bin/bash
+set -eu
+echo "$*" >> calls
+verb="$1 $2"
+shift 2
+files=() target= notes= draft= dir=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target) target=$2; shift ;;
+    --notes-file) notes=$2; shift ;;
+    --dir) dir=$2; shift ;;
+    --draft=false) draft=false ;;
+    *.tar.gz | */SHA256SUMS) files+=("$1") ;;
+  esac
+  shift
+done
+case "$verb" in
+  "release view") [ -f draft ] || { echo 'release not found' >&2; exit 1; }; cat draft ;;
+  "release create") cp "${files[@]}" assets/; echo true > draft; echo "$target" > target; cp "$notes" notes ;;
+  "release upload") cp "${files[@]}" assets/ ;;
+  "release download") cp assets/* "$dir"/ ;;
+  "release edit")
+    [ -z "$target" ] || echo "$target" > target
+    [ -z "$notes" ] || cp "$notes" notes
+    if [ "$draft" = false ]; then echo false > draft; cp target tag; fi ;;
+  "attestation verify") [ ! -f unattested ] ;;
+esac
+"#,
+        );
+        ReleaseHost { dir }
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.dir.join(name), text).unwrap();
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.dir.join(name)).unwrap_or_default()
+    }
+
+    fn publish(&self) -> Output {
+        Command::new("bash")
+            .arg(repo_root().join("resources/publish-release.sh"))
+            .args(["staged", "published"])
+            .current_dir(&self.dir)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    self.dir.join("bin").display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .env("VERSION", "9.9.9")
+            .env("GITHUB_SHA", Self::SHA)
+            .env("GITHUB_REPOSITORY", "jaemk/mind")
+            .env("GH_TOKEN", "none")
+            .env("RUNNER_TEMP", self.dir.join("tmp"))
+            .locked_output()
+            .unwrap()
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+// spec: STO-91
+fn publish_release_creates_checks_and_publishes_then_reuses_the_release() {
+    let host = ReleaseHost::new("publish-new");
+    let out = host.publish();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(host.read("draft").trim(), "false");
+    assert_eq!(host.read("tag").trim(), ReleaseHost::SHA);
+    assert_eq!(host.read("notes"), "- the notes\n");
+    assert_eq!(
+        host.read("published/SHA256SUMS"),
+        host.read("assets/SHA256SUMS")
+    );
+    let calls = host.read("calls");
+    let at = |needle: &str| calls.find(needle).unwrap_or_else(|| panic!("{calls}"));
+    assert!(at("release create") < at("release download"));
+    assert!(at("release download") < at("release edit"));
+
+    // A second run changes nothing.
+    std::fs::remove_file(host.dir.join("calls")).unwrap();
+    assert!(host.publish().status.success());
+    let calls = host.read("calls");
+    for write in ["release create", "release upload", "release edit"] {
+        assert!(!calls.contains(write), "{calls}");
+    }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+// spec: STO-91
+fn publish_release_publishes_a_left_over_draft_at_the_selected_commit() {
+    let host = ReleaseHost::new("publish-draft");
+    host.write("draft", "true\n");
+    host.write("target", "2222222222222222222222222222222222222222\n");
+    host.write("notes", "- old notes\n");
+    let out = host.publish();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(host.read("tag").trim(), ReleaseHost::SHA);
+    assert_eq!(host.read("notes"), "- the notes\n");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+// spec: STO-91
+fn publish_release_refuses_an_inconsistent_release() {
+    // The tag names another commit.
+    let host = ReleaseHost::new("publish-other-tag");
+    host.write("tag", "2222222222222222222222222222222222222222\n");
+    let out = host.publish();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("expected 1111"));
+    assert_eq!(host.read("calls"), "", "refused before any gh call");
+
+    // A leg is missing from the build.
+    let host = ReleaseHost::new("publish-missing-leg");
+    std::fs::remove_file(
+        host.dir
+            .join("staged/mind-9.9.9-aarch64-apple-darwin.tar.gz"),
+    )
+    .unwrap();
+    let out = host.publish();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("inconsistent asset set"));
+    assert!(!host.dir.join("draft").exists());
+
+    // A published archive without build provenance.
+    let host = ReleaseHost::new("publish-unattested");
+    host.write("unattested", "");
+    let out = host.publish();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no valid build provenance"));
 }
 
 /// `s` with every `sha256 "<hex>"` value blanked.

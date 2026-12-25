@@ -37,13 +37,13 @@ meld a source you do not control:
   pinned, and control self-update, via a managed policy file the user cannot
   edit. See [docs/src/enterprise.md](docs/src/enterprise.md) and
   [spec/policy.md](spec/policy.md) for the full mechanism and schema.
-- **No HTTP client, by design.** `mind` has no `reqwest`/`hyper`/`tokio`
-  dependency. Every network touch is a `git`, `curl`, or `wget` subprocess
-  with explicit, unit-tested argument vectors (e.g. `curl --proto '=https'
-  --proto-redir '=https' --tlsv1.2`). This is a deliberate trade: shelling
-  out to two well-audited tools with a small, reviewable argument surface
-  instead of pulling in roughly 80 transitive crates of an HTTP stack, for a
-  tool whose entire risk surface is supply chain.
+- **Two paths to the network.** Sources are cloned and fetched by `git`
+  subprocesses with explicit, unit-tested argument vectors. `mind evolve` makes
+  its own HTTPS requests, to GitHub only (the `self_update` crate, with `ureq`
+  and `rustls`), and nothing else in `mind` uses that client. It replaces the
+  binary only after the archive matches the release's `SHA256SUMS` and carries
+  a signature by the key built into `mind` (`release.pub`, `STO-88` in
+  [spec/storage.md](spec/storage.md)).
 - **Discovery metadata reads are size-capped.** `mind.toml`, item frontmatter
   (`SKILL.md`/`TOOL.md`, agent, rule, and `commands/<name>.md` files), a
   workflow's `.js` body (`workflows/<name>.js` -- there is no frontmatter to
