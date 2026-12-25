@@ -138,6 +138,7 @@ pub(super) fn scan_marketplace_in_repo_plugins(
         .canonicalize()
         .unwrap_or_else(|_| clone_root.to_path_buf());
 
+    let mut offered = Offered::default();
     for entry in manifest.into_entries() {
         // Only process in-repo entries; external ones are sub-melded by commands/.
         let inrepo_path = match &entry.source {
@@ -171,12 +172,12 @@ pub(super) fn scan_marketplace_in_repo_plugins(
             // namespacing (MKT-8) still applies regardless; outer_prefix layers on
             // top when present.
             match outer_prefix {
-                Some(p) if !entry_name.is_empty() => {
+                Some(p) if namespace::is_safe_prefix_component(&entry_name) => {
                     // outer_prefix:entry_name combined; items end up outer:entry:name.
                     Some(format!("{p}:{entry_name}"))
                 }
                 Some(p) => {
-                    // entry_name was empty/ANSI-only after sanitization; use outer alone.
+                    // The entry name cannot be part of a name (MKT-8); use outer alone.
                     Some(p.clone())
                 }
                 // Outer prefix explicitly cleared (namespace=""); per-plugin prefix
@@ -189,6 +190,7 @@ pub(super) fn scan_marketplace_in_repo_plugins(
         };
 
         // 3. Scan skills.
+        let start = out.len();
         if !entry.skills.is_empty() {
             // Explicit skill paths, relative to plugin_root: each is a skill's
             // own dir, or a dir of skills. A path that holds neither is skipped
@@ -252,8 +254,49 @@ pub(super) fn scan_marketplace_in_repo_plugins(
             }
         }
         scan_plugin_flat_items(&plugin_root, source, &plugin_prefix, out)?;
+
+        let plugin = (!entry_name.is_empty()).then_some(entry_name);
+        for mut item in out.split_off(start) {
+            item.plugin = plugin.clone();
+            if offered.take(source, &item) {
+                out.push(item);
+            }
+        }
     }
     Ok(())
+}
+
+/// What the entries of a marketplace scanned so far offer.
+#[derive(Default)]
+struct Offered {
+    files: std::collections::HashSet<(ItemKind, PathBuf)>,
+    names: std::collections::HashSet<(ItemKind, String)>,
+}
+
+impl Offered {
+    /// Whether `item` is one more item. A file an earlier entry offers is that
+    /// entry's item: entries sharing a root, each listing its own `skills`, all
+    /// reach the root's agents and commands. Another file whose name is taken is
+    /// dropped with a warning.
+    // spec: MKT-23
+    fn take(&mut self, source: &Source, item: &CatalogItem) -> bool {
+        let file = item
+            .path
+            .canonicalize()
+            .unwrap_or_else(|_| item.path.clone());
+        if !self.files.insert((item.kind, file)) {
+            return false;
+        }
+        let fresh = self.names.insert((item.kind, item.effective_name()));
+        if !fresh {
+            warn_dropped(
+                source,
+                &item.display_key(),
+                "the marketplace already offers another item of that name",
+            );
+        }
+        fresh
+    }
 }
 
 /// A marketplace entry name as the default prefix for its items (MKT-8), or

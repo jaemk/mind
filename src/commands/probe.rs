@@ -127,10 +127,7 @@ struct Listing<'a> {
 impl<'a> Listing<'a> {
     /// The installed entry for a catalog item.
     fn installed(&self, it: &CatalogItem) -> Option<&'a InstalledItem> {
-        self.manifest
-            .items
-            .values()
-            .find(|m| m.source == it.source && m.kind == it.kind && m.bare_name == it.name)
+        self.manifest.install_of(it)
     }
 
     // spec: DEP-62

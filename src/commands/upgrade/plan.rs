@@ -273,8 +273,9 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         pending,
         prunes,
         left_prunes,
-        skipped,
+        mut skipped,
     } = delta.run(&manifest)?;
+    skipped.extend(report_left_out(&whole.left_out));
     warn_apparent_breaks(
         &registry,
         &manifest,
@@ -475,6 +476,7 @@ impl ItemScan<'_> {
         // Whether each source declares `prune`, asked once per source.
         let mut prune_sources: std::collections::HashMap<String, bool> =
             std::collections::HashMap::new();
+        let catalog_index = crate::manifest::CatalogIndex::new(self.catalog);
 
         for installed in manifest.items.values() {
             if !self.considers(installed, &mut delta.skipped) {
@@ -489,14 +491,9 @@ impl ItemScan<'_> {
                 delta.left_prunes.push(installed.clone());
                 continue;
             }
-            // Match on stable identity (source, kind, bare_name) so a prefix
-            // change is seen as a rename of the same item, not an
-            // orphan-plus-new-item.
-            let Some(cat) = self.catalog.iter().find(|c| {
-                c.kind == installed.kind
-                    && c.name == installed.bare_name
-                    && c.source == installed.source
-            }) else {
+            // Match on stable identity so a prefix change is seen as a rename
+            // of the same item, not an orphan-plus-new-item.
+            let Some(cat) = catalog_index.get(installed) else {
                 // Source dropped or item removed upstream; reported by
                 // introspect, and pruned here when the source declares `prune`
                 // (LIFE-57). A source that could not be scanned, or has no

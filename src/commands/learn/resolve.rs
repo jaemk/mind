@@ -7,9 +7,9 @@ pub(super) struct Resolved {
     pub registry: Registry,
     pub items: Vec<CatalogItem>,
     pub resolution: crate::deps::Resolution,
-    /// The selected items, not installed yet, that a locked policy keeps from
-    /// installing (POL-12). They are not part of `resolution`.
-    pub blocked: Vec<CatalogItem>,
+    /// The items, not installed yet, that the selection covers and the install
+    /// order does not have.
+    pub left_out: Vec<LeftOut>,
 }
 
 /// Resolve a `learn` selection (loading the registry, scanning the catalog, and
@@ -47,23 +47,60 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     let (allowed, refused): (Vec<usize>, Vec<usize>) = selected_idx
         .into_iter()
         .partition(|&i| source_allowed(policy.as_ref(), &registry, &items[i].source));
-    let blocked = refused
+    // spec: DSC-95
+    let mut left_out: Vec<LeftOut> = refused
         .into_iter()
         .map(|i| &items[i])
         .filter(|it| !installed.contains(it.key().as_str()))
-        .cloned()
+        .map(|it| LeftOut::NotAllowed {
+            item: it.display_key(),
+            source: strip_ansi(&it.source),
+        })
         .collect();
 
     // `read_item_text` feeds each item's concatenated UTF-8 text to the
     // resolver so it can scan for `{{ns:}}` tokens (DEP-1): only the files
     // install expands, read in full, through the same regular-file guard.
-    let resolution = crate::deps::resolve(&items, &allowed, &installed, read_item_text);
+    let mut resolution = crate::deps::resolve(&items, &allowed, &installed, read_item_text);
+    left_out.extend(leave_out_agents(
+        paths,
+        &mut AgentLinks::new(&manifest),
+        &items,
+        &mut resolution,
+        selection.names_its_item(),
+    )?);
     Ok(Resolved {
         registry,
         items,
         resolution,
-        blocked,
+        left_out,
     })
+}
+
+/// Take out of `resolution` each agent whose link is taken by one of another
+/// plugin of its marketplace, so the rest installs. One that is `named` itself
+/// stays, to be refused.
+// spec: MKT-23
+pub(super) fn leave_out_agents<'a>(
+    paths: &Paths,
+    links: &mut AgentLinks<'a>,
+    items: &'a [CatalogItem],
+    resolution: &mut crate::deps::Resolution,
+    named: bool,
+) -> Result<Vec<LeftOut>> {
+    let mut left_out = Vec::new();
+    let mut nodes = HashSet::new();
+    for &i in resolution.install_order() {
+        if named && resolution.roots().contains(&i) {
+            continue;
+        }
+        if let Some(conflict) = links.take(paths, &items[i])? {
+            nodes.insert(i);
+            left_out.push(LeftOut::LinkTaken(conflict));
+        }
+    }
+    resolution.leave_out(nodes);
+    Ok(left_out)
 }
 
 /// Whether a locked policy allowlist lets items of `source` install (POL-12).
@@ -75,9 +112,8 @@ pub(in crate::commands) fn source_allowed(
     policy.is_none_or(|p| p.admits(&policy_identity(registry, source)))
 }
 
-/// The indices into `items` a selection names (by identity: a CatalogItem is a
-/// unique (source, kind, name)). `sources` is the melded count, for the
-/// not-found error.
+/// The indices into `items` a selection names. `sources` is the melded count,
+/// for the not-found error.
 fn selected_indices(
     items: &[CatalogItem],
     sources: usize,
@@ -101,11 +137,7 @@ fn selected_indices(
             };
             targets
                 .iter()
-                .filter_map(|t| {
-                    items
-                        .iter()
-                        .position(|c| c.kind == t.kind && c.name == t.name && c.source == t.source)
-                })
+                .filter_map(|t| items.iter().position(|c| std::ptr::eq(c, *t)))
                 .collect()
         }
         // spec: CLI-236 -- an internally composed selection is matched on
@@ -146,7 +178,7 @@ pub(super) fn learn_plan(paths: &Paths, selection: Selection<'_>) -> Result<Lear
     let Resolved {
         items,
         resolution,
-        blocked,
+        left_out,
         ..
     } = resolve_learn(paths, selection)?;
     let order = resolution.install_order();
@@ -159,7 +191,7 @@ pub(super) fn learn_plan(paths: &Paths, selection: Selection<'_>) -> Result<Lear
             .map(|&i| items[i].key().as_str().to_string())
             .collect(),
         items: order.iter().map(|&i| items[i].clone()).collect(),
-        blocked,
+        left_out,
     })
 }
 
@@ -180,7 +212,9 @@ pub(in crate::commands) fn learn_plans(
         .sources
         .retain(|s| targets.iter().any(|t| t.source == s.name));
     let items = catalog::scan(paths, &registry)?;
-    let installed: HashSet<String> = Manifest::load(paths)?.items.keys().cloned().collect();
+    let manifest = Manifest::load(paths)?;
+    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
+    let mut links = AgentLinks::new(&manifest);
     let texts: std::cell::RefCell<std::collections::HashMap<(String, String), String>> =
         Default::default();
     let read = |it: &CatalogItem| {
@@ -198,7 +232,9 @@ pub(in crate::commands) fn learn_plans(
                 query: target.display(),
                 sources,
             })?;
-            let resolution = crate::deps::resolve(&items, &[idx], &installed, read);
+            let mut resolution = crate::deps::resolve(&items, &[idx], &installed, read);
+            // The targets install as one batch, so none of them is named itself.
+            let left_out = leave_out_agents(paths, &mut links, &items, &mut resolution, false)?;
             let order = resolution.install_order();
             Ok(LearnPlan {
                 tree: resolution.render_tree(&items),
@@ -209,7 +245,7 @@ pub(in crate::commands) fn learn_plans(
                     .map(|&i| items[i].key().as_str().to_string())
                     .collect(),
                 items: order.iter().map(|&i| items[i].clone()).collect(),
-                blocked: Vec::new(),
+                left_out,
             })
         })
         .collect()

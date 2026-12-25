@@ -493,6 +493,7 @@ fn search_does_not_match_across_a_doubled_workflow_description() {
         kind: ItemKind::Workflow,
         name: "review".to_string(),
         source: "src/a".to_string(),
+        plugin: None,
         prefix: None,
         path: std::path::PathBuf::new(),
         description: Some("Review changed files".to_string()),

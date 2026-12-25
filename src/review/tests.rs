@@ -78,6 +78,7 @@ fn file_item(kind: crate::kind::ItemKind, path: PathBuf) -> CatalogItem {
         kind,
         name: "x".to_string(),
         source: "local/test/repo".to_string(),
+        plugin: None,
         prefix: None,
         path,
         description: None,

@@ -84,7 +84,7 @@ fn install_selection(
     let plan = learn_plan(paths, selection)?;
     let asks = !json && crate::hook::is_tty();
     if plan.install_count == 0 || !(flow.yes || asks) {
-        report_blocked(&plan.blocked);
+        report_left_out(&plan.left_out);
         if json {
             return Ok(InstallOutcome::pending(plan.install_count));
         }

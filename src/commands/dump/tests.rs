@@ -47,6 +47,7 @@ fn make_installed(kind: ItemKind, name: &str, bare: &str, source: &str) -> Insta
         name: name.to_string(),
         bare_name: bare.to_string(),
         source: source.to_string(),
+        plugin: None,
         commit: "abc".to_string(),
         hash: "def".to_string(),
         store: "store/path".to_string(),

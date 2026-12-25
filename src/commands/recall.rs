@@ -332,9 +332,7 @@ fn recall_item(paths: &Paths, item_ref: &str, json: bool) -> Result<()> {
         Some(source) => catalog::scan_melded(paths, &single(source)).0,
         None => Vec::new(),
     };
-    if let Some(cat) = catalog
-        .iter()
-        .find(|c| c.kind == found.kind && c.name == found.bare_name && c.source == found.source)
+    if let Some(cat) = found.in_catalog(&catalog)
         && lags(paths, cat, found)
     {
         let out = crate::render::ctx();
@@ -535,9 +533,7 @@ impl<'a> Status<'a> {
             .filter(|m| {
                 m.source == s.name
                     && self.kind.is_none_or(|k| m.kind == k)
-                    && !self.catalog.iter().any(|it| {
-                        it.source == m.source && it.kind == m.kind && it.name == m.bare_name
-                    })
+                    && m.in_catalog(self.catalog).is_none()
             })
             .collect();
         v.sort_by_key(|x| x.key());
@@ -615,10 +611,7 @@ impl<'a> Status<'a> {
     /// The manifest entry of a catalog item, matched by stable identity (source,
     /// kind, bare_name), so a pure namespace/prefix rename still resolves to it.
     fn installed(&self, it: &CatalogItem) -> Option<&'a InstalledItem> {
-        self.manifest
-            .items
-            .values()
-            .find(|m| m.source == it.source && m.kind == it.kind && m.bare_name == it.name)
+        self.manifest.install_of(it)
     }
 
     /// One source's entry in the `recall --json` document.

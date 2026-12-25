@@ -1303,6 +1303,7 @@ fn seed_source_with_installed_item(paths: &Paths, base: &std::path::Path) -> Str
         name: "build".to_string(),
         bare_name: "build".to_string(),
         source: source_name.clone(),
+        plugin: None,
         commit: "abc".to_string(),
         hash: "deadbeef".to_string(),
         store: String::new(), // empty registry: uninstall is a no-op

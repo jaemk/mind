@@ -127,6 +127,7 @@ fn seed_installed_item(paths: &Paths, source: &str, kind: ItemKind, name: &str) 
         name: name.to_string(),
         bare_name: name.to_string(),
         source: source.to_string(),
+        plugin: None,
         commit: "deadbeef".to_string(),
         hash: "abc123".to_string(),
         store: format!("store/{name}"),

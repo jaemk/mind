@@ -1716,6 +1716,7 @@ fn link_into_new_lobes_links_into_a_lobe_with_a_missing_parent() {
         name: "greet".to_string(),
         bare_name: "greet".to_string(),
         source: "test-source".to_string(),
+        plugin: None,
         commit: "deadbeef".to_string(),
         hash: "abc123".to_string(),
         store: store_rel.to_string(),

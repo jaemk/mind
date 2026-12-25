@@ -44,20 +44,20 @@ pub(in crate::commands) fn plan_profile_install(
         if snapshot.contains(key) {
             continue;
         }
-        let Some(it) = items.iter().find(|it| bare(it) == *key) else {
-            continue;
-        };
-        let target = LearnTarget {
-            source: req.source_name.to_string(),
-            key: it.key().as_str().to_string(),
-        };
-        members.push(ProfileMember {
-            installed: manifest.items.contains_key(&target.key),
-            target,
-            bare_key: Some(key.clone()),
-            profiles: profiles.clone(),
-            by_name: false,
-        });
+        // spec: MKT-23 -- two plugins of a marketplace can each have one.
+        for it in items.iter().filter(|it| bare(it) == *key) {
+            let target = LearnTarget {
+                source: req.source_name.to_string(),
+                key: it.key().as_str().to_string(),
+            };
+            members.push(ProfileMember {
+                installed: manifest.items.contains_key(&target.key),
+                target,
+                bare_key: Some(key.clone()),
+                profiles: profiles.clone(),
+                by_name: false,
+            });
+        }
     }
     // spec: PROF-15 -- the batch is the union of the expansion and the
     // `--learn` matches; a pattern matching nothing is still an error

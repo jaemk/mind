@@ -5,37 +5,80 @@
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{LinkConflict, MindError, Result};
 use crate::kind::ItemKind;
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// An item that holds, or in this batch is about to hold, a link.
-struct Holder {
-    kind: ItemKind,
-    bare_name: String,
-    source: String,
-    key: String,
-    installed: bool,
+#[derive(Clone, Copy)]
+enum Holder<'a> {
+    Installed(&'a InstalledItem),
+    /// An item of the batch; `installed` when it already is (an upgrade).
+    Batch {
+        item: &'a CatalogItem,
+        installed: bool,
+    },
 }
 
-type Holders = HashMap<PathBuf, Holder>;
+impl Holder<'_> {
+    fn kind(&self) -> ItemKind {
+        match self {
+            Holder::Installed(m) => m.kind,
+            Holder::Batch { item, .. } => item.kind,
+        }
+    }
 
-fn installed_holders(manifest: &Manifest) -> Holders {
+    fn source(&self) -> &str {
+        match self {
+            Holder::Installed(m) => &m.source,
+            Holder::Batch { item, .. } => &item.source,
+        }
+    }
+
+    fn plugin(&self) -> Option<&str> {
+        match self {
+            Holder::Installed(m) => m.plugin.as_deref(),
+            Holder::Batch { item, .. } => item.plugin.as_deref(),
+        }
+    }
+
+    fn key(&self) -> String {
+        match self {
+            Holder::Installed(m) => m.key().into(),
+            Holder::Batch { item, .. } => item.key().into(),
+        }
+    }
+
+    fn installed(&self) -> bool {
+        match self {
+            Holder::Installed(_) => true,
+            Holder::Batch { installed, .. } => *installed,
+        }
+    }
+
+    /// Whether this is `item` itself, which a re-install or upgrade is.
+    fn is(&self, item: &CatalogItem) -> bool {
+        match self {
+            Holder::Installed(m) => m.is_install_of(item),
+            Holder::Batch { item: other, .. } => {
+                other.source == item.source
+                    && other.kind == item.kind
+                    && other.plugin == item.plugin
+                    && other.name == item.name
+            }
+        }
+    }
+}
+
+type Holders<'a> = HashMap<PathBuf, Holder<'a>>;
+
+fn installed_holders(manifest: &Manifest) -> Holders<'_> {
     let mut holders = Holders::new();
     for entry in manifest.items.values() {
         for link in &entry.links {
-            holders.insert(
-                PathBuf::from(link),
-                Holder {
-                    kind: entry.kind,
-                    bare_name: entry.bare_name.clone(),
-                    source: entry.source.clone(),
-                    key: entry.key().into(),
-                    installed: true,
-                },
-            );
+            holders.insert(PathBuf::from(link), Holder::Installed(entry));
         }
     }
     holders
@@ -68,28 +111,92 @@ fn planned_links(paths: &Paths, item: &CatalogItem) -> Result<Option<(String, Ve
     Ok(Some((rel, links)))
 }
 
-/// The first of `links` that an item other than `item` holds. The same stable
-/// identity is a re-install or upgrade, not a conflict.
+/// The first of `links` that an item other than `item` holds.
 fn conflict<'a>(
-    holders: &'a Holders,
+    holders: &Holders<'a>,
     item: &CatalogItem,
     rel: &str,
     links: &[PathBuf],
-) -> Option<(&'a Holder, LinkConflict)> {
-    let holder = links
+) -> Option<(Holder<'a>, LinkConflict)> {
+    let holder = *links
         .iter()
         .filter_map(|l| holders.get(l))
-        .find(|h| !(h.source == item.source && h.kind == item.kind && h.bare_name == item.name))?;
+        .find(|h| !h.is(item))?;
     // spec: DSC-95
     let conflict = LinkConflict {
         item: item.display_key(),
         source: strip_ansi(&item.source),
         link: strip_ansi(rel),
-        holder: strip_ansi(&holder.key),
-        holder_source: strip_ansi(&holder.source),
-        installed: holder.installed,
+        holder: strip_ansi(&holder.key()),
+        holder_source: strip_ansi(holder.source()),
+        installed: holder.installed(),
     };
     Some((holder, conflict))
+}
+
+/// The agents whose links are taken, for leaving an agent of a marketplace out
+/// of an install when one of another of its plugins has the link: an agent links
+/// under its own name, without the plugin's.
+// spec: MKT-23
+pub(super) struct AgentLinks<'a>(Holders<'a>);
+
+impl<'a> AgentLinks<'a> {
+    pub(super) fn new(manifest: &'a Manifest) -> Self {
+        AgentLinks(installed_holders(manifest))
+    }
+
+    /// The conflict that keeps `item` out, if any.
+    pub(super) fn taken(&self, paths: &Paths, item: &CatalogItem) -> Result<Option<LinkConflict>> {
+        Ok(self.check(paths, item)?.err())
+    }
+
+    /// [`taken`](Self::taken), with `item` taking its links when nothing keeps
+    /// it out.
+    pub(super) fn take(
+        &mut self,
+        paths: &Paths,
+        item: &'a CatalogItem,
+    ) -> Result<Option<LinkConflict>> {
+        match self.check(paths, item)? {
+            Ok(links) => {
+                for link in links {
+                    self.0.entry(link).or_insert(Holder::Batch {
+                        item,
+                        installed: false,
+                    });
+                }
+                Ok(None)
+            }
+            Err(conflict) => Ok(Some(conflict)),
+        }
+    }
+
+    /// The links `item` would take, or the conflict that keeps it out.
+    fn check(
+        &self,
+        paths: &Paths,
+        item: &CatalogItem,
+    ) -> Result<std::result::Result<Vec<PathBuf>, LinkConflict>> {
+        if item.kind != ItemKind::Agent {
+            return Ok(Ok(Vec::new()));
+        }
+        let Some((rel, links)) = planned_links(paths, item)? else {
+            return Ok(Ok(Vec::new()));
+        };
+        Ok(match conflict(&self.0, item, &rel, &links) {
+            Some((holder, conflict)) if is_other_plugins_agent(&holder, item) => Err(conflict),
+            _ => Ok(links),
+        })
+    }
+}
+
+/// Whether `holder` is an agent of the same source as the agent `item`, from
+/// another of its plugins.
+fn is_other_plugins_agent(holder: &Holder, item: &CatalogItem) -> bool {
+    item.kind == ItemKind::Agent
+        && holder.kind() == ItemKind::Agent
+        && holder.source() == item.source
+        && holder.plugin() != item.plugin.as_deref()
 }
 
 /// Refuse a batch in which an item would take a link that an installed item, or
@@ -111,7 +218,7 @@ pub(super) fn refuse_link_conflicts<'a>(
         if let Some((holder, conflict)) = conflict(&holders, item, &rel, &links) {
             let conflict = Box::new(conflict);
             return Err(
-                if item.kind == ItemKind::Agent && holder.kind == ItemKind::Agent {
+                if item.kind == ItemKind::Agent && holder.kind() == ItemKind::Agent {
                     MindError::AgentCollision(conflict)
                 } else {
                     MindError::LinkCollision(conflict)
@@ -119,16 +226,7 @@ pub(super) fn refuse_link_conflicts<'a>(
             );
         }
         for link in links {
-            holders.insert(
-                link,
-                Holder {
-                    kind: item.kind,
-                    bare_name: item.name.clone(),
-                    source: item.source.clone(),
-                    key: item.key().into(),
-                    installed,
-                },
-            );
+            holders.insert(link, Holder::Batch { item, installed });
         }
     }
     Ok(())
@@ -136,8 +234,9 @@ pub(super) fn refuse_link_conflicts<'a>(
 
 /// Warn when a source being melded has items whose links installed items hold.
 /// Advisory: the refusal is at install. An item whose whole name is taken is
-/// left to the NS-43 check, except an agent, which that check leaves out.
-// spec: NS-41 LIFE-67
+/// left to the NS-43 check, except an agent, which that check leaves out, and an
+/// agent another plugin of the marketplace has is left out by the install.
+// spec: NS-41 LIFE-67 MKT-23
 pub(super) fn warn_link_conflicts(paths: &Paths, items: &[CatalogItem]) {
     let Ok(manifest) = Manifest::load(paths) else {
         return;
@@ -153,7 +252,9 @@ pub(super) fn warn_link_conflicts(paths: &Paths, items: &[CatalogItem]) {
         let Some((holder, c)) = conflict(&holders, item, &rel, &links) else {
             continue;
         };
-        if item.kind != ItemKind::Agent && holder.key == item.key().as_str() {
+        if (item.kind != ItemKind::Agent && holder.key() == item.key().as_str())
+            || is_other_plugins_agent(&holder, item)
+        {
             continue;
         }
         // spec: CLI-225

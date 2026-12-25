@@ -1,7 +1,10 @@
 //! The installed-item manifest: what `mind` has placed into `~/.claude`.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
+use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
 use crate::paths::Paths;
@@ -30,11 +33,18 @@ pub struct InstalledItem {
     pub kind: ItemKind,
     /// The effective installed name (possibly prefixed); also the manifest key.
     pub name: String,
-    /// The bare source name. With `source` and `kind`, this is the item's stable
-    /// identity, which survives a namespace/prefix change.
+    /// The bare source name. With `source`, `kind`, and `plugin`, this is the
+    /// item's stable identity, which survives a namespace/prefix change
+    /// ([`InstalledItem::is_install_of`]).
     pub bare_name: String,
     /// The source `name` this item came from.
     pub source: String,
+    /// The marketplace entry that offers the item, for an in-repo plugin of a
+    /// marketplace. Omitted for any other item, and absent for items installed
+    /// before it was recorded.
+    // spec: MKT-23 STO-21
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
     /// The source commit it was installed from.
     pub commit: String,
     /// Content hash of the *source* content (for drift / upgrade detection).
@@ -101,6 +111,62 @@ fn is_false(b: &bool) -> bool {
 }
 
 impl InstalledItem {
+    /// Whether this is an install of the catalog item `item`, under whatever
+    /// name: the same source, kind, and bare name, and the same plugin of a
+    /// marketplace. An item of another plugin is another item, even when it is
+    /// the only one left with that name.
+    ///
+    /// The plugin does not have to match when the installed name does (the
+    /// source changed how it lists the item), nor when none is recorded and the
+    /// installed name is what the item's would be with or without its plugin's
+    /// own part (an older `mind` installed it, or the source has since become a
+    /// marketplace).
+    // spec: MKT-23 LIFE-10
+    pub fn is_install_of(&self, item: &CatalogItem) -> bool {
+        if self.source != item.source || self.kind != item.kind || self.bare_name != item.name {
+            return false;
+        }
+        if self.plugin == item.plugin || self.name == item.effective_name() {
+            return true;
+        }
+        let (None, Some(plugin)) = (&self.plugin, &item.plugin) else {
+            return false;
+        };
+        let installed = self
+            .name
+            .strip_suffix(&self.bare_name)
+            .map_or("", |p| p.trim_end_matches(':'));
+        let own = |prefix: &str| prefix.rsplit(':').next() == Some(plugin.as_str());
+        if own(installed) {
+            return true;
+        }
+        let prefix = item.prefix.as_deref().unwrap_or_default();
+        let outer = if own(prefix) {
+            prefix[..prefix.len() - plugin.len()].trim_end_matches(':')
+        } else {
+            prefix
+        };
+        installed == outer
+    }
+
+    /// Whether `later` is this item after an upgrade, under whatever name.
+    // spec: MKT-23
+    pub fn is_same_item(&self, later: &InstalledItem) -> bool {
+        self.source == later.source
+            && self.kind == later.kind
+            && self.bare_name == later.bare_name
+            && (self.plugin == later.plugin || self.plugin.is_none() || self.name == later.name)
+    }
+
+    /// The item of `catalog` this is an install of. Where an item of the
+    /// same name and a renamed one both could be, it is the first.
+    // spec: MKT-23
+    pub fn in_catalog<'a>(&self, catalog: &'a [CatalogItem]) -> Option<&'a CatalogItem> {
+        best_match(catalog.iter().filter(|c| self.is_install_of(c)), |c| {
+            c.effective_name() == self.name
+        })
+    }
+
     /// Whether this item was asked for by name (PROF-20): it carries no profile
     /// reason at all, or it was marked explicit on top of them. An explicit
     /// item is never removed by disabling a profile (PROF-25).
@@ -146,6 +212,7 @@ impl InstalledItem {
             name: s(&self.name),
             bare_name: s(&self.bare_name),
             source: s(&self.source),
+            plugin: self.plugin.as_deref().map(s),
             commit: self.commit.clone(),
             hash: self.hash.clone(),
             store: s(&self.store),
@@ -170,6 +237,96 @@ impl InstalledItem {
             version: self.version.as_deref().map(s),
             lobe: self.lobe.as_deref().map(s),
         }
+    }
+}
+
+/// The first of `matches` that is `exact`, else the first.
+fn best_match<T: Copy>(matches: impl Iterator<Item = T>, exact: impl Fn(T) -> bool) -> Option<T> {
+    let mut first = None;
+    for m in matches {
+        if exact(m) {
+            return Some(m);
+        }
+        first = first.or(Some(m));
+    }
+    first
+}
+
+/// Source, kind, and bare name: the identity all but a marketplace's items have
+/// to themselves.
+type Identity<'a> = (&'a str, ItemKind, &'a str);
+
+/// A catalog by identity, for looking up many installed items in it
+/// ([`InstalledItem::in_catalog`]).
+pub struct CatalogIndex<'a> {
+    items: Vec<&'a CatalogItem>,
+    by_identity: HashMap<Identity<'a>, Vec<usize>>,
+}
+
+impl<'a> CatalogIndex<'a> {
+    pub fn new(items: impl IntoIterator<Item = &'a CatalogItem>) -> Self {
+        let items: Vec<&CatalogItem> = items.into_iter().collect();
+        let mut by_identity: HashMap<Identity, Vec<usize>> = HashMap::new();
+        for (i, c) in items.iter().enumerate() {
+            by_identity
+                .entry((&c.source, c.kind, &c.name))
+                .or_default()
+                .push(i);
+        }
+        CatalogIndex { items, by_identity }
+    }
+
+    /// The position in the catalog of the item `installed` is an install of.
+    // spec: MKT-23
+    pub fn position(&self, installed: &InstalledItem) -> Option<usize> {
+        let identity: Identity = (&installed.source, installed.kind, &installed.bare_name);
+        best_match(
+            self.by_identity
+                .get(&identity)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|&i| installed.is_install_of(self.items[i])),
+            |i| self.items[i].effective_name() == installed.name,
+        )
+    }
+
+    pub fn get(&self, installed: &InstalledItem) -> Option<&'a CatalogItem> {
+        self.position(installed).map(|i| self.items[i])
+    }
+}
+
+/// The installed items by identity, for looking up many catalog items in them
+/// ([`Manifest::install_of`]).
+pub struct InstalledIndex<'a> {
+    by_identity: HashMap<Identity<'a>, Vec<&'a InstalledItem>>,
+}
+
+impl<'a> InstalledIndex<'a> {
+    pub fn new(manifest: &'a Manifest) -> Self {
+        let mut by_identity: HashMap<Identity, Vec<&InstalledItem>> = HashMap::new();
+        for m in manifest.items.values() {
+            by_identity
+                .entry((&m.source, m.kind, &m.bare_name))
+                .or_default()
+                .push(m);
+        }
+        InstalledIndex { by_identity }
+    }
+
+    /// The install of `item`, under whatever name.
+    // spec: MKT-23
+    pub fn get(&self, item: &CatalogItem) -> Option<&'a InstalledItem> {
+        let identity: Identity = (&item.source, item.kind, &item.name);
+        best_match(
+            self.by_identity
+                .get(&identity)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|m| m.is_install_of(item)),
+            |m| m.name == item.effective_name(),
+        )
     }
 }
 
@@ -349,6 +506,14 @@ impl Default for Manifest {
 }
 
 impl Manifest {
+    /// The install of the catalog item `item`, under whatever name.
+    // spec: MKT-23
+    pub fn install_of(&self, item: &CatalogItem) -> Option<&InstalledItem> {
+        best_match(self.items.values().filter(|m| m.is_install_of(item)), |m| {
+            m.name == item.effective_name()
+        })
+    }
+
     /// Load the union of every allowed home's `manifest.json`, the default
     /// home first (HOME-3). An item in an extra home records its `store` as an
     /// absolute path (HOME-7), which is how `save` routes it back.
@@ -533,6 +698,103 @@ mod tests {
         (base, paths)
     }
 
+    /// The skill `setup` as a source offers it, and as it is installed.
+    fn offered(plugin: Option<&str>, prefix: Option<&str>) -> CatalogItem {
+        CatalogItem {
+            kind: ItemKind::Skill,
+            name: "setup".to_string(),
+            source: "local/test".to_string(),
+            plugin: plugin.map(str::to_string),
+            prefix: prefix.map(str::to_string),
+            path: std::path::PathBuf::from("/nonexistent"),
+            description: None,
+            when_to_use: None,
+            link_rel: None,
+            bin: None,
+            build: None,
+            requires: Vec::new(),
+            expand: Vec::new(),
+            hooks: Vec::new(),
+            ignore: None,
+        }
+    }
+
+    fn installed(plugin: Option<&str>, name: &str) -> InstalledItem {
+        InstalledItem {
+            bare_name: "setup".to_string(),
+            plugin: plugin.map(str::to_string),
+            ..stub_item(name)
+        }
+    }
+
+    #[test]
+    fn an_install_is_matched_with_its_own_plugins_item() {
+        // spec: MKT-23 LIFE-10
+        let (a, b) = (offered(Some("a"), Some("a")), offered(Some("b"), Some("b")));
+        // Recorded: only the plugin counts, not the namespace.
+        assert!(installed(Some("a"), "a:setup").is_install_of(&a));
+        assert!(installed(Some("a"), "z:a:setup").is_install_of(&a));
+        assert!(!installed(Some("a"), "a:setup").is_install_of(&b));
+
+        // Not recorded: the installed name tells the plugin, with the source's
+        // own namespace or without.
+        assert!(installed(None, "a:setup").is_install_of(&a));
+        assert!(installed(None, "z:a:setup").is_install_of(&a));
+        assert!(!installed(None, "a:setup").is_install_of(&b));
+
+        // A repo that became a marketplace: the namespace it had, or none.
+        assert!(installed(None, "setup").is_install_of(&a));
+        let za = offered(Some("a"), Some("z:a"));
+        assert!(installed(None, "z:setup").is_install_of(&za));
+        assert!(!installed(None, "y:setup").is_install_of(&za));
+
+        // An ordinary source, and another source's item of the name.
+        assert!(installed(None, "jk:setup").is_install_of(&offered(None, None)));
+        let elsewhere = CatalogItem {
+            source: "local/other".to_string(),
+            ..offered(None, None)
+        };
+        assert!(!installed(None, "setup").is_install_of(&elsewhere));
+    }
+
+    #[test]
+    fn lookups_prefer_the_item_of_the_same_name() {
+        // spec: MKT-23
+        let catalog = [
+            offered(Some("a"), Some("a")),
+            offered(Some("b"), Some("b")),
+            offered(None, None),
+        ];
+        let index = CatalogIndex::new(&catalog);
+        for (item, at) in [
+            (installed(Some("b"), "b:setup"), Some(1)),
+            (installed(None, "b:setup"), Some(1)),
+            // Each of the three could be this one, and one has its name.
+            (installed(None, "setup"), Some(2)),
+            (installed(Some("c"), "c:setup"), None),
+        ] {
+            assert_eq!(index.position(&item), at, "{}", item.name);
+            assert!(
+                match (item.in_catalog(&catalog), at) {
+                    (Some(c), Some(i)) => std::ptr::eq(c, &catalog[i]),
+                    (None, None) => true,
+                    _ => false,
+                },
+                "{}",
+                item.name
+            );
+        }
+
+        let mut manifest = Manifest::default();
+        manifest.insert(installed(None, "setup"));
+        manifest.insert(installed(Some("a"), "a:setup"));
+        let index = InstalledIndex::new(&manifest);
+        for (item, name) in [(&catalog[0], "a:setup"), (&catalog[2], "setup")] {
+            assert_eq!(index.get(item).unwrap().name, name);
+            assert_eq!(manifest.install_of(item).unwrap().name, name);
+        }
+    }
+
     // STO-31: a malformed manifest is a `Json` error naming the file, not a
     // silent empty manifest (which would read as "nothing installed" and let a
     // later save drop every recorded item). Normal tests only ever write valid
@@ -608,6 +870,7 @@ mod tests {
             name: name.to_string(),
             bare_name: name.to_string(),
             source: "local/test".to_string(),
+            plugin: None,
             commit: "abc123".to_string(),
             hash: "deadbeef".to_string(),
             store: format!("store/skill/{name}"),

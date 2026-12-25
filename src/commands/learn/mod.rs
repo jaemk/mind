@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
-use crate::error::{MindError, Result};
+use crate::error::{LinkConflict, MindError, Result};
 use crate::install;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
@@ -14,7 +14,7 @@ use crate::resolve::{
 use crate::sanitize::{display_path, strip_ansi};
 use crate::source::Registry;
 
-use super::collisions::refuse_link_conflicts;
+use super::collisions::{AgentLinks, refuse_link_conflicts};
 use super::hooks::{catalog_item_hook_env, item_hook_env};
 use super::init_source::read_item_text;
 use super::link::{link_reconciled, require_link_platform, siblings_of};
@@ -58,8 +58,18 @@ pub struct LearnPlan {
     /// The catalog items behind `keys`, in the same order: what the plan's
     /// hooks are read from (HOOK-180).
     pub items: Vec<CatalogItem>,
-    /// Selected items a locked policy keeps from installing (POL-12).
-    pub(super) blocked: Vec<CatalogItem>,
+    /// What the selection covers and would not install.
+    pub(super) left_out: Vec<LeftOut>,
+}
+
+/// An item a selection covers that is not installed with the rest.
+#[derive(Debug)]
+pub(super) enum LeftOut {
+    /// A locked policy keeps its source from installing (POL-12).
+    NotAllowed { item: String, source: String },
+    /// An agent of a marketplace, with its link taken by one of another plugin
+    /// (MKT-23).
+    LinkTaken(LinkConflict),
 }
 
 impl LearnPlan {
@@ -159,6 +169,16 @@ impl Selection<'_> {
                 .is_some_and(|s| source_matches(name, &s)),
             Selection::Exact(t) => t.source == name,
             Selection::ExactMany(ts) => ts.iter().any(|t| t.source == name),
+        }
+    }
+
+    /// Whether the selection names its one item, rather than covering it with
+    /// others.
+    fn names_its_item(&self) -> bool {
+        match self {
+            Selection::Ref(r) => parse_item_ref(r).is_ok_and(|r| !is_glob(&r.name)),
+            Selection::Exact(_) => true,
+            Selection::ExactMany(_) => false,
         }
     }
 

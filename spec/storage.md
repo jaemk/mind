@@ -327,13 +327,15 @@ The on-disk layout and the two persisted JSON files.
 
 - `STO-20` The manifest maps `kind:effective_name` to an installed item.
 - `STO-21` Each installed item records: `kind`, `name` (effective), `bare_name`,
-  `source`, `commit`, `hash` (of source content), `store` (path relative to the
+  `source`, `plugin` (MKT-23: the marketplace entry it is from, omitted for any
+  other item), `commit`, `hash` (of source content), `store` (path relative to the
   mind root), `links` (absolute symlink paths, one per agent home; a relative
   lobe is resolved to absolute first, see STO-16), `description`,
   `install_hooks` (STO-75, HOOK-110), and `dropped_requires` (LNK-19: empty and
   omitted for an ordinary install; re-derived on every install and upgrade).
-- `STO-22` `(source, kind, bare_name)` is the item's stable identity (see
-  lifecycle.md). `store` and `links` are its file registry, used by uninstall.
+- `STO-22` `(source, kind, bare_name)`, with `plugin` for an item of a
+  marketplace, is the item's stable identity (see lifecycle.md). `store` and
+  `links` are its file registry, used by uninstall.
 - `STO-23` A missing manifest file is treated as empty.
 - `STO-75` An installed item records an `install_hooks` set (HOOK-110), the
   per-item counterpart of a source's `install_hooks` (STO-10's `RecordedHook`

@@ -1991,3 +1991,411 @@ fn marketplace_upgrade_catalog_sub_source_item() {
 // ---------------------------------------------------------------------------
 // init-source --marketplace / --flat-skills / --namespace (INIT-10..12)
 // ---------------------------------------------------------------------------
+
+/// A marketplace of plugins `a` and `b`, each with a skill `setup`, a command
+/// `review`, and an agent `helper`, whose text says which plugin it is from.
+fn twin_plugins() -> Sandbox {
+    let sb = Sandbox::bare("twins");
+    for p in ["a", "b"] {
+        sb.write_and_commit(
+            &format!("plugins/{p}/skills/setup/SKILL.md"),
+            &format!("---\nname: setup\ndescription: setup of {p}\n---\nfrom {p}\n"),
+        );
+        sb.write_and_commit(
+            &format!("plugins/{p}/commands/review.md"),
+            &format!("---\ndescription: review of {p}\n---\nfrom {p}\n"),
+        );
+        sb.write_and_commit(
+            &format!("plugins/{p}/agents/helper.md"),
+            &format!("---\nname: helper\ndescription: helper of {p}\n---\nfrom {p}\n"),
+        );
+    }
+    sb.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"twins","plugins":[
+            {"name":"a","source":"./plugins/a"},
+            {"name":"b","source":"./plugins/b"}]}"#,
+    );
+    sb
+}
+
+/// The text of an installed skill, read through its link.
+fn linked_skill(sb: &Sandbox, name: &str) -> String {
+    std::fs::read_to_string(sb.claude_home.join("skills").join(name).join("SKILL.md"))
+        .unwrap_or_default()
+}
+
+#[test]
+fn marketplace_same_named_items_of_two_plugins_all_install() {
+    // spec: MKT-23 LIFE-67
+    let sb = twin_plugins();
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert_eq!(
+        installed_keys(&sb),
+        [
+            "agent:a:helper",
+            "command:a:review",
+            "command:b:review",
+            "skill:a:setup",
+            "skill:b:setup"
+        ],
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+    for p in ["a", "b"] {
+        assert!(linked_skill(&sb, &format!("{p}:setup")).contains(&format!("from {p}")));
+        let command = sb.claude_home.join(format!("commands/{p}:review.md"));
+        assert!(
+            std::fs::read_to_string(command)
+                .unwrap()
+                .contains(&format!("from {p}"))
+        );
+    }
+    // An agent links under its bare name, so only one of the two can be there.
+    let agent = std::fs::read_to_string(sb.claude_home.join("agents/helper.md")).unwrap();
+    assert!(agent.contains("from a"), "{agent}");
+    let said = format!("{}{}", r.stdout, r.stderr);
+    assert!(
+        said.contains("agent:b:helper") && said.contains("agent:a:helper"),
+        "the agent left out is named with the one that has its link: {said}"
+    );
+
+    let recall = sb.mind(&["recall"]);
+    assert!(!recall.stdout.contains("outdated"), "{}", recall.stdout);
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    assert!(
+        up.stdout.contains("everything is up to date"),
+        "{}{}",
+        up.stdout,
+        up.stderr
+    );
+    let intro = sb.mind(&["introspect"]);
+    assert!(intro.success, "{}{}", intro.stdout, intro.stderr);
+}
+
+#[test]
+fn marketplace_same_named_items_are_learned_and_forgotten_apart() {
+    // spec: MKT-23
+    let sb = twin_plugins();
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let r = sb.mind(&["learn", "skill:b:setup"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert_eq!(installed_keys(&sb), ["skill:b:setup"]);
+    assert!(linked_skill(&sb, "b:setup").contains("from b"));
+
+    // The other plugin's skill is not installed, and says so.
+    let probe = parse_json(&sb.mind(&["probe", "setup", "--json"]).stdout);
+    let installed: Vec<(String, bool)> = probe["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["name"].as_str().unwrap().to_string(),
+                i["installed"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        installed,
+        [
+            ("a:setup".to_string(), false),
+            ("b:setup".to_string(), true)
+        ]
+    );
+
+    assert!(sb.mind(&["learn", "skill:a:setup"]).success);
+    assert!(linked_skill(&sb, "a:setup").contains("from a"));
+    assert!(sb.mind(&["forget", "skill:a:setup", "--yes"]).success);
+    assert_eq!(installed_keys(&sb), ["skill:b:setup"]);
+    let r = sb.mind(&["learn", "skill:a:setup"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert_eq!(installed_keys(&sb), ["skill:a:setup", "skill:b:setup"]);
+    assert!(linked_skill(&sb, "a:setup").contains("from a"));
+
+    // Named itself, an agent whose link is taken is refused, not left out.
+    assert!(sb.mind(&["learn", "agent:a:helper"]).success);
+    let r = sb.mind(&["learn", "agent:b:helper"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stderr.contains("agent:a:helper"), "{}", r.stderr);
+}
+
+#[test]
+fn marketplace_upgrade_tells_same_named_items_apart() {
+    // spec: MKT-23 LIFE-10 LIFE-54
+    let sb = twin_plugins();
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+
+    sb.write_and_commit(
+        "plugins/b/skills/setup/SKILL.md",
+        "---\nname: setup\ndescription: setup of b\n---\nfrom b, changed\n",
+    );
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    assert!(
+        up.stdout.contains("upgraded skill:b:setup") && !up.stdout.contains("skill:a:setup"),
+        "{}",
+        up.stdout
+    );
+    assert!(linked_skill(&sb, "b:setup").contains("changed"));
+    assert!(!linked_skill(&sb, "a:setup").contains("changed"));
+
+    // An item new to one plugin, with the name of an item the other already has.
+    sb.write_and_commit(
+        "plugins/a/skills/extra/SKILL.md",
+        "---\nname: extra\ndescription: extra of a\n---\nfrom a\n",
+    );
+    assert!(sb.mind(&["upgrade", "--yes"]).success);
+    sb.write_and_commit(
+        "plugins/b/skills/extra/SKILL.md",
+        "---\nname: extra\ndescription: extra of b\n---\nfrom b\n",
+    );
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    assert!(
+        linked_skill(&sb, "b:extra").contains("from b"),
+        "{}",
+        up.stdout
+    );
+
+    // Dropped by one plugin, the item is gone upstream, not renamed to the
+    // other plugin's.
+    sb.remove_and_commit("plugins/b/skills/setup/SKILL.md");
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    assert!(!up.stdout.contains("rename"), "{}", up.stdout);
+    let prune = sb.mind(&["prune", "--yes"]);
+    assert!(prune.success, "{}{}", prune.stdout, prune.stderr);
+    let keys = installed_keys(&sb);
+    assert!(!keys.contains(&"skill:b:setup".to_string()), "{keys:?}");
+    assert!(keys.contains(&"skill:a:setup".to_string()), "{keys:?}");
+}
+
+#[test]
+fn marketplace_new_agent_with_a_taken_link_is_offered_once() {
+    // spec: MKT-23 LIFE-54
+    let sb = twin_plugins();
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    sb.write_and_commit(
+        "plugins/a/agents/scout.md",
+        "---\nname: scout\ndescription: scout of a\n---\nfrom a\n",
+    );
+    assert!(sb.mind(&["upgrade", "--yes"]).success);
+    sb.write_and_commit(
+        "plugins/b/agents/scout.md",
+        "---\nname: scout\ndescription: scout of b\n---\nfrom b\n",
+    );
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    let said = format!("{}{}", up.stdout, up.stderr);
+    assert!(said.contains("agent:b:scout"), "{said}");
+    let again = sb.mind(&["upgrade", "--yes"]);
+    let said = format!("{}{}", again.stdout, again.stderr);
+    assert!(
+        again.success && !said.contains("agent:b:scout"),
+        "one mention is enough: {said}"
+    );
+    assert!(!installed_keys(&sb).contains(&"agent:b:scout".to_string()));
+}
+
+/// Rewrite `manifest.json` and the source's snapshot to what a `mind` without
+/// the `plugin` field wrote: no field, and bare snapshot keys.
+fn as_written_before_plugin_field(sb: &Sandbox) {
+    let path = sb.mind_home.join("manifest.json");
+    let mut m = parse_json(&std::fs::read_to_string(&path).unwrap());
+    for item in m["items"].as_object_mut().unwrap().values_mut() {
+        item.as_object_mut().unwrap().remove("plugin");
+    }
+    std::fs::write(&path, m.to_string()).unwrap();
+    let path = sb.mind_home.join("sources.json");
+    let mut s = parse_json(&std::fs::read_to_string(&path).unwrap());
+    let source = &mut s["sources"][0];
+    source["whole_snapshot"] = serde_json::json!(["agent:helper", "command:review", "skill:setup"]);
+    std::fs::write(&path, s.to_string()).unwrap();
+}
+
+#[test]
+fn marketplace_items_installed_before_the_plugin_was_recorded_still_match() {
+    // spec: MKT-23 STO-21
+    let sb = twin_plugins();
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    for item in ["skill:a:setup", "command:a:review", "agent:a:helper"] {
+        assert!(sb.mind(&["learn", item]).success);
+    }
+    as_written_before_plugin_field(&sb);
+
+    let recall = sb.mind(&["recall"]);
+    assert!(!recall.stdout.contains("outdated"), "{}", recall.stdout);
+    // The items the older `mind` could not install are new to the source.
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    assert!(!up.stdout.contains("rename"), "{}", up.stdout);
+    assert_eq!(
+        installed_keys(&sb),
+        [
+            "agent:a:helper",
+            "command:a:review",
+            "command:b:review",
+            "skill:a:setup",
+            "skill:b:setup"
+        ]
+    );
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(
+        up.stdout.contains("everything is up to date"),
+        "{}",
+        up.stdout
+    );
+}
+
+#[test]
+fn marketplace_namespace_change_renames_each_plugins_item() {
+    // spec: MKT-23 LIFE-10
+    let sb = twin_plugins();
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"z\"\n");
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    assert_eq!(
+        installed_keys(&sb),
+        [
+            "agent:z:a:helper",
+            "command:z:a:review",
+            "command:z:b:review",
+            "skill:z:a:setup",
+            "skill:z:b:setup"
+        ],
+        "{}",
+        up.stdout
+    );
+    for p in ["a", "b"] {
+        assert!(linked_skill(&sb, &format!("z:{p}:setup")).contains(&format!("from {p}")));
+    }
+}
+
+#[test]
+fn marketplace_added_to_a_repo_renames_its_installed_items() {
+    // spec: MKT-23 LIFE-10
+    let sb = Sandbox::bare("grown");
+    sb.write_and_commit(
+        "skills/setup/SKILL.md",
+        "---\nname: setup\ndescription: setup\n---\nbody\n",
+    );
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    assert_eq!(installed_keys(&sb), ["skill:setup"]);
+    sb.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"grown","plugins":[{"name":"kit","source":"./"}]}"#,
+    );
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{}{}", up.stdout, up.stderr);
+    assert_eq!(installed_keys(&sb), ["skill:kit:setup"], "{}", up.stdout);
+}
+
+#[test]
+fn marketplace_file_listed_by_two_entries_is_offered_once() {
+    // spec: MKT-23
+    let sb = Sandbox::bare("shared");
+    for s in ["one", "two"] {
+        sb.write_and_commit(
+            &format!("skills/{s}/SKILL.md"),
+            &format!("---\nname: {s}\ndescription: {s}\n---\nbody\n"),
+        );
+    }
+    sb.write_and_commit(
+        "agents/helper.md",
+        "---\nname: helper\ndescription: helper\n---\nbody\n",
+    );
+    sb.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"shared","plugins":[
+            {"name":"first","source":"./","skills":["./skills/one"]},
+            {"name":"second","source":"./","skills":["./skills/two","./skills/one"]}]}"#,
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert_eq!(
+        installed_keys(&sb),
+        ["agent:first:helper", "skill:first:one", "skill:second:two"]
+    );
+    let said = format!("{}{}", r.stdout, r.stderr);
+    assert!(!said.contains("second:helper"), "{said}");
+}
+
+#[test]
+fn marketplace_agent_left_out_is_in_the_json_result() {
+    // spec: MKT-23
+    let sb = twin_plugins();
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let left_out = serde_json::json!([{
+        "source": source_named(&sb, "twins")["name"],
+        "item": "agent:b:helper",
+        "reason": "agent_link_taken"
+    }]);
+    let r = sb.mind(&["learn", "*", "--dry-run", "--json"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["skipped"], left_out);
+    assert_eq!(doc["installed"].as_array().unwrap().len(), 5, "{doc}");
+
+    let doc = parse_json(&sb.mind(&["learn", "*", "--json"]).stdout);
+    assert_eq!(doc["outcome"], "installed");
+    assert_eq!(doc["skipped"], left_out);
+    // Nothing else is left to install.
+    let doc = parse_json(&sb.mind(&["learn", "*", "--json"]).stdout);
+    assert_eq!(doc["outcome"], "no-op");
+    assert_eq!(doc["skipped"], left_out);
+}
+
+#[test]
+fn marketplace_item_installs_without_the_agent_it_would_bring() {
+    // spec: MKT-23
+    let sb = twin_plugins();
+    sb.write_and_commit(
+        "plugins/b/skills/caller/SKILL.md",
+        "---\nname: caller\ndescription: caller\n---\nAsk {{ns:helper}}.\n",
+    );
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(sb.mind(&["learn", "agent:a:helper"]).success);
+    let r = sb.mind(&["learn", "skill:b:caller", "--yes"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("agent:b:helper") || r.stdout.contains("agent:b:helper"));
+    assert_eq!(installed_keys(&sb), ["agent:a:helper", "skill:b:caller"]);
+}
+
+#[test]
+fn marketplace_profile_covers_the_item_of_each_plugin() {
+    // spec: MKT-23 PROF-5
+    let sb = twin_plugins();
+    sb.write_and_commit(
+        "mind.toml",
+        "[profiles]\ndefault = [\"skill:setup\", \"agent:helper\"]\n",
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    let keys = ["agent:a:helper", "skill:a:setup", "skill:b:setup"];
+    assert_eq!(installed_keys(&sb), keys, "{}{}", r.stdout, r.stderr);
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(
+        up.stdout.contains("everything is up to date"),
+        "{}{}",
+        up.stdout,
+        up.stderr
+    );
+    assert_eq!(installed_keys(&sb), keys);
+}

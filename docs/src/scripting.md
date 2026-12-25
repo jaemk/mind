@@ -112,7 +112,8 @@ Shapes:
   `prune`, `upgrade`, and `sync --upgrade` list the keys they removed in
   `removed` (absent when none); an `upgrade` that only pruned (a source declaring `prune = true`)
   has outcome `pruned`. `learn`, `sync`, and `upgrade` list the sources they
-  left alone in `skipped`, as `{"source": "...", "reason": "<slug>"}`, e.g.
+  left alone in `skipped`, as `{"source": "...", "reason": "<slug>"}`, with an
+  `item` when it is one item and not the whole source, e.g.
   `source_not_allowed` for one the managed policy does not allow. `learn` has
   outcome `no-op` when that is all it was asked for. `unmeld` with a glob that
   matched several sources has the glob as its `target`, and a `sources` array of

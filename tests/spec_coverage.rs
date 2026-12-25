@@ -20,7 +20,7 @@ use common::src_scan::{files_with_ext, find_test_module};
 const ALLOWLIST: &[&str] = &[
     // Storage layout and JSON schema invariants, exercised by every test that
     // reads/writes the registry or manifest, or installs an item.
-    "STO-1", "STO-3", "STO-10", "STO-12", "STO-20", "STO-21", "STO-22", "STO-23", "STO-30",
+    "STO-1", "STO-3", "STO-10", "STO-12", "STO-20", "STO-22", "STO-23", "STO-30",
     // An accepted risk, not a behavior: it states that `mind` does NOT cap the
     // size of the ITEM CONTENT it hashes and copies. Asserting the absence of a
     // cap would mean allocating a file large enough to matter, which is exactly

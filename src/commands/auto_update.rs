@@ -210,11 +210,7 @@ fn auto_update_hold_reason(
     let mut catalog: Vec<CatalogItem> = Vec::new();
     catalog::scan_source(paths, source, &mut catalog)?;
     for installed in manifest.items.values().filter(|i| i.source == source.name) {
-        let Some(cat) = catalog.iter().find(|c| {
-            c.kind == installed.kind
-                && c.name == installed.bare_name
-                && c.source == installed.source
-        }) else {
+        let Some(cat) = installed.in_catalog(&catalog) else {
             continue;
         };
         let has_hook = cat.build.is_some()
@@ -328,19 +324,13 @@ struct AutoUpdateJson {
     pub(super) breaking: Vec<BreakingMoveJson>,
 }
 
-/// The display keys of the items in `before` whose stable identity (source,
-/// kind, bare name) is gone from `after`: what an upgrade pass pruned
-/// (LIFE-57). A rename keeps its identity, so it is not counted.
+/// The display keys of the items in `before` that are gone from `after`: what
+/// an upgrade pass pruned (LIFE-57). A renamed item is still there.
 fn removed_identities(before: &Manifest, after: &Manifest) -> Vec<String> {
     let mut keys: Vec<String> = before
         .items
         .values()
-        .filter(|b| {
-            !after
-                .items
-                .values()
-                .any(|a| a.source == b.source && a.kind == b.kind && a.bare_name == b.bare_name)
-        })
+        .filter(|b| !after.items.values().any(|a| b.is_same_item(a)))
         .map(|b| b.display_key())
         .collect();
     keys.sort();

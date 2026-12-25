@@ -683,14 +683,15 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
     // no longer matching their key) are dropped with `prev_stale`.
     let mut prev_stale = std::mem::take(&mut cache.stale);
     let mut next_stale = std::collections::HashMap::with_capacity(manifest.items.len());
-    let by_identity = catalog_by_identity(&scans);
+    let index = crate::manifest::CatalogIndex::new(catalog_items.iter().copied());
+    let deps: Vec<&Vec<String>> = scans.iter().flat_map(|s| s.deps.iter()).collect();
     let installed: Vec<SnapshotInstalled> = manifest
         .items
         .values()
         .map(|it| {
-            let entry = by_identity.get(&(it.source.as_str(), it.kind, it.bare_name.as_str()));
+            let entry = index.position(it).map(|i| (catalog_items[i], deps[i]));
             let flags = (&mut prev_stale, &mut next_stale);
-            let mut row = snapshot_installed(it, entry.copied(), flags, refresh, now);
+            let mut row = snapshot_installed(it, entry, flags, refresh, now);
             // spec: CLI-271 TUI-63 -- one stat, so never memoized.
             row.stale |= entry.is_some() && paths.store_copy_missing(it);
             row
@@ -761,22 +762,6 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
 
 /// A catalog item and its direct dependency keys.
 type CatalogEntry<'a> = (&'a catalog::CatalogItem, &'a Vec<String>);
-
-/// Each catalog item by stable identity (source, kind, bare name), for matching
-/// manifest entries. The first match wins.
-fn catalog_by_identity(
-    scans: &[std::sync::Arc<SourceScan>],
-) -> std::collections::HashMap<(&str, ItemKind, &str), CatalogEntry<'_>> {
-    let mut by_identity = std::collections::HashMap::new();
-    for scan in scans {
-        for (ci, deps) in scan.items.iter().zip(&scan.deps) {
-            by_identity
-                .entry((ci.source.as_str(), ci.kind, ci.name.as_str()))
-                .or_insert((ci, deps));
-        }
-    }
-    by_identity
-}
 
 // spec: TUI-50 - compute direct dep keys for each installed item so the TUI can
 // render the dependency subtree without extra I/O at display time.
