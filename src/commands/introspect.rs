@@ -128,6 +128,7 @@ fn check(
         &configured,
         lobes_locked,
     )?);
+    notes.extend(unread_default_note(paths, lobes_locked)?);
     Ok(notes)
 }
 
@@ -399,6 +400,41 @@ fn unconfigured_lobe_notes(
             }
         })
         .collect())
+}
+
+/// A note when items link into the default lobe and `$CLAUDE_CONFIG_DIR` has
+/// Claude Code read a directory that is no lobe instead.
+// spec: HARN-35 -- other sessions may still read the default one, so this is
+// advice, not an issue.
+fn unread_default_note(paths: &Paths, lobes_locked: bool) -> Result<Option<Issue>> {
+    if lobes_locked || paths.settings().env().agent_homes().is_some() {
+        return Ok(None);
+    }
+    let Some(dir) = Paths::claude_config_dir()? else {
+        return Ok(None);
+    };
+    // A directory whose `skills` is a link to a lobe's shows the same items.
+    let same = |a: &Path, b: &Path| {
+        install::canonical_or_same(a) == install::canonical_or_same(b)
+            || install::canonical_or_same(&a.join("skills"))
+                == install::canonical_or_same(&b.join("skills"))
+    };
+    let default = paths.default_lobe_path()?;
+    let lobes = paths.agent_homes()?;
+    if !lobes.iter().any(|l| same(&l.path, &default)) || lobes.iter().any(|l| same(&l.path, &dir)) {
+        return Ok(None);
+    }
+    let dir = dir.to_string_lossy().into_owned();
+    Ok(Some(Issue {
+        kind: "claude-config-dir-not-a-lobe",
+        message: format!(
+            "CLAUDE_CONFIG_DIR has Claude Code read '{dir}', which is not a configured lobe, and \
+             not '{}', where items are linked. To link them there too: `mind config lobes add {}`",
+            default.display(),
+            crate::sanitize::shell_quote(&dir)
+        ),
+        target: dir,
+    }))
 }
 
 /// The lobe directory `link` was made in: what is left without the item's path

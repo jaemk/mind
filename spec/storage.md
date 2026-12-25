@@ -33,8 +33,9 @@ The on-disk layout and the two persisted JSON files.
 
 - `STO-1` The mind root is `$MIND_HOME` if set, else `~/.mind`. The claude root is
   `$MIND_DEFAULT_LOBE` if set, else `$CLAUDE_HOME` if set, else `~/.claude`
-  (`$MIND_DEFAULT_LOBE` takes precedence over `$CLAUDE_HOME`, CLI-170). All
-  overrides are honored everywhere.
+  (`$MIND_DEFAULT_LOBE` takes precedence over `$CLAUDE_HOME`, CLI-170), or the
+  directory `$CLAUDE_CONFIG_DIR` names in its place (CLI-307). All overrides are
+  honored everywhere.
 - `STO-2` The default link target for an item, relative to an agent home, is
   `skills/<name>` (skill), `agents/<name>.md` (agent), `rules/<name>.md` (rule),
   `commands/<name>.md` (command, commands.md CMD-5), or `workflows/<name>.js`
@@ -66,18 +67,19 @@ The on-disk layout and the two persisted JSON files.
   governs project-scoped lobes.
 - `STO-15` When `~/.mind/config.toml` does not exist, it is created with the
   default lobe (the `$MIND_DEFAULT_LOBE` override if set, else the `$CLAUDE_HOME`
-  override if set, else `~/.claude`; CLI-170) on first use (any command that sets
-  up the layout, or any `config` command).
+  override if set, else `$CLAUDE_CONFIG_DIR` if set, else `~/.claude`; CLI-170,
+  CLI-307) on first use (any command that sets up the layout, or any `config`
+  command).
 - `STO-16` An agent home given as a relative path (after `~` expansion) is
   resolved to an absolute path against the current directory before items are
   linked, so the link paths recorded in the manifest do not depend on the
   working directory at a later command (e.g. an `uninstall` run elsewhere).
-- `STO-98` `$MIND_HOME`, `$MIND_DEFAULT_LOBE`, and `$CLAUDE_HOME` have a leading
-  `~` expanded, and a relative value is resolved to an absolute path against the
+- `STO-98` `$MIND_HOME`, `$MIND_DEFAULT_LOBE`, `$CLAUDE_HOME`, and
+  `$CLAUDE_CONFIG_DIR` have a leading `~` expanded, and a relative value is resolved to an absolute path against the
   current directory, so a link into the store works from any directory. A `..`
   in one is resolved too, so either spelling reads and removes what the other
   installed; after a symlink it leads to the parent of the directory the link
-  names. A variable that names a directory (those three, `$MIND_AGENT_HOMES`,
+  names. A variable that names a directory (those four, `$MIND_AGENT_HOMES`,
   `$MIND_DETECT_HOME`, and `$MIND_ABSORB_TO`) and holds only whitespace, or
   nothing, is treated as unset.
 

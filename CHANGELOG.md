@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `CLAUDE_CONFIG_DIR`, the directory Claude Code reads in place of `~/.claude`, is the default lobe of a new setup. An existing `config.toml` is not changed: `introspect` notes when items are not linked in that directory, with the command that links them.
+
 ### Changed
 
 - `upgrade <target>` that matches neither an installed item nor a melded source is an error (`upgrade-target-not-found`), as it is for `forget`, `prune`, and `sync`. It reported up to date and exited 0.

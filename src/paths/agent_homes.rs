@@ -197,8 +197,8 @@ impl Paths {
     /// "inside", even when the containment test would otherwise match it (HARN-21:
     /// "A global home lives under `~`, not under an arbitrary project cwd, so it
     /// does not qualify"). Two things count as a global home and are excluded:
-    /// - the resolved default home (`claude_home` / `MIND_DEFAULT_LOBE` /
-    ///   `CLAUDE_HOME`, else `~/.claude`): it is always the global fan-out target
+    /// - the resolved default home (`claude_home`: `~/.claude`, or what a
+    ///   variable names in its place): it is always the global fan-out target
     ///   (HARN-20 says the default `~/.claude` is not written under `--local`), so
     ///   it can never be a project lobe. Without this, running `--local` from the
     ///   default home's PARENT (e.g. `$HOME`, with only `~/.claude` configured)
@@ -285,8 +285,8 @@ impl Paths {
     }
 
     /// The default lobe written into a fresh config: `claude_home`, which
-    /// already holds the `$MIND_DEFAULT_LOBE` / `$CLAUDE_HOME` override
-    /// (CLI-170), spelled `~/.claude` when it is that directory. Taken from
+    /// already holds the `$MIND_DEFAULT_LOBE` / `$CLAUDE_HOME` /
+    /// `$CLAUDE_CONFIG_DIR` override (CLI-170, CLI-307), spelled `~/.claude` when it is that directory. Taken from
     /// these paths and not the environment, so paths rooted elsewhere (a test's)
     /// never write a config that links into the real home.
     pub fn default_lobe(&self) -> String {
