@@ -50,19 +50,16 @@ pub(super) fn resolve_file_link_kind(
     item_path: &str,
     file: &Path,
 ) -> Result<ItemKind> {
-    let mismatch = |kind: ItemKind, reason: &str| MindError::LinkKindMismatch {
+    let mismatch = |kind: ItemKind| MindError::LinkKindMismatch {
         source_name: source.name.clone(),
         path: item_path.to_string(),
         kind: kind.as_str().to_string(),
-        reason: reason.to_string(),
+        reason: "a link to a file installs an agent, rule, or command".to_string(),
     };
     // spec: LNK-21 step 1 -- `--kind` / the curator entry's `kind =`.
     if let Some(kind) = source.item_kind {
         if !is_file_kind(kind) {
-            return Err(mismatch(
-                kind,
-                "the link names a file, and a skill or tool is a directory",
-            ));
+            return Err(mismatch(kind));
         }
         return Ok(kind);
     }
@@ -89,10 +86,7 @@ pub(super) fn resolve_file_link_kind(
                 .to_string(),
         })?;
         if !is_file_kind(kind) {
-            return Err(mismatch(
-                kind,
-                "its frontmatter declares a directory kind, but the link names a file",
-            ));
+            return Err(mismatch(kind));
         }
         return Ok(kind);
     }
@@ -102,8 +96,7 @@ pub(super) fn resolve_file_link_kind(
     })
 }
 
-/// Whether a kind is one a single file can be (LNK-20): skills and tools are
-/// directories.
+/// Whether a file link can install an item of this kind (LNK-20).
 pub(super) fn is_file_kind(kind: ItemKind) -> bool {
     matches!(kind, ItemKind::Agent | ItemKind::Rule | ItemKind::Command)
 }
