@@ -13,6 +13,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - `upgrade <target>` that matches neither an installed item nor a melded source is an error (`upgrade-target-not-found`), as it is for `forget`, `prune`, and `sync`. It reported up to date and exited 0.
+- `review`, also with `--policy`, exits 4 on a hard finding, so a CI job can tell it from a run that failed (exit 1). It exited 1 for both. A `--policy` file that cannot be read is an error, not a finding.
 - `meld` that has nobody to ask (stdin is not a terminal, or `--json`) needs `--yes` or `--register-only`, and is an error (`confirmation-required`) without either. A new source is refused before it is cloned. It registered the source, installed nothing, and exited 0. The `pending_items` count is gone from the `--json` result.
 
 ## [0.59.0] - 2026-12-25

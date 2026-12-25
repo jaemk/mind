@@ -101,6 +101,7 @@ fn evolve_refuses_a_homebrew_managed_binary_and_check_points_at_brew() {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
             success: out.status.success(),
+            code: out.status.code(),
         }
     };
 

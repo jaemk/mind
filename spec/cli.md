@@ -1384,7 +1384,7 @@ only appear at meld or install time. It is read-only and installs nothing.
   `empty-glob` finding, which says what a glob of that kind matches.
 - `CLI-132` `review`'s exit status: a hard error (malformed `mind.toml`, an unknown
   item kind, a conflicting `[source]` pin, or an unresolved `{{ns:}}` / path token
-  in a markdown item file) exits non-zero; advisory findings only (unguarded
+  in a markdown item file) exits 4 (CLI-308); advisory findings only (unguarded
   references, missing descriptions, hardcoded paths, bare tool references, and an
   unresolved `{{ns:}}` / path token in a non-markdown item file) exit zero. It
   changes nothing on disk in either case, except under `--fix` (CLI-138). An
@@ -1702,7 +1702,7 @@ only appear at meld or install time. It is read-only and installs nothing.
   machine-stable finding tag the text mode prints in `error [kind]: ...` /
   `advisory [kind]: ...` (e.g. `bad-reference`, `missing-description`). `fixed`
   lists the files `--fix` rewrote (CLI-138), empty otherwise. When any hard
-  finding is present, `review` still exits non-zero (CLI-132 is unconditional):
+  finding is present, `review` still exits 4 (CLI-132 is unconditional):
   the document above is not printed as a success envelope in that case, but
   recorded and folded into the CLI-181 error envelope's `details` member
   (CLI-221) instead, so a machine caller sees exactly what failed without
@@ -1732,6 +1732,8 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-92` `introspect --json` emits the findings as JSON on stdout: an object
   with an `issues` array (each carrying a stable `kind` tag, a `target`, and a
   `message`) plus the source and item counts. An empty `issues` array means clean.
+  The exit status is 0 with issues too, as with `curate` (CUR-14): the report is
+  the result.
 - `CLI-189` The `introspect --json` output includes a top-level `"schema": 1`
   field, matching the envelope version used by other `--json` verbs (CLI-167).
   The full shape is `{"schema": 1, "issues": [...], "sources": N, "items": N}`
@@ -2246,14 +2248,19 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   to stderr (with its source chain) and exits non-zero.
 - `CLI-175` The exit-code contract: 0 for success, 1 for a runtime error
   (`MindError`), and 2 for a usage error (clap parse failure), except the two
-  hook codes of CLI-255. Clap handles code 2 automatically. `main` takes every
-  other code from `MindError::exit_code`.
+  hook codes of CLI-255 and the `review` code of CLI-308. Clap handles code 2
+  automatically. `main` takes every other code from `MindError::exit_code`.
 - `CLI-255` A run that stops because a hook failed (`hook-failed`, HOOK-30)
   exits 3; one stopped by a Ctrl-C during a hook (`hook-interrupted`,
   HOOK-171) exits 130, the shell's code for SIGINT. A script can tell a hook
   failure from any other error without `--json`. Other hook errors (a user's
   abort, `hook-aborted`; hooks skipped for want of consent, `hooks-not-run`)
   stay at 1.
+- `CLI-308` A `review`, of a source or with `--policy`, that reports a hard
+  finding (`review-failed`) exits 4, with or without `--json`. One that could not
+  check its target (a selector or path that names nothing, a clone that fails, a
+  policy file that cannot be read) exits 1 like any other error, so a CI job can
+  tell a source with problems from a run that did not happen.
 - `CLI-181` Under `--json`, when a `MindError` occurs the process emits a JSON
   error envelope on stdout and exits with the error's code (CLI-175). The
   envelope shape is `{"schema": 1, "error": {"kind": "<slug>", "message":
@@ -2263,7 +2270,8 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   (CLI-217). In non-json mode the existing behavior is unchanged: the error
   message and its source chain (without a cause the line above it already
   quotes) are printed to stderr and the process exits 1. In both modes a hook
-  failure or interruption exits with its CLI-255 code instead.
+  failure or interruption, or a `review` finding, exits with its own code
+  (CLI-255, CLI-308) instead.
 - `CLI-182` The `kind` field in the JSON error envelope (CLI-181) is a stable
   kebab-case slug assigned once per `MindError` variant and never changed. Scripts
   may branch on `kind` to handle specific failures. Example slugs: `ItemNotFound`
@@ -2283,6 +2291,6 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
 - `CLI-183` Clap argument-parse failures (exit code 2) are not JSON-enveloped.
   They occur before flag parsing settles and are rendered by clap as plain text
   to stderr. Scripts may treat exit 2 as a usage error without inspecting
-  stdout. Only the post-parse `MindError` path (exit 1, or a CLI-255 code) emits
-  the envelope.
+  stdout. Only the post-parse `MindError` path (exit 1, or a CLI-255 or CLI-308
+  code) emits the envelope.
 

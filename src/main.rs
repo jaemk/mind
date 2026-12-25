@@ -110,8 +110,9 @@ fn main() -> std::process::ExitCode {
                     src = e.source();
                 }
             }
-            // spec: CLI-175 CLI-255 -- a hook failure or interruption has its
-            // own code, so a script can tell it from other errors.
+            // spec: CLI-175 CLI-255 CLI-308 -- a hook failure or interruption,
+            // and `review`'s findings, have their own codes, so a script can
+            // tell them from other errors.
             err.exit_code()
         }
     };

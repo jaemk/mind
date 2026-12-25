@@ -406,8 +406,8 @@ are optional, and an absent one leaves the default as it is.
   failure is a hard error), then emits advisories for a policy that would block
   every meld (`lock = true` with an empty `allow`) or let org-provisioned sources
   float (`auto_meld` entries present with `pinned = false` and `lock = false`). It
-  reports hard errors and advisories and exits non-zero on a hard error, mirroring
-  source review (CLI-130..133). The pinned-when-`pinned` (POL-21) and
+  reports hard errors and advisories and exits 4 on a hard error, mirroring
+  source review (CLI-130..133, CLI-308). The pinned-when-`pinned` (POL-21) and
   satisfies-`allow`-when-locked (POL-31) constraints are checked here too, against
   the policy's own declared `auto_meld` entries (a violation is a hard finding);
   the same constraints are also enforced live at meld time against whatever

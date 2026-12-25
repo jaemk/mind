@@ -69,7 +69,7 @@ Re-run validate:
 mind review --policy examples/policy/policy.toml
 ```
 
-Expected output (exit non-zero):
+Expected output (exit 4):
 
 ```
 error [invalid-policy]: invalid managed policy at examples/policy/policy.toml: auto_meld entry 'acme/agent-baseline' must declare a tag, ref, or exact version because [sources].pinned is true

@@ -73,14 +73,16 @@ impl MindError {
         }
     }
 
-    /// The process exit code for this error (CLI-175, CLI-255): 3 for a hook
-    /// that failed, 130 for a hook interrupted by Ctrl-C (the shell convention
-    /// for SIGINT), and 1 for everything else.
-    // spec: CLI-175 CLI-255
+    /// The process exit code for this error (CLI-175): 3 for a hook that
+    /// failed, 130 for a hook interrupted by Ctrl-C (the shell convention for
+    /// SIGINT), 4 for a `review` that found hard problems, and 1 for everything
+    /// else.
+    // spec: CLI-175 CLI-255 CLI-308
     pub fn exit_code(&self) -> u8 {
         match self {
             MindError::HookFailed { .. } => 3,
             MindError::HookInterrupted { .. } => 130,
+            MindError::ReviewFailed { .. } => 4,
             _ => 1,
         }
     }
