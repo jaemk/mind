@@ -21,8 +21,9 @@ allow = ["github.com/acme/*", "github.example.com/platform/*"]
 # allowlist is advisory (a non-matching meld warns but proceeds).
 lock = true
 
-# Every meld must resolve to a tag or ref; floating branches are refused. When
-# pinned, every auto_meld entry below must declare a tag or ref.
+# Every meld must resolve to a tag, a ref, or an exact release version; floating
+# branches are refused. When pinned, every auto_meld entry below must declare one
+# of those.
 pinned = true
 
 # Sources mind provisions automatically (melds if not already present), during

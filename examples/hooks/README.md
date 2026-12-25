@@ -51,7 +51,7 @@ cp -r examples/hooks /tmp/hooks-demo
 cd /tmp/hooks-demo && git init -q && git add -A && git commit -qm init
 ```
 
-Run `mind probe --no-tui hooks-demo` to browse the catalog entry before melding.
+Run `mind review /tmp/hooks-demo` to see the declared hooks before melding.
 
 When you meld interactively, `mind` lists every hook in one plan with the items
 it will install and asks once (`[Y/s/r/n]`: run all, skip all, review each, or
@@ -60,13 +60,17 @@ will then see:
 
 ```
 ====== hook: build helper tooling ======
-Source:  localhost/hooks-demo
-Pin:     main @ <commit>
-Clone:   ~/.mind/sources/localhost/hooks-demo
-Command: bash ./bin/build.sh
+  Hook:      build helper tooling (required)
+  Event:     install
+  Source:    local/tmp/hooks-demo
+  Pin:       default branch
+  Commit:    <commit>
+  Clone:     /tmp/hooks-demo
+  Command:   bash ./bin/build.sh
 
-WARNING: this will execute arbitrary code from the source above.
-Run the hook? [Y/n/a] (y=run, n=skip, a=abort):
+  WARNING: this executes arbitrary code from the source with your privileges.
+  [Y] run the hook   [n] skip it   [a] abort - install nothing
+Run this hook? [Y/n/a] (default Y):
 ```
 
 An optional hook (`warm an optional cache`) shows `[Y/n]` with no abort option,

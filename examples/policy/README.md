@@ -30,8 +30,8 @@ auditability.
 
 - `[sources].allow` + `lock`: only sources under `github.com/acme/*` or
   `github.example.com/platform/*` may be melded; anything else is refused.
-- `[sources].pinned`: every meld must resolve to a tag or ref (no floating
-  branches), so what installs is reproducible.
+- `[sources].pinned`: every meld must resolve to a tag, a ref, or an exact
+  release version (no floating branches), so what installs is reproducible.
 - `[[sources.auto_meld]]`: two org sources are provisioned automatically on
   `sync`, each at a fixed tag/ref. `repo` is a repo spec; its identity must be in
   `allow`.
@@ -70,7 +70,7 @@ mind review --policy examples/policy/policy.toml
 Expected output (exit non-zero):
 
 ```
-error: auto_meld entry "acme/agent-baseline" has no pin (tag or ref) but pinned = true
+error [invalid-policy]: invalid managed policy at examples/policy/policy.toml: auto_meld entry 'acme/agent-baseline' must declare a tag, ref, or exact version because [sources].pinned is true
 ```
 
 Restore `tag = "v1.4.0"` before committing; `tests/cli/policy/locked.rs::example_policy_validates`

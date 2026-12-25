@@ -58,9 +58,10 @@ can ship its own `skills/` and `agents/` alongside the list. Only `[[items]]`
 or `[discover]` kind globs make the file authoritative; see
 [The mind.toml file](mind-toml.md#when-does-mindtoml-take-over-discovery).
 
-## Configure a repo that has no mind.toml
+## Configure a repo that does not configure itself
 
-An entry can supply settings for a listed repo that ships none of its own:
+An entry can supply the discovery settings and hooks a listed repo does not
+declare:
 
 | key | meaning |
 |-----|---------|
@@ -80,10 +81,12 @@ run = "make build"
 name = "build tooling"
 ```
 
-These four apply only when the listed repo has no `mind.toml` at all. If it
-has one, even one that sets none of them, its own file wins and `mind` warns
-that yours were ignored. This keeps a curator from reaching past a repo's own
-export control. The keys in [Entry keys](#entry-keys) always apply.
+These four apply while the listed repo's own `mind.toml`, if it has one,
+declares no discovery or hooks: no `[[items]]`, `[discover]` globs, `roots`,
+`flat-skills = true`, or `[[hooks]]`. If it declares any of them, its file wins
+for all four and `mind` warns that yours were ignored. This keeps a curator from
+reaching past a repo's own export control. The keys in
+[Entry keys](#entry-keys) always apply.
 
 ## How changes reach consumers
 
