@@ -45,7 +45,7 @@ fn forget_bare_name_is_ambiguous_across_kinds_and_qualifier_resolves() {
         "---\nname: dup\ndescription: agent dup\n---\n# dup agent\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "skill:dup"]).success);
     assert!(sb.mind(&["learn", "agent:dup"]).success);
 
@@ -360,7 +360,10 @@ fn prune_removes_a_dropped_item_a_remaining_item_still_requires() {
         "skills/user/SKILL.md",
         "---\nname: user\ndescription: U\nrequires: agent:target\n---\n# user\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "prune-deps#*", "--yes"]).success);
     // Upstream drops the agent but the skill still requires it.
     sb.remove_and_commit("agents/target.md");

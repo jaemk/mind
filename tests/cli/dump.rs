@@ -50,7 +50,10 @@ fn dump_records_prefix_and_bare_install_items() {
     // `install = true`.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:review"]).success);
 
     let dump = sb.mind(&["dump"]);

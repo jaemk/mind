@@ -279,8 +279,14 @@ fn sources_with_same_basename_coexist() {
     // spec: STO-13, CLI-5
     let a = Sandbox::new();
     let b = Sandbox::new(); // separate repo, same basename, different parent
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success); // no collision
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    ); // no collision
 
     let a_full = format!("{}/agents", a.base_name());
     let b_full = format!("{}/agents", b.base_name());
@@ -312,7 +318,10 @@ fn learn_links_into_all_configured_homes() {
             home_b.display()
         ),
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success);
 
     // The item is linked into both homes.
@@ -334,7 +343,10 @@ fn learn_links_into_homes_from_env() {
     let homes = format!("{}:{}", home_a.display(), home_b.display());
     let env = [("MIND_AGENT_HOMES", homes.as_str())];
 
-    assert!(sb.mind_env(&["meld", &sb.source_spec()], &env).success);
+    assert!(
+        sb.mind_env(&["meld", &sb.source_spec(), "--register-only"], &env)
+            .success
+    );
     assert!(sb.mind_env(&["learn", "review"], &env).success);
     assert!(std::fs::symlink_metadata(home_a.join("skills/review")).is_ok());
     assert!(std::fs::symlink_metadata(home_b.join("skills/review")).is_ok());
@@ -347,7 +359,10 @@ fn config_is_created_with_default_lobe_on_first_use() {
     let cfg_path = sb.mind_home.join("config.toml");
     assert!(!cfg_path.exists());
     // A layout-creating command materializes the default config.
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(cfg_path.exists(), "meld should create the default config");
     let body = std::fs::read_to_string(&cfg_path).unwrap();
     assert!(body.contains("lobes"), "{body}");
@@ -365,7 +380,10 @@ fn relative_lobe_is_canonicalized_to_absolute() {
     // directory at install time so the recorded link path is absolute and does
     // not depend on the cwd at a later uninstall.
     write(&sb.mind_home.join("config.toml"), "lobes = [\"rellobe\"]\n");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     // Learn with the child cwd set to the sandbox base, so "rellobe" -> <base>/rellobe.
     let r = sb.mind_cwd(&["learn", "review"], &sb.base);
@@ -410,7 +428,10 @@ fn example_multi_lobe_links_into_all_homes() {
         ),
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let learn = sb.mind(&["learn", "recap"]);
     assert!(learn.success, "{} {}", learn.stdout, learn.stderr);
 
@@ -483,8 +504,16 @@ fn concurrent_mutating_commands_both_succeed_no_lost_update() {
     let a_spec = a.source_spec();
     let b_spec = b.source_spec();
 
-    let mut child_a = spawn_mind(mind_home, claude_home, &["meld", &a_spec]);
-    let mut child_b = spawn_mind(mind_home, claude_home, &["meld", &b_spec]);
+    let mut child_a = spawn_mind(
+        mind_home,
+        claude_home,
+        &["meld", &a_spec, "--register-only"],
+    );
+    let mut child_b = spawn_mind(
+        mind_home,
+        claude_home,
+        &["meld", &b_spec, "--register-only"],
+    );
 
     let status_a = child_a.wait().expect("wait a");
     let status_b = child_b.wait().expect("wait b");
@@ -527,7 +556,7 @@ fn concurrent_learn_commands_both_effects_survive() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     // Pre-meld so both learns can resolve items.
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let mind_home = &sb.mind_home;
     let claude_home = &sb.claude_home;
@@ -557,7 +586,7 @@ fn three_concurrent_learns_no_lost_update() {
     for _ in 0..15 {
         let sb = Sandbox::new();
         let spec = sb.source_spec();
-        assert!(sb.mind(&["meld", &spec]).success);
+        assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
         let mind_home = &sb.mind_home;
         let claude_home = &sb.claude_home;
@@ -587,7 +616,7 @@ fn concurrent_reader_and_writer_reader_does_not_see_torn_file() {
     // spec: STO-43
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let mind_home = &sb.mind_home;
     let claude_home = &sb.claude_home;
@@ -649,8 +678,16 @@ fn exclusive_lock_blocks_second_writer_until_first_completes() {
     // while the other runs. The second should get SourceExists and exit
     // non-zero, but must not crash or corrupt the registry. The registry must
     // be parseable (one valid source entry).
-    let mut c1 = spawn_mind(&sb.mind_home, &sb.claude_home, &["meld", &spec]);
-    let mut c2 = spawn_mind(&sb.mind_home, &sb.claude_home, &["meld", &spec]);
+    let mut c1 = spawn_mind(
+        &sb.mind_home,
+        &sb.claude_home,
+        &["meld", &spec, "--register-only"],
+    );
+    let mut c2 = spawn_mind(
+        &sb.mind_home,
+        &sb.claude_home,
+        &["meld", &spec, "--register-only"],
+    );
 
     let _ = c1.wait();
     let _ = c2.wait();
@@ -690,7 +727,7 @@ fn existing_sources_json_without_pin_field_loads_as_default_branch() {
     let spec = sb.source_spec();
 
     // First meld so the clone exists on disk.
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     // Rewrite sources.json without the `pin` field, in the format that
     // an old `mind` would have written.
@@ -751,7 +788,10 @@ fn pin_persists_across_repeated_syncs_while_commit_advances() {
     let (sb, sha_v1, _v2) = make_pinnable_repo("pintest-multi-sync");
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--pin", "branch=stable"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--pin", "branch=stable", "--register-only"])
+            .success
+    );
     assert_eq!(read_source_commit(&sb), sha_v1);
     let pin_initial = read_source_pin_json(&sb);
 
@@ -803,7 +843,10 @@ fn sync_preserves_roots() {
         "---\ndescription: deploy\n---\n# deploy\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--root", "sub"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--root", "sub", "--register-only"])
+            .success
+    );
 
     // Capture roots before sync.
     let roots_before = read_source_roots_json(&sb);

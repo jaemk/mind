@@ -404,7 +404,7 @@ fn assert_no_review_temp(mind_home: &Path) {
 fn melded() -> Sandbox {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {}", r.stderr);
     sb
 }
@@ -494,7 +494,9 @@ fn melded_two_sources() -> (Sandbox, Sandbox) {
         "---\nname: deploy\ndescription: Ship the build\n---\n# deploy skill\n",
     );
     assert!(
-        agents.mind(&["meld", &tools.source_spec()]).success,
+        agents
+            .mind(&["meld", &tools.source_spec(), "--register-only"])
+            .success,
         "meld of second source failed"
     );
     (agents, tools)

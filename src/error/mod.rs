@@ -966,6 +966,16 @@ pub enum MindError {
     #[error("{action} needs confirmation; re-run with --yes (or in an interactive terminal)")]
     ConfirmationRequired { action: String },
 
+    /// `meld` with nobody to ask whether to install: a new source, refused
+    /// before the clone (`pending` is `None`), or a melded one with items left
+    /// to install. The same `--json` kind as `ConfirmationRequired`.
+    // spec: CLI-306
+    #[error("{}", meld_unconfirmed_message(source_name, *pending))]
+    MeldUnconfirmed {
+        source_name: String,
+        pending: Option<usize>,
+    },
+
     /// ABS-3: no destination is configured and `absorb` cannot ask for one.
     #[error(
         "no destination to absorb into; pass --to <path>, or set `absorb-to` in config.toml or MIND_ABSORB_TO"

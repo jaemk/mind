@@ -16,7 +16,8 @@ fn re_pin_to_older_sha_then_upgrade_installs_older_content() {
 
     // Meld pinned at v2 and install the agent: the store holds "dev v2".
     assert!(
-        sb.mind(&["meld", &spec, "--pin", &sha_v2]).success,
+        sb.mind(&["meld", &spec, "--pin", &sha_v2, "--register-only"])
+            .success,
         "meld --pin v2 must succeed"
     );
     assert!(sb.mind(&["learn", "dev"]).success, "learn dev failed");
@@ -38,7 +39,8 @@ fn re_pin_to_older_sha_then_upgrade_installs_older_content() {
     // Downgrade: re-pin to the older commit, then upgrade applies the older
     // content (LIFE-11 pends on the hash change back to v1).
     assert!(
-        sb.mind(&["meld", &spec, "--pin", &sha_v1]).success,
+        sb.mind(&["meld", &spec, "--pin", &sha_v1, "--register-only"])
+            .success,
         "re-pin to v1 must succeed"
     );
     let up = sb.mind(&["upgrade", "dev", "--yes"]);

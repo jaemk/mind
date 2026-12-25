@@ -17,7 +17,10 @@ fn a_collision_warning_is_subjected_to_the_item_the_run_touched() {
             ),
         );
     }
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let first = sb.mind(&["learn", "workflow:alpha"]);
     assert!(
@@ -70,7 +73,10 @@ fn a_collision_warning_is_subjected_to_the_item_the_run_touched() {
             ),
         );
     }
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let both = sb.mind(&["learn", "--all", "agents"]);
     assert!(both.success, "learn both: {}\n{}", both.stdout, both.stderr);
     let lines: Vec<&str> = both
@@ -110,7 +116,10 @@ fn recall_json_carries_the_harness_name_and_its_findings() {
         "workflows/deploy-prod.js",
         "export const meta = {\n  name: 'deploy',\n  description: 'Deploy to prod',\n}\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "workflow:deploy-staging"]).success);
     assert!(sb.mind(&["learn", "workflow:deploy-prod"]).success);
 
@@ -182,7 +191,10 @@ fn recall_json_carries_the_harness_name_and_its_findings() {
 fn recall_of_a_workflow_whose_store_copy_is_unreadable_reports_no_harness_name() {
     for (what, break_it) in [("deleted", 0u8), ("a directory", 1), ("not UTF-8", 2)] {
         let sb = Sandbox::new();
-        assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+        assert!(
+            sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+                .success
+        );
         assert!(sb.mind(&["learn", "workflow:review-changes"]).success);
         let store = sb.mind_home.join("store/workflow/review-changes");
         assert!(store.is_file(), "the store copy is a file to begin with");
@@ -278,7 +290,10 @@ fn two_workflows_sharing_a_meta_name_are_reported() {
         "and names both claimants: {findings:?}"
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "--all", "agents"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
     assert!(

@@ -34,19 +34,16 @@ fn meld_json_with_yes_installs_and_emits_single_object() {
     );
 }
 
-/// `meld --json` (no `--yes`) on a non-TTY (piped stdin) must not block
-/// waiting for a confirmation prompt and must emit exactly ONE JSON object
-/// with `pending_items >= 1`.
+/// `meld --register-only --json` emits one object with nothing installed.
 #[test]
-fn meld_json_no_yes_non_tty_emits_single_object_with_pending() {
+fn meld_json_register_only_emits_single_object() {
     // spec: CLI-156
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    // Passing empty stdin ensures this is non-TTY; no --yes so items are pending.
-    let r = sb.mind_with_input(&["--json", "meld", &spec], Some(""));
+    let r = sb.mind_with_input(&["--json", "meld", &spec, "--register-only"], Some(""));
     assert!(
         r.success,
-        "meld --json (no --yes) must succeed: stdout={} stderr={}",
+        "meld --register-only --json must succeed: stdout={} stderr={}",
         r.stdout, r.stderr
     );
     let v: serde_json::Value = serde_json::from_str(r.stdout.trim()).unwrap_or_else(|e| {
@@ -57,10 +54,9 @@ fn meld_json_no_yes_non_tty_emits_single_object_with_pending() {
     });
     assert_eq!(v["action"], "meld", "action must be 'meld': {v}");
     assert_eq!(v["outcome"], "melded", "outcome must be 'melded': {v}");
-    let pending = v["pending_items"].as_u64().unwrap_or(0);
     assert!(
-        pending >= 1,
-        "pending_items must be >= 1 when items exist but --yes was not given: {v}"
+        v.get("installed").is_none(),
+        "nothing was installed, so `installed` is omitted: {v}"
     );
 }
 
@@ -97,7 +93,11 @@ fn meld_top_level_auth_failure_prints_ssh_hint() {
     let fake_dir = fake_git_bin_dir(&sb.base);
     let new_path = prepend_path(&fake_dir);
     let r = sb.mind_env(
-        &["meld", "https://example.com/owner/private-repo"],
+        &[
+            "meld",
+            "https://example.com/owner/private-repo",
+            "--register-only",
+        ],
         &[("PATH", &new_path)],
     );
     assert!(!r.success, "meld must fail on auth error: {}", r.stderr);
@@ -125,7 +125,7 @@ fn meld_top_level_proxy_failure_prints_proxy_hint() {
     let fake_dir = fake_git_proxy_bin_dir(&sb.base);
     let new_path = prepend_path(&fake_dir);
     let r = sb.mind_env(
-        &["meld", "https://example.com/owner/repo"],
+        &["meld", "https://example.com/owner/repo", "--register-only"],
         &[("PATH", &new_path)],
     );
     assert!(!r.success, "meld must fail on proxy error: {}", r.stderr);
@@ -154,7 +154,7 @@ fn meld_top_level_clone_error_leads_with_git_stderr() {
     let sb = Sandbox::bare("clone-stderr-test");
     let new_path = prepend_path(&fake_git_bin_dir(&sb.base));
     let url = "https://example.com/owner/repo";
-    let r = sb.mind_env(&["meld", url], &[("PATH", &new_path)]);
+    let r = sb.mind_env(&["meld", url, "--register-only"], &[("PATH", &new_path)]);
     assert!(!r.success, "meld must fail: {}", r.stderr);
     assert!(
         r.stderr
@@ -182,7 +182,10 @@ fn meld_top_level_clone_error_verbose_shows_command_and_store() {
     let sb = Sandbox::bare("clone-verbose-test");
     let new_path = prepend_path(&fake_git_bin_dir(&sb.base));
     let url = "https://example.com/owner/repo";
-    let r = sb.mind_env(&["meld", "--verbose", url], &[("PATH", &new_path)]);
+    let r = sb.mind_env(
+        &["meld", "--verbose", url, "--register-only"],
+        &[("PATH", &new_path)],
+    );
     assert!(!r.success, "meld must fail: {}", r.stderr);
     let store = sb.mind_home.join("sources/example.com/owner/repo");
     let command = format!(
@@ -217,7 +220,12 @@ fn meld_json_clone_error_message_contains_git_cause() {
     let fake_dir = fake_git_bin_dir(&sb.base);
     let new_path = prepend_path(&fake_dir);
     let r = sb.mind_env(
-        &["--json", "meld", "https://example.com/owner/repo"],
+        &[
+            "--json",
+            "meld",
+            "https://example.com/owner/repo",
+            "--register-only",
+        ],
         &[("PATH", &new_path)],
     );
     assert!(!r.success, "meld must fail: {}", r.stdout);
@@ -251,7 +259,7 @@ fn meld_human_clone_error_no_no_stderr_literal() {
     let fake_dir = fake_git_bin_dir(&sb.base);
     let new_path = prepend_path(&fake_dir);
     let r = sb.mind_env(
-        &["meld", "https://example.com/owner/repo"],
+        &["meld", "https://example.com/owner/repo", "--register-only"],
         &[("PATH", &new_path)],
     );
     assert!(!r.success, "meld must fail: {}", r.stderr);

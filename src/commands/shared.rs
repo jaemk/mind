@@ -191,10 +191,6 @@ pub(super) struct MutationResult {
     pub(super) removed: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) skipped: Vec<SkippedEntry>,
-    /// Count of items available to install but not yet installed (no `--yes` given).
-    /// Only set for `meld` JSON results when items are pending (CLI-156).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) pending_items: Option<usize>,
     /// The managed `kind:name` key after a successful absorb (ABS-11).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) key: Option<String>,
@@ -246,7 +242,6 @@ impl MutationResult {
             installed: Vec::new(),
             removed: Vec::new(),
             skipped: Vec::new(),
-            pending_items: None,
             key: None,
             profiles: None,
             profile_additions: Vec::new(),

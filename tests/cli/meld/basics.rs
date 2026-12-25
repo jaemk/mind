@@ -16,7 +16,13 @@ fn meld_without_git_on_path_names_the_missing_executable() {
     std::fs::create_dir_all(&empty).unwrap();
     // A bare path is read in place; a pin has to ask git.
     let r = sb.mind_env(
-        &["meld", &sb.source_spec(), "--pin", "tag=v1"],
+        &[
+            "meld",
+            &sb.source_spec(),
+            "--pin",
+            "tag=v1",
+            "--register-only",
+        ],
         &[("PATH", empty.to_str().unwrap())],
     );
     assert!(!r.success, "{}", r.stdout);
@@ -38,7 +44,13 @@ fn meld_with_an_unrunnable_git_reports_the_spawn_error_not_a_missing_one() {
     // "permission denied", which is not "git is not installed".
     std::fs::write(bin.join("git"), "#!/bin/sh\n").unwrap();
     let r = sb.mind_env(
-        &["meld", &sb.source_spec(), "--pin", "tag=v1"],
+        &[
+            "meld",
+            &sb.source_spec(),
+            "--pin",
+            "tag=v1",
+            "--register-only",
+        ],
         &[("PATH", bin.to_str().unwrap())],
     );
     assert!(!r.success, "{}", r.stdout);
@@ -62,7 +74,7 @@ fn meld_with_zero_discovered_items_reports_guidance() {
     // identically to a legitimate empty source (`melded X (0 item(s))`).
     let sb = Sandbox::bare("zero-item-repo");
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "a zero-item meld is not a hard error: {} {}",
@@ -109,7 +121,7 @@ fn meld_with_add_root_discovering_items_suppresses_zero_item_note() {
         "---\nname: foo\ndescription: foo\n---\n# foo\n",
     );
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--add-root", ".claude"]);
+    let r = sb.mind(&["meld", &spec, "--add-root", ".claude", "--register-only"]);
     assert!(
         r.success,
         "meld --add-root failed: {} {}",
@@ -210,31 +222,72 @@ fn meld_link_only_registers_without_installing() {
 }
 
 #[test]
-fn meld_default_non_tty_registers_only_and_notes_install() {
-    // spec: CLI-23 - a default `meld` over piped (non-TTY) stdin registers the
-    // source but installs nothing, and prints how to install later.
+fn meld_with_nobody_to_ask_is_refused() {
+    // spec: CLI-306 CLI-23 - a new source off a TTY without `--yes` or
+    // `--register-only` is an error that names both, and registers nothing.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
+    for extra in [&[][..], &["--learn", "review"], &["--recursive"]] {
+        let mut args = vec!["meld", spec.as_str()];
+        args.extend_from_slice(extra);
+        let r = sb.mind(&args);
+        assert!(!r.success, "{extra:?}: {} {}", r.stdout, r.stderr);
+        assert!(
+            r.stderr.contains("was not melded")
+                && r.stderr.contains("--yes")
+                && r.stderr.contains("--register-only"),
+            "{extra:?}: {}",
+            r.stderr
+        );
+        assert!(
+            sb.mind(&["recall", "--sources"])
+                .stdout
+                .contains("no sources melded"),
+            "{extra:?} must register nothing"
+        );
+    }
+}
+
+#[test]
+fn meld_with_nobody_to_ask_is_refused_before_the_clone() {
+    // spec: CLI-306 - a source that cannot be cloned is refused for the missing
+    // answer, not for the clone. `--json` never asks, a TTY included.
+    let sb = Sandbox::new();
+    let spec = "https://mind.invalid/owner/repo";
+    let r = sb.mind(&["meld", spec]);
+    assert!(!r.success);
+    assert!(
+        r.stderr
+            .contains("mind.invalid/owner/repo was not melded: installing its items needs"),
+        "{}",
+        r.stderr
+    );
+    let r = sb.mind_tty(&["--json", "meld", spec], "y\n");
+    assert!(!r.success);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("one JSON document");
+    assert_eq!(doc["error"]["kind"], "confirmation-required", "{doc:#}");
+}
+
+#[test]
+fn remeld_with_nobody_to_ask_fails_only_while_items_are_missing() {
+    // spec: CLI-306 CLI-12 - the source is already registered, so the refusal
+    // is about its missing items; with none missing the re-meld succeeds.
+    let sb = Sandbox::new();
+    let spec = sb.source_spec();
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let r = sb.mind(&["meld", &spec]);
-    assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
     assert!(
-        sb.mind(&["recall", "--sources"]).stdout.contains("agents"),
-        "the source must be registered"
+        r.stderr.contains("has 3 item(s) to install") && r.stderr.contains("--yes"),
+        "{}",
+        r.stderr
     );
-    assert!(
-        !sb.mind(&["recall"]).stdout.contains("installed @"),
-        "a non-TTY default meld must not install items"
-    );
-    assert!(
-        r.stdout.contains("learn") && r.stdout.contains("#*"),
-        "it should note how to install later: {}",
-        r.stdout
-    );
-    assert!(
-        r.stdout.contains("nothing installed"),
-        "the note must say explicitly that nothing was installed: {}",
-        r.stdout
-    );
+    assert!(!sb.mind(&["recall"]).stdout.contains("installed @"));
+
+    assert!(sb.mind(&["meld", &spec, "--yes"]).success);
+    let r = sb.mind(&["meld", &spec]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("already melded"), "{}", r.stdout);
 }
 
 #[test]

@@ -4,7 +4,7 @@ use super::*;
 fn a_source_on_a_since_yanked_release_stays_until_a_newer_one() {
     // spec: VER-46
     let (sb, [_a, b, _c]) = released("ver-yanked-later", RELEASE_TAGS);
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     assert_eq!(sb.pin().1, b);
 
@@ -42,7 +42,7 @@ fn re_pinning_a_linked_local_or_remote_source_to_a_range() {
     assert!(sb.installed_agent().contains("unreleased"));
 
     // The template is read from the working tree; the snapshot is the release.
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(r.success, "re-pin: {}", r.stderr);
     let (pin, commit) = sb.pin();
     assert_eq!(pin["value"]["resolved"], "1.1.0", "{pin}");
@@ -55,7 +55,7 @@ fn re_pinning_a_linked_local_or_remote_source_to_a_range() {
     );
 
     // A range nothing matches fails and leaves the pin as it was.
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^5"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^5", "--register-only"]);
     assert!(!r.success, "{}", r.stdout);
     assert!(r.stderr.contains("no release matches ^5"), "{}", r.stderr);
     let (pin, commit) = sb.pin();
@@ -66,7 +66,13 @@ fn re_pinning_a_linked_local_or_remote_source_to_a_range() {
     let r = sb.mind(&["meld", &sb.remote_spec(), "--yes"]);
     assert!(r.success, "meld: {}", r.stderr);
     assert_eq!(sb.remote_pin().0["value"]["range"], "^2.0.0");
-    let r = sb.mind(&["meld", &sb.remote_spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.remote_spec(),
+        "--pin",
+        "version=^1",
+        "--register-only",
+    ]);
     assert!(r.success, "re-pin: {}", r.stderr);
     let (pin, commit) = sb.remote_pin();
     assert_eq!(pin["value"]["range"], "^1", "{pin}");
@@ -79,24 +85,30 @@ fn re_pinning_switches_between_range_exact_and_other_pins() {
     // spec: VER-80
     let (sb, [a, b, c]) = released("ver-repin", RELEASE_TAGS);
     assert!(
-        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"])
+        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"])
             .success
     );
     assert_eq!(sb.pin().1, b);
 
     // Step back to an older release with an exact hold.
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version==1.0.0"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.spec(),
+        "--pin",
+        "version==1.0.0",
+        "--register-only",
+    ]);
     assert!(r.success, "exact: {}", r.stderr);
     let (pin, commit) = sb.pin();
     assert_eq!(pin["value"]["range"], "=1.0.0", "{pin}");
     assert_eq!(commit, a);
 
     // Over to another pin kind, then back to a range.
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "tag=v2.0.0"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "tag=v2.0.0", "--register-only"]);
     assert!(r.success, "tag: {}", r.stderr);
     assert_eq!(sb.pin().0["kind"], "tag");
     assert_eq!(sb.pin().1, c);
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^2"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^2", "--register-only"]);
     assert!(r.success, "range: {}", r.stderr);
     let (pin, commit) = sb.pin();
     assert_eq!(pin["kind"], "version");
@@ -113,7 +125,7 @@ fn a_version_range_is_unpinned_under_require_pinned_policy() {
     write(&policy, "[sources]\npinned = true\n");
     let run = |pin: &str| {
         Command::new(env!("CARGO_BIN_EXE_mind"))
-            .args(["meld", &sb.spec(), "--pin", pin])
+            .args(["meld", &sb.spec(), "--pin", pin, "--register-only"])
             .env("MIND_HOME", &sb.mind_home)
             .env("CLAUDE_HOME", &sb.claude_home)
             .env("MIND_POLICY_FILE", &policy)

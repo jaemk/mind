@@ -198,7 +198,7 @@ pub(crate) fn install_curated_sources(
                 //   (empty list = install nothing, like install = false)
                 // - `install = true`: install all of the nested source
                 let keys = if all {
-                    install_source_items(paths, &spec.name, flow)?.installed
+                    install_source_items(paths, &spec.name, flow)?
                 } else if let Some(selection) =
                     curated_profile_selection(paths, &registry, ns, &spec.name, &name)?
                 {
@@ -224,10 +224,10 @@ pub(crate) fn install_curated_sources(
                     .installed_keys
                 } else if let Some(refs) = &ns.install_items {
                     // DSC-62: install_items governs; refs is the subset to offer.
-                    install_source_items_subset(paths, &spec.name, refs, flow)?.installed
+                    install_source_items_subset(paths, &spec.name, refs, flow)?
                 } else if ns.install {
                     // DSC-58: install all of this nested source.
-                    install_source_items(paths, &spec.name, flow)?.installed
+                    install_source_items(paths, &spec.name, flow)?
                 } else {
                     Vec::new()
                 };

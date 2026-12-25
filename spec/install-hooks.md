@@ -679,7 +679,7 @@ CLI-60 point here.
   `[Y/n/r]`: run every hook, skip every hook, or review each one. When
   `--accept-hooks` accepts every listed hook, the prompt is the existing item
   confirmation (CLI-23, CLI-60). When both flags cover the run, there is no
-  prompt. A non-TTY run is unchanged (HOOK-22, CLI-23). `--json` output is
+  prompt. A non-TTY run is unchanged (HOOK-22, CLI-306). `--json` output is
   unchanged.
 - `HOOK-183` No hook runs before the plan is answered. On `meld`, the source's
   install hooks run after the answer and before the first item installs, which

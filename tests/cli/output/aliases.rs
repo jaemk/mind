@@ -9,7 +9,7 @@ fn all_mutating_verbs_carry_schema_1_in_json_envelope() {
     let spec = sb.source_spec();
 
     // meld
-    let meld_r = sb.mind(&["meld", &spec, "--json"]);
+    let meld_r = sb.mind(&["meld", &spec, "--json", "--register-only"]);
     assert!(meld_r.success, "meld --json failed: {}", meld_r.stderr);
     assert_eq!(
         parse_json(&meld_r.stdout)["schema"],
@@ -88,7 +88,7 @@ fn short_n_is_usage_error_on_meld_review_and_init_source() {
     let spec = sb.source_spec();
 
     for args in [
-        &["meld", "-n", &spec][..],
+        &["meld", "-n", &spec, "--register-only"][..],
         &["review", "-n", &spec][..],
         &["init-source", "-n"][..],
     ] {
@@ -102,7 +102,10 @@ fn short_n_is_usage_error_on_meld_review_and_init_source() {
     }
 
     // learn -n is still accepted as --dry-run (the reserved use).
-    assert!(sb.mind(&["meld", &spec]).success, "meld without -n failed");
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld without -n failed"
+    );
     let learn_n = sb.mind(&["learn", "-n", "skill:review"]);
     assert!(
         learn_n.success,
@@ -131,7 +134,7 @@ fn verb_aliases_dispatch_to_correct_commands() {
     let spec = sb.source_spec();
 
     // `add` -> meld: registers the source.
-    let add_r = sb.mind(&["add", &spec]);
+    let add_r = sb.mind(&["add", &spec, "--register-only"]);
     assert!(
         add_r.success,
         "mind add must dispatch to meld: {}",

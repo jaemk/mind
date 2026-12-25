@@ -124,7 +124,7 @@ fn git(repo: &Path, args: &[&str]) {
 fn command_installs_to_the_store_and_links_into_the_lobe() {
     // spec: CMD-1 CMD-4 CMD-5
     let sb = Sandbox::new();
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["probe", "--no-tui", "--kind", "command"]);
@@ -179,7 +179,13 @@ fn command_installs_to_the_store_and_links_into_the_lobe() {
 fn a_prefixed_command_links_under_its_namespaced_name() {
     // spec: CMD-6
     let sb = Sandbox::new();
-    let r = sb.mind(&["meld", &sb.source_spec(), "--namespace", "jk"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--namespace",
+        "jk",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "command:jk:ship"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -204,7 +210,10 @@ fn a_prefixed_command_links_under_its_namespaced_name() {
 fn command_upgrades_and_forgets_like_any_item() {
     // spec: CMD-8
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "command:ship"]).success);
 
     sb.write_and_commit(
@@ -255,7 +264,10 @@ fn a_skills_only_lobe_admits_no_commands() {
         other.display(),
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "command:ship"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
 
@@ -279,7 +291,10 @@ fn a_hand_written_command_is_reported_as_unmanaged() {
         &sb.claude_home.join("commands/mine.md"),
         "---\ndescription: hand written\n---\n# mine\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["recall"]);
     assert!(r.success, "recall: {}\n{}", r.stdout, r.stderr);
@@ -302,7 +317,10 @@ fn a_nested_hand_written_command_is_not_detected_as_unmanaged() {
         &sb.claude_home.join("commands/frontend/component.md"),
         "---\ndescription: hand written, nested\n---\n# component\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["recall"]);
     assert!(r.success, "recall: {}\n{}", r.stdout, r.stderr);

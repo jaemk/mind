@@ -150,7 +150,7 @@ fn hooks_run_skip_note_then_error_is_one_document() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["--json", "hooks", "run", "--event", "install", "hooks-note"]);
@@ -183,7 +183,7 @@ fn learn_unreachable_lobe_note_then_success_is_one_document() {
         sb.claude_home.display(),
         unreachable.display()
     ));
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["--json", "learn", "widget"]);
@@ -284,7 +284,7 @@ fn config_lobes_add_backfill_warn_is_one_document() {
         "---\ndescription: d\n---\n# widget\n",
     );
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "widget"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -421,7 +421,7 @@ fn learn_running_build_hook_is_one_document() {
         ),
     );
     sb.write_and_commit("tools/builder/run.sh", "#!/bin/sh\necho hi\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["--json", "learn", "builder", "--accept-hooks=build"]);
@@ -456,7 +456,7 @@ fn learn_running_item_install_hook_is_one_document() {
         ),
     );
     sb.write_and_commit("widget/SKILL.md", "---\ndescription: d\n---\n# widget\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&[
@@ -495,7 +495,7 @@ fn hooks_run_running_hook_is_one_document() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&[
@@ -784,7 +784,7 @@ fn review_policy_json_hard_finding_is_folded_into_the_error_envelope_details() {
 fn hooks_list_json_is_one_document() {
     // spec: CLI-218 CLI-220
     let sb = Sandbox::new("hooks-list-doc");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["--json", "hooks", "list", "hooks-list-doc"]);
@@ -800,7 +800,7 @@ fn hooks_list_json_is_one_document() {
 fn hooks_run_json_no_hooks_still_answers_with_zeroed_document() {
     // spec: CLI-218 CLI-222
     let sb = Sandbox::new("hooks-run-doc");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["--json", "hooks", "run", "hooks-run-doc"]);
@@ -934,8 +934,11 @@ fn upgrade_json_yes_keeps_stdout_one_document_with_disclosure_on_stderr() {
     git(&two, &["commit", "-qm", "widget-b"]);
     let two_spec = two.to_string_lossy().into_owned();
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
-    assert!(sb.mind(&["meld", &two_spec]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(sb.mind(&["meld", &two_spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "skill:widget-a"]).success);
     assert!(sb.mind(&["learn", "skill:widget-b"]).success);
 

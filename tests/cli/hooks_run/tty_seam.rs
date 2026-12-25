@@ -23,7 +23,7 @@ fn hooks_run_interactive_decline_prints_the_plain_note_and_exits_zero() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind_env_stdin(
@@ -79,7 +79,7 @@ fn hooks_run_interactive_accept_runs_the_hook() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind_env_stdin(
@@ -122,7 +122,7 @@ fn hooks_run_json_interactive_accept_prompts_on_stderr_and_runs_the_hook() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind_env_stdin(
@@ -188,7 +188,7 @@ fn hooks_run_falsey_mind_tty_keeps_the_non_tty_skip() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind_env_stdin(
@@ -232,7 +232,7 @@ fn hooks_run_item_interactive_decline_exits_zero() {
         "skills/scanner/SKILL.md",
         "---\ndescription: scanner\n---\n# scanner\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&[
         "learn",
@@ -333,7 +333,7 @@ fn remedy_from_a_source_install_skip_runs_the_skipped_hook_verbatim() {
             sb.touch("install-ran.sentinel")
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let skipped = sb.mind(&[
@@ -390,7 +390,7 @@ fn remedy_from_an_uninstall_skip_runs_the_uninstall_hook_not_the_install_one() {
             sb.touch("uninstall-ran.sentinel"),
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     assert!(
         !sb.sentinel("install-ran.sentinel").exists(),
@@ -462,7 +462,7 @@ fn remedy_from_an_item_target_runs_the_items_hook_verbatim() {
         "skills/scanner/SKILL.md",
         "---\ndescription: scanner\n---\n# scanner\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "scanner"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -631,7 +631,7 @@ fn remedy_from_an_item_uninstall_target_runs_the_uninstall_hook_only() {
         "skills/scanner/SKILL.md",
         "---\ndescription: scanner\n---\n# scanner\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "scanner"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -690,7 +690,7 @@ fn remedy_from_a_kind_qualified_item_target_round_trips() {
         "skills/scanner/SKILL.md",
         "---\ndescription: scanner\n---\n# scanner\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "scanner"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -789,7 +789,7 @@ fn glob_selector_remedy_differs_between_the_note_and_the_error() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let identity = format!(
@@ -858,9 +858,9 @@ fn hooks_run_glob_matching_several_sources_lists_names_not_one_command() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld a: {}\n{}", r.stdout, r.stderr);
-    let r = sb.mind(&["meld", src_b.to_string_lossy().as_ref()]);
+    let r = sb.mind(&["meld", src_b.to_string_lossy().as_ref(), "--register-only"]);
     assert!(r.success, "meld b: {}\n{}", r.stdout, r.stderr);
 
     let identity_a = format!(

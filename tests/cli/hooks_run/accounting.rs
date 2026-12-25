@@ -23,7 +23,7 @@ fn hooks_run_hooks_not_run_emits_json_error_envelope() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&[
@@ -94,7 +94,7 @@ fn hooks_run_hooks_not_run_json_writes_only_the_routed_note_to_stderr() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&[
@@ -137,7 +137,7 @@ fn hooks_run_json_stdout_is_only_the_envelope() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["--json", "hooks", "run", "--event", "install", "json-pure"]);
@@ -174,7 +174,7 @@ fn hooks_run_force_on_already_ran_hook_in_non_tty_is_hooks_not_run() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     // Record it at the current commit via the bypass.
@@ -233,7 +233,7 @@ fn hooks_run_hooks_not_run_counts_every_skipped_hook() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "run", "--event", "install", "count-two"]);
@@ -278,7 +278,7 @@ fn hooks_run_install_event_ignores_an_uninstall_only_source_and_exits_zero() {
             "event = \"uninstall\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "run", "--event", "install", "uninstall-only"]);
@@ -323,9 +323,9 @@ fn hooks_run_glob_counts_only_the_source_with_pending_work() {
         ),
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld a: {}\n{}", r.stdout, r.stderr);
-    let r = sb.mind(&["meld", src_b.to_string_lossy().as_ref()]);
+    let r = sb.mind(&["meld", src_b.to_string_lossy().as_ref(), "--register-only"]);
     assert!(r.success, "meld b: {}\n{}", r.stdout, r.stderr);
 
     // Retire source A's hook only: it now has nothing to do.
@@ -392,9 +392,9 @@ fn hooks_run_glob_with_nothing_to_do_anywhere_stays_exit_zero() {
         ),
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld a: {}\n{}", r.stdout, r.stderr);
-    let r = sb.mind(&["meld", src_b.to_string_lossy().as_ref()]);
+    let r = sb.mind(&["meld", src_b.to_string_lossy().as_ref(), "--register-only"]);
     assert!(r.success, "meld b: {}\n{}", r.stdout, r.stderr);
 
     // Retire source b's only hook; source a never had one.
@@ -438,7 +438,7 @@ fn hooks_run_with_bypass_never_reports_hooks_not_run() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&[
@@ -482,7 +482,7 @@ fn hooks_run_item_target_pending_install_hook_is_hooks_not_run_in_non_tty() {
         "skills/scanner/SKILL.md",
         "---\ndescription: scanner\n---\n# scanner\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // Plain (non-TTY) learn: the hook is recorded as SKIPPED (ran_at = None,
     // HOOK-110), so it is still pending below. `--accept-hooks=install,update,uninstall`
@@ -561,7 +561,7 @@ fn hooks_run_item_single_match_glob_remedy_names_the_resolved_identity_not_the_g
         "skills/scanner/SKILL.md",
         "---\ndescription: scanner\n---\n# scanner\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "scanner"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -641,7 +641,7 @@ fn hooks_run_skip_note_remedy_names_the_resolved_source_identity() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let identity = format!(
@@ -681,7 +681,7 @@ fn hooks_run_uninstall_skip_remedy_carries_the_event() {
             "event = \"uninstall\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "run", "--event", "uninstall", "remedy-event"]);
@@ -710,7 +710,7 @@ fn hooks_not_run_error_still_persists_the_recorded_skip() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "run", "--event", "install", "persist-skip"]);
@@ -756,7 +756,7 @@ fn hooks_run_item_glob_counts_every_skipped_item_hook() {
     sb.write_and_commit("skills/alpha/SKILL.md", "---\ndescription: a\n---\n# a\n");
     sb.write_and_commit("skills/beta/SKILL.md", "---\ndescription: b\n---\n# b\n");
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // Plain (non-TTY) learn: the install hooks are recorded as SKIPPED
     // (ran_at = None, HOOK-110), not run, so they are still pending for the
@@ -811,7 +811,7 @@ fn hooks_run_item_glob_matching_several_items_lists_names_not_one_command() {
     sb.write_and_commit("skills/alpha/SKILL.md", "---\ndescription: a\n---\n# a\n");
     sb.write_and_commit("skills/beta/SKILL.md", "---\ndescription: b\n---\n# b\n");
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "alpha"]);
     assert!(r.success, "learn alpha: {}", r.stderr);
@@ -892,7 +892,7 @@ fn hooks_run_item_with_no_hooks_for_the_event_stays_exit_zero() {
         "skills/plain/SKILL.md",
         "---\ndescription: plain\n---\n# plain\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "plain", "--accept-hooks=install,update,uninstall"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -929,7 +929,7 @@ fn hooks_run_item_build_skipped_in_non_tty_stays_exit_zero() {
         ),
     );
     sb.write_and_commit("tools/builder/run.sh", "#!/bin/sh\necho hi\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "builder"]);
     assert!(r.success, "learn: {}", r.stderr);

@@ -495,7 +495,10 @@ fn meld_refuses_a_traversing_ssh_host_before_touching_the_filesystem() {
     let victim = sb.base.join("canary").join("owner").join("repo");
     write(&victim.join("keep.txt"), "do not delete\n");
 
-    let meld = sb.mind_env(&["meld", "git@../../canary:owner/repo"], &[]);
+    let meld = sb.mind_env(
+        &["meld", "git@../../canary:owner/repo", "--register-only"],
+        &[],
+    );
     assert!(
         victim.join("keep.txt").exists(),
         "the traversed directory outside the sources tree was deleted: {} {}",

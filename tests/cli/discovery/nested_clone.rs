@@ -21,7 +21,7 @@ fn meld_nested_clone_failure_degrades_gracefully() {
     super_src.write_and_commit("mind.toml", &toml);
     let spec = super_src.source_spec();
 
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "a non-auth nested clone failure must not abort the meld: stderr={}",
@@ -63,7 +63,7 @@ fn meld_nested_clone_failure_json_skipped() {
     super_src.write_and_commit("mind.toml", &toml);
     let spec = super_src.source_spec();
 
-    let r = super_src.mind(&["meld", &spec, "--json"]);
+    let r = super_src.mind(&["meld", &spec, "--json", "--register-only"]);
     assert!(r.success, "meld --json must exit zero: stderr={}", r.stderr);
     let v = parse_json(&r.stdout);
     let skipped = v["skipped"].as_array().expect("skipped must be an array");
@@ -98,7 +98,7 @@ fn meld_curator_all_nested_fail_hard_fails() {
     super_src.write_and_commit("mind.toml", &toml);
     let spec = super_src.source_spec();
 
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(
         !r.success,
         "a curator with zero own items and all nested sources failing must hard-fail: stdout={} stderr={}",
@@ -129,7 +129,7 @@ fn meld_curator_one_nested_succeeds_passes() {
     super_src.write_and_commit("mind.toml", &toml);
     let spec = super_src.source_spec();
 
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "a curator with one nested source registered must succeed: stderr={}",
@@ -171,7 +171,7 @@ fn meld_nested_clone_failure_descendant_propagates() {
     );
     let t_spec = t.source_spec();
 
-    let r = t.mind(&["meld", &t_spec]);
+    let r = t.mind(&["meld", &t_spec, "--register-only"]);
     assert!(
         !r.success,
         "A's descendant failure must propagate as a hard error, not be absorbed as a skip: stderr={}",
@@ -203,7 +203,7 @@ fn meld_curator_all_nested_fail_error_message() {
     super_src.write_and_commit("mind.toml", &toml);
     let spec = super_src.source_spec();
 
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(
         !r.success,
         "curator with all nested failing must exit non-zero: stdout={} stderr={}",
@@ -236,7 +236,7 @@ fn meld_non_curator_all_nested_fail_still_succeeds() {
     super_src.write_and_commit("mind.toml", &toml);
     let spec = super_src.source_spec();
 
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "a source with own items must succeed even when all nested sources fail: stderr={}",
@@ -273,7 +273,7 @@ fn sync_nested_clone_failure_is_skipped() {
     let spec = super_src.source_spec();
 
     // Initial meld: no nested sources, just the super-source itself.
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "initial meld must succeed: {}", r.stderr);
 
     // Add an unreachable nested source to the super-source's mind.toml.
@@ -310,7 +310,7 @@ fn sync_nested_clone_failure_json_has_skipped_entry() {
     let super_src = Sandbox::named("rewalk-json");
     let spec = super_src.source_spec();
 
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "initial meld must succeed: {}", r.stderr);
 
     let toml = format!("[[discover.sources]]\nsource = \"{UNREACHABLE_SOURCE}\"\n");

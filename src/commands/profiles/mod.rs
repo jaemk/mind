@@ -20,7 +20,7 @@ use super::hooks::meld_hook_env;
 use super::init_source::read_item_text;
 use super::learn::{
     InstallFlow, LearnTarget, Selection, learn_collecting, learn_plans, learn_selected,
-    learn_targets, uninstall_item,
+    learn_targets, meld_can_ask, uninstall_item,
 };
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, confirm,
@@ -70,13 +70,8 @@ pub(crate) struct ProfileInstallOutcome {
     /// Effective keys installed in this call, closure items included.
     pub installed_keys: Vec<String>,
     /// Whether the install was applied and recorded on the source (PROF-19):
-    /// false for a declined prompt, a non-TTY run without `--yes`, a `--json`
-    /// run without `--yes`, and an empty enabled set (PROF-10).
+    /// false for a declined prompt and an empty enabled set (PROF-10).
     pub applied: bool,
-    /// Under `--json` without `--yes`: the items left to install, the union of
-    /// the expansion, the `--learn` matches, and their closures, each once
-    /// (PROF-18). Zero otherwise.
-    pub pending: usize,
 }
 
 /// One item of a profile install batch.

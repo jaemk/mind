@@ -7,7 +7,10 @@ use super::*;
 fn snapshot_writes_real_files_no_lobe_registered() {
     // spec: HARN-12
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let proj = sb.base.join("snapproj");
@@ -74,7 +77,10 @@ fn lobe_remove_snapshot_converts_symlinks_to_real_files() {
 
     // Register the lobe, meld+learn so there are symlinks inside it.
     assert!(sb.mind(&["link-project", &proj_str]).success);
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     // learn with --yes so backfill fires for the new lobe.
     assert!(
         sb.mind(&["learn", "review", "--yes"]).success,
@@ -136,7 +142,10 @@ fn lobe_remove_snapshot_converts_symlinks_to_real_files() {
 fn a_snapshot_into_a_linked_lobe_names_the_command_that_replaces_the_links() {
     // spec: HARN-34
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     let proj = sb.base.join("linked proj");
     std::fs::create_dir_all(&proj).unwrap();
@@ -186,7 +195,10 @@ fn introspect_reports_vanished_lobe() {
 
     // Register a lobe and install items so there are manifest links inside it.
     assert!(sb.mind(&["link-project", &proj_str]).success);
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "review", "--yes"]).success,
         "learn skill"
@@ -255,7 +267,10 @@ fn introspect_fix_prunes_vanished_lobe() {
     let proj_str = proj.to_string_lossy().into_owned();
 
     assert!(sb.mind(&["link-project", &proj_str]).success);
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "review", "--yes"]).success,
         "learn skill"
@@ -323,7 +338,10 @@ fn harn18_fixed_vanished_lobe_is_not_also_an_outstanding_issue() {
     let proj_str = proj.to_string_lossy().into_owned();
 
     assert!(sb.mind(&["link-project", &proj_str]).success);
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "review", "--yes"]).success,
         "learn skill"
@@ -357,7 +375,10 @@ fn harn18_fixed_vanished_lobe_is_not_also_an_outstanding_issue() {
     std::fs::create_dir_all(&proj2).unwrap();
     let proj2_str = proj2.to_string_lossy().into_owned();
     assert!(sb2.mind(&["link-project", &proj2_str]).success);
-    assert!(sb2.mind(&["meld", &sb2.source_spec()]).success);
+    assert!(
+        sb2.mind(&["meld", &sb2.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb2.mind(&["learn", "review", "--yes"]).success,
         "learn skill"

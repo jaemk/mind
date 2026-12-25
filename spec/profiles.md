@@ -86,7 +86,7 @@ mind forget owner/repo --profile full       # disable it again
   CLI-23 install offer then covers the expansion of the enabled set instead of
   the whole source, with the CLI-23 gate unchanged: one preview and one prompt on
   a TTY, `--yes` installs without prompting, a non-TTY run without `--yes`
-  installs nothing and prints how to install later.
+  is refused (CLI-306).
 - `PROF-10` `--no-default-profile` removes `default` from the enabled set. With
   no `--profile`, nothing is offered for install: the source is registered with
   no profile enabled, and `meld` names `mind learn <source> --profile <name>` as
@@ -134,8 +134,7 @@ mind forget owner/repo --profile full       # disable it again
   `--dry-run`.
 - `PROF-18` Under `--json`, the `meld` and `learn` result objects carry a
   `profiles` array of the enabled profile names, for `learn` including those
-  enabled earlier (PROF-17). `pending_items` (CLI-156)
-  counts the union of the expansion and its closures, each item once.
+  enabled earlier (PROF-17).
 
 ## Recording
 
@@ -150,7 +149,7 @@ mind forget owner/repo --profile full       # disable it again
 
   The enabled set is recorded only when the batch is applied (`--yes`, a
   confirmed prompt, or nothing left to install, in which case it is recorded
-  without a prompt). A declined or non-TTY `meld` records nothing and leaves the
+  without a prompt). A declined or refused `meld` records nothing and leaves the
   source untracked. Only keys that actually installed enter the snapshot, so a
   member that failed, or that managed policy skipped, is offered again later.
 - `PROF-20` A manifest entry installed by a profile (as a member or as a closure

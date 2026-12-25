@@ -15,7 +15,10 @@ fn dep_fixture() -> Sandbox {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviews changes\n---\n# reviewer agent\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     sb
 }
 
@@ -261,7 +264,10 @@ fn learn_pulls_dependency_referenced_in_non_skill_md_file() {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviews changes\n---\n# reviewer agent\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "skill:review", "--yes"]);
     assert!(r.success, "{}", r.stderr);
@@ -297,7 +303,10 @@ fn learn_ignores_ns_token_in_a_non_markdown_file_within_the_skill() {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviews changes\n---\n# reviewer agent\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     // No --yes and no piped input: if the token were (wrongly) treated as a
     // dependency, the confirmation prompt would block on EOF and default to
@@ -384,8 +393,14 @@ fn learn_closure_collision_via_pulled_dependency_aborts() {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: B reviewer\n---\n# reviewer\n",
     );
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
 
     // The explicit selection (two distinct skills) does not collide; the
     // collision only arises once the pulled-in reviewers join the closure.
@@ -416,7 +431,10 @@ fn learn_requires_frontmatter_pulls_dependency_closure() {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviewer agent\n---\n# reviewer\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "skill:review", "--yes"]);
     assert!(r.success, "learn must succeed: {}", r.stderr);
@@ -466,7 +484,10 @@ fn learn_requires_union_with_token_dep_deduped() {
     );
     // Add a third item so the source is a proper subset on `learn skill:review`.
     sb.write_and_commit("rules/style.md", "---\ndescription: style\n---\n# style\n");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "skill:review", "--yes"]);
     assert!(r.success, "{}", r.stderr);
@@ -500,7 +521,10 @@ fn learn_requires_typo_is_bad_reference_error() {
         "agents/helper.md",
         "---\ndescription: helper\n---\n# helper\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "skill:review", "--yes"]);
     assert!(
@@ -532,7 +556,11 @@ fn learn_requires_bad_reference_names_specific_cause() {
         "---\nname: main\ndescription: Main\nrequires: other/repo#agent:helper\n---\n# main\n",
     );
     xs.write_and_commit("rules/style.md", "---\ndescription: style\n---\n# style\n");
-    assert!(xs.mind(&["meld", &xs.source_spec()]).success, "meld failed");
+    assert!(
+        xs.mind(&["meld", &xs.source_spec(), "--register-only"])
+            .success,
+        "meld failed"
+    );
     let r = xs.mind(&["learn", "skill:main", "--yes"]);
     assert!(
         !r.success,
@@ -560,7 +588,11 @@ fn learn_requires_bad_reference_names_specific_cause() {
         "agents/dup.md",
         "---\nname: dup\ndescription: Dup agent\n---\n# dup\n",
     );
-    assert!(am.mind(&["meld", &am.source_spec()]).success, "meld failed");
+    assert!(
+        am.mind(&["meld", &am.source_spec(), "--register-only"])
+            .success,
+        "meld failed"
+    );
     let r = am.mind(&["learn", "skill:main", "--yes"]);
     assert!(
         !r.success,
@@ -597,8 +629,16 @@ fn learn_requires_resolves_against_own_source_not_a_sibling_source() {
         "agents/helper.md",
         "---\nname: helper\ndescription: Helper\n---\n# helper\n",
     );
-    assert!(a.mind(&["meld", &a.source_spec()]).success, "meld A failed");
-    assert!(a.mind(&["meld", &b.source_spec()]).success, "meld B failed");
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success,
+        "meld A failed"
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success,
+        "meld B failed"
+    );
 
     let r = a.mind(&["learn", "skill:review", "--yes"]);
     assert!(
@@ -633,8 +673,16 @@ fn review_requires_resolves_per_source_in_a_multi_source_registry() {
         "agents/helper.md",
         "---\nname: helper\ndescription: Helper\n---\n# helper\n",
     );
-    assert!(a.mind(&["meld", &a.source_spec()]).success, "meld A failed");
-    assert!(a.mind(&["meld", &b.source_spec()]).success, "meld B failed");
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success,
+        "meld A failed"
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success,
+        "meld B failed"
+    );
 
     // Review the alpha source by its registry selector.
     let r = a.mind(&["review", "alpha"]);
@@ -696,7 +744,10 @@ fn dep60_fixture() -> Sandbox {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviewer agent\n---\n# reviewer\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     // Install both items (--yes bypasses the dependency prompt).
     assert!(
         sb.mind(&["learn", "skill:review", "--yes"]).success,
@@ -872,7 +923,13 @@ fn a_removed_dependency_is_reported() {
         for target in ["reviewer", "agent:*"] {
             let sb = dep_fixture();
             if let Some(p) = prefix {
-                let r = sb.mind(&["meld", &sb.source_spec(), "--namespace", p]);
+                let r = sb.mind(&[
+                    "meld",
+                    &sb.source_spec(),
+                    "--namespace",
+                    p,
+                    "--register-only",
+                ]);
                 assert!(r.success, "{}", r.stderr);
             }
             let key = |k: &str| {
@@ -973,7 +1030,10 @@ fn dep61_fixture() -> Sandbox {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviewer agent\n---\n# reviewer\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "skill:review", "--yes"]).success,
         "fixture: learn should succeed"
@@ -1074,7 +1134,10 @@ fn dep62_fixture() -> Sandbox {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviewer agent\n---\n# reviewer\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     sb
 }
 
@@ -1198,7 +1261,10 @@ fn dep_chain_fixture() -> Sandbox {
         "rules/c.md",
         "---\nname: c\ndescription: C\n---\n# c rule\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     // Full-coverage glob installs all three (DEP-10 no-op, no prompt).
     assert!(
         sb.mind(&["learn", "dep-chain#*"]).success,
@@ -1284,7 +1350,10 @@ fn forget_dependent_warning_fires_on_union_of_requires_and_token_edges() {
         "skills/via-token/SKILL.md",
         "---\nname: via-token\ndescription: T\n---\n# via-token\nhand off to {{ns:target}}\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "dep-union#*"]).success,
         "fixture: whole-source learn should install all three"
@@ -1379,7 +1448,10 @@ fn dep_cycle_fixture() -> Sandbox {
         "skills/loop-b/SKILL.md",
         "---\nname: loop-b\ndescription: B\nrequires: skill:loop-a\n---\n# loop-b\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "dep-cycle#*"]).success,
         "fixture: whole-source learn should install both cycle members"
@@ -1434,8 +1506,14 @@ fn probe_json_resolves_dependency_to_prefixed_effective_key() {
         "---\nname: reviewer\ndescription: Reviewer\n---\n# reviewer\n",
     );
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--namespace", "jk"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--namespace",
+            "jk",
+            "--register-only"
+        ])
+        .success
     );
 
     let r = sb.mind(&["probe", "--json", "review"]);
@@ -1637,8 +1715,14 @@ fn recall_tree_json_with_prefix_uses_effective_keys() {
     );
     // Meld with a prefix so items install as "pfx:review" / "pfx:reviewer".
     assert!(
-        sb.mind(&["meld", "--namespace", "pfx", &sb.source_spec()])
-            .success,
+        sb.mind(&[
+            "meld",
+            "--namespace",
+            "pfx",
+            &sb.source_spec(),
+            "--register-only"
+        ])
+        .success,
         "meld with prefix must succeed"
     );
     // Under a prefix, the effective name is "pfx:review" -- use that to learn.
@@ -1835,7 +1919,10 @@ fn dep61_fixture_unlearned() -> Sandbox {
         "agents/reviewer.md",
         "---\nname: reviewer\ndescription: Reviewer\n---\n# reviewer\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     sb
 }
 

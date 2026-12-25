@@ -70,7 +70,7 @@ fn probe_description_query_composes_with_kind_filter() {
         "agents/support.md",
         "---\nname: support\ndescription: Triage reports\n---\n# support\n",
     );
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "meld failed: {}", meld.stderr);
 
     let r = sb.mind(&["probe", "--kind", "agent", "spec"]);
@@ -110,7 +110,9 @@ fn probe_description_query_composes_with_source_filter() {
         "---\nname: review\ndescription: Deploy onto kubernetes clusters\n---\n# review skill\n",
     );
     assert!(
-        agents.mind(&["meld", &tools.source_spec()]).success,
+        agents
+            .mind(&["meld", &tools.source_spec(), "--register-only"])
+            .success,
         "meld of second source failed"
     );
 
@@ -270,7 +272,7 @@ fn probe_of_sources_without_items_says_so() {
     // spec: CLI-292
     let sb = Sandbox::bare("empty");
     write(&sb.source.join("README.md"), "nothing here\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "{}", r.stderr);
     let r = sb.mind(&["probe", "--no-tui"]);
     assert_eq!(r.stdout, "the melded sources offer no items\n");
@@ -442,7 +444,10 @@ fn probe_query_matches_name_in_one_item_and_description_in_another() {
         "agents/dev.md",
         "---\nname: dev\ndescription: Run an audit before shipping\n---\n# dev\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["probe", "audit"]);
     assert!(r.success, "probe failed: {}", r.stderr);
@@ -474,7 +479,10 @@ fn probe_matches_substring_in_middle_of_word() {
         "agents/triage.md",
         "---\nname: triage\ndescription: Sorts incoming reports\n---\n# triage\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     // "factor" is in the middle of "refactoring".
     let r = sb.mind(&["probe", "factor"]);
@@ -527,7 +535,10 @@ fn probe_columns_align_with_long_names() {
         "skills/consumer-experience-review/SKILL.md",
         "---\ndescription: long-named skill\n---\n# x\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let probe = sb.mind(&["probe"]).stdout;
     let cols: Vec<usize> = probe

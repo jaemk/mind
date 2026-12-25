@@ -136,10 +136,9 @@ fn recursive_overrides_install_items_installs_all() {
 }
 
 #[test]
-fn install_items_non_tty_without_yes_installs_nothing_but_notes() {
-    // spec: DSC-62 — CLI-23: in a non-interactive (non-TTY) run without --yes,
-    // the subset is NOT installed; a note points at `mind learn`. The test
-    // harness pipes stdin (Stdio::null), so the run is non-TTY.
+fn install_items_non_tty_without_yes_is_refused() {
+    // spec: DSC-62 CLI-306 -- off a TTY without --yes, a re-meld with the
+    // subset missing is an error that names the nested source.
     let nested = Sandbox::new("nested");
     let registry = Sandbox::bare("registry");
     registry.write_and_commit(
@@ -150,20 +149,19 @@ fn install_items_non_tty_without_yes_installs_nothing_but_notes() {
         ),
     );
 
-    // Plain meld: no --yes, no --register-only -> non-TTY note path.
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
-    // Nothing is installed without --yes in a non-TTY run.
+    let r = registry.mind(&["meld", &registry.source_spec()]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
     assert!(
         !registry.claude_home.join("skills/review").exists(),
         "non-TTY meld without --yes must NOT install the subset"
     );
-    // A note points the user at how to install it.
-    let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
-        combined.contains("learn") && combined.contains("nested"),
-        "a note should point at `mind learn` for the nested source: {combined}"
+        r.stderr.contains("nested has 1 item(s) to install"),
+        "the error must name the nested source: {}",
+        r.stderr
     );
 }
 
@@ -232,7 +230,7 @@ fn install_items_unknown_ref_errors_at_meld() {
         ),
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         !r.success,
         "meld with an unknown install-items ref must fail"
@@ -259,7 +257,7 @@ fn install_items_unknown_ref_error_strips_escapes() {
         ),
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         !r.success,
         "an unknown install-items ref must fail the meld"
@@ -288,7 +286,7 @@ fn install_items_wrong_kind_ref_errors_at_meld() {
         ),
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         !r.success,
         "a wrong-kind ref (agent:review when review is a skill) must fail at meld"
@@ -349,7 +347,7 @@ fn install_items_prefixed_name_ref_is_rejected() {
         ),
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         !r.success,
         "a ref written with the prefix (skill:pfx:review) is not a bare name and must fail"
@@ -442,7 +440,7 @@ fn install_true_and_install_items_is_toml_error() {
         ),
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         !r.success,
         "meld with install = true + non-empty install-items must fail"
@@ -469,7 +467,7 @@ fn install_true_with_empty_install_items_is_not_an_error() {
         ),
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         r.success,
         "meld with install = true + empty install-items must succeed: {}",

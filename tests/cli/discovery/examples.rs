@@ -7,7 +7,7 @@ fn example_starter_convention_discovery() {
     // their descriptions come from each item's frontmatter (a workflow's from
     // its `meta` object instead, WF-4).
     let sb = Sandbox::from_example("starter");
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "{}", meld.stderr);
 
     // probe falls back to the listing on a non-TTY (piped) stdout; the
@@ -68,7 +68,7 @@ fn root_mindfile_exposes_hello() {
     // registers the whole chain register-only (install = false) while the repo's
     // own hello-mind item is still discovered by convention and installable.
     let sb = Sandbox::from_root_mindfile();
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "{}", meld.stderr);
 
     let probe = sb.mind(&["probe"]);
@@ -119,7 +119,10 @@ fn example_monorepo_roots_discovery() {
     // The monorepo example sets [source].roots, so convention discovery scans the
     // per-package subtrees and unions the results.
     let sb = Sandbox::from_example("monorepo");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let probe = sb.mind(&["probe"]);
     assert!(probe.success, "{}", probe.stderr);
     assert!(
@@ -140,7 +143,10 @@ fn example_explicit_inventory_offers_only_listed() {
     // The explicit example declares a [[items]] inventory, which is authoritative:
     // convention is off and a shipped-but-unlisted file is not offered.
     let sb = Sandbox::from_example("explicit");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let probe = sb.mind(&["probe"]);
     assert!(probe.success, "{}", probe.stderr);
     assert!(probe.stdout.contains("rule:style"), "{}", probe.stdout);
@@ -161,7 +167,10 @@ fn example_discover_kind_globs() {
     // drops a matched path (DSC-37). Convention scanning is off, so only the two
     // glob-matched items are offered.
     let sb = Sandbox::from_example("discover");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let probe = sb.mind(&["probe"]);
     assert!(probe.success, "{}", probe.stderr);
     assert!(

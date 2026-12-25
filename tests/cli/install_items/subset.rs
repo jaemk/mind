@@ -144,7 +144,7 @@ fn install_items_ref_installs_the_item_it_names_literally() {
 }
 
 #[test]
-fn install_items_subset_off_a_tty_names_commands_that_install_the_subset() {
+fn install_items_subset_declined_names_commands_that_install_the_subset() {
     // spec: DSC-62 CLI-225 -- with more than one item the printed command
     // installed everything the source offers.
     let nested = Sandbox::new("nested");
@@ -156,7 +156,11 @@ fn install_items_subset_off_a_tty_names_commands_that_install_the_subset() {
             nested.source_spec()
         ),
     );
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind_env(
+        &["meld", &registry.source_spec()],
+        &[("MIND_TTY", "1")],
+        Some("n\n"),
+    );
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let run = run_printed(&registry, &backticked(&r.stdout));
     assert!(run.success, "{} {}", run.stdout, run.stderr);

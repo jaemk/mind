@@ -41,7 +41,7 @@ fn upgrade_treats_a_prefix_change_as_a_rename() {
     // spec: LIFE-10, LIFE-11, LIFE-14, CLI-61
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success); // no prefix yet
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success); // no prefix yet
     assert!(sb.mind(&["learn", "review"]).success); // installed as skill:review
 
     // Upstream adds a namespace prefix.
@@ -98,8 +98,14 @@ fn upgrade_rename_refuses_to_evict_a_different_sources_item() {
         "---\nname: review\ndescription: Y review\n---\n# Y review\n",
     );
 
-    assert!(x.mind(&["meld", &x.source_spec()]).success);
-    assert!(x.mind(&["meld", &y.source_spec()]).success);
+    assert!(
+        x.mind(&["meld", &x.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        x.mind(&["meld", &y.source_spec(), "--register-only"])
+            .success
+    );
     // Y's unprefixed review -> skill:review.
     assert!(x.mind(&["learn", "review"]).success);
     // X's prefixed review -> skill:jk:review.
@@ -172,8 +178,14 @@ fn upgrade_rename_within_batch_collision_is_refused() {
     );
     y.write_and_commit("mind.toml", "[source]\nnamespace = \"jy\"\n");
 
-    assert!(x.mind(&["meld", &x.source_spec()]).success);
-    assert!(x.mind(&["meld", &y.source_spec()]).success);
+    assert!(
+        x.mind(&["meld", &x.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        x.mind(&["meld", &y.source_spec(), "--register-only"])
+            .success
+    );
     assert!(x.mind(&["learn", "jx:review"]).success);
     assert!(x.mind(&["learn", "jy:review"]).success);
 
@@ -346,8 +358,14 @@ fn upgrade_rename_collision_and_coincident_links_together_still_refuses_cleanly(
     );
     y.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
 
-    assert!(x.mind(&["meld", &x.source_spec()]).success);
-    assert!(x.mind(&["meld", &y.source_spec()]).success);
+    assert!(
+        x.mind(&["meld", &x.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        x.mind(&["meld", &y.source_spec(), "--register-only"])
+            .success
+    );
     assert!(x.mind(&["learn", "review"]).success); // X -> skill:review, linked at skills/shared-review
     assert!(x.mind(&["learn", "jk:review"]).success); // Y -> skill:jk:review
 
@@ -648,7 +666,10 @@ fn failed_upgrade_preserves_the_previous_version() {
         "---\nname: lead\ndescription: lead\n---\nDelegate to {{ns:dev}}.\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     // `lead` references {{ns:dev}}; confirm the closure with --yes.
     assert!(sb.mind(&["learn", "jk:lead", "--yes"]).success);
     let store = sb.mind_home.join("store/agent/jk:lead");
@@ -915,7 +936,8 @@ fn upgrade_source_hook_rerun_mid_batch_failure_saves_earlier_hook_runs() {
         a.mind(&[
             "meld",
             &a.source_spec(),
-            "--accept-hooks=install,update,uninstall"
+            "--accept-hooks=install,update,uninstall",
+            "--register-only",
         ])
         .success
     );
@@ -925,7 +947,10 @@ fn upgrade_source_hook_rerun_mid_batch_failure_saves_earlier_hook_runs() {
     // not need a source-content advance to be re-offered by the upgrade pass.
     let b = Sandbox::bare("bfailer");
     b.write_and_commit("mind.toml", "[[hooks]]\nrun = \"exit 7\"\n");
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
 
     // Advance A so its (successful) hook is pending re-offer too (HOOK-11).
     a.edit_source();
@@ -985,12 +1010,17 @@ fn remeld_hook_failure_mid_batch_saves_earlier_successful_hook_run() {
     let spec = sb.source_spec();
     // Initial meld: non-TTY, no --accept-hooks -> both hooks are offered
     // and SKIPPED (ran_at stays None for both).
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     // Re-meld with --accept-hooks=install,update,uninstall: both pending hooks
     // run unattended, in declaration order; the first succeeds, the second
     // fails, stopping the batch.
-    let r = sb.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--accept-hooks=install,update,uninstall",
+        "--register-only",
+    ]);
     assert!(
         !r.success,
         "the re-meld must fail on the second hook: {} {}",

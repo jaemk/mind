@@ -15,7 +15,10 @@ fn meld_pinned_policy_accepts_source_directive_tag() {
     );
 
     // No consumer pin flag: the [source] directive supplies the tag pin.
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         r.success,
         "a [source] tag directive must satisfy a pinned policy: {} {}",
@@ -48,7 +51,10 @@ fn meld_pinned_policy_refuses_source_directive_floating_branch() {
         "[sources]\npinned = true\nlock = true\nallow = [\"local/*/pindir-branch\"]\n",
     );
 
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         !r.success,
         "a [source] follow-branch directive must be refused under a pinned policy: {}",
@@ -141,7 +147,10 @@ fn meld_refused_when_not_allowed_leaves_no_clone_and_no_registry() {
         &sb,
         "[sources]\nlock = true\nallow = [\"local/*/other-repo\"]\n",
     );
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(!r.success, "refused meld must fail: {}", r.stdout);
 
     assert_eq!(source_count(&sb), 0, "registry must record nothing");
@@ -175,7 +184,10 @@ fn meld_unlocked_advisory_warning_text() {
         &sb,
         "[sources]\nlock = false\nallow = [\"local/*/other-repo\"]\n",
     );
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         r.success,
         "advisory meld must succeed: {} {}",
@@ -209,8 +221,13 @@ fn upgrade_skips_disallowed_source_hook_when_locked() {
     let sb = sandbox_with_declared_hook("agents", "touch hookran");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"])
-            .success,
+        sb.mind(&[
+            "meld",
+            &spec,
+            "--accept-hooks=install,update,uninstall",
+            "--register-only"
+        ])
+        .success,
         "initial meld should run the hook and record its commit"
     );
 

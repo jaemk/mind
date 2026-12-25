@@ -247,9 +247,6 @@ fn reinstall_profiles(
     }
     let mut result = MutationResult::new("meld", source_name, "already-melded");
     result.installed = installed.iter().map(|k| strip_ansi(k)).collect();
-    if outcome.pending > 0 {
-        result.pending_items = Some(outcome.pending);
-    }
     result.profiles = Some(outcome.enabled);
     // spec: PROF-40 -- the json twin of the leftovers note.
     if req.replace && outcome.applied {
@@ -274,15 +271,15 @@ fn install_silently(
     // spec: CLI-236 -- a re-meld honors `--learn` too: the named subset
     // installs instead of the whole set, and the curated chain (DSC-54/55/58)
     // is left alone.
-    let outcome = if learn_patterns.is_empty() {
-        let mut outcome = install_source_items(paths, source_name, flow)?;
-        outcome.installed.extend(install_curated_sources(
+    let installed = if learn_patterns.is_empty() {
+        let mut installed = install_source_items(paths, source_name, flow)?;
+        installed.extend(install_curated_sources(
             paths,
             source_name,
             recursive,
             flow,
         )?);
-        outcome
+        installed
     } else {
         install_source_items_matching(paths, source_name, learn_patterns, flow)?
     };
@@ -290,10 +287,7 @@ fn install_silently(
     // keys, each embedding a source-controlled bare name; sanitize every one
     // before it lands in the `--json` envelope, the same way
     // `emit_meld_json_result` and `learn()` do for their own.
-    result.installed = outcome.installed.iter().map(|k| strip_ansi(k)).collect();
-    if outcome.pending > 0 {
-        result.pending_items = Some(outcome.pending);
-    }
+    result.installed = installed.iter().map(|k| strip_ansi(k)).collect();
     Ok(())
 }
 

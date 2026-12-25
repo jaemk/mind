@@ -16,7 +16,7 @@ fn a_workflow_meta_the_reader_cannot_model_does_not_stall_a_scan() {
          description: 'Deploy a release',\n}\nphase('Deploy')\n",
     );
 
-    let r = sb.mind_bounded(&["meld", &sb.source_spec()]);
+    let r = sb.mind_bounded(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
 
     let r = sb.mind_bounded(&["probe", "--no-tui", "--kind", "workflow"]);
@@ -58,7 +58,7 @@ fn a_pathological_workflow_meta_stalls_no_verb_that_scans() {
     // spec: WF-5
     let sb = Sandbox::new();
     sb.write_and_commit("workflows/deploy.js", PATHOLOGICAL_JS);
-    let r = sb.mind_bounded(&["meld", &sb.source_spec()]);
+    let r = sb.mind_bounded(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
     let r = sb.mind_bounded(&["learn", "workflow:deploy"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);

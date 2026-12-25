@@ -513,19 +513,63 @@ fn profile_composes_with_learn_and_conflicts_with_register_only() {
 }
 
 #[test]
-fn non_tty_meld_without_yes_records_nothing_and_its_remedy_works() {
-    // spec: PROF-9 PROF-17 -- a non-TTY meld installs and records nothing and
-    // names `mind learn <source> --profile <name>`; pasting it installs the
-    // profile and records it.
+fn non_tty_meld_without_yes_is_refused() {
+    // spec: PROF-9 CLI-306 -- a new source is refused before it is registered,
+    // and a melded one while its profile's items are missing.
     let sb = Sandbox::new("src");
-    let r = sb.mind(&["meld", &sb.spec(), "--profile", "full"]);
-    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let args = ["meld", &sb.spec(), "--profile", "full"];
+    let r = sb.mind(&args);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("was not melded"), "{}", r.stderr);
+    assert!(sb.source_entry(&sb.identity()).is_none());
+
+    assert!(sb.mind(&["meld", &sb.spec(), "--register-only"]).success);
+    let r = sb.mind(&args);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("has 5 item(s) to install"),
+        "{}",
+        r.stderr
+    );
     assert!(sb.installed().is_empty());
+    assert_eq!(sb.recorded_profiles(), None);
+}
+
+#[test]
+fn no_default_profile_alone_melds_with_nobody_to_ask() {
+    // spec: CLI-306 PROF-10 -- there is nothing to install, so nothing to ask.
+    let sb = Sandbox::new("src");
+    let r = sb.mind(&["meld", &sb.spec(), "--no-default-profile"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(sb.source_entry(&sb.identity()).is_some());
+    assert!(sb.installed().is_empty());
+    for extra in [&["--profile", "full"][..], &["--learn", "skill:test"]] {
+        let sb = Sandbox::new("src");
+        let spec = sb.spec();
+        let mut args = vec!["meld", spec.as_str(), "--no-default-profile"];
+        args.extend_from_slice(extra);
+        let r = sb.mind(&args);
+        assert!(!r.success, "{extra:?}: {} {}", r.stdout, r.stderr);
+        assert!(sb.source_entry(&sb.identity()).is_none(), "{extra:?}");
+    }
+}
+
+#[test]
+fn declined_profile_meld_names_a_remedy_that_works() {
+    // spec: PROF-9 PROF-17 -- a declined meld names `mind learn <source>
+    // --profile <name>`; pasting it installs the profile and records it.
+    let sb = Sandbox::new("src");
+    let r = sb.mind_env(
+        &["meld", &sb.spec(), "--profile", "full"],
+        &[("MIND_TTY", "1")],
+        Some("n\n"),
+    );
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
     assert_eq!(sb.recorded_profiles(), None);
     let line = r
         .stdout
         .lines()
-        .find(|l| l.contains("not a TTY"))
+        .find(|l| l.contains("skipped; run"))
         .unwrap_or_else(|| panic!("{}", r.stdout));
     let cmd = backticked(line);
     assert!(cmd.contains("--profile default,full"), "{cmd}");
@@ -757,16 +801,15 @@ fn learn_source_profile_without_deps_installs_directly() {
 // ----- --json -----
 
 #[test]
-fn json_meld_reports_profiles_and_union_pending() {
-    // spec: PROF-18 -- without --yes: `pending_items` counts the expansion and
-    // its closures once each, `profiles` names the enabled set, nothing is
-    // recorded. With --yes: `installed` lists them all.
+fn json_meld_reports_profiles() {
+    // spec: PROF-18 -- without --yes the meld is refused and nothing is
+    // recorded. With --yes: `installed` lists the expansion and its closures,
+    // and `profiles` names the enabled set.
     let sb = Sandbox::new("src");
     let r = sb.mind(&["--json", "meld", &sb.spec(), "--profile", "full"]);
-    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
     let v = json_doc(&r);
-    assert_eq!(v["pending_items"], 5, "{v}");
-    assert_eq!(strings(&v["profiles"]), Some(svec(&["default", "full"])));
+    assert_eq!(v["error"]["kind"], "confirmation-required", "{v}");
     assert!(sb.installed().is_empty());
     assert_eq!(sb.recorded_profiles(), None);
 
@@ -1004,16 +1047,21 @@ fn closure_item_shared_by_two_members_carries_the_union_of_reasons() {
 }
 
 #[test]
-fn closure_pending_items_count_each_item_once_in_json() {
-    // spec: PROF-18 -- two members sharing one closure item count it once.
+fn refusal_counts_a_shared_closure_item_once() {
+    // spec: CLI-306 -- two members sharing one closure item count it once.
     let sb = Sandbox::with_toml(
         "src",
         "[profiles]\np1 = [\"skill:deploy\"]\np2 = [\"skill:deploy2\"]\n",
     );
     add_skill(&sb, "deploy2", "# deploy2\nUses {{ns:helper}}.");
-    let r = sb.mind(&["--json", "meld", &sb.spec(), "--profile", "p1,p2"]);
-    assert!(r.success, "{} {}", r.stdout, r.stderr);
-    assert_eq!(json_doc(&r)["pending_items"], 3, "{}", r.stdout);
+    assert!(sb.mind(&["meld", &sb.spec(), "--register-only"]).success);
+    let r = sb.mind(&["meld", &sb.spec(), "--profile", "p1,p2"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("has 3 item(s) to install"),
+        "{}",
+        r.stderr
+    );
     assert!(sb.installed().is_empty());
 }
 
@@ -1089,16 +1137,15 @@ fn remeld_json_with_profile_flags_installs_and_reports() {
     let sb = Sandbox::new("src");
     assert!(sb.mind(&["meld", &sb.spec(), "--yes"]).success);
     let r = sb.mind(&["--json", "meld", &sb.spec(), "--profile", "full"]);
-    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
     let v = json_doc(&r);
-    assert_eq!(v["outcome"], "already-melded", "{v}");
-    assert_eq!(strings(&v["profiles"]), Some(svec(&["default", "full"])));
-    assert_eq!(v["pending_items"], 3, "{v}");
+    assert_eq!(v["error"]["kind"], "confirmation-required", "{v}");
     assert_eq!(sb.recorded_profiles(), Some(svec(&["default"])));
 
     let r = sb.mind(&["--json", "meld", &sb.spec(), "--profile", "full", "--yes"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
     let v = json_doc(&r);
+    assert_eq!(v["outcome"], "already-melded", "{v}");
     assert_eq!(strings(&v["profiles"]), Some(svec(&["default", "full"])));
     assert_eq!(v["installed"].as_array().map(Vec::len), Some(3), "{v}");
     assert_eq!(sb.recorded_profiles(), Some(svec(&["default", "full"])));

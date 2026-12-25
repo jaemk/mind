@@ -8,7 +8,7 @@ fn every_reachable_verb_emits_valid_json_under_json_flag() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
-    let meld = sb.mind(&["meld", &spec, "--json"]);
+    let meld = sb.mind(&["meld", &spec, "--json", "--register-only"]);
     assert!(meld.success, "{}", meld.stderr);
     assert!(parse_json(&meld.stdout).is_object(), "{}", meld.stdout);
 

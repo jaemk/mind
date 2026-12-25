@@ -43,7 +43,7 @@ jobs:
           CLAUDE_HOME: ${{ runner.temp }}/canary-claude
         run: |
           mkdir -p "$MIND_HOME" "$CLAUDE_HOME"
-          ./target/release/mind meld jaemk/mind
+          ./target/release/mind meld jaemk/mind --register-only
 
           sources_json="$(./target/release/mind recall --sources --json)"
           echo "$sources_json" | jq -e '[.items[].name] | index("github.com/jaemk/mind")' >/dev/null \

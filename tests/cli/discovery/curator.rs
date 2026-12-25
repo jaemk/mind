@@ -52,7 +52,12 @@ fn curator_applies_follow_branch_roots_and_hook_when_nested_has_no_mind_toml() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"]);
+    let r = registry.mind(&[
+        "meld",
+        &spec,
+        "--accept-hooks=install,update,uninstall",
+        "--register-only",
+    ]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // DSC-61: roots applied -> the pkg-only item is discovered.
@@ -124,7 +129,12 @@ fn curator_values_ignored_with_warning_when_nested_has_mind_toml() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"]);
+    let r = registry.mind(&[
+        "meld",
+        &spec,
+        "--accept-hooks=install,update,uninstall",
+        "--register-only",
+    ]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // DSC-60: a warning fires because roots/hooks are gated and suppressed.
@@ -203,7 +213,7 @@ fn curator_add_roots_applied_when_nested_has_no_mind_toml() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     let probe = registry.mind(&["probe"]).stdout;
@@ -243,7 +253,7 @@ fn curator_add_roots_applied_when_nested_mind_toml_has_only_metadata() {
             nested.source_spec()
         ),
     );
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
     assert!(
         !r.stderr.contains("ignored"),
@@ -290,7 +300,7 @@ fn curator_add_roots_ignored_with_warning_when_nested_has_mind_toml() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // DSC-60: a warning fires because add-roots is a gated field and is present.
@@ -344,7 +354,7 @@ fn consumer_pin_flag_overrides_curator_follow_branch() {
     git(&nested.source, &["tag", "v1"]);
     let spec = nested.source_spec();
 
-    let r = nested.mind(&["meld", &spec, "--pin", "tag=v1"]);
+    let r = nested.mind(&["meld", &spec, "--pin", "tag=v1", "--register-only"]);
     assert!(r.success, "meld --pin tag= should succeed: {}", r.stderr);
     let json = read_sources_json(&nested);
     assert!(
@@ -387,7 +397,7 @@ fn curator_empty_roots_list_discovers_nothing() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // An explicit empty roots list scans nothing: neither the pkg item nor the
@@ -436,7 +446,12 @@ fn curator_hooks_do_not_leak_across_nested_entries() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"]);
+    let r = registry.mind(&[
+        "meld",
+        &spec,
+        "--accept-hooks=install,update,uninstall",
+        "--register-only",
+    ]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     let alpha_clone = registry
@@ -516,7 +531,12 @@ fn curator_values_suppressed_when_nested_declares_own_pin_roots_hooks() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"]);
+    let r = registry.mind(&[
+        "meld",
+        &spec,
+        "--accept-hooks=install,update,uninstall",
+        "--register-only",
+    ]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // DSC-60: the warning fires because roots/hooks are present and gated.
@@ -607,7 +627,7 @@ fn curator_pin_ref_authoritative_overrides_source_own_pin() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // DSC-65: the curator pin-ref must apply even though the source has its own
@@ -656,7 +676,7 @@ fn curator_hook_skipped_under_non_tty_without_skip_flag() {
     );
     let spec = registry.source_spec();
     // No --accept-hooks=install,update,uninstall: non-TTY must take the skip path.
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "meld should still succeed: {} {}",
@@ -711,7 +731,7 @@ fn sync_rewalk_applies_curator_follow_branch_to_new_nested() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "initial meld should succeed: {} {}",
@@ -799,7 +819,7 @@ fn curator_pin_tag_authoritative_overrides_source_own_pin() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // No DSC-60 warning: a pin-only curator entry has no gated fields.
@@ -840,7 +860,7 @@ fn curator_conflicting_pin_directives_is_meld_error() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(
         !r.success,
         "a nested entry with two pin directives must fail at meld: {} {}",

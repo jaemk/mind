@@ -23,8 +23,8 @@ use super::hooks::{
 };
 use super::learn::{
     Clobber, InstallFlow, apply_local_scope, install_source_items, install_source_items_matching,
-    install_source_items_subset, learn_preview, note_learn_ignores_recursive, set_lobe,
-    validate_learn_patterns,
+    install_source_items_subset, learn_preview, meld_can_ask, note_learn_ignores_recursive,
+    set_lobe, validate_learn_patterns,
 };
 use super::link::{is_item_link_spec, note_ignored_link_ref, parse_link_kind};
 use super::pin::{

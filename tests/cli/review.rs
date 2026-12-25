@@ -283,7 +283,7 @@ fn meld_notes_a_shadowing_local_directory_before_it_clones() {
 
     let r = mind_in(
         &sb,
-        &["meld", "skills/greet"],
+        &["meld", "skills/greet", "--register-only"],
         &workdir,
         &[("PATH", &new_path)],
     );
@@ -320,7 +320,7 @@ fn meld_prints_no_shadow_note_when_no_such_directory_exists() {
 
     let r = mind_in(
         &sb,
-        &["meld", "skills/greet"],
+        &["meld", "skills/greet", "--register-only"],
         &workdir,
         &[("PATH", &new_path)],
     );

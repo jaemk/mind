@@ -11,7 +11,7 @@ fn multibyte_whitespace_in_a_block_description_does_not_abort_the_scan() {
         "skills/wide/SKILL.md",
         "---\nname: wide\ndescription: |-\n  first\n \u{3000}\n  second\n---\n# wide\n",
     );
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "{}", meld.stderr);
     let probe = sb.mind(&["probe", "--no-tui"]);
     assert!(probe.success, "{}", probe.stderr);
@@ -32,7 +32,10 @@ fn hostile_frontmatter_description_is_sanitized_everywhere() {
         "skills/evil/SKILL.md",
         "---\nname: evil\ndescription: \"\x1b[31mRED\x1b[0m \u{202E}oot now\"\n---\n# evil\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     // probe --no-tui (human listing).
     let probe = sb.mind(&["probe", "--no-tui"]);
@@ -92,7 +95,10 @@ fn hostile_mind_toml_source_description_is_sanitized_everywhere() {
         "mind.toml",
         "[source]\ndescription = \"\\u001b[31mRED\\u001b[0m \\u202Eoot now\"\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let sources = sb.mind(&["recall", "--sources"]);
     assert!(sources.success, "{}", sources.stderr);
@@ -367,7 +373,7 @@ fn hostile_named_item_is_skipped_at_scan_not_installed() {
         &format!("skills/{name}/SKILL.md"),
         "---\ndescription: a skill\n---\n# skill\n",
     );
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(
         meld.success,
         "meld itself must still succeed: {}",
@@ -407,7 +413,7 @@ fn hostile_discover_glob_error_is_sanitized_and_names_the_dsc81_rejection() {
         "mind.toml",
         "[discover]\nskills = { include = [\"/abs\\u001b[31mINJ\\u001b[0m\\u202E/*/SKILL.md\"] }\n",
     );
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(
         !meld.success,
         "an absolute discover glob must be rejected (DSC-81)"
@@ -426,7 +432,7 @@ fn hostile_discover_glob_error_is_sanitized_and_names_the_dsc81_rejection() {
     // Confirm via `--json`: the structured error kind must be the DSC-81
     // rejection (a `mind.toml` schema/content error), and its message must
     // still name the absolute-glob cause, not some other/generic failure.
-    let meld_json = sb.mind(&["meld", &sb.source_spec(), "--json"]);
+    let meld_json = sb.mind(&["meld", &sb.source_spec(), "--json", "--register-only"]);
     assert!(!meld_json.success);
     let v = parse_json(&meld_json.stdout);
     assert_eq!(
@@ -592,7 +598,7 @@ fn hostile_root_mind_toml_parse_error_is_sanitized() {
     // whose `mind.toml` does not parse.
     let sb = Sandbox::bare("hostile-root-manifest");
     sb.write_and_commit("mind.toml", "\u{1b}[31mINJ\u{1b}[0m\u{202E} = broken\n");
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(!meld.success, "an unparsable mind.toml must be refused");
     assert!(
         meld.stderr.contains("invalid mind.toml"),

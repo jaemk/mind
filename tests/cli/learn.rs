@@ -240,8 +240,14 @@ fn learn_glob_collision_errors_and_installs_nothing() {
     // spec: CLI-33
     let a = Sandbox::new();
     let b = Sandbox::new(); // same item names, different source
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
 
     // '*' matches review/dev/style from both sources -> same install names collide.
     let r = a.mind(&["learn", "*"]);
@@ -276,7 +282,10 @@ fn learn_partial_failure_persists_successes() {
         "skills/zzz/SKILL.md",
         "---\ndescription: bad\n---\nsee {{ns:ghost}}\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "skill:*"]);
     assert!(!r.success, "should fail on the bad reference");

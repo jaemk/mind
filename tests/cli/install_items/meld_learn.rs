@@ -237,24 +237,28 @@ fn meld_learn_no_match_names_the_source_and_the_escapes() {
 }
 
 #[test]
-fn meld_learn_without_yes_off_a_tty_installs_nothing_and_says_how() {
-    // spec: CLI-236 -- the gate around the batch is the CLI-23 meld gate: with
-    // no TTY and no --yes, nothing installs and the note says how to install
-    // later. Every integration test is non-TTY, so this is the path a scripted
-    // user actually hits.
+fn meld_learn_without_yes_off_a_tty_is_refused() {
+    // spec: CLI-236 CLI-306 -- the gate around the batch is the CLI-23 meld
+    // gate: with no TTY and no --yes the meld is an error, for a new source and
+    // for a melded one whose matches are missing.
     let sb = Sandbox::new("lib");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--learn", "review"]);
-    assert!(r.success, "meld --learn failed: {} {}", r.stdout, r.stderr);
+    let args = ["meld", &sb.source_spec(), "--learn", "review"];
+    let r = sb.mind(&args);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("was not melded"), "{}", r.stderr);
+
+    let first = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
+    assert!(first.success, "{} {}", first.stdout, first.stderr);
+    let r = sb.mind(&args);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("has 1 item(s) to install") && r.stderr.contains("--yes"),
+        "{}",
+        r.stderr
+    );
     assert!(
         !sb.claude_home.join("skills/review").exists(),
         "nothing installs without --yes off a TTY: {}",
-        r.stdout
-    );
-    assert!(
-        r.stdout.contains("registered only, nothing installed")
-            && r.stdout.contains("mind learn")
-            && r.stdout.contains("--yes"),
-        "the note must say how to install later: {}",
         r.stdout
     );
 }
@@ -619,17 +623,17 @@ fn meld_learn_json_folds_installed_keys_into_the_one_object() {
 }
 
 #[test]
-fn meld_learn_json_pending_counts_the_union_not_the_sum() {
-    // spec: CLI-236 -- without --yes nothing installs between patterns, so
-    // summing per-pattern counts would count an item two patterns both match,
-    // or a shared dependency, more than once.
+fn meld_learn_refusal_counts_the_union_not_the_sum() {
+    // spec: CLI-236 CLI-306 -- the count is of distinct items: one that two
+    // patterns match, or a shared dependency, counts once.
     let sb = Sandbox::new("lib");
     sb.write_and_commit(
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: Review the diff\nrequires: agent:dev\n---\n# review\n",
     );
+    let first = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
+    assert!(first.success, "{} {}", first.stdout, first.stderr);
     let r = sb.mind(&[
-        "--json",
         "meld",
         &sb.source_spec(),
         "--learn",
@@ -639,59 +643,18 @@ fn meld_learn_json_pending_counts_the_union_not_the_sum() {
         "--learn",
         "agent:dev",
     ]);
-    assert!(r.success, "meld --learn --json failed: {}", r.stderr);
-    let doc: serde_json::Value = serde_json::from_str(&r.stdout)
-        .unwrap_or_else(|e| panic!("stdout must be one JSON document ({e}): {}", r.stdout));
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
     // Three patterns, but only two distinct items: skill:review and the
     // agent:dev it requires (matched directly by the third pattern too).
-    assert_eq!(
-        doc["pending_items"].as_u64(),
-        Some(2),
-        "pending must be the union of the closures: {}",
-        r.stdout
+    assert!(
+        r.stderr.contains("has 2 item(s) to install"),
+        "the count must be the union of the closures: {}",
+        r.stderr
     );
 }
 
 #[test]
-fn meld_learn_off_a_tty_names_a_command_that_runs_verbatim() {
-    // spec: CLI-236 CLI-225 -- the non-TTY branch's fallback is a pasteable
-    // `mind learn <ref>` composed from `LearnTarget::display`. Asserting it
-    // merely CONTAINS "mind learn" would pass on a ref that names the wrong
-    // item, or on one `learn` cannot parse at all, so this runs the printed
-    // command through the real binary and checks what it installs.
-    let sb = Sandbox::new("lib");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--learn", "review"]);
-    assert!(r.success, "meld --learn failed: {} {}", r.stdout, r.stderr);
-    assert!(!sb.claude_home.join("skills/review").exists());
-
-    let command = backticked(&r.stdout);
-    assert_eq!(
-        command,
-        format!("mind learn '{}#skill:review'", sb.identity()),
-        "the fallback must name the exact, source-qualified, kind-qualified \
-         identity of the match: {}",
-        r.stdout
-    );
-    let run = run_printed(&sb, &command);
-    assert!(
-        run.success,
-        "the printed fallback `{command}` must run: {} {}",
-        run.stdout, run.stderr
-    );
-    assert!(
-        sb.claude_home.join("skills/review").exists(),
-        "the printed fallback must install the item it named: {}",
-        run.stdout
-    );
-    assert!(
-        !sb.claude_home.join("agents/dev.md").exists(),
-        "and only that item: {}",
-        run.stdout
-    );
-}
-
-#[test]
-fn meld_learn_off_a_tty_names_the_literal_item_when_its_name_carries_glob_syntax() {
+fn meld_learn_declined_names_the_literal_item_when_its_name_carries_glob_syntax() {
     // spec: CLI-236 -- `is_safe_item_name` permits `[`, and the `mind learn`
     // fallback is read back by `learn`, which treats `*`/`?`/`[` in the name
     // half as glob syntax (CLI-31). `LearnTarget::display` glob-escapes the key
@@ -707,7 +670,11 @@ fn meld_learn_off_a_tty_names_the_literal_item_when_its_name_carries_glob_syntax
         "---\ndescription: The one a glob would select\n---\n# pdfx\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec(), "--learn", "pdf[[]x[]]"]);
+    let r = sb.mind_env(
+        &["meld", &sb.source_spec(), "--learn", "pdf[[]x[]]"],
+        &[("MIND_TTY", "1")],
+        Some("n\n"),
+    );
     assert!(r.success, "meld --learn failed: {} {}", r.stdout, r.stderr);
     let command = backticked(&r.stdout);
     assert_eq!(
@@ -735,22 +702,19 @@ fn meld_learn_off_a_tty_names_the_literal_item_when_its_name_carries_glob_syntax
 }
 
 #[test]
-fn meld_learn_off_a_tty_names_a_command_that_runs_verbatim_for_several_matches() {
-    // spec: CLI-236 CLI-225 -- the same fallback when the batch has MORE THAN
-    // ONE fresh match. `install_source_items_matching` joins every target into
-    // a single `mind learn <a> <b> ...`, but `learn` takes exactly one
-    // positional `<ITEM>` (cli.rs `Learn { item: String }`), so the joined form
-    // is rejected by clap with "unexpected argument" the moment a second match
-    // exists. CLI-236 says the non-TTY branch "prints how to install later";
-    // a command that cannot run does not. The same join is used by the
-    // interactive-decline branch's "skipped; run `mind learn ...`" line, so
-    // both branches carry it. Fixing it means emitting one `mind learn` per
-    // target (or a `&&`-joined sequence), not relaxing this test.
+fn meld_learn_declined_names_a_command_that_runs_verbatim_for_several_matches() {
+    // spec: CLI-236 CLI-225 -- the same fallback when the batch has more than
+    // one fresh match: `learn` takes one `<ITEM>`, so the printed command is a
+    // `&&`-joined sequence.
     let sb = Sandbox::new("lib");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--learn", "*"]);
+    let r = sb.mind_env(
+        &["meld", &sb.source_spec(), "--learn", "*"],
+        &[("MIND_TTY", "1")],
+        Some("n\n"),
+    );
     assert!(r.success, "meld --learn failed: {} {}", r.stdout, r.stderr);
     assert!(
-        r.stdout.contains("3 item(s) match --learn"),
+        r.stdout.contains("install these 3 item(s) now?"),
         "the fixture must produce a multi-item batch: {}",
         r.stdout
     );
@@ -776,11 +740,9 @@ fn meld_learn_off_a_tty_names_a_command_that_runs_verbatim_for_several_matches()
 fn meld_learn_declined_at_the_prompt_installs_nothing_and_names_a_working_command() {
     // spec: CLI-236 -- the interactive half of the CLI-23 gate `--learn`
     // reuses. On a TTY the whole batch is previewed once and prompted once; a
-    // decline installs nothing and prints the same pasteable fallback. Nothing
-    // covered this branch: every other integration test is non-TTY, which takes
-    // the note branch above instead. `MIND_TTY=1` (HOOK-109) forces the TTY
-    // reading, and the scripted `n` declines (EOF would take the default, yes,
-    // CLI-258).
+    // decline installs nothing and prints a pasteable fallback. `MIND_TTY=1`
+    // (HOOK-109) forces the TTY reading, and the scripted `n` declines (EOF
+    // would take the default, yes, CLI-258).
     let sb = Sandbox::new("lib");
     let r = sb.mind_env(
         &["meld", &sb.source_spec(), "--learn", "review"],
@@ -827,6 +789,11 @@ fn meld_learn_declined_at_the_prompt_installs_nothing_and_names_a_working_comman
         "the decline fallback `{command}` must install what it named: {} {}",
         run.stdout,
         run.stderr
+    );
+    assert!(
+        !sb.claude_home.join("agents/dev.md").exists(),
+        "and only that item: {}",
+        run.stdout
     );
 }
 

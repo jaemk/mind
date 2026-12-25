@@ -198,7 +198,7 @@ fn meld_of_a_nonexistent_local_path_still_hard_fails_and_registers_nothing() {
     // registered empty source.
     let sb = Sandbox::bare("meld-guard");
     let missing = sb.base.join("no-such-dir").to_string_lossy().into_owned();
-    let r = sb.mind(&["meld", &missing]);
+    let r = sb.mind(&["meld", &missing, "--register-only"]);
     assert!(
         !r.success,
         "meld of a nonexistent local path must fail: {} {}",
@@ -499,7 +499,10 @@ fn upgrade_namespaced_glob_upgrades_namespace() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     // Meld with an alias, learn all items.
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:review"]).success);
     assert!(sb.mind(&["learn", "jk:dev"]).success);
 
@@ -581,7 +584,9 @@ fn upgrade_source_glob_isolates_to_named_source() {
         "---\nname: deploy\ndescription: Ship the build\n---\n# deploy skill\n",
     );
     assert!(
-        agents.mind(&["meld", &tools.source_spec()]).success,
+        agents
+            .mind(&["meld", &tools.source_spec(), "--register-only"])
+            .success,
         "meld of the second source failed"
     );
     assert!(agents.mind(&["learn", "deploy"]).success);
@@ -708,7 +713,10 @@ fn upgrade_names_an_unscannable_source_instead_of_only_up_to_date() {
         "skills/x/SKILL.md",
         "---\nname: x\ndescription: x skill\n---\n# x\n",
     );
-    assert!(sb.mind(&["meld", &broken.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &broken.source_spec(), "--register-only"])
+            .success
+    );
     std::fs::remove_dir_all(&broken.source).unwrap();
 
     let r = sb.mind(&["upgrade", "--yes"]);
@@ -750,7 +758,8 @@ fn glob_scoped_upgrade_does_not_rerun_unrelated_source_hook() {
             .mind(&[
                 "meld",
                 &agents_spec,
-                "--accept-hooks=install,update,uninstall"
+                "--accept-hooks=install,update,uninstall",
+                "--register-only",
             ])
             .success,
         "initial meld of the hooked source should run the hook and record its commit"
@@ -758,7 +767,9 @@ fn glob_scoped_upgrade_does_not_rerun_unrelated_source_hook() {
 
     let tools = Sandbox::named("tools");
     assert!(
-        agents.mind(&["meld", &tools.source_spec()]).success,
+        agents
+            .mind(&["meld", &tools.source_spec(), "--register-only"])
+            .success,
         "meld of the second (hook-free) source failed"
     );
 

@@ -115,7 +115,7 @@ fn an_entrys_metadata_outlives_every_reread() {
         &catalog,
         &format!(r#"{source},"version":"2.0","description":"the entry's words""#),
     );
-    ok(catalog.mind(&["meld", &catalog.source_spec()]));
+    ok(catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]));
     let expect = |version: &str, description: &str, after: &str| {
         let sub = source_named(&catalog, "@ext");
         assert_eq!(sub["description"], description, "{after}: {sub}");
@@ -143,6 +143,7 @@ fn an_entrys_metadata_outlives_every_reread() {
         "ext",
         "--pin",
         "HEAD",
+        "--register-only",
     ]));
     let sub = source_named(&catalog, "@ext");
     assert_eq!(sub["name"], name, "re-pinned, not melded again");
@@ -170,7 +171,7 @@ fn the_probe_hint_is_for_a_marketplace_that_lists_other_repos() {
 fn a_plugin_manifest_added_later_is_read_at_the_next_sync() {
     let sb = Sandbox::bare("late-plugin");
     sb.write_and_commit("skills/inside/SKILL.md", &skill("inside"));
-    ok(sb.mind(&["meld", &sb.source_spec()]));
+    ok(sb.mind(&["meld", &sb.source_spec(), "--register-only"]));
     assert_eq!(
         source_named(&sb, "late-plugin")["origin"],
         serde_json::Value::Null
@@ -267,7 +268,7 @@ fn a_plugin_directory_that_is_not_there_is_named() {
     let catalog = Sandbox::bare("absent-catalog");
     list_ext(&catalog, &subdir_source(&ext, "tools/plug"));
     offer_own(&catalog);
-    let r = ok(catalog.mind(&["meld", &catalog.source_spec()]));
+    let r = ok(catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]));
     assert!(
         r.stderr.contains("'tools/plug'") && r.stderr.contains("not a directory"),
         "{}",
@@ -289,7 +290,7 @@ fn a_plugin_directory_outside_its_clone_is_refused() {
     let catalog = Sandbox::bare("linked-catalog");
     list_ext(&catalog, &subdir_source(&ext, "plug"));
     offer_own(&catalog);
-    let r = ok(catalog.mind(&["meld", &catalog.source_spec()]));
+    let r = ok(catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]));
     assert!(r.stderr.contains("not a directory"), "{}", r.stderr);
     assert_eq!(source_names(&catalog).len(), 1);
 }
@@ -309,7 +310,7 @@ fn what_an_external_plugin_declares_is_counted() {
         &catalog,
         &format!("{},{entry_keys}", subdir_source(&ext, "tools/plug")),
     );
-    let r = ok(catalog.mind(&["meld", &catalog.source_spec()]));
+    let r = ok(catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]));
     assert!(r.stdout.contains(note), "{}", r.stdout);
 
     // A repo that is a plugin only because a marketplace lists it.
@@ -318,7 +319,7 @@ fn what_an_external_plugin_declares_is_counted() {
     ext.write_and_commit("hooks/hooks.json", hooks);
     let catalog = Sandbox::bare("counted-whole-catalog");
     list_ext(&catalog, &format!("{},{entry_keys}", repo_source(&ext)));
-    let r = ok(catalog.mind(&["meld", &catalog.source_spec()]));
+    let r = ok(catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]));
     assert!(r.stdout.contains(note), "{}", r.stdout);
 }
 
@@ -445,7 +446,10 @@ fn a_plugin_the_consumer_may_not_read_is_skipped() {
         source_named(&catalog, "@ext");
     };
     let spec = catalog.source_spec();
-    expect_skip(catalog.mind_env(&["meld", &spec, "--json"], &envs), "meld");
+    expect_skip(
+        catalog.mind_env(&["meld", &spec, "--json", "--register-only"], &envs),
+        "meld",
+    );
     expect_skip(catalog.mind_env(&["sync", "--json"], &envs), "sync");
 }
 
@@ -466,7 +470,7 @@ fn a_ref_follows_the_branch_or_the_tag_it_names() {
         ".claude-plugin/marketplace.json",
         &format!(r#"{{"name":"m","plugins":[{plugins}]}}"#),
     );
-    let r = ok(catalog.mind(&["meld", &catalog.source_spec()]));
+    let r = ok(catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]));
     assert!(
         r.stderr.contains("'gone'") && r.stderr.contains("branch or tag"),
         "{}",

@@ -151,7 +151,10 @@ fn harn16_note_is_per_lobe_and_names_both_remedies() {
         gone_b.display()
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     // Two items in one invocation: 4 (item, lobe) skips, but only 2 notes.
     let learn = sb.mind(&["learn", "*"]);
     assert!(learn.success, "learn failed: {}", learn.stderr);
@@ -216,7 +219,10 @@ fn harn16_no_note_for_an_unreachable_lobe_that_excludes_the_kind() {
         gone.display()
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let learn = sb.mind(&["learn", "style"]); // a RULE
     assert!(learn.success, "learn rule failed: {}", learn.stderr);
     assert!(
@@ -236,7 +242,10 @@ fn harn17_force_overrides_the_foreign_target_guard() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("forced-lobe");
@@ -288,7 +297,10 @@ fn harn17_blocked_backfill_keeps_manifest_honest_and_continues() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     assert!(sb.mind(&["learn", "style"]).success, "learn rule");
 
@@ -384,7 +396,10 @@ fn harn17_foreign_symlink_at_target_is_not_followed_or_replaced() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let elsewhere = sb.base.join("user-owned-review");
@@ -422,7 +437,10 @@ fn harn17_detect_backfill_does_not_clobber_a_foreign_target() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     // A detection base with a `.gemini` marker, and a foreign file exactly where

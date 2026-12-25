@@ -393,11 +393,15 @@ fn meld_with_every_hook_accepted_asks_the_item_question_alone() {
 }
 
 #[test]
-fn meld_without_a_tty_is_unchanged() {
-    // spec: HOOK-182 CLI-259 -- a non-TTY meld keeps CLI-23's register-only
-    // fallback and HOOK-22's skip: no prompt, no hook, no refusal.
+fn meld_without_a_tty_shows_no_plan() {
+    // spec: HOOK-182 CLI-306 -- a non-TTY meld without an answer is refused,
+    // and `--register-only` keeps HOOK-22's skip: no prompt and no hook.
     let sb = Sandbox::new("plan-pipe");
     let r = sb.piped(&["meld", &sb.spec()], "y\n");
+    assert!(!r.success, "{}\n{}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("[Y/s/r/n]"), "{}", r.stdout);
+    assert!(!sb.ran("src-install") && !sb.registered(), "{}", r.stdout);
+    let r = sb.piped(&["meld", &sb.spec(), "--register-only"], "y\n");
     assert!(r.success, "{}\n{}", r.stdout, r.stderr);
     assert!(!r.stdout.contains("[Y/s/r/n]"), "{}", r.stdout);
     assert!(!sb.ran("src-install"), "{}", r.stdout);

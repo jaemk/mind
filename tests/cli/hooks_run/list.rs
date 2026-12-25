@@ -24,7 +24,7 @@ fn hooks_list_source_shows_declared_hooks() {
         ),
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {}\n{}", r.stdout, r.stderr);
 
     let r = sb.mind(&["hooks", "list", "hooks-src"]);
@@ -91,7 +91,10 @@ fn hooks_list_json_sanitizes_a_hostile_item_name() {
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: reviewer\n---\n# review\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&[
             "learn",
@@ -214,7 +217,10 @@ fn a_mind_started_by_a_hook_fails_instead_of_waiting_on_the_lock() {
         ),
     );
     sb.write_and_commit("skills/widget/SKILL.md", "---\ndescription: w\n---\n# w\n");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let (r, timed_out) =
         sb.mind_env_stdin_bounded(&["learn", "widget", "--accept-hooks=install"], &[], "", 60);
@@ -251,7 +257,7 @@ fn hooks_list_sanitizes_a_hostile_source_name_in_every_form() {
     );
     sb.write_and_commit("skills/widget/SKILL.md", "---\ndescription: w\n---\n# w\n");
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
     let r = sb.mind(&["learn", "widget", "--accept-hooks=install,update,uninstall"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -396,7 +402,7 @@ fn hooks_run_hooks_not_run_remedy_sanitizes_a_hostile_item_hook_target() {
         "skills/gadget/SKILL.md",
         "---\ndescription: gadget\n---\n# gadget\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
     let r = sb.mind(&["learn", "gadget"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -456,7 +462,7 @@ fn hooks_list_json_answers_with_the_cli_220_document() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let plain = sb.mind(&["hooks", "list", "hooks-list-json"]);
@@ -512,7 +518,7 @@ fn hooks_list_source_no_hooks_prints_note() {
     // spec: HOOK-104 CLI-196
     let sb = Sandbox::new("no-hooks");
     // No mind.toml -> no hooks declared.
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "list", "no-hooks"]);
@@ -539,7 +545,7 @@ fn hooks_list_json_source_without_hooks_still_has_an_empty_hooks_array() {
     // spec: CLI-220 HOOK-104
     let sb = Sandbox::new("no-hooks-json");
     // No mind.toml -> no hooks declared, and no items installed.
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {}", r.stderr);
 
     let r = sb.mind(&["--json", "hooks", "list", "no-hooks-json"]);
@@ -597,9 +603,13 @@ fn hooks_list_json_glob_matching_two_sources_is_one_document() {
         ),
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
     assert!(
-        sb.mind(&["meld", &other.to_string_lossy()]).success,
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        sb.mind(&["meld", &other.to_string_lossy(), "--register-only"])
+            .success,
         "second meld must succeed"
     );
 
@@ -635,7 +645,7 @@ fn hooks_list_json_glob_matching_two_sources_is_one_document() {
 fn hooks_list_unknown_source_fails() {
     // spec: CLI-196
     let sb = Sandbox::new("src");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "list", "does-not-exist"]);
@@ -667,7 +677,7 @@ fn hooks_list_item_shows_hooks() {
         "---\ndescription: scan skill\n---\n# scan\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {}", r.stderr);
     let r = sb.mind(&["learn", "myscan", "--accept-hooks=install,update,uninstall"]);
     assert!(r.success, "learn failed: {}", r.stderr);
@@ -714,7 +724,10 @@ fn hooks_list_json_item_target_answers_with_items_and_no_sources() {
         "skills/myscan/SKILL.md",
         "---\ndescription: scan skill\n---\n# scan\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "myscan", "--accept-hooks=install,update,uninstall"])
             .success
@@ -779,7 +792,10 @@ fn hooks_list_json_source_target_nests_item_hooks_without_a_source_member() {
         "skills/myscan/SKILL.md",
         "---\ndescription: scan skill\n---\n# scan\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "myscan", "--accept-hooks=install,update,uninstall"])
             .success
@@ -823,7 +839,10 @@ fn hooks_list_reports_a_tool_build_hook() {
         ),
     );
     sb.write_and_commit("tools/bt/TOOL.md", "---\ndescription: bt\n---\n# bt\n");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "tool:bt", "--accept-hooks=build"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
 
@@ -851,7 +870,7 @@ fn hooks_list_reports_a_tool_build_hook() {
 fn hooks_list_item_not_installed_fails() {
     // spec: CLI-196
     let sb = Sandbox::new("item-miss");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "list", "item-miss#ghost"]);

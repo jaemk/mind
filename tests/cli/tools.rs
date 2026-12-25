@@ -18,7 +18,7 @@ fn path_token_outside_markdown_does_not_expand() {
         "#!/bin/sh\n# lives at {{self}}\necho ok\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "review", "--yes"]).success);
 
     let md = std::fs::read_to_string(sb.mind_home.join("store/skill/review/SKILL.md")).unwrap();
@@ -40,7 +40,7 @@ fn example_tooling_expands_path_tokens() {
     // path tokens. Learning the skill pulls in the tool it depends on, and the
     // tokens expand to store paths.
     let sb = Sandbox::from_example("tooling");
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "{}", meld.stderr);
 
     // spec: DEP-8

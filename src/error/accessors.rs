@@ -29,6 +29,26 @@ impl MindError {
         }
     }
 
+    /// `meld` of a new source with nobody to ask.
+    // spec: CLI-306
+    pub fn meld_unconfirmed(source: &str) -> Self {
+        // spec: DSC-95
+        MindError::MeldUnconfirmed {
+            source_name: crate::sanitize::strip_ansi(source),
+            pending: None,
+        }
+    }
+
+    /// A melded source with `pending` items to install and nobody to ask.
+    // spec: CLI-306
+    pub fn install_unconfirmed(source: &str, pending: usize) -> Self {
+        // spec: DSC-95
+        MindError::MeldUnconfirmed {
+            source_name: crate::sanitize::strip_ansi(source),
+            pending: Some(pending),
+        }
+    }
+
     /// `upgrade <target>` that matches nothing, with the `--source` filter it
     /// was combined with.
     // spec: CLI-305
@@ -194,7 +214,9 @@ impl MindError {
             MindError::BareRepository { .. } => "bare-repository",
             MindError::NoClone { .. } => "no-clone",
             MindError::NotARepoRoot { .. } => "not-a-repo-root",
-            MindError::ConfirmationRequired { .. } => "confirmation-required",
+            MindError::ConfirmationRequired { .. } | MindError::MeldUnconfirmed { .. } => {
+                "confirmation-required"
+            }
             MindError::NoAbsorbDestination => "no-absorb-destination",
             MindError::DestinationNotRepo { .. } => "destination-not-repo",
             MindError::NestedInHook => "nested-in-hook",

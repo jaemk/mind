@@ -146,8 +146,9 @@ pub struct MeldArgs {
 
     /// Only register the source; do not prompt to install its items. By
     /// default, `meld` previews the source's items and offers to install them
-    /// all (the interactive form of `learn '<source>#*'`).
-    // spec: CLI-165
+    /// all (the interactive form of `learn '<source>#*'`). Without a terminal
+    /// to ask at, `meld` needs this flag or `--yes`.
+    // spec: CLI-165 CLI-306
     #[arg(long)]
     pub register_only: bool,
 

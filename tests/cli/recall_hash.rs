@@ -110,7 +110,10 @@ fn recall_flags_outdated_when_source_content_cannot_be_hashed() {
     sb.git_init();
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success, "meld failed");
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld failed"
+    );
     let learned = sb.mind(&["learn", "review"]);
     assert!(learned.success, "learn failed: {}", learned.stderr);
 
@@ -171,7 +174,10 @@ fn sandbox_with_unhashable_learned_skill() -> Sandbox {
     sb.git_init();
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success, "meld failed");
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld failed"
+    );
     let learned = sb.mind(&["learn", "review"]);
     assert!(learned.success, "learn failed: {}", learned.stderr);
 
@@ -208,7 +214,12 @@ fn recall_single_item_flags_outdated_when_source_unhashable() {
     );
     clean.git_init();
     let clean_spec = clean.source_spec();
-    assert!(clean.mind(&["meld", &clean_spec]).success, "meld failed");
+    assert!(
+        clean
+            .mind(&["meld", &clean_spec, "--register-only"])
+            .success,
+        "meld failed"
+    );
     assert!(clean.mind(&["learn", "review"]).success, "learn failed");
     let clean_detail = clean.mind(&["recall", "skill:review"]);
     assert!(clean_detail.success, "clean recall failed");
@@ -257,7 +268,12 @@ fn probe_flags_outdated_when_source_unhashable() {
     );
     clean.git_init();
     let clean_spec = clean.source_spec();
-    assert!(clean.mind(&["meld", &clean_spec]).success, "meld failed");
+    assert!(
+        clean
+            .mind(&["meld", &clean_spec, "--register-only"])
+            .success,
+        "meld failed"
+    );
     assert!(clean.mind(&["learn", "review"]).success, "learn failed");
     let clean_probe = clean.mind(&["probe", "review"]);
     assert!(clean_probe.success, "clean probe failed");
@@ -303,9 +319,14 @@ fn remeld_source_status_flags_outdated_when_source_unhashable() {
     );
     clean.git_init();
     let clean_spec = clean.source_spec();
-    assert!(clean.mind(&["meld", &clean_spec]).success, "meld failed");
+    assert!(
+        clean
+            .mind(&["meld", &clean_spec, "--register-only"])
+            .success,
+        "meld failed"
+    );
     assert!(clean.mind(&["learn", "review"]).success, "learn failed");
-    let clean_remeld = clean.mind(&["meld", &clean_spec]);
+    let clean_remeld = clean.mind(&["meld", &clean_spec, "--register-only"]);
     assert!(clean_remeld.success, "clean re-meld failed");
     assert!(
         clean_remeld.stdout.contains("review") && !clean_remeld.stdout.contains("outdated"),
@@ -317,7 +338,7 @@ fn remeld_source_status_flags_outdated_when_source_unhashable() {
 
     // Re-melding the already-melded source falls through to source_status.
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "re-meld status view must not abort on a hash error: stdout={} stderr={}",
@@ -353,7 +374,10 @@ fn unmeld_malformed_glob_reports_invalid_pattern_not_source_not_found() {
     );
     sb.git_init();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success, "meld failed");
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld failed"
+    );
 
     let r = sb.mind(&["unmeld", "[bad", "--yes"]);
     assert!(!r.success, "malformed glob must fail: {}", r.stdout);
@@ -383,7 +407,10 @@ fn recall_source_filter_malformed_glob_reports_invalid_pattern() {
     );
     sb.git_init();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success, "meld failed");
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld failed"
+    );
 
     let r = sb.mind(&["recall", "--source", "[bad"]);
     assert!(
@@ -411,7 +438,10 @@ fn probe_source_filter_malformed_glob_reports_invalid_pattern() {
     );
     sb.git_init();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success, "meld failed");
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld failed"
+    );
 
     let r = sb.mind(&["probe", "--source", "[bad"]);
     assert!(
@@ -439,7 +469,10 @@ fn unmeld_valid_glob_still_matches() {
     );
     sb.git_init();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success, "meld failed");
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld failed"
+    );
     let source_count = || {
         let raw = std::fs::read_to_string(sb.mind_home.join("sources.json")).unwrap();
         let registry: serde_json::Value = serde_json::from_str(&raw).unwrap();

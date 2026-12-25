@@ -11,7 +11,7 @@ fn meld_json_stdout_is_only_the_result_object_when_a_hook_is_skipped() {
     // it is still emitted, since a source whose tooling was not built is exactly
     // what a machine caller needs to hear about.
     let sb = sandbox_with_declared_hook("agents", "touch hookran");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json"]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--register-only"]);
     assert!(r.success, "meld --json: {} {}", r.stdout, r.stderr);
     serde_json::from_str::<serde_json::Value>(r.stdout.trim()).unwrap_or_else(|e| {
         panic!(
@@ -38,7 +38,11 @@ fn learn_json_stdout_is_only_the_result_object_when_an_item_hook_is_skipped() {
         "[[items]]\nkind = \"skill\"\nname = \"review\"\npath = \"skills/review\"\n\
          install = \"touch itemhookran\"\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success, "meld");
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success,
+        "meld"
+    );
 
     let r = sb.mind(&["learn", "review", "--json"]);
     assert!(r.success, "learn --json: {} {}", r.stdout, r.stderr);
@@ -108,8 +112,8 @@ fn json_stdout_is_exactly_one_document_across_the_verb_surface() {
     let lobe_str = lobe.to_string_lossy().into_owned();
 
     let steps: Vec<Vec<&str>> = vec![
-        vec!["meld", &spec, "--json"],
-        vec!["meld", &spec, "--json"], // the already-melded (remeld) branch
+        vec!["meld", &spec, "--register-only", "--json"],
+        vec!["meld", &spec, "--register-only", "--json"], // the already-melded (remeld) branch
         vec!["recall", "--json"],
         vec!["recall", "--sources", "--json"],
         vec!["probe", "--json", "--no-tui"],
@@ -170,7 +174,11 @@ fn unmeld_json_stdout_is_only_the_result_object_when_an_uninstall_hook_is_skippe
         "mind.toml",
         "[[hooks]]\nname = \"cleanup\"\nrun = \"echo clean\"\nevent = \"uninstall\"\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success, "meld");
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success,
+        "meld"
+    );
 
     let r = sb.mind(&["unmeld", "agents", "--json", "--yes"]);
     assert!(r.success, "unmeld --json: {} {}", r.stdout, r.stderr);
@@ -198,7 +206,7 @@ fn hook_skip_notes_stay_on_stdout_in_text_mode() {
     // move a routine, expected line out of the output a user pipes and reads.
     // Both converted hook sites are checked here, in one run each.
     let src = sandbox_with_declared_hook("agents", "touch hookran");
-    let meld = src.mind(&["meld", &src.source_spec()]);
+    let meld = src.mind(&["meld", &src.source_spec(), "--register-only"]);
     assert!(meld.success, "meld: {} {}", meld.stdout, meld.stderr);
     assert!(
         meld.stdout.contains("note: skipped install hook "),
@@ -212,7 +220,11 @@ fn hook_skip_notes_stay_on_stdout_in_text_mode() {
         "mind.toml",
         "[[hooks]]\nname = \"cleanup\"\nrun = \"echo clean\"\nevent = \"uninstall\"\n",
     );
-    assert!(un.mind(&["meld", &un.source_spec()]).success, "meld");
+    assert!(
+        un.mind(&["meld", &un.source_spec(), "--register-only"])
+            .success,
+        "meld"
+    );
     let r = un.mind(&["unmeld", "agents", "--yes"]);
     assert!(r.success, "unmeld: {} {}", r.stdout, r.stderr);
     assert!(
@@ -235,7 +247,11 @@ fn item_hook_skip_note_stays_on_stdout_in_text_mode() {
         "[[items]]\nkind = \"skill\"\nname = \"review\"\npath = \"skills/review\"\n\
          install = \"touch itemhookran\"\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success, "meld");
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success,
+        "meld"
+    );
     let r = sb.mind(&["learn", "review"]);
     assert!(r.success, "learn: {} {}", r.stdout, r.stderr);
     assert!(

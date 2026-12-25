@@ -7,7 +7,10 @@ fn first_lobe_add_preserves_claude_home() {
     // spec: HARN-9
     let sb = Sandbox::new();
     // No write_config: lobes config starts empty (implicit claude_home default).
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let new_lobe = sb.base.join("newlobe");
     let new_lobe_str = new_lobe.to_string_lossy().into_owned();
@@ -192,7 +195,10 @@ fn link_project_adds_devin_lobe_and_fans_skill() {
     );
 
     // Meld + learn: skill and rule both installed.
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     assert!(sb.mind(&["learn", "style"]).success, "learn rule");
 

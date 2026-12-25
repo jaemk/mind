@@ -17,7 +17,6 @@ use super::*;
 pub(crate) fn emit_meld_json_result(
     summary: MeldSummary,
     installed: Vec<String>,
-    pending: usize,
     profiles: Option<Vec<String>>,
 ) -> Result<()> {
     // spec: CLI-153 -- a top-level meld registers its source unless the user
@@ -35,9 +34,6 @@ pub(crate) fn emit_meld_json_result(
     // (unsanitized) keys; sanitize each one before it lands in the `--json`
     // envelope, mirroring `learn()`'s own `result.installed` assignment.
     result.installed = installed.iter().map(|k| strip_ansi(k)).collect();
-    if pending > 0 {
-        result.pending_items = Some(pending);
-    }
     print_json(&result)
 }
 

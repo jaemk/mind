@@ -10,7 +10,11 @@ fn meld_policy_refused_before_git_clone_no_clone_dir() {
     // The lock excludes every external repo.
     let policy = write_policy(&sb, "[sources]\nlock = true\nallow = []\n");
     let r = sb.mind_env(
-        &["meld", "https://example.com/owner/refused-repo"],
+        &[
+            "meld",
+            "https://example.com/owner/refused-repo",
+            "--register-only",
+        ],
         &[("PATH", &new_path), ("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(!r.success, "locked meld must be refused: {}", r.stdout);
@@ -46,7 +50,10 @@ fn meld_policy_refused_prints_policy_file_hint() {
     let sb = Sandbox::bare("pol37-hint-test");
     let policy = write_policy(&sb, "[sources]\nlock = true\nallow = []\n");
     let spec = sb.source_spec();
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(!r.success, "locked meld must be refused: {}", r.stdout);
     // The hint line must name the policy file path.
     assert!(
@@ -71,7 +78,10 @@ fn allow_local_false_refuses_local_path_meld_even_with_permissive_pattern() {
         &sb,
         "[sources]\nlock = true\nallow-local = false\nallow = [\"local/*/*\"]\n",
     );
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         !r.success,
         "allow-local = false under lock must refuse a local-path meld: {}",
@@ -111,7 +121,10 @@ fn allow_local_false_under_no_lock_does_not_refuse() {
     let sb = Sandbox::named("agents");
     let spec = sb.source_spec();
     let policy = write_policy(&sb, "[sources]\nlock = false\nallow-local = false\n");
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         r.success,
         "allow-local = false with lock = false must not refuse: {}",
@@ -131,7 +144,10 @@ fn allow_local_true_still_requires_allow_pattern_under_lock() {
         &sb,
         "[sources]\nlock = true\nallow-local = true\nallow = [\"local/*/other-repo\"]\n",
     );
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         !r.success,
         "allow-local = true with lock must still enforce allow patterns: {}",
@@ -156,7 +172,10 @@ fn allow_local_true_default_allows_local_meld_matching_pattern() {
         &sb,
         "[sources]\nlock = true\nallow = [\"local/*/agents\"]\n",
     );
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         r.success,
         "default allow-local (true) with matching pattern must succeed: {}",
@@ -181,7 +200,10 @@ fn allow_local_false_refuses_file_url_meld() {
         &sb,
         "[sources]\nlock = true\nallow-local = false\nallow = [\"local/*/*\"]\n",
     );
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         !r.success,
         "allow-local = false under lock must refuse a file:// meld: {}",
@@ -216,7 +238,7 @@ fn allow_local_false_meld_json_error_envelope_has_kind_slug() {
         "[sources]\nlock = true\nallow-local = false\nallow = [\"local/*/*\"]\n",
     );
     let r = sb.mind_env(
-        &["--json", "meld", &spec],
+        &["--json", "meld", &spec, "--register-only"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(!r.success, "meld must fail: {}", r.stdout);
@@ -248,7 +270,10 @@ fn allow_local_false_no_lock_emits_no_allow_local_warning() {
     let sb = Sandbox::named("agents");
     let spec = sb.source_spec();
     let policy = write_policy(&sb, "[sources]\nlock = false\nallow-local = false\n");
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(r.success, "lock = false must not refuse: {}", r.stderr);
     assert!(
         !r.stderr.contains("allow-local"),

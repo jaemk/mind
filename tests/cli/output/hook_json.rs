@@ -29,6 +29,7 @@ fn meld_json_stdout_is_only_the_result_object_when_a_hook_actually_runs() {
         &sb.source_spec(),
         "--json",
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(r.success, "meld --json: {} {}", r.stdout, r.stderr);
     serde_json::from_str::<serde_json::Value>(r.stdout.trim()).unwrap_or_else(|e| {
@@ -111,12 +112,7 @@ fn remeld_json_answers_a_machine_caller_even_when_it_installs_nothing() {
     // spec: CLI-217 CLI-153 CLI-12
     // The other half of the same defect, and the one that produced ZERO
     // documents rather than two: re-melding a source that still has items to
-    // install, WITHOUT `--yes`. `remeld`'s `!link_only` block returned as soon
-    // as `install_source_items` had run (in a non-TTY without `--yes` that only
-    // prints a note, suppressed under `--json`), so remeld's own object was
-    // never reached and `mind meld <melded> --json` answered a machine caller
-    // with silence -- from a CLI-153 mutating verb. Nothing was corrupted, which
-    // is exactly why no parse-based check caught it.
+    // install, WITHOUT `--yes`, answered a machine caller with silence.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     assert!(
@@ -124,7 +120,7 @@ fn remeld_json_answers_a_machine_caller_even_when_it_installs_nothing() {
         "register-only meld"
     );
 
-    let r = sb.mind(&["meld", &spec, "--json"]);
+    let r = sb.mind(&["meld", &spec, "--json", "--register-only"]);
     assert!(r.success, "re-meld --json: {} {}", r.stdout, r.stderr);
     let doc: serde_json::Value = serde_json::from_str(r.stdout.trim()).unwrap_or_else(|e| {
         panic!(
@@ -135,13 +131,11 @@ fn remeld_json_answers_a_machine_caller_even_when_it_installs_nothing() {
     });
     assert_eq!(doc["action"], "meld", "{doc:#}");
     assert_eq!(doc["outcome"], "already-melded", "{doc:#}");
-    // The items are still PENDING (no --yes), and the count says so rather than
-    // the caller having to infer it from an empty `installed`.
-    assert!(
-        doc["pending_items"].as_u64().is_some_and(|n| n > 0),
-        "the un-installed items must be reported as pending (CLI-156's field on \
-         the fresh-meld branch): {doc:#}"
-    );
+    // spec: CLI-306 -- without `--register-only` the missing items are an error.
+    let r = sb.mind(&["meld", &spec, "--json"]);
+    assert!(!r.success, "{}", r.stdout);
+    let doc: serde_json::Value = serde_json::from_str(r.stdout.trim()).expect("error envelope");
+    assert_eq!(doc["error"]["kind"], "confirmation-required", "{doc:#}");
     assert!(
         !sb.claude_home.join("skills/review").exists(),
         "nothing may be installed without --yes: {doc:#}"
