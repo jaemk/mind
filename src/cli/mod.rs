@@ -699,8 +699,8 @@ EXAMPLES:
         /// A value that matches no installed item but does match a melded
         /// source (`mind upgrade owner/repo`) upgrades that source, the same
         /// scope as the source filter below; when it matches both, the item
-        /// wins.
-        // spec: CLI-63 CLI-262
+        /// wins. One that matches neither is an error.
+        // spec: CLI-63 CLI-262 CLI-305
         #[arg(value_name = "ITEM|SOURCE")]
         item: Option<String>,
 

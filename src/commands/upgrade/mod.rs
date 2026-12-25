@@ -91,23 +91,35 @@ pub fn upgrade(paths: &Paths, opts: UpgradeOpts<'_>) -> Result<()> {
     emit_upgrade_result(upgrade_pass(paths, opts)?)
 }
 
-/// Resolve `upgrade`'s positional target (CLI-262): an item filter as before
-/// (CLI-63..65), or, when it matches no installed item but does match a
+/// Resolve `upgrade`'s positional target (CLI-262): an item filter
+/// (CLI-63, CLI-65), or, when it matches no installed item but does match a
 /// melded source, the `--source` filter (CLI-244). An item match wins, with a
-/// note naming the `--source` spelling. Returns `(item, source)`.
-// spec: CLI-262
+/// note naming the `--source` spelling. One that matches neither, or that with
+/// `--source` matches no installed item of those sources, is an error
+/// (CLI-305). Returns `(item, source)`.
+// spec: CLI-262 CLI-305
 pub fn upgrade_target(
     paths: &Paths,
     item: Option<String>,
     source: Option<String>,
 ) -> Result<(Option<String>, Option<String>)> {
-    let (Some(target), None) = (item.as_deref(), source.as_deref()) else {
+    let Some(target) = item.as_deref() else {
         return Ok((item, source));
     };
-    if crate::resolve::validate_source_selector(target).is_err() {
+    crate::resolve::validate_source_selector(target)?;
+    let registry = Registry::load(paths)?;
+    if let Some(filter) = source.as_deref() {
+        crate::resolve::validate_source_selector(filter)?;
+        let sources = select_sources(&registry, filter)?;
+        let parsed = parse_item_ref(target)?;
+        let matched = Manifest::load(paths)?.items.values().any(|it| {
+            sources.contains(&it.source) && crate::resolve::installed_matches_glob(it, &parsed)
+        });
+        if !matched {
+            return Err(MindError::upgrade_target_not_found(target, Some(filter)));
+        }
         return Ok((item, source));
     }
-    let registry = Registry::load(paths)?;
     let names_source = registry
         .sources
         .iter()
@@ -123,10 +135,7 @@ pub fn upgrade_target(
     };
     if !names_source {
         if !names_item {
-            eprintln!(
-                "note: no installed item or melded source matches '{}'",
-                strip_ansi(target)
-            );
+            return Err(MindError::upgrade_target_not_found(target, None));
         }
         return Ok((item, source));
     }

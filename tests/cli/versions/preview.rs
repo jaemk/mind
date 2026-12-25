@@ -1,6 +1,6 @@
 use super::*;
 
-// spec: CLI-153 CLI-263
+// spec: CLI-153 CLI-263 CLI-305
 #[test]
 fn upgrade_preview_reports_drift_and_hooks_without_mutating_or_running_them() {
     let sb = Sandbox::new("preview");
@@ -46,9 +46,9 @@ fn upgrade_preview_reports_drift_and_hooks_without_mutating_or_running_them() {
     );
     assert_eq!(old, sb.installed_agent());
     let filtered = sb.mind(&["upgrade", "skill:no-match", "-n", "--json"]);
-    assert!(filtered.success, "{}", filtered.stderr);
+    assert!(!filtered.success, "{}", filtered.stdout);
     let result: Value = serde_json::from_str(&filtered.stdout).unwrap();
-    assert_eq!(result["upgrades"].as_array().unwrap().len(), 0);
+    assert_eq!(result["error"]["kind"], "upgrade-target-not-found");
     let text = sb.mind(&["upgrade", "--source", &sb.identity(), "-n"]);
     assert!(text.success, "{} {}", text.stdout, text.stderr);
     assert!(text.stdout.contains("current checkouts"), "{}", text.stdout);
