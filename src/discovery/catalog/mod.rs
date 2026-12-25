@@ -344,14 +344,14 @@ impl CatalogItem {
         crate::sanitize::strip_ansi(&self.effective_name())
     }
 
-    /// This item as a path-token resolution sibling (namespace/), carrying its
-    /// kind, bare name, and resolved `bin`. `PathSibling` exists so `namespace`
-    /// need not depend on `catalog`; this is the one place the mapping lives.
-    pub fn as_path_sibling(&self) -> namespace::PathSibling {
-        namespace::PathSibling {
+    /// This item as a reference to it sees it. The one place the mapping lives.
+    pub fn as_sibling(&self) -> namespace::Sibling {
+        namespace::Sibling {
             kind: self.kind,
             name: self.name.clone(),
             bin: self.resolved_bin(),
+            prefix: self.prefix.clone(),
+            plugin: self.plugin.clone(),
         }
     }
 }

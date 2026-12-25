@@ -550,7 +550,7 @@ fn expand_references_applies_the_ns42_shadow_rule_under_a_prefix() {
 
     let mut me = skill_item_at("me", std::path::PathBuf::from("/src/skills/me"), Vec::new());
     me.prefix = Some("pre".to_string());
-    let siblings = vec![
+    let mut siblings = vec![
         me.clone(),
         agent_item_at("solo", std::path::PathBuf::from("/src/agents/solo.md")),
         agent_item_at("twin", std::path::PathBuf::from("/src/agents/twin.md")),
@@ -565,6 +565,9 @@ fn expand_references_applies_the_ns42_shadow_rule_under_a_prefix() {
             Vec::new(),
         ),
     ];
+    for item in &mut siblings {
+        item.prefix = me.prefix.clone();
+    }
     expand_references(&staging, &me, &siblings, std::path::Path::new("/store")).unwrap();
 
     let md = std::fs::read_to_string(staging.join("SKILL.md")).unwrap();

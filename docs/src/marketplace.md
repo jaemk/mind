@@ -108,6 +108,12 @@ plugins ship an agent of one name, `meld` installs the first and names the one i
 skips. To use the other, `mind forget 'agent:a:helper'`, then `mind learn
 'agent:b:helper'`.
 
+A [reference token](namespacing.md#why-nsname-tokens-exist) or `requires` entry in
+an in-repo plugin's item names the item of that plugin. If the plugin has none of
+the name, it names the one of the only other plugin that does: `{{ns:lint}}` in
+plugin `b` becomes `a:lint`. If several others do, the item does not install, and
+`mind review` reports it.
+
 The post-meld `probe` hint and the `sync` re-walk apply to a marketplace exactly
 as they do to any super-source. A melded catalog is a curator for
 [`mind curate`](curate.md) too: its listed

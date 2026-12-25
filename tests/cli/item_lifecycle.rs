@@ -837,8 +837,7 @@ fn optional_item_hook_parses_and_runs_two_way_without_abort() {
 // INIT-9: prefix-gated unguarded-reference advisory
 // ---------------------------------------------------------------------------
 
-/// Seed a source with two agents where one mentions the other's bare name in
-/// prose. `prefix` (when Some) is written as `[source].namespace` in `mind.toml`.
+/// Seed a source with an agent that mentions a skill's bare name in prose. `prefix` (when Some) is written as `[source].namespace` in `mind.toml`.
 fn init_fixture(name: &str, prefix: Option<&str>) -> Sandbox {
     let sb = Sandbox::new(name);
     // `dev` mentions sibling `review` in bare prose (an unguarded reference).
@@ -847,8 +846,8 @@ fn init_fixture(name: &str, prefix: Option<&str>) -> Sandbox {
         "---\ndescription: dev agent\n---\n# dev\nHand off to review when done.\n",
     );
     write(
-        &sb.source.join("agents/review.md"),
-        "---\ndescription: review agent\n---\n# review\n",
+        &sb.source.join("skills/review/SKILL.md"),
+        "---\ndescription: review skill\n---\n# review\n",
     );
     if let Some(p) = prefix {
         write(

@@ -20,16 +20,8 @@ pub(super) fn expand_references(
     siblings: &[CatalogItem],
     store_root: &Path,
 ) -> Result<()> {
-    let names: std::collections::HashSet<String> =
-        siblings.iter().map(|s| s.name.clone()).collect();
-    // spec: NS-42 -- agent referents expand bare even under a prefix. Compute the
-    // set of agent bare names that are NOT also a non-agent sibling name (the
-    // cross-kind shadow rule: if a name is both an agent and a skill/rule/tool, it
-    // is NOT bare -- it keeps the prefix).
-    let bare_names =
-        namespace::bare_agent_names(siblings.iter().map(|s| (s.kind, s.name.as_str())));
-    let path_siblings: Vec<namespace::PathSibling> =
-        siblings.iter().map(CatalogItem::as_path_sibling).collect();
+    let siblings = namespace::Siblings::new(siblings.iter().map(CatalogItem::as_sibling));
+    let scope = siblings.scope(item.plugin.as_deref());
     // TOOL-16: render store paths with a leading `~` when the store is under
     // home, so a token expands to a value a Claude permission glob can match.
     let home = crate::settings::Env.home_dir();
@@ -39,7 +31,7 @@ pub(super) fn expand_references(
         prefix: &item.prefix,
         self_kind: item.kind,
         self_name: &item.name,
-        siblings: &path_siblings,
+        scope,
     };
     // NS-57/TOOL-20: an `expand:`-listed non-markdown file renders path tokens
     // as an absolute store path (home = None), since it is program input read by
@@ -49,7 +41,7 @@ pub(super) fn expand_references(
 
     // DEP-6 NS-57: both lists are validated before staging touches a file, so a
     // bad entry aborts the staged install with the live copy untouched.
-    validate_requires(item, siblings)?;
+    validate_requires(item, scope)?;
     validate_expand(root, item)?;
 
     let mut files = Vec::new();
@@ -110,7 +102,7 @@ pub(super) fn expand_references(
         } else {
             &ctx
         };
-        let expanded = expand_content(&content, item, &names, &bare_names, path_ctx)
+        let expanded = expand_content(&content, item, path_ctx)
             .map_err(|e| in_file(e, item.locate(root, &file)))?;
         replace_staged(&file, &expanded).map_err(|e| MindError::io(&file, e))?;
     }
@@ -158,7 +150,7 @@ fn in_file(mut e: MindError, at: String) -> MindError {
 }
 
 /// DEP-6: every `requires` entry must resolve to exactly one sibling.
-fn validate_requires(item: &CatalogItem, siblings: &[CatalogItem]) -> Result<()> {
+fn validate_requires(item: &CatalogItem, scope: namespace::Scope) -> Result<()> {
     // A `requires` entry that fails to resolve names the specific cause (DEP-7),
     // mirroring what `review` reports, so the install-time error is not the blunt
     // "does not match any item" for a ref that in fact crosses sources, is
@@ -171,7 +163,7 @@ fn validate_requires(item: &CatalogItem, siblings: &[CatalogItem]) -> Result<()>
     };
     for entry in &item.requires {
         // spec: DEP-6 DEP-7
-        use crate::error::BadRefReason::{AmbiguousKind, CrossSource, InvalidRef};
+        use crate::error::BadRefReason::{CrossSource, InvalidRef};
         let r =
             crate::resolve::parse_item_ref(entry).map_err(|_| bad_requires(entry, InvalidRef))?;
         // Source-qualified entries cross sources, which is forbidden (DEP-5).
@@ -179,18 +171,9 @@ fn validate_requires(item: &CatalogItem, siblings: &[CatalogItem]) -> Result<()>
             return Err(bad_requires(entry, CrossSource));
         }
         // Resolve against siblings by bare name, narrowing by kind (DEP-5).
-        let matches: Vec<&CatalogItem> = siblings
-            .iter()
-            .filter(|s| s.name == r.name && r.kind.is_none_or(|k| s.kind == k))
-            .collect();
-        if matches.is_empty() {
-            // A genuine typo/unknown item (DEP-6).
-            return Err(bad_requires(entry, NoMatch));
-        }
-        if matches.len() > 1 && r.kind.is_none() {
-            // A bare name matching several kinds without a qualifier (DEP-6).
-            return Err(bad_requires(entry, AmbiguousKind));
-        }
+        scope
+            .one(&r.name, r.kind)
+            .map_err(|reason| bad_requires(entry, reason))?;
     }
     Ok(())
 }
@@ -234,16 +217,14 @@ fn validate_expand(root: &Path, item: &CatalogItem) -> Result<()> {
 fn expand_content(
     content: &str,
     item: &CatalogItem,
-    names: &std::collections::HashSet<String>,
-    bare_names: &std::collections::HashSet<String>,
     path_ctx: &namespace::PathCtx,
 ) -> Result<String> {
-    let expanded = namespace::expand(content, &item.prefix, names, bare_names).map_err(|name| {
+    let expanded = namespace::expand(content, path_ctx.scope).map_err(|(name, reason)| {
         // spec: DSC-95 -- `name` is the raw `{{ns:name}}` inner text
         // (`namespace::expand` enforces no character class on it), so
         // sanitize it BEFORE composing the `{{ns:...}}` wrapper below.
         let name = crate::sanitize::strip_ansi(&name);
-        bad_ref(item, format!("{{{{ns:{name}}}}}"), NoMatch)
+        bad_ref(item, format!("{{{{ns:{name}}}}}"), reason)
     })?;
     let expanded = namespace::expand_paths(&expanded, path_ctx).map_err(|(referent, reason)| {
         // spec: DSC-95 -- `referent` arrives already composed by

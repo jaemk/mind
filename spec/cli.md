@@ -1377,8 +1377,10 @@ only appear at meld or install time. It is read-only and installs nothing.
   excludes is not reported.
 - `CLI-133` `review --namespace <prefix>` evaluates the source under a prospective
   namespace, so token expansion and the unguarded-reference scan are checked as
-  they would install under that prefix. With no flag the effective prefix is the
-  source's own `[source].namespace` if any, else none.
+  they would install under that prefix. With no flag each item is checked under
+  the prefix `meld` without one gives it: the source's own `[source].namespace`, a
+  plugin's name (MKT-5, MKT-13), or none. The scan reports only a name the prefix
+  changes, so not an agent's (NS-42).
 - `CLI-134` Supplying both `<target>` and `--policy` to `review` is a usage
   error: clap rejects the combination before any logic runs, exits non-zero, and
   prints a conflict diagnostic to stderr.

@@ -84,13 +84,15 @@ namespacing.md.
   already nudges toward install hooks through commented `[[hooks]]` examples
   (HOOK-57).
 - `INIT-9` `init-source` emits the `unguarded-reference` advisory (INIT-4) only
-  when an effective prefix is in force (the repo's `[source].namespace`). With no
-  prefix it does not flag a sibling named in bare prose, since an unprefixed
-  source's bare references resolve as written and the absence of a prefix is taken
-  as the maintainer not intending to namespace. This matches `meld` (NS-23) and
-  `review` (CLI-133), neither of which flags a bare sibling reference absent a
-  prefix. The `{{ns:}}`-token edges (INIT-4) and the `--template` rewrite (INIT-5)
-  are unaffected; only the bare-prose advisory is gated.
+  when an effective prefix is in force (the repo's `[source].namespace`, or a
+  plugin's name), and only for a name the prefix changes, so not for an agent's
+  (NS-42). With no prefix it does not flag a sibling named in bare prose, since
+  an unprefixed source's bare references resolve as written and the absence of a
+  prefix is taken as the maintainer not intending to namespace. This matches
+  `meld` (NS-23) and `review` (CLI-133), neither of which flags a bare sibling
+  reference absent a prefix. The `{{ns:}}`-token edges (INIT-4) and the
+  `--template` rewrite (INIT-5) are unaffected; only the bare-prose advisory is
+  gated.
 
 ## Marketplace output (`--marketplace`, `--flat-skills`)
 

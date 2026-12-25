@@ -1,8 +1,11 @@
 //! Warnings and workflow detail shared by the verbs that install or list items.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::discovery::catalog::CatalogItem;
 use crate::kind::ItemKind;
 use crate::manifest::Manifest;
+use crate::namespace::Siblings;
 use crate::paths::Paths;
 
 use super::init_source::is_regular_file_nofollow;
@@ -46,24 +49,18 @@ pub(super) fn warn_unguarded_references(items: &[CatalogItem]) {
     if !crate::render::ctx().verbose {
         return;
     }
-    // Only meaningful once a prefix is in effect.
-    if !items.iter().any(|it| it.prefix.is_some()) {
-        return;
-    }
-    // spec: NS-42 -- exclude pure-agent names from the warning scan: a bare prose
-    // reference to a sibling agent resolves correctly even under a prefix (because
-    // agents link under their bare harness name, NS-40). Flagging agent references
-    // would be a false positive. The cross-kind shadow rule (a name that is both
-    // an agent AND a non-agent sibling stays in the scan) lives in the one shared
-    // definition, `namespace::bare_agent_names`.
-    let bare =
-        crate::namespace::bare_agent_names(items.iter().map(|it| (it.kind, it.name.as_str())));
-    let siblings: std::collections::HashSet<String> = items
-        .iter()
-        .map(|it| it.name.clone())
-        .filter(|name| !bare.contains(name))
-        .collect();
+    // spec: NS-23 NS-42 -- only the names a prefix changes: a bare mention of an
+    // agent, or of any item with no prefix in effect, resolves as written.
+    let siblings = Siblings::new(items.iter().map(CatalogItem::as_sibling));
+    let mut prefixed: HashMap<Option<&str>, HashSet<String>> = HashMap::new();
     for item in items {
+        let plugin = item.plugin.as_deref();
+        let names = prefixed
+            .entry(plugin)
+            .or_insert_with(|| siblings.scope(plugin).prefixed_names());
+        if names.is_empty() {
+            continue;
+        }
         let mut refs: Vec<String> = Vec::new();
         for file in crate::discovery::catalog::item_files(item) {
             // spec: DSC-90 DSC-108 DSC-125 -- the file's full content (the same
@@ -75,7 +72,7 @@ pub(super) fn warn_unguarded_references(items: &[CatalogItem]) {
             let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue; // skip non-UTF-8 / unreadable files
             };
-            for r in crate::namespace::unguarded_refs(&content, &siblings) {
+            for r in crate::namespace::unguarded_refs(&content, names) {
                 // Self-mentions are fine; dedup across files.
                 if r != item.name && !refs.contains(&r) {
                     refs.push(r);

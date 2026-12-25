@@ -5,7 +5,7 @@
 //! spec: CLI-131, CLI-132, CLI-133, CLI-135, CLI-136, CLI-137, CLI-138,
 //! CLI-237, CLI-238
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::{Finding, ReviewResult, build_source};
@@ -13,7 +13,7 @@ use crate::discovery::catalog::{CatalogItem, item_files, scan_source_reporting};
 use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
-use crate::namespace::{NsContext, PathCtx, PathSibling};
+use crate::namespace::{NsContext, PathCtx, Scope, Siblings};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 
@@ -54,21 +54,15 @@ impl Findings {
     }
 }
 
-/// What the catalog checks read: the scanned items and the namespace state
-/// they are validated against.
+/// What the catalog checks read.
 pub(super) struct Scan<'a> {
     pub(super) source_dir: &'a Path,
     pub(super) mindfile: Option<&'a MindToml>,
     pub(super) items: &'a [CatalogItem],
-    /// The items of the reviewed source, for sibling lookups.
+    /// The items of the reviewed source.
     pub(super) own: Vec<&'a CatalogItem>,
-    /// Bare sibling names, for `{{ns:}}` resolution.
-    pub(super) siblings: HashSet<String>,
-    /// spec: NS-42 -- the names a `{{ns:}}` expands bare even under a prefix.
-    pub(super) bare_names: HashSet<String>,
-    pub(super) prefix: Option<String>,
-    /// Every item as a path-token referent.
-    pub(super) path_siblings: Vec<PathSibling>,
+    /// The same items, as what a reference names.
+    pub(super) siblings: Siblings,
     /// `true` only for a local working-tree target (the git-tracking checks
     /// and `--fix` apply there alone).
     pub(super) is_local: bool,
@@ -80,20 +74,22 @@ impl<'a> Scan<'a> {
         mindfile: Option<&'a MindToml>,
         items: &'a [CatalogItem],
         source_name: &str,
-        prefix: Option<String>,
         is_local: bool,
     ) -> Self {
+        let own: Vec<&CatalogItem> = items.iter().filter(|it| it.source == source_name).collect();
         Scan {
             source_dir,
             mindfile,
             items,
-            own: items.iter().filter(|it| it.source == source_name).collect(),
-            siblings: siblings_of_source(items, source_name),
-            bare_names: bare_names_of_source(items, source_name),
-            prefix,
-            path_siblings: items.iter().map(CatalogItem::as_path_sibling).collect(),
+            siblings: Siblings::new(own.iter().map(|it| it.as_sibling())),
+            own,
             is_local,
         }
+    }
+
+    /// What the references in `item` name.
+    fn scope<'b>(&'b self, item: &'b CatalogItem) -> Scope<'b> {
+        self.siblings.scope(item.plugin.as_deref())
     }
 
     /// The path-token context for `item`. The store root is a placeholder:
@@ -102,10 +98,10 @@ impl<'a> Scan<'a> {
         PathCtx {
             store_root: Path::new("/"),
             home: None,
-            prefix: &self.prefix,
+            prefix: &item.prefix,
             self_kind: item.kind,
             self_name: &item.name,
-            siblings: &self.path_siblings,
+            scope: self.scope(item),
         }
     }
 }
@@ -178,16 +174,11 @@ pub(super) fn run_checks(
         }
     };
 
-    let prefix = source
-        .alias
-        .clone()
-        .or_else(|| mindfile.as_ref().and_then(|m| m.source.prefix.clone()));
     let scan = Scan::new(
         source_dir,
         mindfile.as_ref(),
         &items,
         &source.name,
-        prefix,
         is_local,
     );
 

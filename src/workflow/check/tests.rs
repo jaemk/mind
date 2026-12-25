@@ -1,6 +1,8 @@
 #![cfg(test)]
 
 use super::*;
+use crate::kind::ItemKind;
+use crate::namespace::Sibling;
 
 fn meta(name: Option<&str>, description: Option<&str>) -> WorkflowMeta {
     WorkflowMeta {
@@ -326,8 +328,8 @@ fn grouping_compares_exact_names_not_displayed_ones() {
 #[test]
 fn a_tokenized_meta_name_matches_the_prefixed_effective_name() {
     let m = meta(Some("{{ns:review}}"), Some("d"));
-    let siblings: HashSet<String> = ["review".to_string()].into_iter().collect();
-    let name = harness_name_with_bare(&m, &Some("jk".to_string()), &siblings, &HashSet::new());
+    let siblings = Siblings::new([Sibling::fixture(ItemKind::Workflow, "review", Some("jk"))]);
+    let name = harness_name_in(&m, siblings.scope(None));
     assert_eq!(name.as_deref(), Some("jk:review"));
     assert_eq!(divergence("jk:review", "review", name.as_deref()), None);
     // And the installed copy, where the token is already a literal.
@@ -340,8 +342,8 @@ fn a_tokenized_meta_name_matches_the_prefixed_effective_name() {
 #[test]
 fn a_tokenized_meta_name_expands_bare_without_a_prefix() {
     let m = meta(Some("{{ns:review}}"), Some("d"));
-    let siblings: HashSet<String> = ["review".to_string()].into_iter().collect();
-    let name = harness_name_with_bare(&m, &None, &siblings, &HashSet::new());
+    let siblings = Siblings::new([Sibling::fixture(ItemKind::Workflow, "review", None)]);
+    let name = harness_name_in(&m, siblings.scope(None));
     assert_eq!(name.as_deref(), Some("review"));
     assert_eq!(divergence("review", "review", name.as_deref()), None);
 }
@@ -357,12 +359,8 @@ fn a_tokenized_meta_name_expands_bare_without_a_prefix() {
 #[test]
 fn a_literal_meta_name_diverges_from_a_prefixed_effective_name() {
     let m = meta(Some("review"), Some("d"));
-    let name = harness_name_with_bare(
-        &m,
-        &Some("jk".to_string()),
-        &HashSet::new(),
-        &HashSet::new(),
-    );
+    let siblings = Siblings::new([Sibling::fixture(ItemKind::Workflow, "review", Some("jk"))]);
+    let name = harness_name_in(&m, siblings.scope(None));
     assert_eq!(name.as_deref(), Some("review"));
     let msg = divergence("jk:review", "review", name.as_deref()).expect("diverges");
     assert!(msg.contains("'review'"), "{msg}");
@@ -392,10 +390,8 @@ fn an_unreadable_name_does_not_also_report_a_divergence() {
 #[test]
 fn an_unresolvable_token_in_a_meta_name_yields_no_harness_name() {
     let m = meta(Some("{{ns:typo}}"), Some("d"));
-    assert_eq!(
-        harness_name_with_bare(&m, &None, &HashSet::new(), &HashSet::new()),
-        None
-    );
+    let siblings = Siblings::new([Sibling::fixture(ItemKind::Workflow, "review", None)]);
+    assert_eq!(harness_name_in(&m, siblings.scope(None)), None);
 }
 
 /// A `{{ns:}}` naming a sibling AGENT expands bare even under a prefix, the
@@ -405,9 +401,8 @@ fn an_unresolvable_token_in_a_meta_name_yields_no_harness_name() {
 #[test]
 fn an_agent_referent_in_a_meta_name_expands_bare_under_a_prefix() {
     let m = meta(Some("{{ns:review}}"), Some("d"));
-    let siblings: HashSet<String> = ["review".to_string()].into_iter().collect();
-    let bare: HashSet<String> = ["review".to_string()].into_iter().collect();
-    let name = harness_name_with_bare(&m, &Some("jk".to_string()), &siblings, &bare);
+    let siblings = Siblings::new([Sibling::fixture(ItemKind::Agent, "review", Some("jk"))]);
+    let name = harness_name_in(&m, siblings.scope(None));
     assert_eq!(name.as_deref(), Some("review"));
     assert_eq!(divergence("review", "review", name.as_deref()), None);
 }

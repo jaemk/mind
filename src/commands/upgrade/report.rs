@@ -215,7 +215,14 @@ pub(super) fn warn_apparent_breaks(
                 .filter(|i| !prunes.iter().any(|p| p.key() == i.key()))
                 // spec: DSC-123 -- skipped for an unreadable manifest, not dropped.
                 .filter(|i| !catalog::dropped_as_unreadable(&i.source, i.kind, &i.bare_name))
-                .map(|i| (i.kind, i.bare_name.as_str(), i.display_key())),
+                .map(|i| OldItem {
+                    kind: i.kind,
+                    name: &i.bare_name,
+                    plugin: i
+                        .in_catalog(catalog)
+                        .map_or(i.plugin.as_deref(), |c| c.plugin.as_deref()),
+                    key: i.display_key(),
+                }),
             &siblings,
         );
         for case in cases {
@@ -293,18 +300,34 @@ pub(super) fn print_left_prunes(items: &[crate::manifest::InstalledItem]) {
     println!();
 }
 
+/// An item as it was before a move, for [`apparent_break_cases`].
+pub(crate) struct OldItem<'a> {
+    pub kind: ItemKind,
+    /// Bare name.
+    pub name: &'a str,
+    /// The marketplace plugin that offers it.
+    pub plugin: Option<&'a str>,
+    /// As it is shown.
+    pub key: String,
+}
+
 /// The VER-65 cases a move from `old` items to the catalog `siblings` shows:
 /// an item gone from the catalog, an item whose name now has another kind, and
-/// a `{{ns:}}` token in an item's new text whose referent is gone. `old` is
-/// `(kind, bare name, display key)`. Shared by `upgrade` (VER-65) and `review`
-/// (VER-130).
+/// a `{{ns:}}` token in an item's new text whose referent is gone. Shared by
+/// `upgrade` (VER-65) and `review` (VER-130).
+// spec: VER-65 MKT-23 MKT-24
 pub(crate) fn apparent_break_cases<'a>(
-    old: impl IntoIterator<Item = (ItemKind, &'a str, String)>,
+    old: impl IntoIterator<Item = OldItem<'a>>,
     siblings: &[&CatalogItem],
 ) -> Vec<String> {
+    let names = crate::namespace::Siblings::new(siblings.iter().map(|c| c.as_sibling()));
     let mut cases: Vec<String> = Vec::new();
-    for (kind, bare, key) in old {
-        let same_name: Vec<&&CatalogItem> = siblings.iter().filter(|c| c.name == bare).collect();
+    for old in old {
+        let (kind, bare, key) = (old.kind, old.name, old.key);
+        let same_name: Vec<&&CatalogItem> = siblings
+            .iter()
+            .filter(|c| c.name == bare && c.plugin.as_deref() == old.plugin)
+            .collect();
         let Some(cat) = same_name.iter().find(|c| c.kind == kind) else {
             match same_name.first() {
                 None => cases.push(format!("drops {key}")),
@@ -318,7 +341,7 @@ pub(crate) fn apparent_break_cases<'a>(
             continue;
         };
         for name in crate::namespace::referenced_names(&read_item_text(cat)) {
-            if !siblings.iter().any(|c| c.name == name) {
+            if names.scope(old.plugin).ns_name(&name).is_err() {
                 cases.push(format!(
                     "removes {} referenced by {key}",
                     strip_ansi(&format!("{{{{ns:{name}}}}}")),

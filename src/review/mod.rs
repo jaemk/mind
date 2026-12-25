@@ -207,9 +207,12 @@ fn release_tag_checks(
     }
     let siblings: Vec<&CatalogItem> = current.iter().collect();
     let cases = crate::commands::apparent_break_cases(
-        released
-            .iter()
-            .map(|c| (c.kind, c.name.as_str(), format!("{}:{}", c.kind, c.name))),
+        released.iter().map(|c| crate::commands::OldItem {
+            kind: c.kind,
+            name: &c.name,
+            plugin: c.plugin.as_deref(),
+            key: c.display_key(),
+        }),
         &siblings,
     );
     for case in cases {

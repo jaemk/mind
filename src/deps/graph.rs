@@ -1,6 +1,7 @@
 //! Dependency edges and reachability.
 
 use super::*;
+use crate::kind::ItemKind;
 
 /// Build a `(source, bare_name) -> [indices]` lookup over `items`.
 pub(super) fn make_by_name(items: &[CatalogItem]) -> HashMap<(&str, &str), Vec<usize>> {
@@ -12,6 +13,30 @@ pub(super) fn make_by_name(items: &[CatalogItem]) -> HashMap<(&str, &str), Vec<u
             .push(i);
     }
     by_name
+}
+
+/// The items of `items[node]`'s source that a reference in it to `name` names,
+/// narrowed to `kind` when it gives one. Empty for a reference install refuses.
+// spec: MKT-24
+fn named(
+    node: usize,
+    items: &[CatalogItem],
+    by_name: &HashMap<(&str, &str), Vec<usize>>,
+    name: &str,
+    kind: Option<ItemKind>,
+) -> Vec<usize> {
+    let item = &items[node];
+    let hits: Vec<usize> = by_name
+        .get(&(item.source.as_str(), name))
+        .into_iter()
+        .flatten()
+        .copied()
+        .filter(|&m| kind.is_none_or(|k| items[m].kind == k))
+        .collect();
+    namespace::of_plugin(item.plugin.as_deref(), hits, |&m| {
+        items[m].plugin.as_deref()
+    })
+    .unwrap_or_default()
 }
 
 /// Compute the direct dependency node indices of `items[node]` within its own
@@ -34,17 +59,19 @@ pub(super) fn item_edges(
     let item = &items[node];
     let mut out: Vec<usize> = Vec::new();
 
-    // DEP-1: edges from {{ns:name}} tokens in the item's text.
-    for name in namespace::referenced_names(text) {
-        if let Some(matches) = by_name.get(&(item.source.as_str(), name.as_str())) {
-            for &m in matches {
-                // DEP-2: intra-source guaranteed by the (source, name) key.
-                // Skip self-reference so it never forms a trivial loop.
-                if m != node && !out.contains(&m) {
-                    out.push(m);
-                }
+    // Skip self-reference so it never forms a trivial loop.
+    let mut add = |hits: Vec<usize>| {
+        for m in hits {
+            if m != node && !out.contains(&m) {
+                out.push(m);
             }
         }
+    };
+
+    // DEP-1: edges from {{ns:name}} tokens in the item's text, to every kind
+    // of the name (DEP-3).
+    for name in namespace::referenced_names(text) {
+        add(named(node, items, by_name, &name, None));
     }
 
     // DEP-8: edges from path tokens. Each narrows to one kind
@@ -57,65 +84,25 @@ pub(super) fn item_edges(
         if r.token.starts_with("{{ns:") {
             continue;
         }
-        let Some(matches) = by_name.get(&(item.source.as_str(), r.name.as_str())) else {
-            continue;
-        };
-        let hits: Vec<usize> = matches
-            .iter()
-            .copied()
-            .filter(|&m| r.kind.is_none_or(|k| items[m].kind == k))
-            .collect();
-        if r.kind.is_none() && hits.len() > 1 {
-            continue;
-        }
-        for m in hits {
-            if m != node && !out.contains(&m) {
-                out.push(m);
-            }
+        let hits = named(node, items, by_name, &r.name, r.kind);
+        if hits.len() == 1 {
+            add(hits);
         }
     }
 
-    // DEP-4: union with explicit `requires` frontmatter entries. Source-
-    // qualified entries (`owner/repo#name`) are skipped here; they are
-    // rejected at install/review (DEP-5/6) but do not contribute edges in
-    // the pure resolver.
-    //
-    // DEP-6: a bare `requires` name that matches more than one kind is
-    // ambiguous and is rejected as `BadReference` at install time (see
-    // install.rs `matches.len() > 1 && r.kind.is_none()`). The resolver
-    // must not fan out to all matching kinds for requires entries: an
-    // ambiguous bare name emits NO edge here, consistent with the install
-    // guard that prevents such an item from ever reaching the installed
-    // graph. Only `{{ns:name}}` tokens legitimately match all kinds (DEP-3).
+    // DEP-4: union with explicit `requires` frontmatter entries. A
+    // source-qualified entry (`owner/repo#name`, DEP-5) and a bare name that
+    // matches several kinds (DEP-6) form no edge: install rejects both.
     for entry in &item.requires {
         let Ok(r) = crate::resolve::parse_item_ref(entry) else {
             continue;
         };
         if r.source.is_some() {
-            // Source-qualified: reject per DEP-5 (no cross-source edges).
             continue;
         }
-        // Resolve against siblings in the same source, narrowing by kind
-        // when a kind prefix was supplied (DEP-5).
-        if let Some(matches) = by_name.get(&(item.source.as_str(), r.name.as_str())) {
-            // DEP-6: a bare name (no kind prefix) matching more than one
-            // sibling is ambiguous -- skip it entirely. Install would have
-            // already rejected such an item, so this branch is dead for
-            // any item that actually reached the installed graph; emitting
-            // phantom multi-kind edges here would be incorrect.
-            if r.kind.is_none() && matches.len() > 1 {
-                continue;
-            }
-            for &m in matches {
-                let candidate = &items[m];
-                // Narrow by kind if the ref specifies one (DEP-5).
-                if r.kind.is_some_and(|k| candidate.kind != k) {
-                    continue;
-                }
-                if m != node && !out.contains(&m) {
-                    out.push(m);
-                }
-            }
+        let hits = named(node, items, by_name, &r.name, r.kind);
+        if hits.len() == 1 {
+            add(hits);
         }
     }
 

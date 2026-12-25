@@ -2,23 +2,147 @@
 
 // spec: NS-2, NS-11, NS-12, NS-13, NS-14, NS-20, NS-21, NS-25
 use super::*;
+use crate::kind::ItemKind;
+use std::path::Path;
 
 fn sibs(names: &[&str]) -> HashSet<String> {
     names.iter().map(|s| s.to_string()).collect()
 }
 
+/// [`expand`] in a source that offers `skills` and `agents` under `prefix`; the
+/// error is the name that failed.
+fn expand_in(
+    content: &str,
+    prefix: Option<&str>,
+    skills: &[&str],
+    agents: &[&str],
+) -> Result<String, String> {
+    let of = |kind: ItemKind, names: &[&str]| -> Vec<Sibling> {
+        names
+            .iter()
+            .map(|n| Sibling::fixture(kind, n, prefix))
+            .collect()
+    };
+    let siblings =
+        Siblings::new([of(ItemKind::Skill, skills), of(ItemKind::Agent, agents)].concat());
+    expand(content, siblings.scope(None)).map_err(|(name, _)| name)
+}
+
 #[test]
-fn bare_agent_names_excludes_names_shadowed_by_non_agents() {
-    // spec: NS-42
-    use crate::kind::ItemKind;
-    let got = bare_agent_names([
-        (ItemKind::Agent, "a"),
-        (ItemKind::Agent, "b"),
-        (ItemKind::Skill, "b"),
-        (ItemKind::Rule, "c"),
+fn prefixed_names_leaves_out_agents_no_other_kind_shares_a_name_with() {
+    // spec: NS-42 NS-23
+    let names = |prefix: Option<&str>| {
+        let siblings = Siblings::new([
+            Sibling::fixture(ItemKind::Agent, "a", prefix),
+            Sibling::fixture(ItemKind::Agent, "b", prefix),
+            Sibling::fixture(ItemKind::Skill, "b", prefix),
+            Sibling::fixture(ItemKind::Rule, "c", prefix),
+        ]);
+        let scope = siblings.scope(None);
+        (scope.names(), scope.prefixed_names())
+    };
+    assert_eq!(
+        names(Some("jk")),
+        (sibs(&["a", "b", "c"]), sibs(&["b", "c"]))
+    );
+    // Without a prefix every name is written as it is.
+    assert_eq!(names(None), (sibs(&["a", "b", "c"]), sibs(&[])));
+}
+
+/// A sibling skill `name` of `plugin`, which installs under the plugin's name.
+fn plugin_skill(name: &str, plugin: Option<&str>) -> Sibling {
+    Sibling {
+        plugin: plugin.map(str::to_string),
+        ..Sibling::fixture(ItemKind::Skill, name, plugin)
+    }
+}
+
+#[test]
+fn a_reference_names_the_item_of_its_own_plugin_first() {
+    // spec: MKT-24
+    use crate::error::BadRefReason::{AmbiguousPlugin, NoMatch};
+    let siblings = Siblings::new([
+        plugin_skill("setup", Some("a")),
+        plugin_skill("setup", Some("b")),
+        plugin_skill("only-a", Some("a")),
+        plugin_skill("loose", None),
+        plugin_skill("loose", Some("b")),
     ]);
-    assert_eq!(got, sibs(&["a"]));
-    assert!(bare_agent_names(std::iter::empty()).is_empty());
+    let ns = |plugin, name| siblings.scope(plugin).ns_name(name);
+    // Its own plugin's item, whichever other plugin has the name.
+    assert_eq!(ns(Some("a"), "setup").as_deref(), Ok("a:setup"));
+    assert_eq!(ns(Some("b"), "setup").as_deref(), Ok("b:setup"));
+    // Else the one of the only other plugin that has it, under its namespace.
+    assert_eq!(ns(Some("b"), "only-a").as_deref(), Ok("a:only-a"));
+    assert_eq!(ns(None, "only-a").as_deref(), Ok("a:only-a"));
+    // Else it is ambiguous.
+    assert_eq!(ns(Some("c"), "setup"), Err(AmbiguousPlugin));
+    assert_eq!(ns(None, "setup"), Err(AmbiguousPlugin));
+    // The items no plugin offers form a group of their own.
+    assert_eq!(ns(None, "loose").as_deref(), Ok("loose"));
+    assert_eq!(ns(Some("b"), "loose").as_deref(), Ok("b:loose"));
+    assert_eq!(ns(Some("a"), "loose"), Err(AmbiguousPlugin));
+    assert_eq!(ns(Some("a"), "nope"), Err(NoMatch));
+    // A name that resolves to nothing is not one to wrap in a token.
+    assert_eq!(
+        siblings.scope(Some("c")).names(),
+        sibs(&["only-a"]),
+        "`setup` and `loose` are ambiguous here"
+    );
+}
+
+#[test]
+fn a_kind_qualifier_narrows_before_the_plugin_is_chosen() {
+    // spec: MKT-24
+    use crate::error::BadRefReason::{AmbiguousKind, NoMatch};
+    let mut agent = plugin_skill("x", Some("b"));
+    agent.kind = ItemKind::Agent;
+    let mut rule = plugin_skill("x", Some("a"));
+    rule.kind = ItemKind::Rule;
+    let siblings = Siblings::new([plugin_skill("x", Some("a")), rule, agent]);
+    let scope = siblings.scope(Some("a"));
+    // Two kinds of its own plugin: a kind is needed, the other plugin's is not
+    // a candidate.
+    assert_eq!(scope.named("x", None).unwrap().len(), 2);
+    assert_eq!(scope.one("x", None).unwrap_err(), AmbiguousKind);
+    assert_eq!(
+        scope.one("x", Some(ItemKind::Rule)).unwrap().kind,
+        ItemKind::Rule
+    );
+    // Its own plugin has no agent `x`, so the qualified reference names b's.
+    let one = scope.one("x", Some(ItemKind::Agent)).unwrap();
+    assert_eq!(one.plugin.as_deref(), Some("b"));
+    assert_eq!(scope.one("x", Some(ItemKind::Tool)).unwrap_err(), NoMatch);
+}
+
+#[test]
+fn a_path_token_reaches_another_plugins_item_under_its_namespace() {
+    // spec: MKT-24 TOOL-13
+    let mut tool = plugin_skill("detect", Some("a"));
+    tool.kind = ItemKind::Tool;
+    tool.bin = Some("run.sh".into());
+    let siblings = Siblings::new([
+        tool,
+        plugin_skill("setup", Some("a")),
+        plugin_skill("setup", Some("b")),
+    ]);
+    let c = PathCtx {
+        store_root: Path::new("/m/store"),
+        home: None,
+        prefix: &Some("b".to_string()),
+        self_kind: ItemKind::Skill,
+        self_name: "caller",
+        scope: siblings.scope(Some("b")),
+    };
+    assert_eq!(
+        expand_paths(
+            "{{self}} {{tools:detect}} {{path:tool:detect}} {{path:setup}}",
+            &c
+        )
+        .unwrap(),
+        "/m/store/skill/b:caller /m/store/tool/a:detect/run.sh \
+         /m/store/tool/a:detect /m/store/skill/b:setup"
+    );
 }
 
 #[test]
@@ -77,7 +201,6 @@ fn expands_tokens_grants_a_workflow_on_its_kind_not_its_extension() {
     // spec: NS-53 WF-25 -- the gate is a markdown extension OR the
     // `workflow` kind. A workflow item IS one `.js` file, so the kind test
     // names exactly that file.
-    use crate::kind::ItemKind;
     let js = std::path::Path::new("review.js");
     assert!(
         expands_tokens(js, ItemKind::Workflow),
@@ -127,7 +250,6 @@ fn workflow_is_a_reserved_prefix() {
 fn parse_install_path_strips_a_workflow_js_extension() {
     // spec: WF-10 -- the link form carries `.js`, the store form is bare;
     // both must read back as the same item name.
-    use crate::kind::ItemKind;
     assert_eq!(
         parse_install_path("~/.claude/workflows/review.js"),
         Some((ItemKind::Workflow, "review".to_string(), String::new()))
@@ -194,37 +316,29 @@ fn prefix_choice_interprets_the_meld_prompt() {
 
 #[test]
 fn expand_unprefixed_yields_bare_names() {
-    let s = sibs(&["test"]);
-    let no_bare: HashSet<String> = HashSet::new();
-    let got = expand("hand off to {{ns:test}} now", &None, &s, &no_bare).unwrap();
+    let got = expand_in("hand off to {{ns:test}} now", None, &["test"], &[]).unwrap();
     assert_eq!(got, "hand off to test now");
 }
 
 #[test]
 fn expand_prefixed_yields_prefixed_names() {
     // spec: NS-11
-    let s = sibs(&["test"]);
-    let no_bare: HashSet<String> = HashSet::new();
-    let got = expand("see {{ns:test}}.", &Some("jk".into()), &s, &no_bare).unwrap();
+    let got = expand_in("see {{ns:test}}.", Some("jk"), &["test"], &[]).unwrap();
     assert_eq!(got, "see jk:test.");
 }
 
 #[test]
 fn expand_rejects_unknown_referent() {
-    let s = sibs(&["test"]);
-    let no_bare: HashSet<String> = HashSet::new();
     assert_eq!(
-        expand("{{ns:nope}}", &None, &s, &no_bare),
+        expand_in("{{ns:nope}}", None, &["test"], &[]),
         Err("nope".to_string())
     );
 }
 
 #[test]
 fn expand_passes_content_without_tokens() {
-    let s = sibs(&["test"]);
-    let no_bare: HashSet<String> = HashSet::new();
     assert_eq!(
-        expand("no tokens here", &None, &s, &no_bare).unwrap(),
+        expand_in("no tokens here", None, &["test"], &[]).unwrap(),
         "no tokens here"
     );
 }
@@ -232,16 +346,14 @@ fn expand_passes_content_without_tokens() {
 #[test]
 fn expand_trims_token_and_leaves_unterminated_verbatim() {
     // spec: NS-15
-    let s = sibs(&["dev"]);
-    let no_bare: HashSet<String> = HashSet::new();
     // Whitespace inside the token is trimmed before the sibling lookup.
     assert_eq!(
-        expand("{{ns:  dev  }}", &Some("jk".into()), &s, &no_bare).unwrap(),
+        expand_in("{{ns:  dev  }}", Some("jk"), &["dev"], &[]).unwrap(),
         "jk:dev"
     );
     // An unterminated token (no closing `}}`) is passed through unchanged.
     assert_eq!(
-        expand("see {{ns:dev", &None, &s, &no_bare).unwrap(),
+        expand_in("see {{ns:dev", None, &["dev"], &[]).unwrap(),
         "see {{ns:dev"
     );
 }
@@ -249,36 +361,14 @@ fn expand_trims_token_and_leaves_unterminated_verbatim() {
 #[test]
 fn expand_agent_referent_expands_bare_under_prefix() {
     // spec: NS-42
-    // An agent referent in bare_names expands to its bare name even under a
-    // prefix. A skill referent NOT in bare_names still expands prefixed.
-    let s = sibs(&["dev", "review"]);
-    let bare = sibs(&["dev"]); // dev is an agent (bare); review is a skill (not bare)
-    let pfx = Some("jk".to_string());
-    // Agent token: always bare regardless of prefix.
-    assert_eq!(
-        expand("delegate to {{ns:dev}}", &pfx, &s, &bare).unwrap(),
-        "delegate to dev"
-    );
-    // Skill token: still prefixed.
-    assert_eq!(
-        expand("use {{ns:review}}", &pfx, &s, &bare).unwrap(),
-        "use jk:review"
-    );
-    // Cross-kind shadow: if "shared" is both an agent AND a skill, it is NOT
-    // in bare_names, so it expands prefixed.
-    let s2 = sibs(&["shared"]);
-    let no_bare: HashSet<String> = HashSet::new(); // "shared" not in bare_names -> prefixed
-    assert_eq!(
-        expand("{{ns:shared}}", &pfx, &s2, &no_bare).unwrap(),
-        "jk:shared"
-    );
-    // An agent token still validates: a missing name is still Err.
-    let bare2 = sibs(&["dev"]);
-    let s3 = sibs(&["dev"]);
-    assert_eq!(
-        expand("{{ns:ghost}}", &pfx, &s3, &bare2),
-        Err("ghost".to_string())
-    );
+    // An agent keeps its bare name under a prefix; a skill does not.
+    let expand =
+        |token: &str| expand_in(token, Some("jk"), &["review", "shared"], &["dev", "shared"]);
+    assert_eq!(expand("delegate to {{ns:dev}}").unwrap(), "delegate to dev");
+    assert_eq!(expand("use {{ns:review}}").unwrap(), "use jk:review");
+    // A name both an agent and a skill have expands to the skill's.
+    assert_eq!(expand("{{ns:shared}}").unwrap(), "jk:shared");
+    assert_eq!(expand("{{ns:ghost}}"), Err("ghost".to_string()));
 }
 
 #[test]
@@ -538,15 +628,21 @@ fn validate_prefix_rejects_extended_reserved_words() {
 
 // ---- path-reference tokens ({{self}}, {{tools:}}, {{path:}}) -------------
 
-use crate::kind::ItemKind;
-use std::path::Path;
-
-fn psib(kind: ItemKind, name: &str, bin: Option<&str>) -> PathSibling {
-    PathSibling {
-        kind,
-        name: name.to_string(),
-        bin: bin.map(|s| s.to_string()),
+fn psib(kind: ItemKind, name: &str, bin: Option<&str>) -> Sibling {
+    Sibling {
+        bin: bin.map(str::to_string),
+        ..Sibling::fixture(kind, name, None)
     }
+}
+
+/// The scope of an item in a source that offers `items` under `prefix`. The
+/// siblings are leaked, so that a [`PathCtx`] can be built in one expression.
+fn scope(prefix: &Option<String>, items: &[Sibling]) -> Scope<'static> {
+    let siblings = Siblings::new(items.iter().cloned().map(|s| Sibling {
+        prefix: prefix.clone(),
+        ..s
+    }));
+    Box::leak(Box::new(siblings)).scope(None)
 }
 
 fn ctx<'a>(
@@ -554,7 +650,7 @@ fn ctx<'a>(
     prefix: &'a Option<String>,
     self_kind: ItemKind,
     self_name: &'a str,
-    siblings: &'a [PathSibling],
+    siblings: &[Sibling],
 ) -> PathCtx<'a> {
     PathCtx {
         store_root: store,
@@ -562,7 +658,7 @@ fn ctx<'a>(
         prefix,
         self_kind,
         self_name,
-        siblings,
+        scope: scope(prefix, siblings),
     }
 }
 
@@ -610,7 +706,7 @@ fn resources_token_resolves_to_resource_store_path() {
         prefix: &none,
         self_kind: ItemKind::Skill,
         self_name: "review",
-        siblings: &sibs,
+        scope: scope(&none, &sibs),
     };
     assert_eq!(
         expand_paths("{{resources:allowlist.json}}", &c).unwrap(),
@@ -672,7 +768,7 @@ fn store_paths_render_with_tilde_when_under_home() {
         prefix: &none,
         self_kind: ItemKind::Skill,
         self_name: "review",
-        siblings: &sibs,
+        scope: scope(&none, &sibs),
     };
     // Every token kind keeps the leading `~` instead of spelling out home.
     assert_eq!(
@@ -702,7 +798,7 @@ fn store_paths_stay_absolute_when_store_not_under_home() {
         prefix: &none,
         self_kind: ItemKind::Skill,
         self_name: "review",
-        siblings: &[],
+        scope: scope(&none, &[]),
     };
     assert_eq!(
         expand_paths("{{self}}", &c).unwrap(),
@@ -988,6 +1084,7 @@ fn bare_tool_refs_finds_tool_names_outside_tokens() {
         psib(ItemKind::Tool, "detect", Some("detect")),
         psib(ItemKind::Skill, "review", None),
     ];
+    let sibs = Siblings::new(sibs);
     // `detect` in prose is found; the skill `review` (not a tool) is not; a
     // `{{tools:detect}}` token is not double-counted.
     let refs = bare_tool_refs("run detect then review; later {{tools:detect}}", &sibs);
@@ -1423,8 +1520,8 @@ fn a_split_token_is_copied_verbatim_rather_than_wrapped_into() {
             "wrapping nested a token inside a split one: {out}"
         );
         assert_eq!(
-            expand(&out, &Some("jk".into()), &s, &HashSet::new()),
-            expand(doc, &Some("jk".into()), &s, &HashSet::new()),
+            expand_in(&out, Some("jk"), &["dev", "do"], &[]),
+            expand_in(doc, Some("jk"), &["dev", "do"], &[]),
             "the rewrite changed what install expands: {out}"
         );
     }
@@ -3673,10 +3770,7 @@ fn inert_tokens_agree_with_expanders_on_unterminated_and_empty() {
     assert!(inert_tokens("#!/bin/sh\n{{tools:detect --scan\n").is_empty());
     assert!(referenced_names("{{ns:x").is_empty());
     assert_eq!(expand_paths("{{self", &c).unwrap(), "{{self");
-    assert_eq!(
-        expand("{{ns:x", &none, &sibs(&["x"]), &sibs(&[])).unwrap(),
-        "{{ns:x",
-    );
+    assert_eq!(expand_in("{{ns:x", None, &["x"], &[]).unwrap(), "{{ns:x",);
 
     // `{{}}` is a well-formed brace span, so `scan_braced`/`inert_tokens`
     // report it, but no expander treats an empty token as a reference. This
@@ -3684,10 +3778,7 @@ fn inert_tokens_agree_with_expanders_on_unterminated_and_empty() {
     // nobody, so it can never be a silently-dropped live reference.
     assert_eq!(inert_tokens("{{}}"), vec!["{{}}".to_string()]);
     assert_eq!(expand_paths("{{}}", &c).unwrap(), "{{}}");
-    assert_eq!(
-        expand("{{}}", &none, &sibs(&[]), &sibs(&[])).unwrap(),
-        "{{}}",
-    );
+    assert_eq!(expand_in("{{}}", None, &[], &[]).unwrap(), "{{}}",);
 }
 
 #[test]
@@ -3721,7 +3812,7 @@ fn inert_tokens_never_misses_a_token_the_path_expander_would_expand() {
     // `expand` reaches the inner token and rewrites it, and inert_tokens
     // names a span covering it.
     let nested_ns = "{{ {{ns:detect}} }}";
-    let ns_expanded = expand(nested_ns, &none, &sibs(&["detect"]), &sibs(&[])).unwrap();
+    let ns_expanded = expand_in(nested_ns, None, &["detect"], &[]).unwrap();
     assert_ne!(
         ns_expanded, nested_ns,
         "the inner ns token really does expand"
@@ -3796,7 +3887,7 @@ fn strip_braced_leaves_an_unterminated_token_verbatim() {
     // sits inside the unterminated tail (left verbatim, so it reads as an
     // ordinary bare prose mention and IS reported).
     let content = "{{tools:before}} unterminated {{tools:after and more text";
-    let found = bare_tool_refs(content, &sib);
+    let found = bare_tool_refs(content, &Siblings::new(sib));
     assert!(
         !found.contains(&"before".to_string()),
         "a name inside a closed, masked token must not read as bare prose: {found:?}"
@@ -3967,9 +4058,6 @@ fn sibling_reference_tokens_passthrough_resumes_past_the_open_brace_not_the_fail
 #[test]
 fn sibling_reference_tokens_ns_prefix_test_agrees_with_expand() {
     // spec: NS-10, LNK-18
-    let siblings = sibs(&["dev"]);
-    let bare = HashSet::new();
-
     // A well-formed token: both agree it references `dev`.
     let content = "hand off to {{ns:dev}}.";
     assert_eq!(
@@ -3977,7 +4065,7 @@ fn sibling_reference_tokens_ns_prefix_test_agrees_with_expand() {
         vec![sref("{{ns:dev}}", "dev", None)]
     );
     assert_eq!(
-        expand(content, &None, &siblings, &bare).unwrap(),
+        expand_in(content, None, &["dev"], &[]).unwrap(),
         "hand off to dev."
     );
 
@@ -3986,7 +4074,7 @@ fn sibling_reference_tokens_ns_prefix_test_agrees_with_expand() {
     // and report nothing.
     let spaced = "hand off to {{ ns:dev }}.";
     assert_eq!(sibling_reference_tokens(spaced), vec![]);
-    assert_eq!(expand(spaced, &None, &siblings, &bare).unwrap(), spaced);
+    assert_eq!(expand_in(spaced, None, &["dev"], &[]).unwrap(), spaced);
 }
 
 /// M2 (converse): the `tools:`/`path:` prefix tests must keep agreeing with
@@ -4002,7 +4090,7 @@ fn sibling_reference_tokens_tools_prefix_test_agrees_with_expand_paths() {
         prefix: &None,
         self_kind: ItemKind::Skill,
         self_name: "self-item",
-        siblings: &sib,
+        scope: scope(&None, &sib),
     };
 
     let content = "run {{ tools:build }}";
@@ -4073,7 +4161,7 @@ fn token_and_path_scans_stay_linear_on_hostile_text() {
     // Distinct tokens, none of them a sibling.
     let ns: String = (0..N).map(|i| format!("{{{{ns:x{i}}}}}")).collect();
     assert_eq!(referenced_names(&ns).len(), N);
-    assert_eq!(bad_names(&ns, &sibs(&[])).len(), N);
+    assert_eq!(bad_names(&ns, c.scope).len(), N);
     assert_eq!(sibling_reference_tokens(&ns).len(), N);
     let paths: String = (0..N).map(|i| format!("{{{{path:x{i}}}}}")).collect();
     assert_eq!(bad_path_tokens(&paths, &c).len(), N);
@@ -4124,7 +4212,7 @@ fn a_rewritten_store_path_expands_back_to_itself() {
             prefix: &prefix,
             self_kind: ItemKind::Skill,
             self_name: "review",
-            siblings: &sibs,
+            scope: scope(&prefix, &sibs),
         };
         let (rewritten, n) = rewrite_hardcoded_paths(&text, &c);
         assert_eq!(n, 1, "{text:?} -> {rewritten:?}");

@@ -1,10 +1,13 @@
 //! `mind init-source`: the maintainer scaffolder.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::discovery::catalog::CatalogItem;
 use crate::discovery::{catalog, plugin_manifest};
 use crate::error::{MindError, Result};
 use crate::git;
 use crate::kind::ItemKind;
+use crate::namespace::Siblings;
 use crate::source::parse_spec;
 
 /// `mind init-source [path] [--template]` — maintainer scaffolding. Discovers the
@@ -51,8 +54,7 @@ pub fn init_source(
     catalog::scan_source_at(&root, &source, &mut items)?;
 
     report_items(&root, &items);
-    let siblings: std::collections::HashSet<String> =
-        items.iter().map(|it| it.name.clone()).collect();
+    let siblings = Siblings::new(items.iter().map(CatalogItem::as_sibling));
     report_references(dir, &items, &siblings, template);
     write_mind_toml(
         &root,
@@ -89,17 +91,12 @@ fn report_items(root: &std::path::Path, items: &[CatalogItem]) {
 /// references via tokens (informational) and the ones it mentions in bare prose.
 /// The bare mentions are reported as `unguarded-reference` advisories in the same
 /// format as `review` (CLI-131), so review and init-source read identically.
-fn report_references(
-    dir: &str,
-    items: &[CatalogItem],
-    siblings: &std::collections::HashSet<String>,
-    template: bool,
-) {
-    // INIT-9: the bare-prose `unguarded-reference` advisory fires only when an
-    // effective prefix is in force (matching `meld` NS-23 and `review` CLI-133):
+fn report_references(dir: &str, items: &[CatalogItem], siblings: &Siblings, template: bool) {
+    // INIT-9: the bare-prose `unguarded-reference` advisory is about the names
+    // an effective prefix changes (matching `meld` NS-23 and `review` CLI-133):
     // absent a prefix, bare references resolve as written. The `{{ns:}}`-token
     // graph and the `--template` rewrite below are unaffected by this gate.
-    let prefix_in_force = items.iter().any(|it| it.prefix.is_some());
+    let mut prefixed: HashMap<Option<&str>, HashSet<String>> = HashMap::new();
     let mut findings: Vec<crate::review::Finding> = Vec::new();
     for it in items {
         let content = read_item_text(it);
@@ -107,7 +104,11 @@ fn report_references(
             .into_iter()
             .filter(|n| n != &it.name)
             .collect();
-        let bare: Vec<String> = crate::namespace::unguarded_refs(&content, siblings)
+        let plugin = it.plugin.as_deref();
+        let names = prefixed
+            .entry(plugin)
+            .or_insert_with(|| siblings.scope(plugin).prefixed_names());
+        let bare: Vec<String> = crate::namespace::unguarded_refs(&content, names)
             .into_iter()
             .filter(|n| n != &it.name)
             .collect();
@@ -119,7 +120,7 @@ fn report_references(
                 tokens.join(", ")
             );
         }
-        if prefix_in_force && !bare.is_empty() {
+        if !bare.is_empty() {
             findings.push(crate::review::Finding::advisory(
                 "unguarded-reference",
                 format!(
@@ -260,14 +261,16 @@ fn write_marketplace(
 
 /// Rewrite bare sibling mentions in each item's markdown files into `{{ns:}}`
 /// tokens (INIT-5).
-fn template_references(
-    items: &[CatalogItem],
-    siblings: &std::collections::HashSet<String>,
-) -> Result<()> {
+fn template_references(items: &[CatalogItem], siblings: &Siblings) -> Result<()> {
     let mut total = 0usize;
+    let mut names: HashMap<Option<&str>, HashSet<String>> = HashMap::new();
     for it in items {
         // Exclude the item's own name so a self-mention is not wrapped.
-        let mut sibs = siblings.clone();
+        let plugin = it.plugin.as_deref();
+        let mut sibs = names
+            .entry(plugin)
+            .or_insert_with(|| siblings.scope(plugin).names())
+            .clone();
         sibs.remove(&it.name);
         for file in crate::discovery::catalog::item_files(it) {
             // {{ns:}} is a prose reference (NS-24); only markdown carries

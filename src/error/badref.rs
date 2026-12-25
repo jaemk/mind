@@ -20,6 +20,9 @@ pub enum BadRefReason {
     /// more than one sibling across kinds and carries no `kind:` qualifier to
     /// disambiguate (tooling.md TOOL-18, dependencies.md DEP-7).
     AmbiguousKind,
+    /// The referring item's own marketplace plugin has no match, and several
+    /// other plugins of the marketplace have one (marketplace.md MKT-24).
+    AmbiguousPlugin,
     /// A `requires` entry is source-qualified (`owner/repo#name`); `requires` is
     /// intra-source only and never crosses sources (dependencies.md DEP-5/DEP-7).
     CrossSource,
@@ -37,6 +40,9 @@ impl std::fmt::Display for BadRefReason {
             }
             BadRefReason::AmbiguousKind => {
                 f.write_str("is ambiguous across kinds; add a kind qualifier")
+            }
+            BadRefReason::AmbiguousPlugin => {
+                f.write_str("matches items of several other plugins, and none of its own")
             }
             BadRefReason::CrossSource => {
                 f.write_str("crosses sources; a requires entry is intra-source only")
