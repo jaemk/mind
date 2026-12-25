@@ -606,6 +606,12 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   them (the CLI-260 confirmation, once for all of them, defaulting to no);
   `--yes` skips the confirmation.
 
+- `CLI-299` Under `--json`, an `unmeld` whose glob matched more than one source
+  answers for all of them in one document. `target` is the glob, `count` the sum
+  over the sources, and `sources` has one `{"source", "outcome", "count"}` object
+  per source, in the order they were unmelded. `outcome` is that of the sources
+  (CLI-153), or `"aborted"` when one of them was. A glob that matched one source
+  answers as its full name does.
 - `CLI-291` The `SourceNotFound` error suggests the sources whose repo the
   selector matches but whose name it does not, because they were melded under a
   namespace or as an item link: `did you mean 'github.com/owner/agents@jk'?` for
@@ -1680,6 +1686,13 @@ only appear at meld or install time. It is read-only and installs nothing.
   where `sources` and `items` are integer counts, not arrays. This field is
   additive; existing consumers keying on `issues`, `sources`, or `items` are
   unaffected.
+- `CLI-300` A link `introspect --fix` cannot recreate does not stop it: the link
+  stays a `missing-link` issue, whose message gives the reason, and the other
+  repairs are made. When a check does fail, what was repaired before it is
+  recorded. Under `--json`, `repaired` is an array with one line for each repair,
+  absent when there was none.
+- `CLI-301` An installed item whose files in the source cannot be read is an
+  `unreadable-upstream` issue.
 - `CLI-210` A source `introspect` cannot scan (its clone is missing, or scanning
   it otherwise fails, e.g. an item-link instance whose linked path vanished) does
   not abort the run: `introspect` scans each source independently, reports the

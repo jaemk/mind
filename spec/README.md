@@ -268,6 +268,9 @@ and verified.
 | Lobe paths compared by the directory they name (`~`, relative, `.` components) in `config lobes add`/`remove`/`detect` and `introspect` | done | HARN-27 |
 | Links a removed item left in a lobe that could not be written are reported and removed by `introspect` | done | LIFE-71 |
 | `sync` replaces a damaged clone | done | CLI-293 |
+| `unmeld --json` with a glob reports every source it matched | done | CLI-299 |
+| `introspect --fix` carries on past a link it cannot recreate, and `--json` lists the repairs | done | CLI-300 |
+| `introspect` reports an item whose source files cannot be read | done | CLI-301 |
 | Links in a directory that is no longer a lobe: kept by `upgrade`, noted by `introspect` | done | HARN-28, HARN-29, HARN-31 |
 | `config lobes remove --unlink` removes the links in the lobe, or in one removed earlier | done | HARN-30 |
 | Links compared by the directory entry they name, through a respelled or shared lobe | done | HARN-32 |

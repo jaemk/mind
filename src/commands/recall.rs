@@ -401,7 +401,7 @@ fn print_item(paths: &Paths, manifest: &Manifest, found: &InstalledItem) {
     if let Some(d) = &found.description {
         println!("  {}{d}", out.dim("desc    "));
     }
-    println!("  {}{}", out.dim("source  "), found.source);
+    println!("  {}{}", out.dim("source  "), strip_ansi(&found.source));
     // spec: PROF-29 -- the profiles the item was installed for.
     if !found.profiles.is_empty() {
         let also = if found.explicit {
@@ -680,8 +680,8 @@ impl<'a> Status<'a> {
         println!(
             "{} {}  {}{unread}{}",
             out.bullet(),
-            out.bold(&s.name),
-            out.dim(&format!("[{tokens}]")),
+            out.bold(&strip_ansi(&s.name)),
+            out.dim(&format!("[{}]", strip_ansi(&tokens))),
             s.description
                 .as_deref()
                 .map(|d| format!("  {d}"))

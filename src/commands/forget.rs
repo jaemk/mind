@@ -750,7 +750,8 @@ fn forget_keys(
             // instead of hand-framing it.
             let quoted_src = crate::sanitize::shell_quote(src_name);
             eprintln!(
-                "hint: item link {src_name} has nothing installed; run `mind unmeld {quoted_src}` to drop it"
+                "hint: item link {} has nothing installed; run `mind unmeld {quoted_src}` to drop it",
+                strip_ansi(src_name)
             );
         }
     }

@@ -139,7 +139,7 @@ pub fn unmeld(
         accept,
         uninstall_hook: uninstall_hook.as_deref(),
     };
-    remove_matched(paths, registry, &matched, &opts)
+    remove_matched(paths, registry, name, &matched, &opts)
 }
 
 pub fn unmeld_preview(
@@ -309,10 +309,12 @@ fn preview_matched(
     Ok(())
 }
 
-/// Confirm, then unmeld every source in `matched`, one at a time.
+/// Confirm, then unmeld every source in `matched` (what `selector` named), one
+/// at a time.
 fn remove_matched(
     paths: &Paths,
     registry: Registry,
+    selector: &str,
     matched: &[usize],
     opts: &Opts<'_>,
 ) -> Result<()> {
@@ -331,7 +333,12 @@ fn remove_matched(
         if !out.json {
             println!("unmeld would remove {} source(s):", matched.len());
             for i in matched {
-                println!("  {} {}", out.warn(), registry.sources[*i].name);
+                // spec: DSC-95
+                println!(
+                    "  {} {}",
+                    out.warn(),
+                    strip_ansi(&registry.sources[*i].name)
+                );
             }
         }
         // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
@@ -388,17 +395,73 @@ fn remove_matched(
         .map(|i| registry.sources[*i].name.clone())
         .collect();
     drop(registry);
+    let mut results = Vec::new();
     for source_name in names {
-        unmeld_one(
+        results.extend(unmeld_one(
             paths,
             &source_name,
             opts.unlink_only,
             opts.yes || multi,
             opts.accept,
             opts.uninstall_hook,
-        )?;
+        )?);
     }
-    Ok(())
+    if !out.json {
+        return Ok(());
+    }
+    if multi {
+        return print_json(&ManyResult::new(selector, &results));
+    }
+    results.iter().try_for_each(print_json)
+}
+
+/// The `--json` document of an unmeld whose glob matched several sources: the
+/// CLI-153 fields for the whole run, plus one row per source.
+// spec: CLI-299
+#[derive(serde::Serialize)]
+struct ManyResult<'a> {
+    schema: u8,
+    action: &'static str,
+    target: &'a str,
+    outcome: &'static str,
+    count: usize,
+    sources: Vec<ManyRow<'a>>,
+}
+
+/// One source of a [`ManyResult`].
+#[derive(serde::Serialize)]
+struct ManyRow<'a> {
+    source: &'a str,
+    outcome: &'static str,
+    count: usize,
+}
+
+impl<'a> ManyResult<'a> {
+    fn new(selector: &'a str, results: &'a [MutationResult]) -> Self {
+        let sources: Vec<ManyRow> = results
+            .iter()
+            .map(|r| ManyRow {
+                source: &r.target,
+                outcome: r.outcome,
+                count: r.count.unwrap_or(0),
+            })
+            .collect();
+        // One source left melded is what the caller has to know about.
+        let outcome = sources
+            .iter()
+            .map(|r| r.outcome)
+            .find(|o| *o == "aborted")
+            .or(sources.first().map(|r| r.outcome))
+            .unwrap_or("no-op");
+        ManyResult {
+            schema: 1,
+            action: "unmeld",
+            target: selector,
+            outcome,
+            count: sources.iter().map(|r| r.count).sum(),
+            sources,
+        }
+    }
 }
 
 /// Tear down a single melded source by its full identity, the per-source body
@@ -406,7 +469,8 @@ fn remove_matched(
 /// (each via its file registry) before the source itself, preserving the HOOK-87
 /// order (item uninstall hooks before the source's). It asks the removal
 /// confirmation itself (CLI-260) unless `yes`, which the caller also sets after
-/// confirming a multi-source glob once.
+/// confirming a multi-source glob once. Returns the CLI-153 result for the
+/// caller to emit, or `None` when the user declined.
 pub(super) fn unmeld_one(
     paths: &Paths,
     source_name: &str,
@@ -414,7 +478,7 @@ pub(super) fn unmeld_one(
     yes: bool,
     accept: crate::hook::Accept,
     uninstall_hook: Option<&str>,
-) -> Result<()> {
+) -> Result<Option<MutationResult>> {
     let registry = Registry::load(paths)?;
     let Some(idx) = registry.sources.iter().position(|s| s.name == source_name) else {
         return Err(MindError::SourceNotFound {
@@ -448,7 +512,7 @@ pub(super) fn unmeld_one(
     };
     if !confirm_one(paths, source_name, &item_keys, &opts, hooks)? {
         println!("cancelled; nothing removed");
-        return Ok(());
+        return Ok(None);
     }
     let teardown = Teardown {
         paths,
@@ -462,6 +526,7 @@ pub(super) fn unmeld_one(
     } else {
         teardown.remove(manifest, &item_keys)
     }
+    .map(Some)
 }
 
 /// Ask the removal confirmation, with the hooks. Returns whether to proceed.
@@ -481,6 +546,8 @@ fn confirm_one(
         return Ok(true);
     }
     let out = crate::render::ctx();
+    // spec: DSC-95
+    let source_name = strip_ansi(source_name);
     let removing = !opts.unlink_only && !item_keys.is_empty();
     if !out.json {
         if removing {
@@ -551,43 +618,51 @@ impl Teardown<'_> {
         )
     }
 
-    /// Delete the clone and the registry entry.
+    /// Delete the registry entry, then the clone, so a source is never left
+    /// registered without one. A clone that cannot be deleted is left with a
+    /// warning.
     fn drop_source(&mut self) -> Result<()> {
+        let dir = clone_dir_checked(self.paths, &self.registry.sources[self.idx])?;
         let source = self.registry.sources.remove(self.idx);
+        self.registry.save(self.paths)?;
         // A local source's directory is the user's working tree -- never delete
         // it.
-        let dir = clone_dir_checked(self.paths, &source)?;
-        if !source.is_linked() && dir.exists() {
-            crate::paths::remove_tree(&dir).map_err(|e| MindError::io(&dir, e))?;
+        if !source.is_linked()
+            && let Err(e) = crate::paths::remove_tree(&dir)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            crate::render::warn(format!(
+                "could not delete the clone {}: {e}; delete it yourself",
+                display_path(&dir)
+            ));
         }
-        self.registry.save(self.paths)
+        Ok(())
     }
 
     /// CLI-22: `--keep-items` removes only the source, leaving its items in
     /// place, and lists them with the command to remove them later. Uninstall
     /// hooks still run on this path (before the source is removed).
-    fn unlink(mut self, item_keys: &[String]) -> Result<()> {
+    fn unlink(mut self, item_keys: &[String]) -> Result<MutationResult> {
         let out = crate::render::ctx();
         let source_name = self.name;
         if !self.run_source_hooks()? {
             // User aborted the unmeld via the hook prompt; source stays.
             // spec: CLI-153 -- still one result document under `--json`.
-            if out.json {
-                return print_json(&MutationResult::new("unmeld", source_name, "aborted"));
-            }
-            return Ok(());
+            return Ok(MutationResult::new("unmeld", source_name, "aborted"));
         }
         self.drop_source()?;
+        let mut result = MutationResult::new("unmeld", source_name, "unlinked");
+        result.count = Some(item_keys.len());
         if out.json {
-            let mut result = MutationResult::new("unmeld", source_name, "unlinked");
-            result.count = Some(item_keys.len());
-            return print_json(&result);
+            return Ok(result);
         }
+        // spec: DSC-95
+        let shown = strip_ansi(source_name);
         if item_keys.is_empty() {
-            println!("{} unmelded {source_name}", out.ok());
+            println!("{} unmelded {shown}", out.ok());
         } else {
             println!(
-                "{} unmelded {source_name}; {} item(s) remain installed:",
+                "{} unmelded {shown}; {} item(s) remain installed:",
                 out.ok(),
                 item_keys.len()
             );
@@ -602,7 +677,7 @@ impl Teardown<'_> {
             let quoted_ref = crate::sanitize::shell_quote(&format!("{source_name}#*"));
             println!("run `mind forget {quoted_ref}` to remove them");
         }
-        Ok(())
+        Ok(result)
     }
 
     /// CLI-21: the default. Uninstall every item from this source, then remove
@@ -613,7 +688,7 @@ impl Teardown<'_> {
     // The source stays in the registry through both hook phases so the clone
     // (and its catalog) remain available; it is removed only after both
     // succeed.
-    fn remove(mut self, manifest: Manifest, item_keys: &[String]) -> Result<()> {
+    fn remove(mut self, manifest: Manifest, item_keys: &[String]) -> Result<MutationResult> {
         let out = crate::render::ctx();
         let source_name = self.name;
         let accept = self.opts.accept;
@@ -639,26 +714,24 @@ impl Teardown<'_> {
             // User aborted the source uninstall hook; source stays (items
             // already removed are kept removed, mirroring a partial teardown).
             self.registry.save(self.paths)?;
-            if out.json {
-                // spec: CLI-153
-                let mut result = MutationResult::new("unmeld", source_name, "aborted");
-                result.count = Some(forgotten);
-                return print_json(&result);
-            }
-            return Ok(());
+            // spec: CLI-153
+            let mut result = MutationResult::new("unmeld", source_name, "aborted");
+            result.count = Some(forgotten);
+            return Ok(result);
         }
 
         self.drop_source()?;
-        if out.json {
-            let mut result = MutationResult::new("unmeld", source_name, "removed");
-            result.count = Some(forgotten);
-            return print_json(&result);
+        if !out.json {
+            // spec: DSC-95
+            println!(
+                "{} unmelded {} ({forgotten} installed item(s) removed)",
+                out.ok(),
+                strip_ansi(source_name)
+            );
         }
-        println!(
-            "{} unmelded {source_name} ({forgotten} installed item(s) removed)",
-            out.ok()
-        );
-        Ok(())
+        let mut result = MutationResult::new("unmeld", source_name, "removed");
+        result.count = Some(forgotten);
+        Ok(result)
     }
 
     /// Uninstall the items, saving the manifest. Returns how many were removed.

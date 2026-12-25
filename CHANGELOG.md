@@ -13,6 +13,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A marketplace plugin in a subdirectory of another repo (`git-subdir`) offers only what is in that directory. A bare plugin path starts from `metadata.pluginRoot`, and `skills` may be one string or name a directory of skills.
 - `learn`, `sync`, and `upgrade` with `--json` list each source the managed policy does not allow in `skipped` (reason `source_not_allowed`). `learn` answered `installed` with nothing installed; it is `no-op` now.
 - `hooks list` shows the `--install-hook` command a source was melded with, and marks the hooks it replaces (`replaced_by` in `--json`).
+- `introspect --fix --json` lists what it repaired in `repaired`.
 
 ### Changed
 
@@ -27,6 +28,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `meld` of a source that is already melded keeps running your `--install-hook` command in place of the source's own install hooks. It offered the hooks you had replaced, and ran them under `--accept-hooks`.
 - `hooks list`, `hooks run`, and `meld` of a source that is already melded include the hooks a curator declared for it. One skipped at the first `meld` could not be run later: `hooks run` said the source declares none.
 - The first `upgrade` after `meld --install-hook` no longer runs the command again when the source declares an update hook and has not changed.
+- `sync` of a source pinned to a release range keeps it at the recorded commit when its clone has to be made again after the release's tag moved, or was left at another release by an interrupted `upgrade --allow-breaking`. It recorded the other commit under the old release.
+- `introspect --fix` carries on past a link it cannot recreate, e.g. because `skills` in an agent home is a file, and reports the reason. It stopped there, without the other repairs.
+- `introspect` reports an installed item whose files in the source cannot be read. It said all was good.
+- `unmeld --json` with a glob that matches several sources reports each of them, in `sources`. It reported only the last one.
+- `unmeld` of a source whose clone cannot be deleted drops the source and names the directory left behind. It failed with the items gone and the source still melded.
 - `hooks run` on an item whose hooks have all run says so, as it does for a source. It printed nothing.
 - `absorb` refuses an item whose name is installed already (kind `absorb-name-taken`), and a destination the locked managed policy does not allow. It removed the item from the agent home, installed nothing, and reported success.
 - `absorb --force` that fails to copy or commit puts the destination's old content back. It was deleted, with any uncommitted edits.

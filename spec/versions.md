@@ -124,7 +124,9 @@ error names the version gap (DSC-117) instead of a bare schema error.
 - `VER-44` A release tag never moves silently. If the resolved release's tag now
   peels to a different commit than the one recorded, `sync` does not follow it.
   It keeps the recorded commit and warns that the tag moved, naming both
-  commits. This differs from a `tag` pin, which resets to a moved tag (CLI-55).
+  commits. A clone that is not at the recorded commit then (it was cloned again,
+  CLI-293, or a run stopped before it recorded a move) is set back to it. This
+  differs from a `tag` pin, which resets to a moved tag (CLI-55).
   Re-melding with `--pin` accepts the moved tag.
 - `VER-45` A moved tag on a release other than the resolved one is not
   detected, since only the resolved release's commit is recorded.

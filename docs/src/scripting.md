@@ -101,7 +101,8 @@ Shapes:
   lobes beside `schema`.
 - `evolve`: `{"schema": 1, "action": "evolve", "target": "<version>",
   "target_triple": "<triple>", "outcome": "..."}`.
-- `introspect`: `{"schema": 1, "issues": [...], "sources": N, "items": N}`.
+- `introspect`: `{"schema": 1, "issues": [...], "sources": N, "items": N}`, plus
+  `repaired`, a line for each thing `--fix` repaired (absent when none).
 - Every changing verb (`meld`, `learn`, `forget`, `prune`, `sync`, `upgrade`,
   `unmeld`, `config lobes add` and `remove`) returns an object with
   `"schema": 1` and at least `action`, `target`, and `outcome`. `forget`,
@@ -110,7 +111,9 @@ Shapes:
   has outcome `pruned`. `learn`, `sync`, and `upgrade` list the sources they
   left alone in `skipped`, as `{"source": "...", "reason": "<slug>"}`, e.g.
   `source_not_allowed` for one the managed policy does not allow. `learn` has
-  outcome `no-op` when that is all it was asked for.
+  outcome `no-op` when that is all it was asked for. `unmeld` with a glob that
+  matched several sources has the glob as its `target`, and a `sources` array of
+  `{"source": "...", "outcome": "...", "count": N}`.
 - `review`: `{"schema": 1, "action": "review", "outcome": "clean|advisory|failed",
   "hard": [...], "advisory": [...], "fixed": [...]}`, each finding being
   `{"kind": "<slug>", "message": "<text>"}`.

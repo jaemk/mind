@@ -56,24 +56,42 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
     let registry = Registry::load(paths)?;
     let mut manifest = Manifest::load(paths)?;
     let mut found = Findings::default();
-    let offered = Offered::scan(paths, &registry, &mut found);
+    let checked = check(paths, &registry, &mut manifest, fix, &mut found);
+    // spec: CLI-300 -- also when a check failed: the links made and the lobes
+    // pruned before it are on disk.
+    if fix && found.manifest_dirty {
+        manifest.save(paths)?;
+    }
+    report(found, checked?, &registry, &manifest, json)
+}
+
+/// Run every check, repairing what `fix` can. Returns the notes, which are not
+/// issues.
+fn check(
+    paths: &Paths,
+    registry: &Registry,
+    manifest: &mut Manifest,
+    fix: bool,
+    found: &mut Findings,
+) -> Result<Vec<Issue>> {
+    let offered = Offered::scan(paths, registry, found);
     // Before the per-item checks, so --fix prunes vanished lobes from config and
     // the relink pass sees only live ones.
-    check_vanished_lobes(paths, &mut manifest, fix, &mut found)?;
+    check_vanished_lobes(paths, manifest, fix, found)?;
     let mut notes = legacy_windsurf_notes(paths);
-    check_clones(paths, &registry, &mut found);
+    check_clones(paths, registry, found);
 
     let lobes_locked = paths.settings().policy()?.is_some_and(|p| p.lobes_lock());
     let configured = configured_lobes(paths, lobes_locked)?;
     let mut current: HashSet<String> = HashSet::new();
     for it in manifest.items.values_mut() {
-        check_store_copy(paths, it, &offered, &mut found);
-        drop_deleted_links(paths, &configured, it, fix, &mut found)?;
-        check_missing_links(paths, it, fix, &mut found)?;
+        check_store_copy(paths, it, &offered, found);
+        drop_deleted_links(paths, &configured, it, fix, found)?;
+        check_missing_links(paths, it, fix, found)?;
         // spec: LOBE-2 -- a refused lobe is reported, once per source, and
         // leaves the source's items unchecked against the lobes rather than
         // failing the whole report.
-        let live_lobes = match live_lobes_for(paths, &registry, it, lobes_locked) {
+        let live_lobes = match live_lobes_for(paths, registry, it, lobes_locked) {
             Ok(lobes) => lobes,
             Err(e @ MindError::LobeNotAllowed { .. }) => {
                 if !found
@@ -87,34 +105,30 @@ pub fn introspect(paths: &Paths, fix: bool, json: bool) -> Result<()> {
             }
             Err(e) => return Err(e),
         };
-        check_lobe_links(paths, it, &live_lobes, fix, &mut found);
-        if check_upstream(it, &offered, &registry, &mut found) {
+        check_lobe_links(paths, it, &live_lobes, fix, found);
+        if check_upstream(it, &offered, registry, found) {
             current.insert(it.key().into());
         }
     }
-    check_leftover_links(paths, &manifest, fix, &mut found)?;
+    check_leftover_links(paths, manifest, fix, found)?;
     // spec: DEP-65 -- only for an item at the version its source offers: the
     // references of another version are not the installed ones.
-    for m in missing_dependencies(&offered.catalog, &manifest, |it| {
+    for m in missing_dependencies(&offered.catalog, manifest, |it| {
         current.contains(it.key().as_str())
     }) {
         found.issue("missing-dependency", m.item.key(), m.to_string());
     }
     // Reported after the structural checks so it never displaces a broken link
     // or a missing store.
-    check_dropped_requires(&manifest, &mut found);
-    check_profiles(paths, &registry, &offered, &mut found);
+    check_dropped_requires(manifest, found);
+    check_profiles(paths, registry, &offered, found);
     notes.extend(unconfigured_lobe_notes(
         paths,
-        &manifest,
+        manifest,
         &configured,
         lobes_locked,
     )?);
-
-    if fix && found.manifest_dirty {
-        manifest.save(paths)?;
-    }
-    report(found, notes, &registry, &manifest, json)
+    Ok(notes)
 }
 
 /// What the melded sources offer, which the items are checked against.
@@ -537,7 +551,11 @@ fn check_missing_links(
     if missing.is_empty() {
         return Ok(());
     }
-    let n = if fix { install::relink(paths, it)? } else { 0 };
+    let (n, failed) = if fix {
+        install::relink(paths, it)?
+    } else {
+        (0, Vec::new())
+    };
     if n > 0 {
         found.repaired.push(format!(
             "{}: relinked {n} missing symlink(s)",
@@ -556,10 +574,15 @@ fn check_missing_links(
             LinkState::Dangling => format!("symlink at {link} points to a path that is gone"),
             LinkState::Linked | LinkState::Replaced => continue,
         };
+        let why = failed
+            .iter()
+            .find(|(path, _)| path == Path::new(link))
+            .map(|(_, e)| format!(" ({e})"))
+            .unwrap_or_default();
         found.issue(
             "missing-link",
             it.key(),
-            format!("{}: {what}{remedy}", it.key().as_str()),
+            format!("{}: {what}{why}{remedy}", it.key().as_str()),
         );
     }
     Ok(())
@@ -770,8 +793,21 @@ fn check_upstream(
         );
         return false;
     }
-    let Ok(h) = cat.content_hash() else {
-        return false;
+    let h = match cat.content_hash() {
+        Ok(h) => h,
+        // spec: CLI-301
+        Err(e) => {
+            found.issue(
+                "unreadable-upstream",
+                it.key(),
+                format!(
+                    "{}: its files in source '{}' cannot be read: {e}",
+                    it.key().as_str(),
+                    it.source
+                ),
+            );
+            return false;
+        }
     };
     if h != it.hash {
         found.issue(
@@ -886,6 +922,9 @@ fn report(
             // spec: CLI-189 - schema version; always 1.
             schema: u8,
             issues: &'a [Issue],
+            // spec: CLI-300 -- omitted when empty.
+            #[serde(skip_serializing_if = "<[String]>::is_empty")]
+            repaired: &'a [String],
             // spec: HARN-26 -- advice that is not an issue; omitted when empty.
             #[serde(skip_serializing_if = "<[Issue]>::is_empty")]
             notes: &'a [Issue],
@@ -895,6 +934,7 @@ fn report(
         return print_json(&Report {
             schema: 1,
             issues: &issues,
+            repaired: &repaired,
             notes: &notes,
             sources: registry.sources.len(),
             items: manifest.items.len(),

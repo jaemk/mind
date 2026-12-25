@@ -130,7 +130,7 @@ fn relink_skips_link_in_unreachable_lobe() {
         lobe: None,
     };
 
-    let fixed = relink(&paths, &item).unwrap();
+    let (fixed, _) = relink(&paths, &item).unwrap();
     // Only the claude_home link should have been repaired; the project link is
     // skipped because the project lobe is unreachable (STO-56).
     assert_eq!(
@@ -188,7 +188,7 @@ fn relink_skips_a_link_outside_every_known_lobe() {
         lobe: None,
     };
 
-    assert_eq!(relink(&paths, &item).unwrap(), 1);
+    assert_eq!(relink(&paths, &item).unwrap().0, 1);
     assert!(std::fs::symlink_metadata(&inside).is_ok());
     assert!(std::fs::symlink_metadata(&outside).is_err());
     assert!(!base.join("elsewhere").exists(), "no parent created either");
@@ -1216,7 +1216,7 @@ fn relink_skips_a_link_it_cannot_check() {
     std::fs::create_dir_all(store.parent().unwrap()).unwrap();
     std::fs::write(&store, b"# My Agent\n").unwrap();
     let item = installed_for(&d, vec![d.link.to_string_lossy().into_owned()]);
-    let fixed = relink(&d.paths, &item).expect("an unwritable lobe is skipped, not an error");
+    let (fixed, _) = relink(&d.paths, &item).expect("an unwritable lobe is skipped, not an error");
     assert_eq!(fixed, 0, "nothing could be repaired in the denied lobe");
 }
 

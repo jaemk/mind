@@ -248,9 +248,10 @@ pub struct SnapshotUnmanaged {
 /// realistic miss case -- a same-size, mtime-preserving replace (`cp -p`,
 /// `rsync -a`, `tar -p`, `touch -r`) -- but the fingerprint is still not a
 /// content hash and must never be compared against a recorded manifest hash.
-static HASH_MEMO: std::sync::LazyLock<
-    cached::sync_sync::RwLock<cached::LruCache<(PathBuf, String), String>>,
-> = std::sync::LazyLock::new(|| cached::sync_sync::RwLock::new(new_hash_memo(HASH_MEMO_FLOOR)));
+static HASH_MEMO: std::sync::LazyLock<HashMemo> =
+    std::sync::LazyLock::new(|| cached::sync_sync::RwLock::new(new_hash_memo(HASH_MEMO_FLOOR)));
+
+type HashMemo = cached::sync_sync::RwLock<cached::LruCache<(PathBuf, String), String>>;
 
 /// The capacity the memo starts at and never drops below, covering the load
 /// before the first [`fit_hash_memo`] call and every install smaller than it.
@@ -333,25 +334,19 @@ fn fit_memo(
 /// test would fail reporting "served the real hash" rather than naming the
 /// mismatch.
 ///
-/// A caller must assert directly against [`memoized_hash`], never through a
-/// full `load`/`try_poll` with other work interleaved between the poison and
-/// the read. `HASH_MEMO` is one `static` shared by the whole test binary, and
-/// the dominant hazard is the PRUNE, not LRU pressure: any concurrently
-/// running test that reaches `load_inner` calls [`fit_memo`], which retains
-/// only ITS OWN catalog's paths and so drops every foreign entry
-/// (`load_returns_empty_snapshot_on_fresh_home` prunes to an empty set and
-/// clears the memo outright). The shorter the gap between poisoning and
-/// reading, the smaller that window, but it cannot be closed while this drives
-/// the global memo.
+/// Takes the memo to seed, for a test to pass its own to [`hash_through`]:
+/// [`HASH_MEMO`] is shared by the whole test binary, and any concurrently
+/// running test that reaches `load_inner` prunes it to that test's own catalog
+/// ([`fit_memo`]).
 #[cfg(test)]
-pub(crate) fn poison_memo_for_test(
+fn poison_memo_for_test(
+    memo: &HashMemo,
     path: &std::path::Path,
     ignore: &crate::ignore::IgnoreSet,
     fake_hash: &str,
 ) {
     if let Ok(fp) = crate::hash::stat_fingerprint_ignoring(path, ignore) {
-        HASH_MEMO
-            .write()
+        memo.write()
             .cache_set((path.to_path_buf(), fp), fake_hash.to_string());
     }
 }
@@ -369,6 +364,15 @@ pub(crate) fn poison_memo_for_test(
 /// `ignore` list) also changes the fingerprint, since the newly excluded
 /// entries' stats were part of it, so the memo misses and re-hashes.
 fn memoized_hash(path: &std::path::Path, ignore: &crate::ignore::IgnoreSet) -> Option<String> {
+    hash_through(&HASH_MEMO, path, ignore)
+}
+
+/// [`memoized_hash`] over the given memo.
+fn hash_through(
+    memo: &HashMemo,
+    path: &std::path::Path,
+    ignore: &crate::ignore::IgnoreSet,
+) -> Option<String> {
     // No fingerprint (an unsupported-mtime platform): hash every time and cache
     // nothing, exactly as before the memo existed.
     let Ok(fingerprint) = crate::hash::stat_fingerprint_ignoring(path, ignore) else {
@@ -376,13 +380,13 @@ fn memoized_hash(path: &std::path::Path, ignore: &crate::ignore::IgnoreSet) -> O
     };
 
     let key = (path.to_path_buf(), fingerprint);
-    if let Some(hit) = HASH_MEMO.write().cache_get(&key) {
+    if let Some(hit) = memo.write().cache_get(&key) {
         return Some(hit.clone());
     }
     // A failure is not stored, so it is retried on the next tick rather than
     // remembered for the life of the entry.
     let hash = crate::hash::hash_path_ignoring(path, ignore).ok()?;
-    HASH_MEMO.write().cache_set(key, hash.clone());
+    memo.write().cache_set(key, hash.clone());
     Some(hash)
 }
 

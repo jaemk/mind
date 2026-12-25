@@ -668,15 +668,9 @@ fn a_failed_hash_is_not_cached_and_is_retried() {
 // spec: TUI-72
 #[test]
 fn poisoned_memo_serves_the_seeded_hash_instead_of_the_real_one() {
-    // This asserts `poison_memo_for_test`'s effect DIRECTLY against
-    // `memoized_hash`, with no intervening `load`/`try_poll` call between
-    // the poison and the read. `HASH_MEMO` is one `static` shared by every
-    // concurrently running test in this binary, so a sibling inserting
-    // enough entries could evict this one under LRU pressure. Keeping the
-    // gap between poisoning and reading to exactly these two calls (no
-    // catalog scan, no meld/learn I/O) minimizes that window; a full
-    // `load()` round trip (the pattern this replaces, formerly in
-    // `app.rs`) held it open far longer.
+    // A memo of its own: the shared one is pruned by every other test that
+    // loads a snapshot.
+    let memo = cached::sync_sync::RwLock::new(new_hash_memo(1));
     let (paths, base) = temp_paths();
     crate::paths::mkdir_p(&paths.mind_home).unwrap();
     let item = base.join("poison-target");
@@ -689,9 +683,9 @@ fn poisoned_memo_serves_the_seeded_hash_instead_of_the_real_one() {
     let real_hash = hash_path(&item).expect("real hash");
 
     let fake_hash = "0000000000000000000000000000000000000000000000000000000000000000";
-    poison_memo_for_test(&item, &crate::ignore::IgnoreSet::default(), fake_hash);
-    let served = memoized_hash(&item, &crate::ignore::IgnoreSet::default())
-        .expect("memoized_hash after poisoning");
+    let ignore = crate::ignore::IgnoreSet::default();
+    poison_memo_for_test(&memo, &item, &ignore, fake_hash);
+    let served = hash_through(&memo, &item, &ignore).expect("a hash after poisoning");
 
     assert_eq!(
         served, fake_hash,

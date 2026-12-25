@@ -146,3 +146,39 @@ fn a_yanked_release_is_never_selected() {
     assert_eq!(pin["value"]["resolved"], "1.0.0", "{pin}");
     assert_eq!(commit, a);
 }
+
+#[test]
+fn sync_puts_a_clone_back_at_the_recorded_release() {
+    // spec: VER-44 CLI-293 -- a clone made again after the tag moved, and one a
+    // stopped run left at another release, end at the recorded commit.
+    let (sb, [_a, b, c]) = released("ver-put-back", RELEASE_TAGS);
+    assert!(
+        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"])
+            .success
+    );
+    let doc = sb.mind(&["--json", "unmeld", "ver-put-back", "--dry-run"]);
+    let doc: Value = serde_json::from_str(&doc.stdout).unwrap();
+    let clone = PathBuf::from(doc["sources"][0]["clone"].as_str().unwrap());
+    let agent = || std::fs::read_to_string(clone.join("agents/dev.md")).unwrap();
+    assert!(agent().contains("one-one"));
+
+    git(&clone, &["fetch", "-q", "origin", &c]);
+    git(&clone, &["reset", "-q", "--hard", &c]);
+    let r = sb.mind(&["sync"]);
+    assert!(r.success, "sync: {}", r.stderr);
+    assert_eq!(sb.pin().1, b);
+    assert!(agent().contains("one-one"), "{}", agent());
+
+    let moved = sb.commit("moved", RELEASE_TAGS);
+    sb.tag("v1.1.0", &moved);
+    std::fs::remove_dir_all(&clone).unwrap();
+    let r = sb.mind(&["sync"]);
+    assert!(r.success, "sync: {}", r.stderr);
+    assert!(
+        r.stderr.contains("release tag v1.1.0 moved"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(sb.pin().1, b);
+    assert!(agent().contains("one-one"), "{}", agent());
+}
