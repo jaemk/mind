@@ -152,6 +152,7 @@ fn source_update_hook_replaces_the_install_rerun_at_upgrade() {
         "meld",
         &sb.source_spec(),
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {}", r.stderr);
     assert_eq!(sb.runs("install.log"), 1, "meld runs the install hook");
@@ -201,7 +202,12 @@ fn accept_hooks_events_gate_install_and_update_separately() {
         ),
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec(), "--accept-hooks=update"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--accept-hooks=update",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {}", r.stderr);
     assert_eq!(
         sb.runs("install.log"),
@@ -209,7 +215,12 @@ fn accept_hooks_events_gate_install_and_update_separately() {
         "--accept-hooks=update must not accept an install hook: {}",
         r.stdout
     );
-    let r = sb.mind(&["meld", &sb.source_spec(), "--accept-hooks=install"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--accept-hooks=install",
+        "--register-only",
+    ]);
     assert!(r.success, "re-meld: {}", r.stderr);
     assert_eq!(
         sb.runs("install.log"),
@@ -252,6 +263,7 @@ fn source_without_an_update_hook_reruns_its_install_hook() {
         "meld",
         &sb.source_spec(),
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {}", r.stderr);
     assert_eq!(sb.runs("install.log"), 1);
@@ -289,6 +301,7 @@ fn source_update_hook_is_recorded_and_not_rerun_at_the_same_commit() {
             "meld",
             &sb.source_spec(),
             "--accept-hooks=install,update,uninstall",
+            "--register-only",
         ])
         .success
     );
@@ -336,6 +349,7 @@ fn an_unmoved_source_runs_no_update_hook_on_the_first_upgrade() {
         "meld",
         &sb.source_spec(),
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {}", r.stderr);
     assert_eq!(
@@ -406,6 +420,7 @@ fn an_install_run_does_not_settle_the_same_command_on_the_update_event() {
         "meld",
         &sb.source_spec(),
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {}", r.stderr);
     assert_eq!(sb.runs("both.log"), 1, "the install hook ran at meld");
@@ -464,6 +479,7 @@ fn hooks_run_reports_nothing_pending_instead_of_exiting_silently() {
             "meld",
             &sb.source_spec(),
             "--accept-hooks=install,update,uninstall",
+            "--register-only",
         ])
         .success
     );
@@ -514,6 +530,7 @@ fn a_withdrawn_install_hook_is_not_replayed_at_upgrade() {
             "meld",
             &sb.source_spec(),
             "--accept-hooks=install,update,uninstall",
+            "--register-only",
         ])
         .success
     );
@@ -560,6 +577,7 @@ fn a_curated_update_hook_runs_at_upgrade_and_not_at_meld() {
         "meld",
         &registry.source_spec(),
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
     assert_eq!(
@@ -604,6 +622,7 @@ fn a_meld_install_hook_override_covers_the_update_event() {
         "--install-hook",
         &mine,
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
     assert_eq!(sb.runs("mine.log"), 1, "the consumer's command ran");
@@ -651,7 +670,14 @@ fn a_remeld_runs_the_override_and_not_the_replaced_hook() {
     let mine = sb.tally("mine.log");
     sb.write_and_commit("mind.toml", &format!("[[hooks]]\nrun = \"{theirs}\"\n"));
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--install-hook", &mine, "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--install-hook",
+        &mine,
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
     assert_eq!(sb.runs("mine.log"), 1);
 
@@ -686,6 +712,7 @@ fn an_override_is_not_pending_for_the_update_event_at_the_meld_commit() {
         "--install-hook",
         &mine,
         "--accept-hooks",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
 
@@ -716,6 +743,7 @@ fn hooks_list_shows_an_override_and_what_it_replaced() {
         "--install-hook",
         "echo mine",
         "--accept-hooks",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
 
@@ -762,7 +790,7 @@ fn a_skipped_curated_install_hook_can_be_listed_and_run() {
             nested.source_spec()
         ),
     );
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
     assert_eq!(registry.runs("curated.log"), 0, "skipped without consent");
 
@@ -850,7 +878,10 @@ fn item_update_hook_replaces_the_install_hook_on_upgrade() {
         ),
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&[
         "learn",
         "scanner",
@@ -904,7 +935,10 @@ fn relearning_an_installed_item_is_a_no_op_and_runs_no_hook() {
         ),
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&[
             "learn",
@@ -957,7 +991,10 @@ fn skill_frontmatter_install_hook_runs_at_learn() {
         "---\ndescription: scanner\ninstall: touch installed.sentinel\n---\n# scanner\n",
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&[
         "learn",
         "scanner",
@@ -990,7 +1027,10 @@ fn item_directory_manifest_hook_runs_and_is_item_content() {
         &format!("[[hooks]]\nrun = \"{install}\"\nname = \"Set up\"\n"),
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&[
         "learn",
         "scanner",

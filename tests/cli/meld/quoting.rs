@@ -109,7 +109,10 @@ fn unmeld_unlink_only_remaining_items_hint_shell_quotes_a_metachar_alias() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let alias = "it's a source";
-    assert!(sb.mind(&["meld", &spec, "--namespace", alias]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", alias, "--register-only"])
+            .success
+    );
     // `--namespace` selects the instance by suffix match (CLI-5), but the note prints
     // the full registered identity `local/<base>/<repo>@<alias>` (STO-58).
     let source_name = format!("local/{}/agents@{alias}", sb.base_name());
@@ -190,19 +193,19 @@ fn recall_not_installed_hint_shell_quotes_an_item_name_with_a_quote() {
 }
 
 #[test]
-fn meld_default_non_tty_install_note_shell_quotes_a_metachar_alias() {
-    // spec: CLI-225 -- the "registered only, nothing installed (not a TTY)"
-    // note prints `mind learn '<source>#*'`; same rule as the unlink-only
-    // remaining-items hint, at the `install_source_items` call site. Proven
-    // as a real round trip: the printed command actually installs the item.
+fn meld_declined_install_note_shell_quotes_a_metachar_alias() {
+    // spec: CLI-225 -- the "skipped" note of a declined install prints `mind
+    // learn '<source>#*'`; same rule as the unlink-only remaining-items hint,
+    // at the `install_source_items` call site. Proven as a real round trip:
+    // the printed command actually installs the item.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let alias = "it's; touch pwned";
-    let r = sb.mind(&["meld", &spec, "--namespace", alias]);
+    let r = sb.mind_tty(&["meld", &spec, "--namespace", alias], "n\n");
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
     assert!(
-        r.stdout.contains("nothing installed"),
-        "must note nothing was installed (not a TTY): {}",
+        r.stdout.contains("skipped; run"),
+        "must note that nothing was installed: {}",
         r.stdout
     );
 
@@ -262,7 +265,7 @@ fn curator_add_roots_warning_shell_quotes_a_metachar_nested_source_name() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // The nested source's identity is `local/<base>/<name>` (see `link_name`
@@ -288,7 +291,11 @@ fn curator_add_roots_warning_shell_quotes_a_metachar_nested_source_name() {
     );
     for part in cmd.replace("<dir>", "contrib").split("&&") {
         let argv = crate::shell_split(part.trim());
-        let args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        let mut args: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        // A piped `meld` needs an answer (CLI-306).
+        if args[0] == "meld" {
+            args.push("--register-only");
+        }
         let r = registry.mind(&args);
         assert!(r.success, "{part}: {} {}", r.stdout, r.stderr);
     }

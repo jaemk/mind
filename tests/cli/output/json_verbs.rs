@@ -111,11 +111,11 @@ fn json_forget_emits_removed_object_and_no_prose() {
 #[test]
 fn json_meld_emits_result_object_and_no_prose() {
     // spec: CLI-153
-    // A default non-TTY meld registers the source (and installs nothing); under
+    // `--register-only` registers the source (and installs nothing); under
     // --json it emits a single meld object with outcome "melded".
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    let r = sb.mind(&["--json", "meld", &spec]);
+    let r = sb.mind(&["--json", "meld", &spec, "--register-only"]);
     assert!(r.success, "meld --json failed: {} {}", r.stdout, r.stderr);
     let v = parse_json(&r.stdout);
     assert_eq!(v["action"], "meld", "{}", r.stdout);
@@ -146,7 +146,7 @@ fn json_remeld_already_melded_is_a_single_object() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     assert!(sb.mind(&["meld", &spec, "--yes"]).success, "meld+install");
-    let r = sb.mind(&["meld", &spec, "--json"]);
+    let r = sb.mind(&["meld", &spec, "--json", "--register-only"]);
     assert!(r.success, "re-meld --json failed: {}", r.stderr);
     let v = parse_json(&r.stdout);
     assert_eq!(v["action"], "meld", "{}", r.stdout);

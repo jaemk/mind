@@ -562,7 +562,10 @@ fn forget_unmanaged_bulk_removes_from_all_lobes() {
             home_b.display()
         ),
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     // The same unmanaged skill `dup` placed by hand in both lobes.
     let skill_a = home_a.join("skills/dup");

@@ -30,7 +30,10 @@ fn meld_refused_when_not_in_allow_and_locked() {
         &sb,
         "[sources]\nlock = true\nallow = [\"local/*/other-repo\"]\n",
     );
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         !r.success,
         "locked non-allowed meld must fail: {}",
@@ -67,7 +70,10 @@ fn meld_allowed_when_not_in_allow_but_unlocked() {
         &sb,
         "[sources]\nlock = false\nallow = [\"local/*/other-repo\"]\n",
     );
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         r.success,
         "unlocked non-allowed meld must succeed: {}",
@@ -89,7 +95,10 @@ fn policy_is_authoritative_over_explicit_user_meld() {
     let sb = Sandbox::named("agents");
     let spec = sb.source_spec();
     let policy = write_policy(&sb, "[sources]\nlock = true\nallow = []\n");
-    let r = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let r = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         !r.success,
         "policy must override the user's explicit meld request: {}",
@@ -115,7 +124,10 @@ fn meld_pinned_policy_refuses_floating_branch_and_allows_tag() {
     );
 
     // No pin flag => default branch => refused.
-    let floating = sb.mind_env(&["meld", &spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+    let floating = sb.mind_env(
+        &["meld", &spec, "--register-only"],
+        &[("MIND_POLICY_FILE", policy.as_str())],
+    );
     assert!(
         !floating.success,
         "pinned policy must refuse a default-branch meld: {}",
@@ -130,7 +142,7 @@ fn meld_pinned_policy_refuses_floating_branch_and_allows_tag() {
 
     // A tag pin satisfies the policy.
     let tagged = sb.mind_env(
-        &["meld", &spec, "--pin", "tag=v1.0"],
+        &["meld", &spec, "--pin", "tag=v1.0", "--register-only"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(

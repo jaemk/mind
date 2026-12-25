@@ -41,8 +41,7 @@ mind meld owner/repo --learn 'pdf-*' --yes
 - `--learn` conflicts with `--register-only`.
 
 Pass `--yes` in scripts. Like the install-all offer it replaces, `--learn`
-prompts on a terminal and installs nothing without one, so a script without
-`--yes` registers the source and exits 0 having installed nothing.
+prompts on a terminal and is an error without one.
 
 An item the source's inventory does not declare is not reachable this way. Add
 `--add-root <dir>` at the meld that first registers the source to scan more of

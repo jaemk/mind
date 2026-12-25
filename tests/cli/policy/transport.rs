@@ -161,7 +161,10 @@ fn insecure_transport_false_refuses_a_cleartext_meld_before_any_clone() {
         "http://example.com/acme/agents",
         "git://example.com/acme/agents",
     ] {
-        let r = sb.mind_env(&["meld", spec], &[("MIND_POLICY_FILE", policy.as_str())]);
+        let r = sb.mind_env(
+            &["meld", spec, "--register-only"],
+            &[("MIND_POLICY_FILE", policy.as_str())],
+        );
         assert!(!r.success, "{spec} must be refused: {}", r.stdout);
         assert!(
             r.stderr.contains("allow-insecure-transport"),
@@ -187,7 +190,12 @@ fn insecure_transport_false_reports_its_own_error_kind() {
     let sb = Sandbox::named("agents");
     let policy = write_policy(&sb, NO_CLEARTEXT);
     let r = sb.mind_env(
-        &["--json", "meld", "http://example.com/acme/agents"],
+        &[
+            "--json",
+            "meld",
+            "http://example.com/acme/agents",
+            "--register-only",
+        ],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(!r.success);
@@ -226,7 +234,7 @@ fn insecure_transport_false_still_clones_a_local_source() {
     let spec = sb.source_spec();
     let policy = write_policy(&sb, NO_CLEARTEXT);
     let r = sb.mind_env(
-        &["meld", &spec, "--pin", "HEAD"],
+        &["meld", &spec, "--pin", "HEAD", "--register-only"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(

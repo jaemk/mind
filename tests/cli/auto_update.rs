@@ -227,15 +227,25 @@ fn meld_records_a_grant_and_an_off_revokes_it() {
     );
     assert_eq!(sb.entry()["auto_update"], "breaking", "the declared level");
 
-    let r = sb.mind(&["meld", &sb.spec(), "--auto-update=compatible"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.spec(),
+        "--auto-update=compatible",
+        "--register-only",
+    ]);
     assert!(r.success, "{}", r.stderr);
     assert_eq!(sb.entry()["auto_update"], "compatible");
 
-    let r = sb.mind(&["meld", &sb.spec(), "--auto-update=off"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--auto-update=off", "--register-only"]);
     assert!(r.success, "{}", r.stderr);
     assert_eq!(sb.entry()["auto_update"], "off");
 
-    let r = sb.mind(&["meld", &sb.spec(), "--auto-update=sometimes"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.spec(),
+        "--auto-update=sometimes",
+        "--register-only",
+    ]);
     assert!(!r.success);
     assert!(
         r.stderr.contains("invalid --auto-update value"),
@@ -296,6 +306,7 @@ fn only_a_range_pin_can_be_granted() {
         "--pin",
         "version==1.0.0",
         "--auto-update",
+        "--register-only",
     ]);
     assert!(r.success, "{}", r.stderr);
     assert!(
@@ -398,7 +409,10 @@ fn recall_shows_the_level_and_notes_a_raised_declaration() {
     );
 
     // Revoked: no level, and no nudge.
-    assert!(sb.mind(&["meld", &sb.spec(), "--auto-update=off"]).success);
+    assert!(
+        sb.mind(&["meld", &sb.spec(), "--auto-update=off", "--register-only"])
+            .success
+    );
     let r = sb.mind(&["recall", "--sources"]);
     assert!(!r.stdout.contains("auto-update"), "{}", r.stdout);
 }

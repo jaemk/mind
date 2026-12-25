@@ -18,7 +18,10 @@ fn kinds_filtered_lobe_lifecycle_forget_and_introspect() {
         skill = skill_lobe.display(),
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     assert!(sb.mind(&["learn", "style"]).success, "learn rule");
 
@@ -86,7 +89,10 @@ fn upgrade_respects_kinds_filter() {
         skill = skill_lobe.display(),
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "style"]).success, "learn rule");
 
     // Change the rule upstream and commit, then sync so the catalog sees it.
@@ -309,7 +315,7 @@ fn tool_with_explicit_link_respects_kinds_filter() {
         ),
     );
 
-    assert!(run(&["meld", &source.to_string_lossy()]).success);
+    assert!(run(&["meld", &source.to_string_lossy(), "--register-only"]).success);
     let learned = run(&["learn", "toolkit"]);
     assert!(learned.success, "learn tool failed: {}", learned.stderr);
 

@@ -6,7 +6,7 @@ fn meld_follow_branch_clones_named_branch_and_persists_pin() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-follow");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "branch=stable"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "branch=stable", "--register-only"]);
     assert!(r.success, "meld --pin branch=: {}", r.stderr);
 
     // The recorded commit is at stable (sha_v1), not main tip (sha_v2).
@@ -31,7 +31,7 @@ fn meld_pin_tag_clones_at_tag_and_persists_pin() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-tag");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0", "--register-only"]);
     assert!(r.success, "meld --pin tag=: {}", r.stderr);
 
     // Should be at the tagged commit.
@@ -55,7 +55,7 @@ fn meld_pin_ref_clones_at_specific_commit_and_persists_pin() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-ref");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", &sha_v1]);
+    let r = sb.mind(&["meld", &spec, "--pin", &sha_v1, "--register-only"]);
     assert!(r.success, "meld --pin <sha>: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -78,7 +78,7 @@ fn meld_default_branch_pin_is_at_main_tip() {
     let (sb, _sha_v1, sha_v2) = make_pinnable_repo("pintest-default");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld default: {}", r.stderr);
 
     // Default branch (main) tip is sha_v2.
@@ -98,7 +98,15 @@ fn meld_two_pin_flags_is_a_usage_error() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "branch=main", "--pin", "tag=v1"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--pin",
+        "branch=main",
+        "--pin",
+        "tag=v1",
+        "--register-only",
+    ]);
     assert!(
         !r.success,
         "two pin flags must be rejected: stdout={} stderr={}",
@@ -126,7 +134,7 @@ fn meld_pin_head_freezes_default_tip() {
     let (sb, _sha_v1, sha_v2) = make_pinnable_repo("pintest-pin-head");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "HEAD"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "HEAD", "--register-only"]);
     assert!(r.success, "meld --pin HEAD: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -151,7 +159,7 @@ fn meld_pin_requires_a_value() {
     let (sb, _sha_v1, _sha_v2) = make_pinnable_repo("pintest-pin-noval");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "--register-only"]);
     assert!(!r.success, "valueless --pin must be a usage error");
     let sources = sb.mind(&["recall", "--sources"]);
     assert!(
@@ -168,7 +176,7 @@ fn meld_pin_empty_branch_name_is_invalid_ref() {
     let (sb, _sha_v1, _sha_v2) = make_pinnable_repo("pintest-pin-emptybranch");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "branch="]);
+    let r = sb.mind(&["meld", &spec, "--pin", "branch=", "--register-only"]);
     assert!(!r.success, "an empty branch name must fail");
     assert_eq!(
         source_count(&sb),
@@ -185,7 +193,7 @@ fn meld_pin_abbreviated_sha_freezes_that_commit() {
     let spec = sb.source_spec();
 
     let short = &sha_v1[..8];
-    let r = sb.mind(&["meld", &spec, "--pin", short]);
+    let r = sb.mind(&["meld", &spec, "--pin", short, "--register-only"]);
     assert!(r.success, "meld --pin <short-sha>: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -207,7 +215,7 @@ fn meld_pin_branch_value_freezes_that_branch_tip() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-pin-branch");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "stable"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "stable", "--register-only"]);
     assert!(r.success, "meld --pin stable: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -232,7 +240,7 @@ fn meld_pin_tag_value_freezes_tag_commit() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-pin-tagval");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "v1.0"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "v1.0", "--register-only"]);
     assert!(r.success, "meld --pin v1.0: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -255,7 +263,7 @@ fn meld_pin_sha_value_is_exact_ref() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-pin-sha");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", &sha_v1]);
+    let r = sb.mind(&["meld", &spec, "--pin", &sha_v1, "--register-only"]);
     assert!(r.success, "meld --pin <sha>: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -277,7 +285,7 @@ fn meld_pin_head_freezes_the_directive_selected_branch() {
     sb.write_and_commit("mind.toml", "[source]\nfollow-branch = \"stable\"\n");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "HEAD"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "HEAD", "--register-only"]);
     assert!(r.success, "meld --pin HEAD over directive: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -298,7 +306,7 @@ fn meld_pin_branch_equals_tracks_branch() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-follow-branch-spec");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "branch=stable"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "branch=stable", "--register-only"]);
     assert!(r.success, "meld --pin branch=stable: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -316,7 +324,7 @@ fn meld_pin_tag_equals_tracks_moving_tag() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-follow-tag-spec");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0", "--register-only"]);
     assert!(r.success, "meld --pin tag=v1.0: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -357,7 +365,7 @@ fn pinning_a_local_directory_that_is_not_a_repo_root_names_the_cause() {
                 r.stderr
             );
         }
-        let r = sb.mind(&["meld", &spec, "--pin", "HEAD", "--json"]);
+        let r = sb.mind(&["meld", &spec, "--pin", "HEAD", "--json", "--register-only"]);
         assert!(
             r.stdout.contains("\"not-a-repo-root\""),
             "{} {}",
@@ -387,7 +395,7 @@ fn meld_pin_bad_key_is_usage_error() {
     let (sb, _sha_v1, _sha_v2) = make_pinnable_repo("pintest-pin-badkey");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "brnach=stable"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "brnach=stable", "--register-only"]);
     assert!(!r.success, "an unrecognized --pin key must fail");
     assert!(
         r.stderr.contains("invalid --pin value"),
@@ -410,7 +418,7 @@ fn meld_pin_frozen_branch_does_not_advance_on_sync() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-pin-frozen-sync");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "stable"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "stable", "--register-only"]);
     assert!(r.success, "meld --pin stable: {}", r.stderr);
     assert_eq!(read_source_commit(&sb), sha_v1, "frozen at stable's tip");
 
@@ -445,7 +453,7 @@ fn meld_pin_freeze_satisfies_require_pinned_policy() {
 
     // A plain follow of a branch is refused under require-pinned...
     let refused = sb.mind_env(
-        &["meld", &spec, "--pin", "branch=stable"],
+        &["meld", &spec, "--pin", "branch=stable", "--register-only"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(
@@ -462,7 +470,7 @@ fn meld_pin_freeze_satisfies_require_pinned_policy() {
 
     // ...but freezing that same branch is accepted (it persists a ref).
     let r = sb.mind_env(
-        &["meld", &spec, "--pin", "stable"],
+        &["meld", &spec, "--pin", "stable", "--register-only"],
         &[("MIND_POLICY_FILE", policy.as_str())],
     );
     assert!(

@@ -35,7 +35,7 @@ fn hooks_run_item_target_under_bypass_runs_and_reports_nothing() {
         "skills/scanner/SKILL.md",
         "---\ndescription: scanner\n---\n# scanner\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "scanner"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -88,7 +88,7 @@ fn hooks_run_item_with_two_install_hooks_counts_hooks_not_items() {
         ),
     );
     sb.write_and_commit("skills/dual/SKILL.md", "---\ndescription: d\n---\n# d\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "dual"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -139,7 +139,7 @@ fn hooks_run_item_glob_over_mixed_items_counts_only_the_hooked_one() {
     );
     sb.write_and_commit("skills/alpha/SKILL.md", "---\ndescription: a\n---\n# a\n");
     sb.write_and_commit("skills/beta/SKILL.md", "---\ndescription: b\n---\n# b\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "alpha"]);
     assert!(r.success, "learn alpha: {}", r.stderr);
@@ -180,7 +180,7 @@ fn hooks_run_item_hook_failure_outranks_the_hooks_not_run_report() {
         ),
     );
     sb.write_and_commit("skills/boom/SKILL.md", "---\ndescription: b\n---\n# b\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "boom"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -237,7 +237,7 @@ fn hooks_run_item_glob_stops_at_the_first_failing_hook() {
     );
     sb.write_and_commit("skills/alpha/SKILL.md", "---\ndescription: a\n---\n# a\n");
     sb.write_and_commit("skills/zeta/SKILL.md", "---\ndescription: z\n---\n# z\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "alpha"]);
     assert!(r.success, "learn alpha: {}", r.stderr);
@@ -294,7 +294,7 @@ fn item_install_hooks_get_an_already_ran_record_so_a_repeat_run_settles() {
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&[
         "learn",
@@ -349,7 +349,7 @@ fn hooks_run_item_install_hook_pending_again_after_upgrade_to_a_new_commit() {
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&[
         "learn",
@@ -421,7 +421,7 @@ fn hooks_run_item_force_reruns_an_already_recorded_install_hook() {
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&[
         "learn",
@@ -493,7 +493,7 @@ fn hooks_run_item_force_on_already_ran_hook_in_non_tty_is_hooks_not_run() {
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&[
         "learn",
@@ -564,7 +564,7 @@ fn hooks_run_item_install_hook_record_does_not_survive_forget_and_relearn() {
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&[
         "learn",
@@ -625,7 +625,7 @@ fn hooks_run_item_install_hook_interactive_decline_records_not_run() {
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // Plain (non-TTY) learn: the hook is offered and skipped (ran_at = None), so
     // it is still pending for the interactive run below.
@@ -732,7 +732,7 @@ fn hooks_run_item_partial_failure_keeps_the_records_of_hooks_that_already_ran() 
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // Plain (non-TTY) learn: both hooks are skipped (recorded ran_at = None), so
     // the item installs clean and both hooks are still pending.
@@ -864,7 +864,7 @@ fn hooks_run_item_partial_failure_in_a_long_batch_keeps_every_earlier_record() {
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "scanner"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -987,7 +987,7 @@ fn hooks_run_item_retry_tally_excludes_the_already_ran_hook() {
         ),
     );
     sb.write_and_commit("skills/scanner/SKILL.md", "---\ndescription: s\n---\n# s\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "scanner"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -1071,7 +1071,7 @@ fn hooks_run_item_build_does_not_rerun_the_items_install_hook() {
         ),
     );
     sb.write_and_commit("tools/builder/run.sh", "#!/bin/sh\necho hi\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "builder"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -1129,7 +1129,7 @@ fn hooks_run_item_build_glob_over_mixed_items_stays_exit_zero() {
     );
     sb.write_and_commit("tools/alpha/run.sh", "#!/bin/sh\n");
     sb.write_and_commit("tools/zeta/run.sh", "#!/bin/sh\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "alpha"]);
     assert!(r.success, "learn alpha: {}", r.stderr);
@@ -1181,7 +1181,10 @@ fn hooks_run_json_item_glob_accumulates_one_tally_over_all_matches() {
     );
     sb.write_and_commit("tools/alpha/run.sh", "#!/bin/sh\n");
     sb.write_and_commit("tools/zeta/run.sh", "#!/bin/sh\n");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     // Plain (non-TTY) learn: the install hooks are recorded as SKIPPED
     // (ran_at = None, HOOK-110), still pending below. Learning with the bypass
     // would have already run and recorded them, filtering them out of the
@@ -1241,7 +1244,10 @@ fn hooks_run_json_build_event_answers_with_a_zeroed_tally() {
     );
     sb.write_and_commit("tools/alpha/run.sh", "#!/bin/sh\n");
     sb.write_and_commit("tools/zeta/run.sh", "#!/bin/sh\n");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "*"]).success);
 
     let r = sb.mind(&[
@@ -1292,7 +1298,10 @@ fn hooks_run_json_already_ran_hook_answers_with_a_zeroed_tally() {
             "event = \"install\"\n",
         ),
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let first = sb.mind(&[
         "--json",
@@ -1368,7 +1377,10 @@ fn hooks_run_json_interactive_decline_reports_zero_ran_and_zero_skipped() {
             "event = \"install\"\n",
         ),
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind_env_stdin(
         &[

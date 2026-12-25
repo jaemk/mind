@@ -8,10 +8,10 @@ use super::*;
 #[test]
 fn remeld_of_an_uninstalled_source_offers_to_install() {
     // spec: CLI-12 - re-melding is not an error; with items still uninstalled it
-    // routes to the default install flow (here non-TTY, so it notes how to install).
-    let sb = melded(); // non-TTY meld registers but does not install
+    // routes to the default install flow.
+    let sb = melded();
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind_tty(&["meld", &spec], "n\n");
     assert!(r.success, "re-meld should not error: {}", r.stderr);
     assert!(
         r.stdout.contains("already melded"),
@@ -19,7 +19,7 @@ fn remeld_of_an_uninstalled_source_offers_to_install() {
         r.stdout
     );
     assert!(
-        r.stdout.contains("to install"),
+        r.stdout.contains("install these 3 item(s) now?"),
         "with items uninstalled, re-meld must offer to install them: {}",
         r.stdout
     );
@@ -35,7 +35,7 @@ fn remeld_of_an_installed_source_shows_item_status() {
         sb.mind(&["meld", &spec, "--yes"]).success,
         "initial meld+install"
     );
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "re-meld should not error: {}", r.stderr);
     assert!(
         r.stdout.contains("already melded"),

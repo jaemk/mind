@@ -33,9 +33,9 @@ fn hooks_run_source_glob_runs_each_matched_source() {
         ),
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld a: {}\n{}", r.stdout, r.stderr);
-    let r = sb.mind(&["meld", src_b.to_string_lossy().as_ref()]);
+    let r = sb.mind(&["meld", src_b.to_string_lossy().as_ref(), "--register-only"]);
     assert!(r.success, "meld b: {}\n{}", r.stdout, r.stderr);
 
     // A single `*` selector matches BOTH melded sources; each source's install
@@ -86,7 +86,7 @@ fn hooks_run_item_glob_runs_each_matched_item() {
     sb.write_and_commit("skills/alpha/SKILL.md", "---\ndescription: a\n---\n# a\n");
     sb.write_and_commit("skills/beta/SKILL.md", "---\ndescription: b\n---\n# b\n");
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "alpha", "--accept-hooks=install,update,uninstall"]);
     assert!(r.success, "learn alpha: {}", r.stderr);
@@ -138,7 +138,7 @@ fn hooks_run_source_install_skip_stays_pending() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     // First run in non-TTY: the hook is skipped (records ran_at = None). The
@@ -199,7 +199,7 @@ fn hooks_run_source_install_already_ran_non_tty_stays_exit_zero() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     // Run it once via the bypass so it is recorded at the current commit.
@@ -257,7 +257,7 @@ fn hooks_list_source_shows_pending_then_recorded_commit() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     // Before any run, the install hook is pending.
@@ -323,7 +323,7 @@ fn hooks_run_build_failure_leaves_live_copy_untouched() {
     sb.write_and_commit("mind.toml", &mind_toml);
     sb.write_and_commit("tools/bt/TOOL.md", "---\ndescription: bt\n---\n# bt\n");
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // First install: the build succeeds and the store copy gets built.sentinel.
     let r = sb.mind(&["learn", "tool:bt", "--accept-hooks=build"]);

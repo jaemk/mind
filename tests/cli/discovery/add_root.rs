@@ -12,7 +12,7 @@ fn sync_rewalk_respects_namespace_key_in_mindfile() {
     // at initial meld time.
     super_src.write_and_commit("mind.toml", "[source]\ndescription = \"super\"\n");
 
-    let r = super_src.mind(&["meld", &super_src.source_spec()]);
+    let r = super_src.mind(&["meld", &super_src.source_spec(), "--register-only"]);
     assert!(
         r.success,
         "meld super-source failed: {} {}",

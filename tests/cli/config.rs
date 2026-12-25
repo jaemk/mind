@@ -18,7 +18,10 @@ fn config_lobes_add_list_remove() {
     assert!(list.contains(&b), "{list}");
 
     // Configured lobes drive where learn links.
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success);
     assert!(std::fs::symlink_metadata(home_a.join("skills/review")).is_ok());
     assert!(std::fs::symlink_metadata(home_b.join("skills/review")).is_ok());

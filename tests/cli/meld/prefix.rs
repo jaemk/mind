@@ -5,7 +5,10 @@ fn meld_namespace_prefixes_names_links_and_refs() {
     // spec: CLI-13, NS-1, NS-2
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
 
     let probe = sb.mind(&["probe"]);
     assert!(probe.stdout.contains("skill:jk:review"), "{}", probe.stdout);
@@ -38,7 +41,10 @@ fn meld_namespace_flag_and_its_short_form_set_the_prefix() {
     let spec = sb.source_spec();
 
     // --namespace sets the prefix; items install under jk:<bare>.
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     let probe = sb.mind(&["probe"]);
     assert!(
         probe.stdout.contains("skill:jk:review"),
@@ -56,7 +62,10 @@ fn meld_namespace_flag_and_its_short_form_set_the_prefix() {
     // spec: CLI-163 - -N is the new short form for --namespace on meld.
     let sb2 = Sandbox::new();
     let spec2 = sb2.source_spec();
-    assert!(sb2.mind(&["meld", &spec2, "-N", "zz"]).success);
+    assert!(
+        sb2.mind(&["meld", &spec2, "-N", "zz", "--register-only"])
+            .success
+    );
     let probe2 = sb2.mind(&["probe"]);
     assert!(
         probe2.stdout.contains("skill:zz:review"),
@@ -119,7 +128,7 @@ fn meld_with_ssh_config_still_melds_a_local_source() {
     let sb = Sandbox::new();
     write(&sb.mind_home.join("config.toml"), "ssh = true\n");
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "ssh-config meld of a local source should succeed: {}",

@@ -197,7 +197,10 @@ fn introspect_survives_a_source_scan_failure_and_still_reports_the_healthy_sourc
         "skills/x/SKILL.md",
         "---\nname: x\ndescription: x skill\n---\n# x\n",
     );
-    assert!(sb.mind(&["meld", &broken.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &broken.source_spec(), "--register-only"])
+            .success
+    );
     std::fs::remove_dir_all(&broken.source).unwrap();
 
     // Drift the healthy source so a `drifted` finding is expected too.

@@ -5,7 +5,7 @@ fn sync_stays_put_when_no_release_in_range_is_left() {
     // spec: VER-43
     let (sb, [_a, b, _c]) = released("ver-tags-gone", RELEASE_TAGS);
     assert!(
-        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"])
+        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"])
             .success
     );
     git(&sb.source, &["tag", "-d", "v1.0.0", "v1.1.0"]);
@@ -68,7 +68,7 @@ fn sync_does_not_follow_a_moved_release_tag() {
     // spec: VER-44
     let (sb, [_a, b, _c]) = released("ver-moved", RELEASE_TAGS);
     assert!(
-        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"])
+        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"])
             .success
     );
     assert_eq!(sb.pin().1, b);
@@ -88,7 +88,7 @@ fn sync_does_not_follow_a_moved_release_tag() {
     assert_eq!(pin["value"]["tag"], "v1.1.0");
 
     // Re-melding with --pin accepts the moved tag.
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(r.success, "re-pin: {}", r.stderr);
     assert_eq!(sb.pin().1, moved);
 }
@@ -115,11 +115,11 @@ fn release_warnings_and_errors_strip_control_bytes_from_the_source_name() {
     let c = sb.commit("one-one", "");
     sb.tag("v1.1.0", &c);
 
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^3"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^3", "--register-only"]);
     assert!(!r.success, "meld must fail: {}", r.stdout);
     stripped_line(&r.stderr, "no release matches ^3");
 
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     stripped_line(
         &r.stderr,
@@ -140,7 +140,7 @@ fn a_yanked_release_is_never_selected() {
     // The yanked list is read from the default-branch tip.
     let tip = "[source]\nrelease-tags = \"v{version}\"\nyanked = [\"1.1.0\"]\n";
     let (sb, [a, _b, _c]) = released("ver-yanked", tip);
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let (pin, commit) = sb.pin();
     assert_eq!(pin["value"]["resolved"], "1.0.0", "{pin}");
@@ -153,7 +153,7 @@ fn sync_puts_a_clone_back_at_the_recorded_release() {
     // stopped run left at another release, end at the recorded commit.
     let (sb, [_a, b, c]) = released("ver-put-back", RELEASE_TAGS);
     assert!(
-        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"])
+        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"])
             .success
     );
     let doc = sb.mind(&["--json", "unmeld", "ver-put-back", "--dry-run"]);

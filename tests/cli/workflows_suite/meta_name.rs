@@ -22,7 +22,10 @@ fn a_diverging_meta_name_is_reported_at_learn_review_and_recall() {
         r.stdout
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "workflow:review-changes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
     assert!(
@@ -76,8 +79,14 @@ fn a_tokenized_meta_name_draws_no_divergence_warning() {
     );
 
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--namespace", "jk"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--namespace",
+            "jk",
+            "--register-only"
+        ])
+        .success
     );
     let r = sb.mind(&["learn", "workflow:jk:review-changes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -164,8 +173,14 @@ fn the_divergence_remedy_token_is_one_that_actually_installs() {
     );
 
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--namespace", "jk"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--namespace",
+            "jk",
+            "--register-only"
+        ])
+        .success
     );
     let r = sb.mind(&["learn", "workflow:jk:review-changes"]);
     assert!(
@@ -236,7 +251,10 @@ fn an_invisible_character_in_a_meta_name_is_reported_not_accepted() {
     );
 
     // spec: WF-31 -- reported, never enforced: it still installs.
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "workflow:staging"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
     assert!(
@@ -283,7 +301,10 @@ fn a_meta_name_padded_by_a_multiline_template_is_usable_not_a_defect() {
         r.stdout
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "workflow:release"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
     assert!(

@@ -302,7 +302,7 @@ all     = ["*"]
   not opt out. A plain `meld` then offers the `default` expansion instead of
   every item, without asking which profiles to enable. If `[profiles]` has no
   `default`, the profiles are opt-in: an interactive `meld` asks which to
-  enable, and an empty answer (or no terminal) offers to install everything.
+  enable, and an empty answer offers to install everything, as `--yes` does.
 - **Root file only.** Profiles are read from the repo's root `mind.toml`. A
   scoped item `mind.toml` that declares `[profiles]` is an error.
 - **Not authoritative.** `[profiles]` is metadata like `[source]`: it does not

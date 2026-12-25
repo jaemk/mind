@@ -21,7 +21,7 @@ fn super_source_meld_is_cycle_safe() {
         ),
     );
     let spec = a.source_spec();
-    let r = a.mind(&["meld", &spec]);
+    let r = a.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "{}", r.stderr);
     // Each source was registered once, not once per time the cycle reached it.
     let registry = parse_json(&read_sources_json(&a));
@@ -70,7 +70,7 @@ fn super_source_meld_breaks_multi_level_cycle() {
         ),
     );
     let spec = a.source_spec();
-    let r = a.mind(&["meld", &spec]);
+    let r = a.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "a cyclic chain must terminate: {}", r.stderr);
     // Each source is melded exactly once: the per-source "melding" progress line
     // appears three times, not more (a missed cycle guard would loop or repeat).
@@ -104,7 +104,7 @@ fn super_source_meld_does_not_auto_install_nested_items() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "{}", r.stderr);
     // The nested source is registered and its items are available...
     assert!(
@@ -178,7 +178,7 @@ fn remeld_recursive_installs_nested_chain() {
     );
     let spec = registry.source_spec();
     // First meld without the flag: chain registered, nested items not installed.
-    assert!(registry.mind(&["meld", &spec]).success);
+    assert!(registry.mind(&["meld", &spec, "--register-only"]).success);
     assert!(!registry.claude_home.join("skills/review").exists());
     // Re-melding the already-registered super-source with the flag installs the
     // curated chain's items (nothing is re-registered).
@@ -278,7 +278,7 @@ fn meld_super_source_suggests_probe() {
             tools.source_spec()
         ),
     );
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(r.success, "{}", r.stderr);
     assert!(
         r.stdout.contains("mind probe"),
@@ -287,7 +287,7 @@ fn meld_super_source_suggests_probe() {
     );
     // A plain source (no [discover].sources) does not get the hint.
     let plain = Sandbox::named("plain");
-    let r2 = plain.mind(&["meld", &plain.source_spec()]);
+    let r2 = plain.mind(&["meld", &plain.source_spec(), "--register-only"]);
     assert!(
         !r2.stdout.contains("mind probe"),
         "a normal source must not get the probe hint: {}",
@@ -309,7 +309,7 @@ fn sync_rewalks_super_source_for_new_nested_sources() {
         ),
     );
     let spec = a.source_spec();
-    assert!(a.mind(&["meld", &spec]).success);
+    assert!(a.mind(&["meld", &spec, "--register-only"]).success);
     // Match the `/bb` path segment, not a bare `bb`: a short commit hash is hex,
     // so the two-letter source names (all valid hex) can appear inside it and
     // false-match a bare `contains` (a flaky failure when a hash holds "cc").

@@ -172,7 +172,7 @@ fn meld_plain_bad_spec_keeps_the_generic_invalid_repo_spec_message() {
     // parses a spec as a repo/link when it contains "://") always parses its
     // argument through the same repo-spec parser (source.rs::parse_spec).
     let sb = Sandbox::new();
-    let r = sb.mind(&["meld", "notarealspec"]);
+    let r = sb.mind(&["meld", "notarealspec", "--register-only"]);
     assert!(!r.success, "a malformed spec must fail: {}", r.stdout);
     assert!(
         r.stderr.contains("not a valid repo spec"),

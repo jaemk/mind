@@ -20,7 +20,10 @@ fn a_token_in_an_expand_listed_file_is_a_dependency_edge() {
     // The only reference to `review` is in the expand-listed script, where
     // install DOES expand it, so it is a real edge and not dead text.
     sb.write_and_commit("skills/deployer/run.sh", "#!/bin/sh\n# see {{ns:review}}\n");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "skill:deployer", "--yes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -72,7 +75,10 @@ fn a_token_in_a_workflow_body_is_a_dependency_edge() {
         "export const meta = {\n  name: 'review-changes',\n  description: 'Review changed files',\n}\n\
          agent(`run {{ns:review}} on the diff`)\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "workflow:review-changes", "--yes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
     assert!(
@@ -141,7 +147,10 @@ fn an_unmanaged_workflow_is_a_collision_claimant() {
         "workflows/deploy.js",
         "export const meta = { name: 'deploy', description: 'Deploy it' }\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "workflow:deploy", "--yes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
     assert!(

@@ -13,7 +13,7 @@ fn super_source_recursively_melds_listed_sources() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "{}", r.stderr);
 
     // The curated source's items are available...
@@ -39,7 +39,7 @@ fn super_source_applies_nested_alias() {
         ),
     );
     let spec = registry.source_spec();
-    assert!(registry.mind(&["meld", &spec]).success);
+    assert!(registry.mind(&["meld", &spec, "--register-only"]).success);
 
     let probe = registry.mind(&["probe"]);
     assert!(probe.stdout.contains("skill:tl:review"), "{}", probe.stdout);
@@ -61,7 +61,7 @@ fn on_auth_failure_field_accepted_in_super_source() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "meld of a super-source with on-auth-failure must succeed: {}",
@@ -90,7 +90,7 @@ fn on_auth_failure_invalid_action_rejected_in_super_source() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(
         !r.success,
         "an invalid on-auth-failure action must fail the meld"
@@ -119,7 +119,7 @@ fn on_auth_failure_skip_continues_meld() {
     let spec = registry.source_spec();
 
     // Non-JSON mode: meld succeeds; nested source not registered; warning on stderr.
-    let r = registry.mind_env(&["meld", &spec], &[("PATH", &new_path)]);
+    let r = registry.mind_env(&["meld", &spec, "--register-only"], &[("PATH", &new_path)]);
     assert!(
         r.success,
         "skip action must not abort meld: stderr={}",
@@ -166,14 +166,21 @@ fn an_auth_failure_is_recognized_when_git_speaks_another_language() {
         "mind.toml",
         "[[discover.sources]]\nsource = \"https://example.com/owner/private-repo\"\non-auth-failure = { action = \"skip\" }\n",
     );
-    let r = registry.mind_env(&["meld", &registry.source_spec()], &env);
+    let r = registry.mind_env(&["meld", &registry.source_spec(), "--register-only"], &env);
     assert!(
         r.success && r.stderr.contains("skipping"),
         "the skip action must apply: {}",
         r.stderr
     );
 
-    let r = registry.mind_env(&["meld", "https://example.com/owner/private-repo"], &env);
+    let r = registry.mind_env(
+        &[
+            "meld",
+            "https://example.com/owner/private-repo",
+            "--register-only",
+        ],
+        &env,
+    );
     assert!(!r.success);
     assert!(
         r.stderr.contains("hint: authentication failed"),
@@ -197,7 +204,10 @@ fn on_auth_failure_skip_json_output_has_skipped_array() {
     );
     let spec = registry.source_spec();
 
-    let r = registry.mind_env(&["meld", &spec, "--json"], &[("PATH", &new_path)]);
+    let r = registry.mind_env(
+        &["meld", &spec, "--json", "--register-only"],
+        &[("PATH", &new_path)],
+    );
     assert!(
         r.success,
         "skip action --json must exit zero: stderr={}",
@@ -244,7 +254,7 @@ fn on_auth_failure_error_fails_meld() {
     );
     let spec = registry.source_spec();
 
-    let r = registry.mind_env(&["meld", &spec], &[("PATH", &new_path)]);
+    let r = registry.mind_env(&["meld", &spec, "--register-only"], &[("PATH", &new_path)]);
     assert!(
         !r.success,
         "error action must cause non-zero exit: stdout={} stderr={}",
@@ -274,7 +284,7 @@ fn on_auth_failure_error_prints_message() {
     let spec = registry.source_spec();
 
     // Plain mode.
-    let r = registry.mind_env(&["meld", &spec], &[("PATH", &new_path)]);
+    let r = registry.mind_env(&["meld", &spec, "--register-only"], &[("PATH", &new_path)]);
     assert!(!r.success, "error action must fail: {}", r.stderr);
     assert!(
         r.stderr.contains("unable to meld source"),
@@ -290,7 +300,10 @@ fn on_auth_failure_error_prints_message() {
     // JSON mode: the auth-failure warning lines (printed by the meld command
     // before returning the error, DSC-69) still appear on stderr regardless of
     // --json. The final MindError goes to stdout as the CLI-181 envelope.
-    let rj = registry.mind_env(&["meld", &spec, "--json"], &[("PATH", &new_path)]);
+    let rj = registry.mind_env(
+        &["meld", &spec, "--json", "--register-only"],
+        &[("PATH", &new_path)],
+    );
     assert!(!rj.success, "error action --json must fail: {}", rj.stderr);
     assert!(
         rj.stderr.contains("unable to meld source"),
@@ -321,7 +334,10 @@ fn on_auth_failure_error_json_emits_error_envelope() {
     );
     let spec = registry.source_spec();
 
-    let r = registry.mind_env(&["meld", &spec, "--json"], &[("PATH", &new_path)]);
+    let r = registry.mind_env(
+        &["meld", &spec, "--json", "--register-only"],
+        &[("PATH", &new_path)],
+    );
     assert!(
         !r.success,
         "error action --json must exit non-zero: {}",
@@ -369,7 +385,7 @@ fn on_auth_failure_absent_propagates_as_generic_error() {
     );
     let spec = registry.source_spec();
 
-    let r = registry.mind_env(&["meld", &spec], &[("PATH", &new_path)]);
+    let r = registry.mind_env(&["meld", &spec, "--register-only"], &[("PATH", &new_path)]);
     assert!(
         !r.success,
         "auth failure without on-auth-failure must fail: {}",
@@ -405,7 +421,7 @@ fn on_auth_failure_multiple_nested_sources_all_skipped() {
         let new_path = prepend_path(&fake_dir);
         registry.write_and_commit("mind.toml", toml_body);
         let spec = registry.source_spec();
-        let r = registry.mind_env(&["meld", &spec], &[("PATH", &new_path)]);
+        let r = registry.mind_env(&["meld", &spec, "--register-only"], &[("PATH", &new_path)]);
         assert!(
             r.success,
             "two skipped nested sources must not abort meld: {}",
@@ -426,7 +442,10 @@ fn on_auth_failure_multiple_nested_sources_all_skipped() {
         let new_path = prepend_path(&fake_dir);
         registry.write_and_commit("mind.toml", toml_body);
         let spec = registry.source_spec();
-        let rj = registry.mind_env(&["meld", &spec, "--json"], &[("PATH", &new_path)]);
+        let rj = registry.mind_env(
+            &["meld", &spec, "--json", "--register-only"],
+            &[("PATH", &new_path)],
+        );
         assert!(rj.success, "meld --json must succeed: {}", rj.stderr);
         let v = parse_json(&rj.stdout);
         let skipped = v["skipped"].as_array().expect("skipped must be an array");
@@ -465,7 +484,7 @@ fn on_auth_failure_skip_during_sync_rewalk() {
     let spec = registry.source_spec();
 
     // Initial meld: registry is registered; private-repo is skipped (auth fail).
-    let rm = registry.mind_env(&["meld", &spec], &[("PATH", &new_path)]);
+    let rm = registry.mind_env(&["meld", &spec, "--register-only"], &[("PATH", &new_path)]);
     assert!(rm.success, "initial meld must succeed: {}", rm.stderr);
     let sources_after_meld = registry.mind(&["recall", "--sources"]).stdout;
     assert!(
@@ -515,7 +534,7 @@ fn on_auth_failure_skip_sync_json_has_skipped_array() {
     let spec = registry.source_spec();
 
     // Initial meld (non-JSON): establishes registry; private-repo is skipped.
-    let rm = registry.mind_env(&["meld", &spec], &[("PATH", &new_path)]);
+    let rm = registry.mind_env(&["meld", &spec, "--register-only"], &[("PATH", &new_path)]);
     assert!(rm.success, "initial meld must succeed: {}", rm.stderr);
 
     // sync --json: skipped entry from the re-walk appears in the result.
@@ -579,7 +598,10 @@ fn on_auth_failure_descendant_failure_propagates() {
     let fake_dir = fake_git_bin_dir(&t.base);
     let new_path = prepend_path(&fake_dir);
 
-    let r = t.mind_env(&["meld", &t_spec], &[("PATH", &new_path)]);
+    let r = t.mind_env(
+        &["meld", &t_spec, "--register-only"],
+        &[("PATH", &new_path)],
+    );
 
     // B's auth failure propagates as a hard error; A's skip policy in T must not suppress it.
     assert!(
@@ -629,7 +651,7 @@ fn on_auth_failure_descendant_failure_propagates_during_sync() {
 
     // Initial meld without fake git: A is a local path with no nested sources;
     // T and A are both registered successfully.
-    let rm = t.mind(&["meld", &t_spec]);
+    let rm = t.mind(&["meld", &t_spec, "--register-only"]);
     assert!(rm.success, "initial meld must succeed: {}", rm.stderr);
     let sources_after_meld = t.mind(&["recall", "--sources"]).stdout;
     assert!(
@@ -691,7 +713,7 @@ fn on_auth_failure_descendant_failure_propagates_during_sync_with_error_action()
     let t_spec = t.source_spec();
 
     // Initial meld without fake git: A is a local path with no nested sources.
-    let rm = t.mind(&["meld", &t_spec]);
+    let rm = t.mind(&["meld", &t_spec, "--register-only"]);
     assert!(rm.success, "initial meld must succeed: {}", rm.stderr);
     assert!(
         t.mind(&["recall", "--sources"]).stdout.contains("source_a"),
@@ -747,7 +769,7 @@ fn on_auth_failure_descendant_failure_during_sync_json_is_well_formed() {
     t.write_and_commit("mind.toml", &toml);
     let t_spec = t.source_spec();
 
-    let rm = t.mind(&["meld", &t_spec]);
+    let rm = t.mind(&["meld", &t_spec, "--register-only"]);
     assert!(rm.success, "initial meld must succeed: {}", rm.stderr);
 
     a.write_and_commit(

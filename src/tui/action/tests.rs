@@ -933,8 +933,8 @@ fn meld_input_profile_flag_reaches_the_meld_verb() {
     // spec: TUI-77 - `--profile` is forwarded to the CLI meld flow: an
     // undeclared name fails with the CLI's ProfileNotFound (PROF-14).
     let (paths, base) = temp_paths();
-    pin_lobe(&paths);
     let src = make_profile_repo(&base);
+    register(&paths, &src);
     let line = format!("{} --profile nope", src.display());
     let args = crate::tui::app::parse_meld_line(&line).expect("parse");
     let err = execute(
@@ -1164,6 +1164,14 @@ fn profile_change_preview_lists_installs_and_removals() {
     );
 }
 
+/// The action for `mind meld <spec> --register-only`, which needs no answer.
+fn register_only_meld(spec: &str) -> PendingAction {
+    let args = crate::tui::app::parse_meld_line(&format!("{spec} --register-only"));
+    pending(ActionKind::Meld {
+        args: Box::new(args.expect("parse")),
+    })
+}
+
 #[test]
 fn execute_meld_promotes_preview_and_registers_source() {
     // spec: TUI-30 - confirming a preview meld calls commands::meld under the
@@ -1173,13 +1181,7 @@ fn execute_meld_promotes_preview_and_registers_source() {
     let src = make_source_repo(&base);
     let spec = src.to_str().unwrap().to_string();
 
-    let action = PendingAction {
-        kind: ActionKind::meld(spec.clone()),
-        description: format!("Meld {spec}?"),
-        dep_tree: None,
-        upgrade_keys: Vec::new(),
-    };
-    let result = execute(&paths, action);
+    let result = execute(&paths, register_only_meld(&spec));
     assert!(result.is_ok(), "meld should succeed: {:?}", result.err());
     let (snap, _msg) = result.unwrap();
     // The source should now be in the snapshot's source list.
@@ -1196,20 +1198,13 @@ fn execute_meld_promotes_preview_and_registers_source() {
 fn execute_interactive_melds_without_capturing_stdout() {
     // spec: TUI-44 - the interactive executor runs the verb on the real
     // terminal (no stdout capture) and still acquires the lock and reloads the
-    // snapshot. In a non-TTY test the meld takes the non-interactive path (no
-    // install prompt), so this exercises the uncaptured code path safely.
+    // snapshot. A test has no terminal to ask at, so the meld only registers.
     let (paths, base) = temp_paths();
     pin_lobe(&paths);
     let src = make_source_repo(&base);
     let spec = src.to_str().unwrap().to_string();
 
-    let action = PendingAction {
-        kind: ActionKind::meld(spec.clone()),
-        description: format!("Meld {spec}?"),
-        dep_tree: None,
-        upgrade_keys: Vec::new(),
-    };
-    let result = execute_interactive(&paths, action);
+    let result = execute_interactive(&paths, register_only_meld(&spec));
     assert!(
         result.is_ok(),
         "interactive meld should succeed: {:?}",

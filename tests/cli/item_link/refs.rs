@@ -174,7 +174,10 @@ fn a_melded_link_given_with_its_own_ref_prints_no_ref_note() {
     for r in ["main", "v1.0.0", sha.as_str()] {
         let url = sb.link(&format!("tree/{r}/skills/review"));
         assert!(sb.mind(&["learn", &url]).success, "{r}");
-        for args in [&["learn", url.as_str()][..], &["meld", url.as_str()][..]] {
+        for args in [
+            &["learn", url.as_str()][..],
+            &["meld", url.as_str(), "--register-only"][..],
+        ] {
             let out = sb.mind(args).stdout;
             assert!(!out.contains("ignored"), "{args:?}: {out}");
         }

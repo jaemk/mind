@@ -79,7 +79,7 @@ fn hooks_list_plain_source_hash_item_still_resolves_as_item() {
         "---\ndescription: widget\n---\n# widget\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "widget", "--accept-hooks=install,update,uninstall"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -250,7 +250,13 @@ fn hooks_list_alias_suffixed_source_identity_resolves_as_source() {
         ),
     );
 
-    let r = sb.mind(&["meld", "--namespace", "jk", &sb.source_spec()]);
+    let r = sb.mind(&[
+        "meld",
+        "--namespace",
+        "jk",
+        &sb.source_spec(),
+        "--register-only",
+    ]);
     assert!(r.success, "meld --namespace: {}\n{}", r.stdout, r.stderr);
 
     let identity = format!(
@@ -284,7 +290,7 @@ fn hooks_list_alias_suffixed_source_identity_resolves_as_source() {
 fn hooks_list_unknown_hash_target_errors_cleanly_as_item_not_found() {
     // spec: HOOK-105
     let sb = Sandbox::new("unknown-hash-src");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "list", "totally/unknown-repo#ghost-item"]);
@@ -413,7 +419,7 @@ fn hooks_target_exactly_matching_source_and_item_errors_ambiguous() {
     // Now plain meld + install: registers source "local/<base>/amb-src" with
     // skill:dev installed under it. No collision yet (the link installed
     // nothing), so this succeeds even non-interactively.
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // The link instance also offers its own catalog item named `dev` (LNK-7),
     // so a bare `learn dev` would itself be ambiguous across the two sources;
@@ -527,7 +533,7 @@ fn hooks_target_item_only_match_resolves_as_item() {
         "skills/widget/SKILL.md",
         "---\ndescription: widget\n---\n# widget\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "widget", "--accept-hooks=install,update,uninstall"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -569,7 +575,7 @@ fn hooks_target_kind_qualified_escape_forces_item_resolution() {
 
     let r = sb.mind(&["meld", &sb.link("tree/main/dev"), "--register-only"]);
     assert!(r.success, "link meld: {}\n{}", r.stdout, r.stderr);
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // Qualify by source: the link instance also offers a catalog item named
     // `dev` (LNK-7), so a bare `learn dev` would itself be ambiguous.
@@ -627,7 +633,7 @@ fn hooks_target_source_prefix_escape_forces_source_resolution() {
 
     let r = sb.mind(&["meld", &sb.link("tree/main/dev"), "--register-only"]);
     assert!(r.success, "link meld: {}\n{}", r.stdout, r.stderr);
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // Qualify by source: the link instance also offers a catalog item named
     // `dev` (LNK-7), so a bare `learn dev` would itself be ambiguous.

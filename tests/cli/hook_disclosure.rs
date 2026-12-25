@@ -164,7 +164,7 @@ fn local_path_meld_hook_disclosure_has_no_browse_url_line() {
     );
 
     let spec = sb.source_spec();
-    let result = sb.mind(&["meld", &spec]);
+    let result = sb.mind(&["meld", &spec, "--register-only"]);
 
     // meld must succeed (hook is skipped via HOOK-22, not aborted)
     assert!(
@@ -212,7 +212,7 @@ fn a_local_source_hook_disclosure_has_no_browse_url() {
     sb.write_and_commit("mind.toml", toml);
 
     let spec = sb.source_spec();
-    let result = sb.mind(&["meld", &spec]);
+    let result = sb.mind(&["meld", &spec, "--register-only"]);
 
     assert!(
         result.success,
@@ -257,7 +257,10 @@ fn item_update_hook_disclosure_names_event_and_label() {
     );
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success, "meld must succeed");
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld must succeed"
+    );
     let learn = sb.mind(&[
         "learn",
         "scanner",

@@ -25,8 +25,14 @@ fn sync_preserves_consumer_alias() {
     // spec: CLI-52
     let sb = Sandbox::new();
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--namespace", "jk"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--namespace",
+            "jk",
+            "--register-only"
+        ])
+        .success
     );
     assert!(sb.mind(&["sync"]).success);
 
@@ -67,8 +73,14 @@ fn sync_continues_past_a_failed_source() {
     // spec: CLI-54
     let a = Sandbox::new(); // healthy
     let b = Sandbox::new(); // will be broken
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
 
     // Break b's remote and advance a's, then sync both.
     std::fs::remove_dir_all(&b.source).unwrap();
@@ -101,8 +113,14 @@ fn sync_json_names_the_failed_source_on_stderr() {
     // spec: CLI-54 CLI-217 -- the envelope only counts the failures.
     let a = Sandbox::new();
     let b = Sandbox::new();
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
     std::fs::remove_dir_all(&b.source).unwrap();
 
     let r = a.mind(&["sync", "--json"]);
@@ -299,7 +317,10 @@ fn sync_follow_branch_advances_commit() {
     let spec = sb.source_spec();
 
     // Meld at stable (sha_v1).
-    assert!(sb.mind(&["meld", &spec, "--pin", "branch=stable"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--pin", "branch=stable", "--register-only"])
+            .success
+    );
     let before = read_source_commit(&sb);
     assert_eq!(before, sha_v1);
 
@@ -334,7 +355,10 @@ fn sync_pin_ref_stays_fixed() {
     let (sb, sha_v1, _sha_v2) = make_pinnable_repo("pintest-sync-ref");
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--pin", &sha_v1]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--pin", &sha_v1, "--register-only"])
+            .success
+    );
     let before = read_source_commit(&sb);
     assert_eq!(before, sha_v1);
 
@@ -358,7 +382,10 @@ fn sync_does_not_change_pin() {
     let (sb, _sha_v1, _sha_v2) = make_pinnable_repo("pintest-sync-nopin");
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--pin", "branch=stable"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--pin", "branch=stable", "--register-only"])
+            .success
+    );
 
     // Capture the pin before sync.
     let pin_before = read_source_pin_json(&sb);
@@ -386,7 +413,10 @@ fn sync_reclones_when_clone_dir_is_missing() {
     let (sb, sha_v1, _v2) = make_pinnable_repo("pintest-sync-missing");
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--pin", "tag=v1.0", "--register-only"])
+            .success
+    );
     assert_eq!(read_source_commit(&sb), sha_v1);
 
     // Delete the clone dir, simulating a wiped/partial sources tree.
@@ -420,7 +450,10 @@ fn sync_pin_tag_picks_up_moved_upstream_tag() {
     let (sb, sha_v1, _v2) = make_pinnable_repo("pintest-moved-tag");
     let spec = sb.source_spec();
 
-    assert!(sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--pin", "tag=v1.0", "--register-only"])
+            .success
+    );
     assert_eq!(read_source_commit(&sb), sha_v1, "pinned at v1.0 == sha_v1");
 
     // Add a new commit upstream and re-point v1.0 at it.
@@ -474,8 +507,16 @@ fn sync_source_upgrade_scopes_to_the_named_source_only() {
         "---\nname: widget-b\ndescription: b\n---\n# widget b\n",
     );
 
-    assert!(alpha.mind(&["meld", &alpha.source_spec()]).success);
-    assert!(alpha.mind(&["meld", &beta.source_spec()]).success);
+    assert!(
+        alpha
+            .mind(&["meld", &alpha.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        alpha
+            .mind(&["meld", &beta.source_spec(), "--register-only"])
+            .success
+    );
     assert!(alpha.mind(&["learn", "skill:widget-a"]).success);
     assert!(alpha.mind(&["learn", "skill:widget-b"]).success);
 
@@ -600,7 +641,10 @@ fn upgrade_source_filter_matching_nothing_is_source_not_found() {
         "skills/widget-a/SKILL.md",
         "---\nname: widget-a\ndescription: a\n---\n# widget a\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["upgrade", "--source", "nope", "--yes"]);
     assert!(!r.success, "an unmatched --source must fail: {}", r.stdout);
     assert!(
@@ -634,8 +678,14 @@ fn upgrade_source_with_item_names_only_the_intersection() {
         "skills/widget-b/SKILL.md",
         "---\nname: widget-b\ndescription: b\n---\n# widget b\n",
     );
-    assert!(one.mind(&["meld", &one.source_spec()]).success);
-    assert!(one.mind(&["meld", &two.source_spec()]).success);
+    assert!(
+        one.mind(&["meld", &one.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        one.mind(&["meld", &two.source_spec(), "--register-only"])
+            .success
+    );
     assert!(one.mind(&["learn", "skill:widget-a"]).success);
     assert!(one.mind(&["learn", "skill:widget-b"]).success);
     one.write_and_commit(
@@ -697,8 +747,14 @@ fn sync_multi_match_filter_upgrade_names_every_matched_source_before_consent() {
         "---\nname: widget-b\ndescription: b\n---\n# widget b\n",
     );
 
-    assert!(one.mind(&["meld", &one.source_spec()]).success);
-    assert!(one.mind(&["meld", &two.source_spec()]).success);
+    assert!(
+        one.mind(&["meld", &one.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        one.mind(&["meld", &two.source_spec(), "--register-only"])
+            .success
+    );
     assert!(one.mind(&["learn", "skill:widget-a"]).success);
     assert!(one.mind(&["learn", "skill:widget-b"]).success);
 
@@ -835,8 +891,14 @@ fn upgrade_item_ref_filter_names_every_matched_source_before_consent() {
         "---\nname: widget-b\ndescription: b\n---\n# widget b\n",
     );
 
-    assert!(one.mind(&["meld", &one.source_spec()]).success);
-    assert!(one.mind(&["meld", &two.source_spec()]).success);
+    assert!(
+        one.mind(&["meld", &one.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        one.mind(&["meld", &two.source_spec(), "--register-only"])
+            .success
+    );
     assert!(one.mind(&["learn", "skill:widget-a"]).success);
     assert!(one.mind(&["learn", "skill:widget-b"]).success);
 
@@ -913,7 +975,8 @@ fn upgrade_disclosure_fires_before_the_hook_rerun_pass_and_under_yes() {
         one.mind(&[
             "meld",
             &one.source_spec(),
-            "--accept-hooks=install,update,uninstall"
+            "--accept-hooks=install,update,uninstall",
+            "--register-only",
         ])
         .success
     );
@@ -921,7 +984,8 @@ fn upgrade_disclosure_fires_before_the_hook_rerun_pass_and_under_yes() {
         one.mind(&[
             "meld",
             &two.source_spec(),
-            "--accept-hooks=install,update,uninstall"
+            "--accept-hooks=install,update,uninstall",
+            "--register-only",
         ])
         .success
     );
@@ -991,8 +1055,14 @@ fn upgrade_disclosure_fires_even_with_nothing_pending() {
         "---\nname: widget-b\ndescription: b\n---\n# widget b\n",
     );
 
-    assert!(one.mind(&["meld", &one.source_spec()]).success);
-    assert!(one.mind(&["meld", &two.source_spec()]).success);
+    assert!(
+        one.mind(&["meld", &one.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        one.mind(&["meld", &two.source_spec(), "--register-only"])
+            .success
+    );
     assert!(one.mind(&["learn", "skill:widget-a"]).success);
     assert!(one.mind(&["learn", "skill:widget-b"]).success);
 
@@ -1030,7 +1100,8 @@ fn sync_source_upgrade_does_not_rerun_an_unrelated_sources_hook() {
             .mind(&[
                 "meld",
                 &agents_spec,
-                "--accept-hooks=install,update,uninstall"
+                "--accept-hooks=install,update,uninstall",
+                "--register-only",
             ])
             .success,
         "initial meld of the hooked source should run the hook and record its commit"
@@ -1038,7 +1109,9 @@ fn sync_source_upgrade_does_not_rerun_an_unrelated_sources_hook() {
 
     let tools = Sandbox::named("tools");
     assert!(
-        agents.mind(&["meld", &tools.source_spec()]).success,
+        agents
+            .mind(&["meld", &tools.source_spec(), "--register-only"])
+            .success,
         "meld of the second (hook-free) source failed"
     );
 
@@ -1103,12 +1176,17 @@ fn upgrade_source_does_not_rerun_an_unrelated_sources_hook() {
             .mind(&[
                 "meld",
                 &agents_spec,
-                "--accept-hooks=install,update,uninstall"
+                "--accept-hooks=install,update,uninstall",
+                "--register-only",
             ])
             .success
     );
     let tools = Sandbox::named("tools");
-    assert!(agents.mind(&["meld", &tools.source_spec()]).success);
+    assert!(
+        agents
+            .mind(&["meld", &tools.source_spec(), "--register-only"])
+            .success
+    );
 
     let marker = agents.source.clone().join("hookran");
     assert!(marker.exists(), "the hook should have run on initial meld");

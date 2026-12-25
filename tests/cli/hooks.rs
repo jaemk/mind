@@ -51,7 +51,10 @@ fn example_explicit_item_hooks_fire() {
     // runs them. The install hook fires at learn (HOOK-81) and the uninstall hook
     // fires at forget (HOOK-82); each prints a recognizable line.
     let sb = Sandbox::from_example("explicit");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let learn = sb.mind(&["learn", "scan", "--accept-hooks=install,update,uninstall"]);
     assert!(learn.success, "{} {}", learn.stdout, learn.stderr);
@@ -81,7 +84,7 @@ fn meld_with_declared_hook_non_tty_skips_but_still_installs() {
     let sb = sandbox_with_declared_hook("agents", "touch hookran");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should still succeed: {}", r.stderr);
 
     // The source is registered (HOOK-21: skipping still installs the source).
@@ -145,7 +148,12 @@ fn meld_accept_hooks_runs_hook_and_records_it() {
     let sb = sandbox_with_declared_hook("agents", "touch hookran");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--accept-hooks=install,update,uninstall",
+        "--register-only",
+    ]);
     assert!(r.success, "meld should succeed: {}", r.stderr);
 
     // HOOK-10: the hook ran in the clone dir.
@@ -177,7 +185,12 @@ fn meld_hook_nonzero_exit_fails_and_registers_nothing() {
     let sb = sandbox_with_declared_hook("agents", "exit 1");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--accept-hooks=install,update,uninstall",
+        "--register-only",
+    ]);
     assert!(
         !r.success,
         "a non-zero hook exit must fail the meld: stdout={} stderr={}",
@@ -229,6 +242,7 @@ fn meld_install_hook_flag_supplies_hook_without_mind_toml() {
         "--install-hook",
         "touch hookran",
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(r.success, "meld should succeed: {}", r.stderr);
 
@@ -257,8 +271,13 @@ fn recall_sources_shows_install_hook_marker() {
     let sb = sandbox_with_declared_hook("agents", "touch hookran");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"])
-            .success
+        sb.mind(&[
+            "meld",
+            &spec,
+            "--accept-hooks=install,update,uninstall",
+            "--register-only"
+        ])
+        .success
     );
 
     let sources = sb.mind(&["recall", "--sources"]);
@@ -282,8 +301,13 @@ fn upgrade_reruns_hook_after_source_advances() {
     let sb = sandbox_with_declared_hook("agents", "touch hookran");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"])
-            .success,
+        sb.mind(&[
+            "meld",
+            &spec,
+            "--accept-hooks=install,update,uninstall",
+            "--register-only"
+        ])
+        .success,
         "initial meld should run the hook and record commit C1"
     );
 
@@ -331,8 +355,13 @@ fn sync_upgrade_runs_hook_rerun_only_with_the_skip_check_flag() {
     let sb = sandbox_with_declared_hook("agents", "touch hookran");
     let spec = sb.source_spec();
     assert!(
-        sb.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"])
-            .success,
+        sb.mind(&[
+            "meld",
+            &spec,
+            "--accept-hooks=install,update,uninstall",
+            "--register-only"
+        ])
+        .success,
         "initial meld should run the hook and record commit C1"
     );
 
@@ -394,7 +423,8 @@ fn scoped_upgrade_does_not_rerun_unrelated_source_hook() {
             .mind(&[
                 "meld",
                 &agents_spec,
-                "--accept-hooks=install,update,uninstall"
+                "--accept-hooks=install,update,uninstall",
+                "--register-only",
             ])
             .success,
         "initial meld of the hooked source should run the hook and record its commit"
@@ -402,7 +432,9 @@ fn scoped_upgrade_does_not_rerun_unrelated_source_hook() {
 
     let tools = Sandbox::named("tools");
     assert!(
-        agents.mind(&["meld", &tools.source_spec()]).success,
+        agents
+            .mind(&["meld", &tools.source_spec(), "--register-only"])
+            .success,
         "meld of the second (hook-free) source failed"
     );
 
@@ -670,7 +702,7 @@ fn meld_non_tty_skips_install_hooks_and_still_registers_source() {
     let spec = sb.source_spec();
 
     // Default meld: non-TTY, no dangerous flag.
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "meld should still succeed on non-TTY skip: {} {}",
@@ -749,7 +781,12 @@ fn required_install_hook_failure_aborts_meld() {
     sb.write_and_commit("mind.toml", toml);
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--accept-hooks=install,update,uninstall"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--accept-hooks=install,update,uninstall",
+        "--register-only",
+    ]);
     assert!(
         !r.success,
         "meld must fail when a required install hook exits non-zero: {} {}",

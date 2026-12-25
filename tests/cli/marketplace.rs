@@ -79,7 +79,7 @@ fn marketplace_plugin_skipped_components_note() {
     // represented. The fixture's commands/ is NOT among them: it installs.
     let sb = Sandbox::from_example("marketplace-plugin");
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     let combined = format!("{}\n{}", r.stdout, r.stderr);
@@ -365,7 +365,7 @@ fn marketplace_catalog_melds_in_repo_plugins() {
     // `learn` path.
     let sb = Sandbox::from_example("marketplace-catalog");
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     // The parent source is registered. Under MKT-14 in-repo plugins are
@@ -488,7 +488,7 @@ fn marketplace_catalog_external_plugin_registers() {
     );
 
     let cat_spec = catalog.source_spec();
-    let r = catalog.mind(&["meld", &cat_spec]);
+    let r = catalog.mind(&["meld", &cat_spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     // The external plugin is registered as a sub-source.
@@ -522,7 +522,7 @@ fn marketplace_external_plugin_pin_is_applied() {
             r#"{{"name":"m","plugins":[{{"name":"ext","source":{{"url":"{ext_url}","pin-tag":"v1.0"}}}}]}}"#
         ),
     );
-    let r = catalog.mind(&["meld", &catalog.source_spec()]);
+    let r = catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     let reg = parse_json(&read_sources_json(&catalog));
@@ -560,7 +560,7 @@ fn marketplace_entry_found_by_sync_is_pinned_and_labelled() {
         ".claude-plugin/marketplace.json",
         r#"{"name":"m","plugins":[]}"#,
     );
-    let r = catalog.mind(&["meld", &catalog.source_spec()]);
+    let r = catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     let ext_url = format!("file://{}", extplugin.source_spec());
@@ -602,7 +602,7 @@ fn marketplace_git_subdir_plugin_melds_and_an_npm_one_is_skipped() {
                 {{"name":"ext","source":{{"source":"git-subdir","url":"{ext_url}","path":"tools/plug"}}}}]}}"#
         ),
     );
-    let r = catalog.mind(&["meld", &catalog.source_spec()]);
+    let r = catalog.mind(&["meld", &catalog.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
     assert!(
         r.stderr.contains("skipping plugin 'pkg'") && r.stderr.contains("'npm'"),
@@ -635,7 +635,7 @@ fn marketplace_skills_path_may_hold_several_skills() {
         ".claude-plugin/marketplace.json",
         r#"{"name":"m","metadata":{"pluginRoot":"./plugins"},"plugins":[{"name":"p","source":"p","skills":"./extra"}]}"#,
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
     let probe = sb.mind(&["probe", "--no-tui"]);
     for want in ["skill:p:one", "skill:p:two"] {
@@ -733,7 +733,7 @@ fn marketplace_entry_name_wins_over_plugin_json_name() {
     );
 
     let spec = catalog.source_spec();
-    assert!(catalog.mind(&["meld", &spec]).success);
+    assert!(catalog.mind(&["meld", &spec, "--register-only"]).success);
 
     // The skill must appear under "override-name", not "original-name".
     let probe = catalog.mind(&["probe"]);
@@ -814,7 +814,7 @@ fn marketplace_malformed_plugin_json_fails_meld() {
     sb.write_and_commit(".claude-plugin/plugin.json", "{not valid json at all");
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(!r.success, "malformed plugin.json must cause meld to fail");
     assert!(
         r.stderr.contains("plugin.json"),
@@ -831,7 +831,7 @@ fn marketplace_malformed_marketplace_json_fails_meld() {
     sb.write_and_commit(".claude-plugin/marketplace.json", "{bad json");
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         !r.success,
         "malformed marketplace.json must cause meld to fail"
@@ -897,9 +897,12 @@ fn marketplace_catalog_origin_label_in_recall_sources() {
     // The origin belongs on the marketplace catalog's own source row.
     let sb = Sandbox::from_example("marketplace-catalog");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let conventional = Sandbox::new();
-    assert!(sb.mind(&["meld", &conventional.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &conventional.source_spec(), "--register-only"])
+            .success
+    );
 
     let sources = sb.mind(&["recall", "--sources"]);
     assert!(sources.success, "recall --sources: {}", sources.stderr);
@@ -950,7 +953,7 @@ fn mind_toml_suppresses_plugin_manifest_with_note() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld must succeed: {} {}", r.stdout, r.stderr);
 
     // Advisory note: mind.toml is authoritative, plugin manifest is ignored.
@@ -1043,7 +1046,7 @@ fn marketplace_entry_version_wins_over_plugin_json_version() {
     );
 
     let spec = catalog.source_spec();
-    let r = catalog.mind(&["meld", &spec]);
+    let r = catalog.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     // Under MKT-14 in-repo entries are catalog items of the parent source;
@@ -1090,7 +1093,7 @@ fn mind_toml_suppresses_marketplace_manifest_with_note() {
     );
 
     let spec = catalog.source_spec();
-    let r = catalog.mind(&["meld", &spec]);
+    let r = catalog.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     let combined = format!("{}\n{}", r.stdout, r.stderr);
@@ -1146,7 +1149,7 @@ fn marketplace_sync_rewalk_registers_new_entry() {
     );
 
     let spec = catalog.source_spec();
-    assert!(catalog.mind(&["meld", &spec]).success);
+    assert!(catalog.mind(&["meld", &spec, "--register-only"]).success);
 
     // Only the catalog source is registered; "second" does not yet exist.
     let before = catalog.mind(&["recall", "--sources"]);
@@ -1222,7 +1225,7 @@ fn nested_source_plugin_inherits_plugin_name_as_namespace() {
     );
 
     let spec = super_src.source_spec();
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     // The nested plugin source is registered with the plugin name as prefix.
@@ -1273,7 +1276,7 @@ fn nested_source_marketplace_preserves_per_plugin_namespacing() {
     );
 
     let spec = super_src.source_spec();
-    let r = super_src.mind(&["meld", &spec]);
+    let r = super_src.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     // Both plugins appear under their per-plugin names through the nested chain (MKT-13).
@@ -1342,7 +1345,7 @@ fn marketplace_same_root_multiple_plugins_with_skills_array() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     let probe = sb.mind(&["probe", "--no-tui"]);
@@ -1777,7 +1780,7 @@ fn marketplace_plugin_with_only_unsupported_components() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         r.success,
         "meld of a plugin with only unsupported components must succeed: {} {}",
@@ -1825,7 +1828,7 @@ fn marketplace_plugin_with_only_commands_installs_them_without_a_skipped_note() 
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
 
     let combined = format!("{}\n{}", r.stdout, r.stderr);
@@ -1905,8 +1908,8 @@ fn marketplace_external_plugin_learnable_on_demand() {
     );
 
     let cat_spec = catalog.source_spec();
-    // Plain meld (no --yes, no --recursive): external plugin registers but is not installed.
-    let r = catalog.mind(&["meld", &cat_spec]);
+    // The external plugin registers but is not installed.
+    let r = catalog.mind(&["meld", &cat_spec, "--register-only"]);
     assert!(r.success, "meld must succeed: {} {}", r.stdout, r.stderr);
 
     // External skill must NOT be in the lobe yet.
@@ -1974,8 +1977,11 @@ fn marketplace_upgrade_catalog_sub_source_item() {
     // `sync` re-walks the marketplace and detects the update; `upgrade --yes` applies it.
     let sb = Sandbox::from_example("marketplace-catalog");
     let spec = sb.source_spec();
-    // Plain meld (no --yes) to skip auto-install; then learn the item explicitly.
-    assert!(sb.mind(&["meld", &spec]).success, "meld must succeed");
+    // Skip the install, then learn the item explicitly.
+    assert!(
+        sb.mind(&["meld", &spec, "--register-only"]).success,
+        "meld must succeed"
+    );
     let learn = sb.mind(&["learn", "alpha:one"]);
     assert!(
         learn.success,

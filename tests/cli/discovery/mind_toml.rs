@@ -93,7 +93,7 @@ fn dsc93_does_not_soften_a_top_level_meld_of_a_missing_sources_tree_path() {
         .join("sources/local/someone/never-cloned")
         .to_string_lossy()
         .into_owned();
-    let r = sb.mind(&["meld", &inside]);
+    let r = sb.mind(&["meld", &inside, "--register-only"]);
     assert!(
         !r.success,
         "a top-level meld of a missing path inside the sources tree must still \
@@ -280,7 +280,7 @@ fn mind_toml_is_authoritative_and_overrides_link_and_description() {
         ),
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     // Authoritative: only the declared item is visible; convention dirs are not scanned.
     let probe = sb.mind(&["probe"]);
@@ -322,7 +322,7 @@ fn mind_toml_discover_globs_find_items() {
         "[discover]\nskills = { include = [\"packages/*/SKILL.md\"] }\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let probe = sb.mind(&["probe"]);
     assert!(probe.stdout.contains("skill:foo"), "{}", probe.stdout);
@@ -356,7 +356,7 @@ fn mind_toml_discover_exclude_drops_matches() {
         ),
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let probe = sb.mind(&["probe"]);
     assert!(probe.stdout.contains("skill:foo"), "{}", probe.stdout);

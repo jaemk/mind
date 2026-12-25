@@ -150,7 +150,7 @@ fn remeld_pin_marks_installed_items_out_of_date_when_commit_moves() {
 
     // Re-meld with `--pin HEAD`: freezes the (now-advanced) default branch
     // tip.
-    let r = sb.mind(&["meld", &spec, "--pin", "HEAD"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "HEAD", "--register-only"]);
     assert!(
         r.success,
         "re-meld --pin HEAD failed: {} {}",

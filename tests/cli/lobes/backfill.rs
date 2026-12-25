@@ -7,7 +7,10 @@ fn lobe_add_backfills_installed_items_with_yes() {
     // spec: HARN-7
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("newlobe");
@@ -30,7 +33,10 @@ fn lobe_add_backfill_ignores_a_dotdot_link() {
     // spec: HARN-7
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let victim = sb.base.join("victim");
@@ -72,7 +78,10 @@ fn lobe_add_preset_backfills_with_yes() {
     // spec: HARN-7
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     // Pin HOME to the sandbox so the gemini preset resolves under it (never the
@@ -98,7 +107,10 @@ fn lobe_detect_backfills_with_yes() {
     // spec: HARN-7
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let detect_home = sb.base.join("detect");
@@ -125,7 +137,10 @@ fn lobe_add_no_tty_no_yes_backfills_immediately() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("newlobe");
@@ -153,7 +168,10 @@ fn introspect_reports_missing_lobe_links() {
     // spec: HARN-8
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     // Register a second lobe by editing config directly rather than through
@@ -186,7 +204,10 @@ fn introspect_fix_creates_missing_lobe_links() {
     // spec: HARN-8
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     // Register a second lobe directly in config (see the comment in
@@ -250,7 +271,10 @@ fn harn17_json_no_yes_backfills_silently() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("newlobe-json-noskip");
@@ -291,7 +315,10 @@ fn harn7_json_yes_backfills_silently() {
     // spec: HARN-7
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("newlobe-json-yes");
@@ -319,7 +346,10 @@ fn harn7_backfill_preset_codex_skill_only_excludes_rule() {
     // spec: HARN-7
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     assert!(sb.mind(&["learn", "style"]).success, "learn rule");
 
@@ -352,7 +382,10 @@ fn harn7_no_op_lobe_add_does_not_backfill() {
     // spec: HARN-7
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("existing-lobe");
@@ -396,7 +429,10 @@ fn harn15_preset_add_creates_missing_lobe_dir_backfills_and_stays_clean() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     // A fresh HOME with no `.gemini` marker at all -- the U41 scenario (adding

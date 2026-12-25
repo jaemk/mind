@@ -1966,18 +1966,19 @@ fn remeld_with_only_no_default_profile_untracks_the_source() {
 }
 
 #[test]
-fn declined_remeld_records_nothing() {
-    // spec: PROF-40 PROF-19 -- a re-meld that installs nothing on a non-TTY
-    // run without `--yes` leaves the recorded set as it was.
+fn refused_remeld_records_nothing() {
+    // spec: PROF-40 PROF-19 CLI-306 -- a re-meld refused on a non-TTY run
+    // without `--yes` leaves the recorded set as it was.
     let sb = Sandbox::new("src");
     sb.ok(&["meld", &sb.spec(), "--yes"]);
     let installed = sb.installed();
-    sb.ok(&["meld", &sb.spec(), "--profile", "full"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--profile", "full"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
     assert_eq!(sb.recorded_profiles(), Some(svec(&["default"])));
     assert_eq!(
         sb.installed(),
         installed,
-        "a declined re-meld installs nothing"
+        "a refused re-meld installs nothing"
     );
 }
 

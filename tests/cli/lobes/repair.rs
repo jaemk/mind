@@ -14,7 +14,10 @@ fn harn18_repaired_finding_is_dropped_without_hiding_the_rest() {
     let proj_str = proj.to_string_lossy().into_owned();
 
     assert!(sb.mind(&["link-project", &proj_str]).success);
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "review", "--yes"]).success,
         "learn skill"
@@ -65,7 +68,10 @@ fn harn18_repaired_finding_is_dropped_without_hiding_the_rest() {
     std::fs::create_dir_all(&proj2).unwrap();
     let proj2_str = proj2.to_string_lossy().into_owned();
     assert!(sb2.mind(&["link-project", &proj2_str]).success);
-    assert!(sb2.mind(&["meld", &sb2.source_spec()]).success);
+    assert!(
+        sb2.mind(&["meld", &sb2.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb2.mind(&["learn", "review", "--yes"]).success,
         "learn skill"
@@ -105,7 +111,10 @@ fn harn18_without_fix_the_vanished_lobe_is_still_counted() {
     let proj_str = proj.to_string_lossy().into_owned();
 
     assert!(sb.mind(&["link-project", &proj_str]).success);
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "review", "--yes"]).success,
         "learn skill"
@@ -143,7 +152,10 @@ fn harn16_unreachable_note_keeps_json_stdout_parseable() {
         gone.display()
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let learn = sb.mind(&["learn", "review", "--json"]);
     assert!(learn.success, "learn --json failed: {}", learn.stderr);
     assert!(
@@ -172,7 +184,10 @@ fn harn17_blocked_backfill_keeps_json_stdout_parseable() {
     // spec: HARN-17 CLI-217
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("json-blocked-lobe");
@@ -210,7 +225,10 @@ fn harn17_blocked_backfill_warning_is_marked_and_on_stdout_in_text_mode() {
     // spec: HARN-17 CLI-217
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("text-blocked-lobe");
@@ -249,6 +267,9 @@ pub(super) fn setup_project_lobe(sb: &Sandbox) -> (PathBuf, PathBuf) {
         claude = sb.claude_home.display(),
         local = local_lobe.display(),
     ));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     (proj, local_lobe)
 }

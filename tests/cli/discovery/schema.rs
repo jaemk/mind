@@ -9,7 +9,7 @@ fn invalid_mind_toml_errors_clearly() {
         "[[items]]\nkind = \"spell\"\nname = \"x\"\npath = \"x\"\n",
     );
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(!r.success);
     assert!(r.stderr.contains("unknown item kind"), "{}", r.stderr);
 }
@@ -20,7 +20,7 @@ fn mind_toml_rejects_unknown_fields() {
     let sb = Sandbox::new();
     sb.write_and_commit("mind.toml", "[source]\nbogus = \"x\"\n");
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(!r.success);
     assert!(r.stderr.contains("invalid mind.toml"), "{}", r.stderr);
 }
@@ -49,7 +49,7 @@ fn mind_toml_unions_items_and_discover() {
         ),
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
 
     let probe = sb.mind(&["probe"]).stdout;
     assert!(probe.contains("agent:special"), "from [[items]]: {probe}");
@@ -61,7 +61,7 @@ fn meld_rejects_source_requiring_a_newer_mind() {
     // spec: DSC-40, DSC-116 -- no terminal to ask on and no --yes: refuse.
     let sb = Sandbox::new();
     sb.write_and_commit("mind.toml", "[source]\nmin-mind-version = \"9.0\"\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(!r.success, "should refuse a too-new source");
     assert!(r.stderr.contains("requires mind >= 9.0"), "{}", r.stderr);
     assert!(r.stderr.contains("mind evolve"), "{}", r.stderr);
@@ -76,7 +76,7 @@ fn meld_rejects_source_requiring_a_newer_mind() {
     // A satisfiable floor melds fine.
     let ok = Sandbox::new();
     ok.write_and_commit("mind.toml", "[source]\nmin-mind-version = \"0.0.1\"\n");
-    let r = ok.mind(&["meld", &ok.source_spec()]);
+    let r = ok.mind(&["meld", &ok.source_spec(), "--register-only"]);
     assert!(r.success, "{}", r.stderr);
     assert!(!r.stderr.contains("requires mind"), "{}", r.stderr);
 }

@@ -13,7 +13,10 @@ fn a_path_token_in_a_workflow_renders_in_the_home_form() {
          description: 'Review changed files',\n}\n\
          agent(`read {{path:skill:review}}/SKILL.md`)\n",
     );
-    assert!(sb.mind_under_home(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind_under_home(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     // The `{{path:skill:review}}` token makes the skill a dependency (DEP-8),
     // so confirm the closure.
     let r = sb.mind_under_home(&["learn", "workflow:review-changes", "--yes"]);
@@ -44,7 +47,10 @@ fn a_resources_token_in_a_workflow_expands_and_installs_the_resource() {
          description: 'Review changed files',\n}\n\
          agent(`follow {{resources:checklist.md}}`)\n",
     );
-    assert!(sb.mind_under_home(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind_under_home(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind_under_home(&["learn", "workflow:review-changes", "--yes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
 
@@ -138,7 +144,7 @@ fn only_a_workflow_may_link_into_the_workflows_directory() {
     );
     sb.write_and_commit("rules/style.md", "---\ndescription: style\n---\n# style\n");
 
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json"]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--register-only"]);
     assert!(
         !r.success,
         "a rule linking into workflows/ must be refused: {}\n{}",
@@ -239,7 +245,10 @@ fn review_reports_a_workflow_the_harness_will_not_load() {
     );
 
     // spec: WF-32 -- reported, not enforced: the over-cap file still installs.
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "workflow:huge"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
     assert!(
@@ -255,7 +264,10 @@ fn learn_warns_about_an_unloadable_workflow_and_installs_it() {
     // spec: WF-30 WF-31
     let sb = Sandbox::new();
     sb.write_and_commit("workflows/no-meta.js", "phase('Review')\nagent('go')\n");
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "workflow:no-meta"]);
     assert!(

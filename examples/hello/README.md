@@ -31,8 +31,7 @@ Then invoke it in a Claude session:
 ```
 
 `--register-only` registers without installing, and `mind learn hello-mind` then
-installs it explicitly (also the path a non-TTY `meld` prints instead of
-prompting).
+installs it explicitly. In a script, pass `--yes` to install without the prompt.
 
 This directory is also a standalone convention source, so you can meld it on its
 own. It lives inside the mind repo, so copy it out and init a repo first:

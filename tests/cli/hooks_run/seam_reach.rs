@@ -29,7 +29,7 @@ fn hooks_run_interactive_abort_of_a_required_hook_stops_the_run() {
             sb.touch("abort-second.sentinel"),
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     // Skip the first hook, abort at the second.
@@ -97,7 +97,7 @@ fn hooks_run_interactive_optional_hook_never_aborts() {
             sb.touch("optional-ran.sentinel")
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let (r, timed_out) = sb.mind_env_stdin_bounded(
@@ -166,7 +166,7 @@ fn hooks_run_prompts_outnumbering_replies_terminate_on_eof() {
             sb.touch("short-second.sentinel"),
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let (r, timed_out) = sb.mind_env_stdin_bounded(
@@ -224,7 +224,7 @@ fn empty_mind_tty_is_not_a_terminal_end_to_end() {
             sb.touch("empty-tty.sentinel")
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let (r, timed_out) = sb.mind_env_stdin_bounded(
@@ -267,7 +267,7 @@ fn unset_mind_tty_leaves_a_piped_stdin_non_interactive() {
             sb.touch("unset-tty.sentinel")
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let (piped, timed_out) = sb.mind_env_stdin_bounded(

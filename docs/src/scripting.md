@@ -14,9 +14,8 @@ Pass `--yes` (`-y`) to answer every confirmation. Without it, a command that
 would ask on a terminal fails (`confirmation-required` under `--json`) when
 stdin is not a terminal, rather than hanging.
 
-`meld` is the exception: without `--yes` and without a terminal, it registers
-the source, prints that nothing was installed, and exits 0. Pass `--yes` to
-install.
+`meld` needs `--yes` to install, or `--register-only` to register the source
+and install nothing. With neither, a new source is not registered.
 
 `--yes` does not suppress the notice that names every source a multi-source
 `upgrade` or `sync --upgrade` will run hooks for.

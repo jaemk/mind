@@ -60,7 +60,10 @@ fn kinds_filter_excludes_rule_from_skill_only_lobe() {
         skill = skill_lobe.display(),
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     assert!(sb.mind(&["learn", "style"]).success, "learn rule");
 

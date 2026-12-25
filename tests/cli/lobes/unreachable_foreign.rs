@@ -18,7 +18,10 @@ fn harn16_unreachable_lobe_prints_note_once_per_process() {
         unreachable_lobe.display()
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     // Install both items in one invocation (a glob) so a multi-item install
     // exercises the per-PROCESS dedup, not merely a per-item skip.
     let learn = sb.mind(&["learn", "*"]);
@@ -57,7 +60,10 @@ fn harn16_unreachable_lobe_note_shell_quotes_a_metachar_path() {
         unreachable_lobe.display()
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let learn = sb.mind(&["learn", "*"]);
     assert!(learn.success, "learn failed: {}", learn.stderr);
 
@@ -95,7 +101,10 @@ fn harn16_unreachable_lobe_note_escapes_control_bytes() {
             .replace('\u{1b}', "\\u001b")
     ));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let learn = sb.mind(&["learn", "*"]);
     assert!(learn.success, "learn failed: {}", learn.stderr);
     assert!(learn.stdout.contains("is unreachable"), "{}", learn.stdout);
@@ -114,7 +123,10 @@ fn harn17_link_project_backfills_existing_items_immediately() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let proj = sb.base.join("freshproj");
@@ -145,7 +157,10 @@ fn harn17_backfill_reports_foreign_target_without_clobbering() {
     // spec: HARN-17
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let new_lobe = sb.base.join("foreign-lobe");
@@ -185,7 +200,10 @@ fn harn8_introspect_fix_clobber_reports_finding_and_continues() {
     // spec: HARN-8
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     // Register a second lobe by editing config directly rather than through
@@ -243,7 +261,10 @@ fn harn8_introspect_fix_reports_exactly_one_finding_per_blocked_link() {
     // spec: HARN-8
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     // Register a second lobe directly in config (see the comment in
@@ -288,7 +309,10 @@ fn harn8_a_deleted_link_is_one_finding() {
     // spec: HARN-8 CLI-90
     let sb = Sandbox::new();
     sb.write_config(&format!("lobes = [\"{}\"]\n", sb.claude_home.display()));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     let link = sb.claude_home.join("skills/review");
     std::fs::remove_file(&link).unwrap();
@@ -318,7 +342,10 @@ fn harn8_a_deleted_link_is_one_finding() {
 fn harn8_a_deleted_link_without_a_store_copy_does_not_name_fix() {
     // spec: HARN-8 CLI-271
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     std::fs::remove_file(sb.claude_home.join("skills/review")).unwrap();
     std::fs::remove_dir_all(sb.mind_home.join("store/skill/review")).unwrap();
@@ -342,7 +369,10 @@ fn introspect_fix_backfills_after_implicit_default_install() {
     // spec: HARN-8
     let sb = Sandbox::new();
     // NOTE: no write_config here -- install goes to the implicit claude_home default.
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     assert!(
         std::fs::symlink_metadata(sb.claude_home.join("skills/review")).is_ok(),

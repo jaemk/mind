@@ -310,6 +310,19 @@ pub(super) fn not_installed_message(name: &str) -> String {
     }
 }
 
+/// The [`MindError::MeldUnconfirmed`] message.
+// spec: CLI-306
+pub(super) fn meld_unconfirmed_message(source: &str, pending: Option<usize>) -> String {
+    let what = match pending {
+        None => format!("{source} was not melded: installing its items needs confirmation"),
+        Some(n) => format!("{source} has {n} item(s) to install, which needs confirmation"),
+    };
+    format!(
+        "{what}; pass --yes to install them, or --register-only to leave them uninstalled (or \
+         run in an interactive terminal)"
+    )
+}
+
 /// The [`MindError::UpgradeTargetNotFound`] message.
 // spec: CLI-305
 pub(super) fn upgrade_target_not_found_message(target: &str, source: Option<&str>) -> String {

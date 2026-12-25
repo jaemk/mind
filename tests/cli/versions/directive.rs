@@ -73,7 +73,7 @@ fn sync_moves_to_a_new_compatible_release() {
     // spec: VER-43
     let (sb, [_a, b, c]) = released("ver-sync", RELEASE_TAGS);
     assert!(
-        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"])
+        sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"])
             .success
     );
     assert_eq!(sb.pin().1, b);

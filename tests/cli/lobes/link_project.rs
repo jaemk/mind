@@ -64,7 +64,10 @@ fn detect_devin_offers_the_global_lobe_and_no_project_advice() {
 fn snapshot_force_overwrites_foreign_target() {
     // spec: HARN-12
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let proj = sb.base.join("forcesnap");
@@ -177,7 +180,10 @@ fn link_project_first_add_preserves_claude_home() {
         sb.mind(&["link-project", &proj_str]).success,
         "first link-project must succeed"
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     // The skill must reach BOTH claude_home (auto-preserved) and the project lobe.
@@ -247,7 +253,7 @@ fn devin_skill_only_rejects_agent_and_tool() {
 
     // Register the devin project lobe, meld, then learn all three kinds.
     assert!(run(&["link-project", proj.to_str().unwrap()]).success);
-    assert!(run(&["meld", source.to_str().unwrap()]).success);
+    assert!(run(&["meld", source.to_str().unwrap(), "--register-only"]).success);
     assert!(run(&["learn", "review"]).success, "learn skill");
     let la = run(&["learn", "helper"]);
     assert!(la.success, "learn agent failed: {}", la.stderr);
@@ -311,7 +317,10 @@ fn link_project_json_reports_mutation() {
 fn snapshot_json_reports_frozen_result() {
     // spec: HARN-14
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let proj = sb.base.join("snapjson");
@@ -374,7 +383,10 @@ fn snapshot_json_reports_frozen_result() {
 fn snapshot_json_no_items_reports_no_op() {
     // spec: HARN-14
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let proj = sb.base.join("emptysnap");
     std::fs::create_dir_all(&proj).unwrap();
@@ -398,7 +410,10 @@ fn snapshot_json_no_items_reports_no_op() {
 fn remove_snapshot_json_reports_detached_count() {
     // spec: HARN-14
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
 
     let proj = sb.base.join("detachjson");
@@ -432,7 +447,10 @@ fn remove_snapshot_json_reports_detached_count() {
 fn remove_snapshot_leaves_real_dirs_and_dotdot_links_alone() {
     // spec: HARN-12
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "review"]).success, "learn skill");
     let proj = sb.base.join("detachsafe");
     std::fs::create_dir_all(&proj).unwrap();
@@ -624,7 +642,7 @@ fn lobe_remove_snapshot_multiple_items_keeps_store() {
     };
 
     assert!(run(&["link-project", proj.to_str().unwrap()]).success);
-    assert!(run(&["meld", source.to_str().unwrap()]).success);
+    assert!(run(&["meld", source.to_str().unwrap(), "--register-only"]).success);
     assert!(run(&["learn", "one"]).success, "learn one");
     assert!(run(&["learn", "two"]).success, "learn two");
 

@@ -71,7 +71,7 @@ fn source_status_uses_stale_marker_for_outdated_item() {
 
     // Re-meld the already-melded source: all items installed, so this falls
     // through to source_status.
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "re-meld failed: {} {}", r.stdout, r.stderr);
     let line = r
         .stdout

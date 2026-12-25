@@ -25,7 +25,7 @@ fn hooks_run_item_install_hook_runs() {
         "---\ndescription: scanner\n---\n# scanner\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     // Learn the item; skip its install hook for the learn step.
     let r = sb.mind(&[
@@ -87,7 +87,7 @@ fn hooks_run_item_uninstall_hook_skips_in_non_tty() {
         "---\ndescription: fetcher\n---\n# fetcher\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "fetcher"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -148,7 +148,7 @@ fn hooks_run_item_build_reinstalls() {
         "---\ndescription: builder\n---\n# builder\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "builder"]);
     assert!(r.success, "learn: {}", r.stderr);
@@ -352,7 +352,7 @@ fn hooks_run_item_build_with_force_is_a_benign_no_op() {
         "---\ndescription: builder\n---\n# builder\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "builder"]);
     assert!(r.success, "learn: {}", r.stderr);

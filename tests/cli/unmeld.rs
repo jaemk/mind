@@ -84,8 +84,14 @@ fn unmeld_full_name_resolves_basename_collision() {
     // spec: CLI-20
     let a = Sandbox::new();
     let b = Sandbox::new();
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
 
     // Bare basename is ambiguous across the two sources.
     let amb = a.mind(&["unmeld", "agents"]);
@@ -106,8 +112,14 @@ fn unmeld_glob_removes_only_the_matching_source() {
     // Meld two sources (`foo` and `agents`); `*agents` matches only `agents`.
     let a = Sandbox::named("foo");
     let agents = Sandbox::named("agents");
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &agents.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &agents.source_spec(), "--register-only"])
+            .success
+    );
     // Install an item from the agents source so its teardown is exercised.
     assert!(
         a.mind(&["learn", &format!("{}/agents#review", agents.base_name())])
@@ -137,8 +149,14 @@ fn unmeld_glob_matching_several_lists_and_removes_with_yes() {
     // and removes every match.
     let a = Sandbox::named("agents");
     let b = Sandbox::named("agents");
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
     let a_full = format!("{}/agents", a.base_name());
     let b_full = format!("{}/agents", b.base_name());
 
@@ -193,8 +211,14 @@ fn unmeld_plain_ambiguous_suffix_still_errors() {
     // AmbiguousSource; only a glob is allowed to remove several sources.
     let a = Sandbox::named("agents");
     let b = Sandbox::named("agents");
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
 
     let amb = a.mind(&["unmeld", "agents"]);
     assert!(!amb.success);
@@ -210,8 +234,14 @@ fn unmeld_glob_unlink_only_over_several_keeps_items() {
     // for each. Two distinct sources, each with one installed item.
     let a = Sandbox::named("agents");
     let b = Sandbox::named("agents");
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
     let a_full = format!("{}/agents", a.base_name());
     let b_full = format!("{}/agents", b.base_name());
 

@@ -160,8 +160,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   consumer alias (STO-58), so a re-meld is `meld` of a `(repo, alias)` that
   already exists; a differing `--namespace` is a fresh meld of a new instance, not a
   re-meld. It ensures the source's items are installed: if any are missing it
-  installs them (the default-install flow, CLI-23, honoring `--yes` and the
-  non-TTY note). When nothing remains to install (or with `--register-only`) it
+  installs them (the default-install flow, CLI-23, honoring `--yes` and
+  CLI-306). When nothing remains to install (or with `--register-only`) it
   prints a status of the source's items: each item's effective name, whether it
   is installed, and the commit it was installed from, flagging items whose commit
   lags the source. Items are matched by stable identity (source, kind, bare name).
@@ -291,12 +291,21 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   it is reversible with `forget`. `--register-only`
   (CLI-165) stops at registering the source; its items remain
   available to `learn` later. `--yes` installs without prompting, including in a
-  non-TTY context; without `--yes` a non-TTY `meld` registers only and prints how
-  to install later (mirroring the install-hook non-TTY behavior, HOOK-22). Only
+  non-TTY context; without `--yes` a non-TTY `meld` is refused (CLI-306). Only
   the top-level source is offered (a curated super-source's nested sources are not
   auto-installed), and already-installed items are skipped (DEP-23). On a TTY
   the prompt is the unified plan (HOOK-180): it also lists the source's install
   hooks and the items' hooks, and answers them with the install.
+- `CLI-306` A `meld` that cannot ask whether to install, because stdin is not a
+  TTY or `--json` is given, needs `--yes` or `--register-only`. Without either
+  it is an error (`--json` kind `confirmation-required`) that names both, so a
+  script's `meld` does not pass having installed nothing. A new source is
+  refused before it is cloned, and nothing is registered. A re-meld (CLI-12) is
+  refused only while items are missing, and the message counts them, each item
+  once (the matches of a `--learn`, a profile's members, and what they depend
+  on); a `--pin`, `--home`, `--lobe`, or `--auto-update` given with it has been
+  applied by then. `--no-default-profile` alone offers nothing to install
+  (PROF-10), so it asks nothing.
 - `CLI-236` `meld <repo> --learn <NAME|GLOB>` replaces the CLI-23 install-all
   offer with a subset install: only the source's items matching the patterns are
   installed. The flag is repeatable, and each value may be an exact name
@@ -339,8 +348,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   and the refusals made before anything changes (LIFE-67, LIFE-68) apply to the
   batch as a whole. The gate around the batch is the CLI-23 meld gate, not `learn`'s:
   one preview and one prompt for the whole batch on a TTY, `--yes` installs
-  without prompting, and a non-TTY run without `--yes` installs nothing and
-  prints how to install later. When every match is already installed, that is
+  without prompting, and a non-TTY run without `--yes` is refused (CLI-306).
+  When every match is already installed, that is
   reported once for the batch rather than once per pattern (CLI-157).
 
   *Scope.* The curated chain is not walked: a pattern selects within the source
@@ -351,11 +360,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   dropping it silently, the same disclosure a re-meld gives an inapplicable flag
   (CLI-206).
 
-  *`--json`.* The installed keys and the pending count fold into the one meld
-  object as CLI-156 describes. `pending_items` counts the UNION of the matched
-  items and their closures, not the sum over patterns: without `--yes` nothing
-  installs between patterns, so summing would count an item two patterns both
-  match, or a dependency shared by two of them, more than once.
+  *`--json`.* The installed keys fold into the one meld object as CLI-156
+  describes.
 
   This is the one-command form of "meld the whole repo, install just this", which
   is the second half of the remedy an item link's unsatisfiable reference points
@@ -363,10 +369,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-156` In `--json` mode, `meld` is fully non-interactive and never prompts.
   When `--yes` is given the items are installed as part of the single meld result:
   the `installed` array in the JSON object lists the effective keys of every item
-  installed in that call. When `--yes` is absent, no install prompt is shown and
-  no install occurs; instead the JSON result carries a `pending_items` integer with
-  the count of items available to install. In both cases exactly ONE top-level JSON
-  object is written to stdout (CLI-153).
+  installed in that call. With `--register-only` nothing is installed and the
+  array is absent. Without either the meld is refused (CLI-306). In every case
+  exactly ONE top-level JSON object is written to stdout (CLI-153).
 - `CLI-24` When a source declares `[source].namespace` and no `--namespace` was given, an
   interactive `meld` prompts whether to namespace its items under that prefix:
   accept it, type a different prefix, or choose none. The prompt previews the
@@ -1931,10 +1936,10 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
 - `CLI-259` A fixed-choice prompt is shown only on a TTY (HOOK-109's test).
   Without one, a run that would prompt does not proceed unless `--yes` (or
   `--accept-hooks`, for a hook) answers it. Where a verb already defines a
-  non-TTY fallback, that fallback stands: hooks are skipped (HOOK-22), `meld`
-  registers only (CLI-23), and `curate` reports its plan (CUR-9). Everywhere
+  non-TTY fallback, that fallback stands: hooks are skipped (HOOK-22), and
+  `curate` reports its plan (CUR-9). Everywhere
   else the run refuses with `ConfirmationRequired`, as `forget` (CLI-42) and
-  `evolve` (CLI-141) do. This covers every `unmeld` (CLI-260), a text-mode
+  `evolve` (CLI-141) do. This covers `meld` (CLI-306), every `unmeld` (CLI-260), a text-mode
   `upgrade` (CLI-60), and a `learn` that pulls in dependencies (DEP-31), which used to read stdin without
   a TTY and decline on EOF. So CLI-258's EOF rule is only ever reached on a
   TTY, and a piped command never applies changes nobody was shown.

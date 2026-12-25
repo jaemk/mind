@@ -876,7 +876,12 @@ fn a_curated_items_hook_runs_for_the_nested_source() {
             curator.items_hook_cmd()
         ),
     );
-    let r = curator.mind(&["meld", &curator.source_spec(), "--accept-hooks"]);
+    let r = curator.mind(&[
+        "meld",
+        &curator.source_spec(),
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert!(r.ok(), "meld: {}\n{}", r.stdout, r.stderr);
     assert_eq!(curator.runs(), 0, "the nested source installed nothing yet");
 

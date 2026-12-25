@@ -113,7 +113,7 @@ missing items, or shows each item's state; `REPO` may then also be its name, as
 a source you already have; `--full-history` on a re-meld deepens the existing
 clone. `--root`, `--add-root`, `--flat-skills`, and `--install-hook` apply only at the
 meld that first registers a source; a re-meld notes them as ignored. Without a
-terminal and without `--yes`, `meld` registers the source and installs nothing.
+terminal, `meld` needs `--yes` or `--register-only`.
 
 ```
 mind meld owner/repo

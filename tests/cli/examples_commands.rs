@@ -104,7 +104,7 @@ fn copy_dir(src: &Path, dst: &Path) {
 fn starter_command_item_is_discovered_installed_and_linked() {
     // spec: CMD-1 CMD-5
     let sb = Sandbox::from_example("starter");
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "{}", meld.stderr);
 
     let probe = sb.mind(&["probe"]);
@@ -143,7 +143,7 @@ fn starter_command_item_is_discovered_installed_and_linked() {
 fn starter_workflow_item_is_discovered_installed_and_linked() {
     // spec: WF-1 WF-10
     let sb = Sandbox::from_example("starter");
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "{}", meld.stderr);
 
     let probe = sb.mind(&["probe"]);

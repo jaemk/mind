@@ -106,7 +106,10 @@ fn local_learn_from_global_lobes_parent_dir_refuses() {
     // registered anywhere. `sb.base` is `claude_home`'s parent directory --
     // i.e. what a real invocation from `$HOME` looks like when only `~/.claude`
     // is configured.
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let learned = sb.run_cwd(&["learn", "review", "--local"], &[], Some(&sb.base));
 
@@ -153,7 +156,10 @@ fn local_learn_picks_the_deeper_of_two_qualifying_lobes() {
         shallow = shallow.display(),
         deep = deep.display(),
     ));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let learned = sb.run_cwd(&["learn", "review", "--local"], &[], Some(&proj));
     assert!(learned.success, "{}", learned.stderr);
@@ -299,7 +305,10 @@ fn local_learn_from_home_rooted_preset_lobe_refuses() {
         claude = sb.claude_home.display(),
         gemini = gemini_lobe.display(),
     ));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let home_str = home_dir.to_string_lossy().into_owned();
     let learned = sb.run_cwd(
@@ -352,7 +361,10 @@ fn local_learn_project_lobe_under_home_dir_is_still_detected() {
         claude = sb.claude_home.display(),
         local = local_lobe.display(),
     ));
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let home_str = home_dir.to_string_lossy().into_owned();
     let learned = sb.run_cwd(
@@ -399,7 +411,7 @@ fn local_learn_mind_default_lobe_as_global_home_is_excluded() {
     // value from an earlier untagged invocation.
     assert!(
         sb.mind_env(
-            &["meld", &sb.source_spec()],
+            &["meld", &sb.source_spec(), "--register-only"],
             &[("MIND_DEFAULT_LOBE", default_str.as_str())]
         )
         .success

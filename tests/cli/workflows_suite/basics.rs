@@ -7,7 +7,7 @@ use super::*;
 fn workflow_installs_to_the_store_and_links_into_the_lobe() {
     // spec: WF-1 WF-4 WF-6 WF-10
     let sb = Sandbox::new();
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["probe", "--no-tui", "--kind", "workflow"]);
@@ -62,7 +62,10 @@ fn workflow_installs_to_the_store_and_links_into_the_lobe() {
 fn probe_shows_when_to_use_beside_the_description() {
     // spec: WF-51
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["probe", "--no-tui"]);
     assert!(r.success, "probe: {}\n{}", r.stdout, r.stderr);
@@ -105,7 +108,10 @@ fn the_scan_is_flat_and_js_only() {
     // fixture here an `eq_ignore_ascii_case` regression would discover (and
     // install) a file the harness would never load.
     sb.write_and_commit("workflows/LOUD.JS", REVIEW_JS);
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["probe", "--no-tui"]);
     assert!(r.success, "probe: {}\n{}", r.stdout, r.stderr);
@@ -134,7 +140,13 @@ fn a_prefixed_workflow_links_and_expands_under_its_namespaced_name() {
         "workflows/review-changes.js",
         "export const meta = {\n  name: '{{ns:review-changes}}',\n  description: 'Review changed files',\n}\n",
     );
-    let r = sb.mind(&["meld", &sb.source_spec(), "--namespace", "jk"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--namespace",
+        "jk",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "workflow:jk:review-changes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -180,7 +192,10 @@ fn an_unprefixed_workflow_expands_its_token_to_the_bare_name() {
         "workflows/review-changes.js",
         "export const meta = {\n  name: '{{ns:review-changes}}',\n  description: 'Review changed files',\n}\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "workflow:review-changes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
 
@@ -197,7 +212,10 @@ fn an_unprefixed_workflow_expands_its_token_to_the_bare_name() {
 fn workflow_upgrades_and_forgets_like_any_item() {
     // spec: WF-50
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "workflow:review-changes"]).success);
 
     sb.write_and_commit(
@@ -239,7 +257,10 @@ fn a_hand_written_workflow_is_reported_as_unmanaged() {
     let sb = Sandbox::new();
     write(&sb.claude_home.join("workflows/mine.js"), REVIEW_JS);
     write(&sb.claude_home.join("workflows/nested/deep.js"), REVIEW_JS);
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["recall"]);
     assert!(r.success, "recall: {}\n{}", r.stdout, r.stderr);
@@ -268,7 +289,10 @@ fn a_mindfile_declares_and_globs_workflows() {
         "[[items]]\nkind = \"workflow\"\nname = \"audit\"\npath = \"orchestration/audit.js\"\n\n\
          [discover]\nworkflows = { include = [\"packages/*/workflows/*.js\"] }\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["probe", "--no-tui", "--kind", "workflow"]);
     assert!(r.success, "probe: {}\n{}", r.stdout, r.stderr);
@@ -316,7 +340,10 @@ fn a_skills_only_lobe_admits_no_workflows() {
         ),
     );
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let r = sb.mind(&["learn", "workflow:review-changes"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
 

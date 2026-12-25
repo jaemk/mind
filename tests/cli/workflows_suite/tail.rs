@@ -8,7 +8,10 @@ use super::*;
 #[test]
 fn json_carries_when_to_use_separately_from_the_description() {
     let sb = Sandbox::new();
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["probe", "--no-tui", "--json"]);
     assert!(r.success, "probe --json: {}\n{}", r.stdout, r.stderr);
@@ -94,7 +97,10 @@ fn recall_reports_why_the_harness_will_not_load_an_installed_workflow() {
         "workflows/bare.js",
         "export const meta = { name: 'bare' }\n",
     );
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "workflow:bare", "--yes"]).success);
 
     let text = sb.mind(&["recall", "workflow:bare"]);

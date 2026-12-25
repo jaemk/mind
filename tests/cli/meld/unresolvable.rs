@@ -11,7 +11,7 @@ fn meld_pin_ref_unresolvable_is_refused_and_registers_nothing() {
 
     // A 40-char hex sha that does not exist in the remote.
     let bogus = "0123456789abcdef0123456789abcdef01234567";
-    let r = sb.mind(&["meld", &spec, "--pin", bogus]);
+    let r = sb.mind(&["meld", &spec, "--pin", bogus, "--register-only"]);
     assert!(
         !r.success,
         "unresolvable --pin must fail: stdout={} stderr={}",
@@ -58,7 +58,13 @@ fn meld_pin_tag_unresolvable_is_refused_and_registers_nothing() {
     let (sb, _v1, _v2) = make_pinnable_repo("pintest-bad-tag");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "tag=v9.9-does-not-exist"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--pin",
+        "tag=v9.9-does-not-exist",
+        "--register-only",
+    ]);
     assert!(
         !r.success,
         "unresolvable --pin tag= must fail: stdout={} stderr={}",
@@ -110,7 +116,14 @@ fn a_missing_pin_is_named_on_a_first_meld_a_repin_and_a_sync() {
         assert!(!r.success, "{pin}: {}", r.stdout);
         assert_eq!(r.stderr.trim(), format!("error: {want}"), "{pin}");
     }
-    let r = sb.mind(&["meld", &spec, "--pin", "tag=nope", "--json"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--pin",
+        "tag=nope",
+        "--json",
+        "--register-only",
+    ]);
     let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("json error envelope");
     assert_eq!(doc["error"]["kind"], "invalid-ref");
     assert_eq!(doc["error"]["message"], no_tag);
@@ -385,6 +398,7 @@ fn pinned_local_meld_hook_failure_leaves_no_orphan_clone() {
         "--pin",
         &sha,
         "--accept-hooks=install,update,uninstall",
+        "--register-only",
     ]);
     assert!(
         !r.success,

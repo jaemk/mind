@@ -75,10 +75,10 @@ pub(crate) fn note_profile_leftovers(paths: &Paths, source_name: &str) {
 /// [`install_source_profiles`] without the leftovers note, for a caller that
 /// prints it later (`curate`, after its upgrade pass may have pruned them).
 ///
-/// Under `--json` it prints nothing and never prompts: `--yes` installs, and
-/// without it the outcome carries the pending count (CLI-156, PROF-18).
-/// Nothing is recorded without `--yes`.
-// spec: PROF-18 CLI-156
+/// Under `--json` it prints nothing and never prompts (CLI-156, PROF-18).
+/// With nobody to ask and no `--yes` it is an error, and nothing is recorded
+/// (CLI-306).
+// spec: PROF-18 CLI-156 CLI-306
 pub(crate) fn install_source_profiles_once(
     paths: &Paths,
     req: &ProfileInstall<'_>,
@@ -137,20 +137,13 @@ pub(crate) fn install_source_profiles_once(
         outcome.applied = true;
         return Ok(outcome);
     }
+    if !meld_can_ask() {
+        return Err(MindError::install_unconfirmed(
+            req.source_name,
+            plan.pending.len(),
+        ));
+    }
     let remedy = profile_remedy(req.source_name, &plan);
-    if json {
-        outcome.pending = plan.pending.len();
-        return Ok(outcome);
-    }
-    if !crate::hook::is_tty() {
-        println!(
-            "note: registered only, nothing installed (not a TTY); {} has {} item(s) to \
-             install; run `{remedy}` (or re-meld with --yes)",
-            strip_ansi(req.source_name),
-            plan.pending.len()
-        );
-        return Ok(outcome);
-    }
     print_profile_preview(paths, &plan)?;
     let question = format!("install these {} item(s) now?", plan.pending.len());
     // spec: HOOK-180

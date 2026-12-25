@@ -8,7 +8,7 @@ fn meld_pin_tag_leading_dash_is_invalid_ref() {
     let sb = Sandbox::bare("pin-inject-tag");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "tag=-x"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=-x", "--register-only"]);
     assert!(
         !r.success,
         "--pin tag=-x must fail: stdout={} stderr={}",
@@ -37,7 +37,7 @@ fn meld_pin_ref_leading_dash_is_invalid_ref() {
     let sb = Sandbox::bare("pin-inject-ref");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin=--upload-pack"]);
+    let r = sb.mind(&["meld", &spec, "--pin=--upload-pack", "--register-only"]);
     assert!(
         !r.success,
         "--pin=--upload-pack must fail: stdout={} stderr={}",
@@ -63,7 +63,7 @@ fn meld_follow_branch_leading_dash_is_invalid_ref() {
     let sb = Sandbox::bare("pin-inject-branch");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "branch=-evil"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "branch=-evil", "--register-only"]);
     assert!(
         !r.success,
         "--pin branch=-evil must fail: stdout={} stderr={}",
@@ -92,7 +92,7 @@ fn meld_pin_space_separated_leading_dash_is_rejected_before_git() {
     let sb = Sandbox::bare("pin-inject-space");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--pin", "-x"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "-x", "--register-only"]);
     assert!(
         !r.success,
         "--pin -x (space form) must fail: stdout={} stderr={}",

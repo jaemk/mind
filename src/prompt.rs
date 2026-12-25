@@ -115,7 +115,7 @@ pub fn guard(action: &str) -> Result<()> {
 /// (PRG-5). Without a TTY no prompt is shown (CLI-259): the run refuses with
 /// `ConfirmationRequired` naming `action`, so a piped command never applies
 /// anything nobody was shown. Callers whose verb defines a non-TTY fallback
-/// (HOOK-22, CLI-23, CUR-9) take it before reaching here.
+/// (HOOK-22, CUR-9) take it before reaching here.
 pub fn ask<T: Copy>(prompt: &str, choices: &[Choice<T>], default: T, action: &str) -> Result<T> {
     guard(action)?;
     if !crate::hook::is_tty() {

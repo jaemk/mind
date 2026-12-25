@@ -9,7 +9,7 @@ fn mind_toml_prefix_auto_applies_and_alias_overrides() {
     let sb = Sandbox::new();
     sb.write_and_commit("mind.toml", "[source]\nnamespace = \"ag\"\n");
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let probe = sb.mind(&["probe"]);
     assert!(probe.stdout.contains("skill:ag:review"), "{}", probe.stdout);
 
@@ -17,7 +17,10 @@ fn mind_toml_prefix_auto_applies_and_alias_overrides() {
     let sb2 = Sandbox::new();
     sb2.write_and_commit("mind.toml", "[source]\nnamespace = \"ag\"\n");
     let spec2 = sb2.source_spec();
-    assert!(sb2.mind(&["meld", &spec2, "--namespace", "zz"]).success);
+    assert!(
+        sb2.mind(&["meld", &spec2, "--namespace", "zz", "--register-only"])
+            .success
+    );
     let probe2 = sb2.mind(&["probe"]);
     assert!(
         probe2.stdout.contains("skill:zz:review"),
@@ -39,7 +42,10 @@ fn ns_token_expands_to_prefixed_reference_on_install() {
         "---\nname: lead\ndescription: lead\n---\nDelegate to the {{ns:dev}} agent.\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     // `lead` references {{ns:dev}}; confirm the closure with --yes.
     assert!(sb.mind(&["learn", "jk:lead", "--yes"]).success);
 
@@ -68,7 +74,7 @@ fn ns_token_expands_to_bare_reference_without_prefix() {
         "---\nname: lead\ndescription: lead\n---\nDelegate to the {{ns:dev}} agent.\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "lead", "--yes"]).success);
 
     let body = std::fs::read_to_string(sb.mind_home.join("store/agent/lead")).unwrap();
@@ -85,7 +91,7 @@ fn bad_ns_reference_errors_on_install() {
         "---\nname: lead\ndescription: lead\n---\nsee {{ns:ghost}}\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let r = sb.mind(&["learn", "lead"]);
     assert!(!r.success);
     assert!(r.stderr.contains("does not match any item"), "{}", r.stderr);
@@ -106,7 +112,7 @@ fn bad_ns_token_in_non_markdown_file_installs_clean_but_still_fails_in_markdown(
         "#!/bin/sh\n# hand off to {{ns:ghost}}\necho ok\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     let r = sb.mind(&["learn", "review", "--yes"]);
     assert!(
         r.success,
@@ -127,7 +133,7 @@ fn bad_ns_token_in_non_markdown_file_installs_clean_but_still_fails_in_markdown(
         "---\nname: review\ndescription: review\n---\nhand off to {{ns:ghost}}\n",
     );
     let spec2 = sb2.source_spec();
-    assert!(sb2.mind(&["meld", &spec2]).success);
+    assert!(sb2.mind(&["meld", &spec2, "--register-only"]).success);
     let r2 = sb2.mind(&["learn", "review"]);
     assert!(
         !r2.success,
@@ -164,7 +170,10 @@ fn tokens_expand_in_every_markdown_extension_and_no_other() {
     }
 
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:review", "--yes"]).success);
 
     let store = sb.mind_home.join("store/skill/jk:review");
@@ -200,7 +209,7 @@ fn meld_as_warns_about_unguarded_prose_references() {
     let spec = sb.source_spec();
 
     // Default (no --verbose): warning is suppressed.
-    let r = sb.mind(&["meld", &spec, "--namespace", "jk"]);
+    let r = sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"]);
     assert!(r.success, "{}", r.stderr);
     assert!(
         !r.stderr.contains("references sibling(s) in prose"),
@@ -215,7 +224,14 @@ fn meld_as_warns_about_unguarded_prose_references() {
         "---\nname: lead\ndescription: lead\n---\nDelegate to the review skill.\n",
     );
     let spec2 = sb2.source_spec();
-    let r2 = sb2.mind(&["--verbose", "meld", &spec2, "--namespace", "jk"]);
+    let r2 = sb2.mind(&[
+        "--verbose",
+        "meld",
+        &spec2,
+        "--namespace",
+        "jk",
+        "--register-only",
+    ]);
     assert!(r2.success, "{}", r2.stderr);
     assert!(
         r2.stderr.contains("references sibling(s) in prose") && r2.stderr.contains("review"),
@@ -238,7 +254,14 @@ fn meld_as_does_not_warn_for_a_sibling_mention_inside_a_code_span() {
         "---\nname: lead\ndescription: lead\n---\nRun `review` locally first.\n",
     );
     let spec = sb.source_spec();
-    let r = sb.mind(&["--verbose", "meld", &spec, "--namespace", "jk"]);
+    let r = sb.mind(&[
+        "--verbose",
+        "meld",
+        &spec,
+        "--namespace",
+        "jk",
+        "--register-only",
+    ]);
     assert!(r.success, "{}", r.stderr);
     assert!(
         !r.stderr.contains("references sibling(s) in prose"),
@@ -260,7 +283,7 @@ fn no_warning_when_unprefixed() {
         "---\nname: lead\ndescription: lead\n---\nDelegate to the dev agent, then run the review skill.\n",
     );
     let spec = sb.source_spec();
-    let r = sb.mind(&["--verbose", "meld", &spec]); // no prefix -> bare refs are correct
+    let r = sb.mind(&["--verbose", "meld", &spec, "--register-only"]); // no prefix -> bare refs are correct
     assert!(r.success);
     assert!(
         !r.stderr.contains("references sibling(s) in prose"),
@@ -278,7 +301,10 @@ fn prefixed_agent_links_under_bare_harness_name() {
     // the bare frontmatter `name`, which is how the harness resolves the agent.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:dev"]).success);
     // Store uses the effective prefixed name.
     assert!(
@@ -302,7 +328,10 @@ fn prefixed_agent_manifest_key_uses_effective_name() {
     // (prefixed) name; only the link is bare.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:dev"]).success);
     let r = sb.mind(&["recall"]);
     assert!(r.success, "{}", r.stderr);
@@ -319,7 +348,7 @@ fn agent_collision_is_refused_at_learn() {
     // an installed agent from a different source is refused with AgentCollision.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "dev"]).success);
 
     // A second source ships an agent with the same frontmatter name "dev".
@@ -328,7 +357,10 @@ fn agent_collision_is_refused_at_learn() {
         "agents/coder.md",
         "---\nname: dev\ndescription: another dev\n---\n# dev\n",
     );
-    assert!(sb.mind(&["meld", &other.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &other.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "coder"]);
     assert!(!r.success, "colliding agent install must be refused");
@@ -345,7 +377,7 @@ fn meld_warns_when_incoming_agent_would_collide() {
     // incoming source carries an agent that would collide with an installed one.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "dev"]).success);
 
     let other = Sandbox::bare("other");
@@ -354,7 +386,7 @@ fn meld_warns_when_incoming_agent_would_collide() {
         "---\nname: dev\ndescription: another dev\n---\n# dev\n",
     );
     // Meld must succeed (advisory only).
-    let r = sb.mind(&["meld", &other.source_spec()]);
+    let r = sb.mind(&["meld", &other.source_spec(), "--register-only"]);
     assert!(
         r.success,
         "meld should succeed even on collision: {}",
@@ -379,14 +411,20 @@ fn agent_collision_names_the_installed_agents_own_ref() {
     // name, so the printed command works as pasted.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:dev"]).success);
     let other = Sandbox::bare("other");
     other.write_and_commit(
         "agents/coder.md",
         "---\nname: dev\ndescription: another dev\n---\n# dev\n",
     );
-    assert!(sb.mind(&["meld", &other.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &other.source_spec(), "--register-only"])
+            .success
+    );
 
     let r = sb.mind(&["learn", "coder"]);
     assert!(!r.success, "{}", r.stdout);
@@ -406,7 +444,7 @@ fn agent_collision_in_a_batch_installs_nothing() {
     // install, not after the items that sort ahead of the agent.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "dev"]).success);
     let other = Sandbox::bare("other");
     other.write_and_commit("skills/extra/SKILL.md", "---\nname: extra\n---\n# extra\n");
@@ -479,7 +517,7 @@ fn upgrade_refuses_an_agent_renamed_onto_another_sources_link() {
     // must not repoint the link of an agent another source installed.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "dev"]).success);
     let other = Sandbox::bare("other");
     other.write_and_commit("agents/coder.md", "---\nname: coder\n---\n# coder\n");
@@ -570,7 +608,7 @@ fn no_agent_collision_when_reinstalling_same_source() {
     // a collision; upgrade / re-install must succeed.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "dev"]).success);
     // Re-learn the same item: should succeed, not collide.
     let r = sb.mind(&["learn", "dev"]);
@@ -595,7 +633,10 @@ fn agent_token_expands_bare_under_prefix() {
         "---\nname: lead\ndescription: lead\n---\nDelegate to {{ns:dev}} for coding.\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:lead", "--yes"]).success);
 
     // The stored content uses the bare name for the agent referent.
@@ -623,7 +664,14 @@ fn unguarded_ref_warning_skips_agent_only_sibling_names() {
         "---\nname: lead\ndescription: lead\n---\nDelegate to the dev agent, then run the review skill.\n",
     );
     let spec = sb.source_spec();
-    let r = sb.mind(&["--verbose", "meld", &spec, "--namespace", "jk"]);
+    let r = sb.mind(&[
+        "--verbose",
+        "meld",
+        &spec,
+        "--namespace",
+        "jk",
+        "--register-only",
+    ]);
     assert!(r.success, "{}", r.stderr);
     // The warning fires for the non-agent sibling `review`...
     assert!(
@@ -650,7 +698,7 @@ fn unprefixed_agent_links_under_frontmatter_name_not_filename() {
         "---\nname: reviewer\ndescription: reviews code\n---\n# reviewer\n",
     );
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "coder"]).success);
     // The link uses the frontmatter name, not the filename.
     assert!(
@@ -674,7 +722,7 @@ fn upgrade_moves_agent_link_when_frontmatter_name_changes() {
     // and leave no orphaned old link.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec]).success);
+    assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
     assert!(sb.mind(&["learn", "dev"]).success);
     assert!(sb.claude_home.join("agents/dev.md").exists());
 
@@ -706,7 +754,10 @@ fn introspect_fix_recreates_bare_agent_link() {
     // recorded (bare) path from the manifest link registry, not a prefixed path.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:dev"]).success);
     let link = sb.claude_home.join("agents/dev.md");
     assert!(link.exists());
@@ -729,7 +780,10 @@ fn forget_removes_bare_agent_link() {
     // the manifest link registry, even when the source is prefixed.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:dev"]).success);
     assert!(sb.claude_home.join("agents/dev.md").exists());
     assert!(sb.mind(&["forget", "jk:dev"]).success);
@@ -761,7 +815,14 @@ fn cross_kind_shadow_name_still_warns_in_prose_under_prefix() {
         "agents/lead.md",
         "---\nname: lead\ndescription: lead\n---\nHand off to shared for the work.\n",
     );
-    let r = sb.mind(&["--verbose", "meld", &sb.source_spec(), "--namespace", "jk"]);
+    let r = sb.mind(&[
+        "--verbose",
+        "meld",
+        &sb.source_spec(),
+        "--namespace",
+        "jk",
+        "--register-only",
+    ]);
     assert!(r.success, "{}", r.stderr);
     assert!(
         r.stderr.contains("shared"),
@@ -786,7 +847,14 @@ fn unguarded_ref_warning_scans_all_files_of_an_item() {
     );
     sb.write_and_commit("skills/lead/NOTES.md", "Run the review skill first.\n");
 
-    let r = sb.mind(&["--verbose", "meld", &sb.source_spec(), "--namespace", "jk"]);
+    let r = sb.mind(&[
+        "--verbose",
+        "meld",
+        &sb.source_spec(),
+        "--namespace",
+        "jk",
+        "--register-only",
+    ]);
     assert!(r.success, "{}", r.stderr);
     assert!(
         r.stderr.contains("skill:jk:lead") && r.stderr.contains("review"),
@@ -803,7 +871,14 @@ fn example_namespacing_expands_references() {
     let jk = Sandbox::from_example("namespacing");
     // --verbose (CLI-162) opens the warning gate so the "no warning" assertion is
     // genuine: the source is prefixed, yet all refs are tokens, so nothing fires.
-    let meld = jk.mind(&["--verbose", "meld", &jk.source_spec(), "--namespace", "jk"]);
+    let meld = jk.mind(&[
+        "--verbose",
+        "meld",
+        &jk.source_spec(),
+        "--namespace",
+        "jk",
+        "--register-only",
+    ]);
     assert!(meld.success, "{}", meld.stderr);
     assert!(
         !meld.stderr.contains("references sibling(s) in prose"),
@@ -833,7 +908,10 @@ fn example_namespacing_expands_references() {
 
     // Unprefixed: the same tokens expand to the bare names.
     let bare = Sandbox::from_example("namespacing");
-    assert!(bare.mind(&["meld", &bare.source_spec()]).success);
+    assert!(
+        bare.mind(&["meld", &bare.source_spec(), "--register-only"])
+            .success
+    );
     assert!(bare.mind(&["learn", "lead", "--yes"]).success);
     let lead2 = std::fs::read_to_string(bare.mind_home.join("store/agent/lead")).unwrap();
     assert!(lead2.contains("the dev agent"), "{lead2}");
@@ -849,10 +927,19 @@ fn two_sources_same_names_coexist_under_a_prefix() {
     // gives its items distinct effective names, so both install side by side.
     let a = Sandbox::new();
     let b = Sandbox::new();
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
     assert!(
-        a.mind(&["meld", &b.source_spec(), "--namespace", "zz"])
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
             .success
+    );
+    assert!(
+        a.mind(&[
+            "meld",
+            &b.source_spec(),
+            "--namespace",
+            "zz",
+            "--register-only"
+        ])
+        .success
     );
 
     // The prefix makes the effective names distinct, so each installs by its own
@@ -899,8 +986,14 @@ fn unprefixed_same_name_second_install_is_a_noop_first_wins() {
         "skills/review/SKILL.md",
         "---\nname: review\ndescription: BRAVO review\n---\n# review b\n",
     );
-    assert!(a.mind(&["meld", &a.source_spec()]).success);
-    assert!(a.mind(&["meld", &b.source_spec()]).success);
+    assert!(
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
+            .success
+    );
+    assert!(
+        a.mind(&["meld", &b.source_spec(), "--register-only"])
+            .success
+    );
 
     let a_full = format!("{}/agents", a.base_name());
     let b_full = format!("{}/agents", b.base_name());
@@ -938,7 +1031,7 @@ fn meld_as_reserved_kind_word_is_rejected() {
     let spec = sb.source_spec();
 
     // `--namespace skill` must be rejected.
-    let r = sb.mind(&["meld", &spec, "--namespace", "skill"]);
+    let r = sb.mind(&["meld", &spec, "--namespace", "skill", "--register-only"]);
     assert!(
         !r.success,
         "meld --namespace skill must fail: stdout={} stderr={}",
@@ -960,7 +1053,7 @@ fn meld_as_reserved_kind_word_is_rejected() {
     // `--namespace agent` must also be rejected (second reserved word).
     let sb2 = Sandbox::new();
     let spec2 = sb2.source_spec();
-    let r2 = sb2.mind(&["meld", &spec2, "--namespace", "agent"]);
+    let r2 = sb2.mind(&["meld", &spec2, "--namespace", "agent", "--register-only"]);
     assert!(
         !r2.success,
         "meld --namespace agent must fail: stdout={} stderr={}",
@@ -987,7 +1080,10 @@ fn upgrade_migrates_dash_separator_to_colon_by_stable_identity() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     // Meld with prefix `jk`; the binary now emits `jk:review`.
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "jk:review"]).success,
         "learn must accept the colon-separated effective name"
@@ -1090,7 +1186,10 @@ fn prefixed_effective_name_resolves_for_recall_upgrade_and_forget() {
     // upgrade, and forget, which the resolve.rs unit test does not drive end to end.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(
         sb.mind(&["learn", "jk:review"]).success,
         "learn must accept the colon-separated effective name"
@@ -1162,7 +1261,10 @@ fn prefixed_lobe_symlink_resolves_through_colon_path() {
     // this platform, this would fail rather than silently certify a broken layout.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
     assert!(sb.mind(&["learn", "jk:review"]).success);
 
     let store_file = sb.mind_home.join("store/skill/jk:review/SKILL.md");
@@ -1208,10 +1310,13 @@ fn remeld_as_reserved_kind_word_is_rejected() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     // First meld with a normal prefix so the source is registered.
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
 
     for word in ["rule", "tool"] {
-        let r = sb.mind(&["meld", &spec, "--namespace", word]);
+        let r = sb.mind(&["meld", &spec, "--namespace", word, "--register-only"]);
         assert!(
             !r.success,
             "re-meld --namespace {word} must fail: stdout={} stderr={}",
@@ -1264,7 +1369,7 @@ fn marketplace_two_plugins_same_agent_name_collide() {
     );
 
     let spec = catalog.source_spec();
-    assert!(catalog.mind(&["meld", &spec]).success);
+    assert!(catalog.mind(&["meld", &spec, "--register-only"]).success);
 
     // Both agents flatten to the bare harness name "shared" (prefix omitted).
     // Learn the first: it installs at agents/shared.md.
@@ -1478,7 +1583,10 @@ fn recall_default_view_uses_namespace_prefix_for_alias() {
     // path (which already uses `namespace:`).
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    assert!(sb.mind(&["meld", &spec, "--namespace", "jk"]).success);
+    assert!(
+        sb.mind(&["meld", &spec, "--namespace", "jk", "--register-only"])
+            .success
+    );
 
     let recall = sb.mind(&["recall"]).stdout;
     assert!(

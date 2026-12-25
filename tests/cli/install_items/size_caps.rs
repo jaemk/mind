@@ -15,7 +15,7 @@ fn dsc91_oversized_mind_toml_refused_at_meld() {
     let registry = Sandbox::bare("dsc91-big-mindtoml");
     registry.write_sparse_and_commit("mind.toml", METADATA_SIZE_LIMIT + 1);
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(!r.success, "meld with an oversized mind.toml must fail");
     let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
@@ -37,7 +37,7 @@ fn dsc91_normal_mind_toml_is_unaffected_by_the_cap() {
         "[source]\ndescription = \"a perfectly normal source\"\n",
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         r.success,
         "meld with a normal-sized mind.toml must succeed: {} {}",
@@ -58,7 +58,7 @@ fn dsc91_oversized_skill_frontmatter_refused_at_meld() {
     let registry = Sandbox::bare("dsc91-big-skill");
     registry.write_sparse_and_commit("skills/huge/SKILL.md", METADATA_SIZE_LIMIT + 1);
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         !r.success,
         "meld with an oversized SKILL.md frontmatter must fail"
@@ -83,7 +83,7 @@ fn dsc91_normal_skill_frontmatter_is_unaffected_by_the_cap() {
         "---\nname: review\ndescription: Review the diff\n---\n# review\n",
     );
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         r.success,
         "meld with a normal-sized SKILL.md must succeed: {} {}",
@@ -105,7 +105,7 @@ fn dsc91_oversized_plugin_manifest_refused_at_meld() {
     let registry = Sandbox::bare("dsc91-big-plugin");
     registry.write_sparse_and_commit(".claude-plugin/plugin.json", METADATA_SIZE_LIMIT + 1);
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(!r.success, "meld with an oversized plugin.json must fail");
     let combined = format!("{}{}", r.stdout, r.stderr);
     assert!(
@@ -124,7 +124,7 @@ fn dsc91_normal_plugin_manifest_is_unaffected_by_the_cap() {
     let registry = Sandbox::bare("dsc91-ok-plugin");
     registry.write_and_commit(".claude-plugin/plugin.json", "{\"name\":\"myplugin\"}\n");
 
-    let r = registry.mind(&["meld", &registry.source_spec()]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--register-only"]);
     assert!(
         r.success,
         "meld with a normal-sized plugin.json must succeed: {} {}",

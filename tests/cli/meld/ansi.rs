@@ -35,7 +35,7 @@ fn meld_clone_error_strips_ansi_from_git_stderr() {
     let fake_dir = fake_git_ansi_bin_dir(&sb.base);
     let new_path = prepend_path(&fake_dir);
     let r = sb.mind_env(
-        &["meld", "https://example.com/owner/repo"],
+        &["meld", "https://example.com/owner/repo", "--register-only"],
         &[("PATH", &new_path)],
     );
     assert!(!r.success, "meld must fail: {}", r.stderr);
@@ -95,7 +95,7 @@ fn sync_per_source_error_strips_ansi_from_git_stderr() {
 
     // Meld at a tag so the source is a clone (not a linked working tree): its
     // sync goes through git::sync_to_pin -> `git fetch`, which the fake fails.
-    let melded = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
+    let melded = sb.mind(&["meld", &spec, "--pin", "tag=v1.0", "--register-only"]);
     assert!(melded.success, "meld --pin tag=v1.0: {}", melded.stderr);
 
     let fake_dir = fake_git_ansi_fetch_bin_dir(&sb.base);

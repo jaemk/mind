@@ -123,7 +123,7 @@ fn example_drift_upgrade() {
     // (LIFE-11 pending on hash change, LIFE-13 content-only reinstall), after
     // which `recall` shows the item current again.
     let sb = Sandbox::from_example("drift");
-    let meld = sb.mind(&["meld", &sb.source_spec()]);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(meld.success, "{}", meld.stderr);
     assert!(sb.mind(&["learn", "audit"]).success);
 
@@ -344,7 +344,7 @@ fn remeld_source_status_marks_item_outdated_after_in_place_content_edit() {
 
     // Re-meld the already-melded source: all items already installed, so this
     // falls through to source_status.
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "re-meld failed: {} {}", r.stdout, r.stderr);
     assert!(
         r.stdout.contains("already melded"),
@@ -1053,10 +1053,20 @@ fn recall_lists_the_items_of_an_unmelded_source() {
 fn same_bare_name_across_sources_does_not_cross_match_on_removal() {
     let a = Sandbox::new();
     let b = Sandbox::new();
-    assert!(a.mind(&["meld", &a.source_spec()]).success, "meld a");
     assert!(
-        a.mind(&["meld", &b.source_spec(), "--namespace", "zz"])
+        a.mind(&["meld", &a.source_spec(), "--register-only"])
             .success,
+        "meld a"
+    );
+    assert!(
+        a.mind(&[
+            "meld",
+            &b.source_spec(),
+            "--namespace",
+            "zz",
+            "--register-only"
+        ])
+        .success,
         "meld b as zz"
     );
 

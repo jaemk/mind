@@ -64,7 +64,7 @@ fn with_no_release_that_fits_the_highest_is_selected_with_the_warning() {
     sb.commit("tip", RELEASE_TAGS);
 
     // No terminal and no --yes: the DSC-116 gate refuses the meld.
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(!r.success, "{}", r.stdout);
     assert!(sb.entry().is_none());
 
@@ -98,7 +98,13 @@ fn a_local_directory_that_is_not_a_repo_is_refused_by_name() {
     let sb = Sandbox::new("ver-not-a-repo");
     let plain = sb.base.join("plain");
     write(&plain.join("agents/dev.md"), &agent("dev", "x"));
-    let r = sb.mind(&["meld", &plain.to_string_lossy(), "--pin", "version=^1"]);
+    let r = sb.mind(&[
+        "meld",
+        &plain.to_string_lossy(),
+        "--pin",
+        "version=^1",
+        "--register-only",
+    ]);
     assert!(!r.success, "{}", r.stdout);
     assert!(
         r.stderr.contains("error: ") && r.stderr.contains("plain"),

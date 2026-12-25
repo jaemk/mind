@@ -310,6 +310,23 @@ fn meld_again(
     )
 }
 
+/// Refuse a new source nobody can be asked about before it is cloned, so a
+/// script's `meld` does not pass having installed nothing. `--yes` installs,
+/// and `--register-only`, or `--no-default-profile` with nothing else to
+/// install, asks nothing.
+// spec: CLI-306
+fn refuse_unanswerable(args: &crate::cli::MeldArgs, target: &Target) -> Result<()> {
+    let installs_nothing = args.register_only
+        || (args.no_default_profile
+            && args.profiles.is_empty()
+            && !args.all_profiles
+            && args.learn_patterns.is_empty());
+    if target.flow.yes || installs_nothing || meld_can_ask() {
+        return Ok(());
+    }
+    Err(MindError::meld_unconfirmed(&target.source_ident))
+}
+
 /// Meld a new source, then run its install offer unless `--register-only`.
 fn meld_new(
     paths: &Paths,
@@ -327,6 +344,7 @@ fn meld_new(
         profile_flags,
         ..
     } = *target;
+    refuse_unanswerable(&args, target)?;
     // spec: HOOK-142 -- the source's install hooks see the selection.
     let mut meld_profiles = if args.register_only {
         MeldProfiles::None
@@ -365,7 +383,7 @@ fn meld_new(
     // away (preview + prompt). `--register-only` stops at registering.
     if args.register_only {
         if json {
-            emit_meld_json_result(summary, vec![], 0, None)?;
+            emit_meld_json_result(summary, vec![], None)?;
         }
         return Ok(());
     }
@@ -422,7 +440,7 @@ fn install_profiles(
         note_learn_ignores_recursive(recursive);
     }
     if target.json {
-        emit_meld_json_result(summary, installed, outcome.pending, Some(outcome.enabled))?;
+        emit_meld_json_result(summary, installed, Some(outcome.enabled))?;
     }
     Ok(())
 }
@@ -437,19 +455,19 @@ fn install_items(
     let source_ident = &target.source_ident;
     let flow = target.flow;
     // Under `--json` every install below is silent and returns its keys.
-    let outcome = if learn_patterns.is_empty() {
-        let mut outcome = install_source_items(paths, source_ident, flow)?;
+    let installed = if learn_patterns.is_empty() {
+        let mut installed = install_source_items(paths, source_ident, flow)?;
         // DSC-54 installs only the top-level source by default. Walk the
         // curated chain and install each nested source the curator flagged
         // `install = true` (DSC-58), or every nested source with
         // `--recursive` (DSC-55).
-        outcome.installed.extend(install_curated_sources(
+        installed.extend(install_curated_sources(
             paths,
             source_ident,
             recursive,
             flow,
         )?);
-        outcome
+        installed
     } else {
         // spec: CLI-236 -- the named subset only: the curated chain
         // (DSC-54/55/58) is not walked, since a pattern selects within the
@@ -459,7 +477,7 @@ fn install_items(
         install_source_items_matching(paths, source_ident, learn_patterns, flow)?
     };
     if target.json {
-        emit_meld_json_result(summary, outcome.installed, outcome.pending, None)?;
+        emit_meld_json_result(summary, installed, None)?;
     }
     Ok(())
 }

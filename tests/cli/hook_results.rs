@@ -159,7 +159,13 @@ fn json(r: &Run) -> serde_json::Value {
 fn meld_json_reports_a_successful_hook() {
     // spec: HOOK-160 HOOK-161
     let sb = Sandbox::with_hook("ok-src", "true");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--json",
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let doc = json(&r);
     let hooks = doc["hooks"].as_array().expect("a `hooks` array");
@@ -187,7 +193,13 @@ fn meld_json_reports_a_successful_hook() {
 fn a_failed_hook_is_reported_in_the_error_envelope() {
     // spec: HOOK-160 HOOK-161
     let sb = Sandbox::with_hook("fail-src", "exit 3");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--json",
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert!(!r.success, "a failing hook fails the meld");
     assert_eq!(r.code, Some(3), "a hook failure exits 3 (CLI-255)");
     let doc = json(&r);
@@ -203,7 +215,7 @@ fn a_failed_hook_is_reported_in_the_error_envelope() {
 fn a_hook_skipped_without_a_terminal_is_recorded_as_skipped() {
     // spec: HOOK-160 HOOK-161
     let sb = Sandbox::with_hook("skip-src", "true");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json"]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--register-only"]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let doc = json(&r);
     let h = &doc["hooks"][0];
@@ -241,7 +253,7 @@ fn an_aborted_hook_is_reported_under_json() {
     // spec: HOOK-160 HOOK-161 CLI-153
     let sb = Sandbox::with_hook("abort-src", "true");
     let r = sb.mind_env_stdin(
-        &["meld", &sb.source_spec(), "--json"],
+        &["meld", &sb.source_spec(), "--json", "--register-only"],
         &[("MIND_TTY", "1")],
         "a\n",
     );
@@ -283,7 +295,7 @@ fn an_aborted_hook_is_reported_under_json() {
 fn a_run_with_no_hooks_has_no_hooks_member() {
     // spec: HOOK-161
     let sb = Sandbox::new("nohooks-src");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json"]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--register-only"]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     assert!(json(&r).get("hooks").is_none(), "{}", r.stdout);
 }
@@ -316,7 +328,12 @@ fn an_item_hook_record_names_the_item() {
 fn the_closing_frame_carries_the_exit_status() {
     // spec: HOOK-162
     let sb = Sandbox::with_hook("frame-src", "exit 4");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert!(!r.success);
     assert!(
         r.stdout.contains("====== (end hook: setup, exit 4, "),
@@ -337,8 +354,13 @@ fn the_history_keeps_the_newest_records_up_to_the_cap() {
     let sb = Sandbox::with_hook("cap-src", "true");
     sb.config("hook-history = 2\n");
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--accept-hooks"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--accept-hooks",
+            "--register-only"
+        ])
+        .success
     );
     for _ in 0..2 {
         let r = sb.mind(&["hooks", "run", "cap-src", "--force", "--accept-hooks"]);
@@ -383,8 +405,13 @@ fn a_zero_cap_turns_the_history_off() {
     let sb = Sandbox::with_hook("off-src", "true");
     sb.config("hook-history = 0\n");
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--accept-hooks"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--accept-hooks",
+            "--register-only"
+        ])
+        .success
     );
     assert!(
         !sb.history_path().exists(),
@@ -434,6 +461,7 @@ fn a_bare_hook_log_saves_output_under_the_mind_home() {
         "--json",
         "--accept-hooks",
         "--hook-log",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let doc = json(&r);
@@ -461,7 +489,13 @@ fn a_bare_hook_log_saves_output_under_the_mind_home() {
 fn logged_output_still_reaches_the_terminal_streams() {
     // spec: HOOK-165
     let sb = Sandbox::with_hook("tee-src", NOISY);
-    let r = sb.mind(&["meld", &sb.source_spec(), "--accept-hooks", "--hook-log"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--accept-hooks",
+        "--hook-log",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     assert!(
         r.stdout.contains("to-out") && !r.stdout.contains("to-err"),
@@ -478,7 +512,14 @@ fn a_hook_log_dir_saves_output_there() {
     let sb = Sandbox::with_hook("logdir-src", NOISY);
     let dir = sb.base.join("my-logs");
     let flag = format!("--hook-log={}", dir.display());
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--accept-hooks", &flag]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--json",
+        "--accept-hooks",
+        &flag,
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let log = PathBuf::from(json(&r)["hooks"][0]["log"].as_str().unwrap().to_string());
     assert!(log.starts_with(&dir), "{log:?}");
@@ -503,6 +544,7 @@ fn a_relative_or_owned_hook_log_dir_is_resolved() {
             "--json",
             "--accept-hooks",
             "--hook-log=rel-logs",
+            "--register-only",
         ])
         .current_dir(&sb.base)
         .env("MIND_HOME", &sb.mind_home)
@@ -597,6 +639,7 @@ fn a_relative_mind_home_still_owns_its_logs() {
         "--json",
         "--accept-hooks",
         "--hook-log",
+        "--register-only",
     ]);
     assert!(
         out.status.success(),
@@ -625,8 +668,13 @@ fn an_unreadable_config_with_hook_keys_warns() {
     // spec: HOOK-164
     let sb = Sandbox::with_hook("badcfg-src", NOISY);
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--accept-hooks"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--accept-hooks",
+            "--register-only"
+        ])
+        .success
     );
     sb.config("hook-log = true\nhook-log-keep = \"failures\"\n");
     let r = sb.mind(&[
@@ -661,7 +709,13 @@ fn the_hook_log_config_key_turns_logging_on() {
     // spec: HOOK-165
     let sb = Sandbox::with_hook("logcfg-src", NOISY);
     sb.config("hook-log = true\n");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--json",
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     assert!(json(&r)["hooks"][0]["log"].is_string(), "{}", r.stdout);
 }
@@ -681,7 +735,13 @@ fn a_nested_sources_failed_hook_stops_the_meld() {
             nested.source_spec()
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--json",
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert_eq!(r.code, Some(3), "{} {}", r.stdout, r.stderr);
     let doc = json(&r);
     assert_eq!(doc["error"]["kind"], "hook-failed", "{doc}");
@@ -696,7 +756,13 @@ fn a_relative_hook_log_key_is_under_the_mind_home_and_no_hook_log_wins() {
     let sb = Sandbox::with_hook("logkeyrel-src", NOISY);
     sb.config("hook-log = \"rel-logs\"\n");
     let out = Command::new(env!("CARGO_BIN_EXE_mind"))
-        .args(["meld", &sb.source_spec(), "--json", "--accept-hooks"])
+        .args([
+            "meld",
+            &sb.source_spec(),
+            "--json",
+            "--accept-hooks",
+            "--register-only",
+        ])
         .current_dir(&sb.base)
         .env("MIND_HOME", &sb.mind_home)
         .env("CLAUDE_HOME", &sb.claude_home)
@@ -745,7 +811,13 @@ fn an_empty_hook_log_dir_means_the_owned_dir() {
     assert!(r.stderr.contains("a value is required"), "{}", r.stderr);
 
     sb.config("hook-log = \"\"\n");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--json",
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let log = PathBuf::from(json(&r)["hooks"][0]["log"].as_str().unwrap().to_string());
     assert!(log.starts_with(&owned), "{log:?}");
@@ -760,7 +832,14 @@ fn eviction_deletes_owned_logs_only() {
     sb.config("hook-history = 1\n");
     let user_dir = sb.base.join("kept-logs");
     let flag = format!("--hook-log={}", user_dir.display());
-    let r = sb.mind(&["meld", &sb.source_spec(), "--json", "--accept-hooks", &flag]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--json",
+        "--accept-hooks",
+        &flag,
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let user_log = PathBuf::from(json(&r)["hooks"][0]["log"].as_str().unwrap().to_string());
 
@@ -800,8 +879,13 @@ fn hooks_history_lists_filters_and_limits() {
     // spec: HOOK-167 CLI-253
     let ok = Sandbox::with_hook("hist-ok", "true");
     assert!(
-        ok.mind(&["meld", &ok.source_spec(), "--accept-hooks"])
-            .success
+        ok.mind(&[
+            "meld",
+            &ok.source_spec(),
+            "--accept-hooks",
+            "--register-only"
+        ])
+        .success
     );
     // A second source melded into the same home, whose hook fails.
     let bad_src = ok.base.join("hist-bad");
@@ -930,8 +1014,14 @@ fn hooks_list_shows_the_last_result() {
     // spec: HOOK-168
     let sb = Sandbox::with_hook("last-src", "true");
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--accept-hooks", "--hook-log"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--accept-hooks",
+            "--hook-log",
+            "--register-only"
+        ])
+        .success
     );
     let r = sb.mind(&["hooks", "list", "last-src"]);
     assert!(r.success, "{}", r.stderr);
@@ -985,8 +1075,13 @@ fn hooks_list_without_history_shows_no_last_result() {
     let sb = Sandbox::with_hook("nolast-src", "true");
     sb.config("hook-history = 0\n");
     assert!(
-        sb.mind(&["meld", &sb.source_spec(), "--accept-hooks"])
-            .success
+        sb.mind(&[
+            "meld",
+            &sb.source_spec(),
+            "--accept-hooks",
+            "--register-only"
+        ])
+        .success
     );
     let r = sb.mind(&["hooks", "list", "nolast-src", "--json"]);
     let doc = json(&r);
@@ -1106,6 +1201,7 @@ fn hooks_history_show_prints_the_saved_output() {
         "--json",
         "--accept-hooks",
         "--hook-log",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let log = PathBuf::from(json(&r)["hooks"][0]["log"].as_str().unwrap().to_string());
@@ -1169,7 +1265,13 @@ fn history_off_prunes_stale_owned_logs() {
             .unwrap();
     }
 
-    let r = sb.mind(&["meld", &sb.source_spec(), "--accept-hooks", "--hook-log"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--accept-hooks",
+        "--hook-log",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     assert!(!old_log.exists() && !old_run.exists(), "the stale log goes");
     assert!(fresh_log.exists(), "a newer log stays");
@@ -1234,6 +1336,7 @@ fn hook_log_keep_failed_keeps_only_failures() {
         "--accept-hooks",
         "--hook-log-keep",
         "failed",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     assert!(json(&r)["hooks"][0]["log"].is_null(), "{}", r.stdout);
@@ -1251,6 +1354,7 @@ fn hook_log_keep_failed_keeps_only_failures() {
         "--json",
         "--accept-hooks",
         "--hook-log-keep=failed",
+        "--register-only",
     ]);
     assert!(!r.success);
     let log = json(&r)["hooks"][0]["log"].as_str().unwrap().to_string();
@@ -1263,7 +1367,13 @@ fn hook_log_keep_failed_keeps_only_failures() {
     // The config key shapes logging that is on; alone it turns nothing on.
     let cfg = Sandbox::with_hook("keep-cfg", NOISY);
     cfg.config("hook-log-keep = \"failed\"\n");
-    let r = cfg.mind(&["meld", &cfg.source_spec(), "--json", "--accept-hooks"]);
+    let r = cfg.mind(&[
+        "meld",
+        &cfg.source_spec(),
+        "--json",
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     assert!(json(&r)["hooks"][0]["log"].is_null());
     assert!(!cfg.mind_home.join("hooks").join("logs").exists());
@@ -1282,6 +1392,7 @@ fn an_interrupted_hook_is_recorded_and_stops_mind() {
         "--json",
         "--accept-hooks",
         "--hook-log",
+        "--register-only",
     ]);
     assert_eq!(r.code, Some(130), "{} {}", r.stdout, r.stderr);
     let doc = json(&r);
@@ -1337,7 +1448,12 @@ fn a_second_interrupt_ends_mind_while_the_hook_runs_on() {
         "int2-src",
         "trap '' INT; kill -INT $PPID; sleep 0.3; kill -INT $PPID; sleep 1; echo after",
     );
-    let r = sb.mind(&["meld", &sb.source_spec(), "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert_eq!(
         r.code, None,
         "mind must die of the second SIGINT, not wait for the hook: {} {}",
@@ -1354,7 +1470,12 @@ fn a_second_interrupt_ends_mind_while_the_hook_runs_on() {
 fn a_failed_hook_exits_three() {
     // spec: CLI-255 CLI-175
     let sb = Sandbox::with_hook("exit-src", "exit 9");
-    let r = sb.mind(&["meld", &sb.source_spec(), "--accept-hooks"]);
+    let r = sb.mind(&[
+        "meld",
+        &sb.source_spec(),
+        "--accept-hooks",
+        "--register-only",
+    ]);
     assert_eq!(r.code, Some(3), "{}", r.stderr);
     // A failed meld leaves nothing registered; meld again with the hook
     // skipped (no terminal, no --accept-hooks) so `hooks run` has a target.
@@ -1377,6 +1498,7 @@ fn a_source_hook_log_is_named_for_the_hook() {
         "--json",
         "--accept-hooks",
         "--hook-log",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let log = PathBuf::from(json(&r)["hooks"][0]["log"].as_str().unwrap().to_string());
@@ -1411,6 +1533,7 @@ fn hooks_run_applies_the_recorded_override() {
         "--accept-hooks",
         "--install-hook",
         "echo mine",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     assert!(
@@ -1483,6 +1606,7 @@ fn an_override_result_is_shown_under_the_declared_hook() {
         "--accept-hooks",
         "--install-hook",
         "echo mine",
+        "--register-only",
     ]);
     assert!(r.success, "meld: {} {}", r.stdout, r.stderr);
     let rec = &json(&r)["hooks"][0];

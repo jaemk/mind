@@ -22,7 +22,10 @@ fn learn_into_a_lobe_whose_directory_is_a_dangling_symlink_names_the_broken_link
     // into some other, healthy lobe.
     sb.write_config(&format!("lobes = [\"{}\"]\n", broken_lobe.display()));
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
 
     let learned = sb.mind(&["learn", "review"]);
     assert!(
@@ -89,7 +92,10 @@ fn wf13_project_lobe_with_no_kinds_filter_admits_a_workflow() {
     let added = sb.mind(&["config", "lobes", "add", &lobe_str]);
     assert!(added.success, "config lobes add failed: {}", added.stderr);
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let learned = sb.mind(&["learn", "workflow:deploy"]);
     assert!(
         learned.success,
@@ -142,7 +148,10 @@ fn wf13_link_project_lobe_never_links_a_workflow() {
     let r2 = sb.mind(&["link-project", &sd_str, "--subdir", ".claude"]);
     assert!(r2.success, "link-project --subdir failed: {}", r2.stderr);
 
-    assert!(sb.mind(&["meld", &sb.source_spec()]).success);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
     let learned = sb.mind(&["learn", "workflow:deploy"]);
     assert!(
         learned.success,

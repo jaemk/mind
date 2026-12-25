@@ -4,7 +4,7 @@ use super::*;
 fn meld_resolves_the_highest_release_in_range() {
     // spec: VER-30 VER-40 VER-42
     let (sb, [_a, b, _c]) = released("ver-meld", RELEASE_TAGS);
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let (pin, commit) = sb.pin();
     assert_eq!(pin["kind"], "version", "{pin}");
@@ -20,7 +20,7 @@ fn meld_resolves_the_highest_release_in_range() {
 fn meld_with_no_release_in_range_registers_nothing() {
     // spec: VER-42
     let (sb, _) = released("ver-none", RELEASE_TAGS);
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^3"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^3", "--register-only"]);
     assert!(!r.success, "meld must fail: {}", r.stdout);
     assert!(
         r.stderr.contains("no release matches ^3") && r.stderr.contains("highest release is 2.0.0"),
@@ -44,7 +44,7 @@ fn comparator_and_tilde_ranges_resolve_like_cargo() {
     ] {
         let (sb, _) = released("ver-comparator", RELEASE_TAGS);
         let pin_arg = format!("version={range}");
-        let r = sb.mind(&["meld", &sb.spec(), "--pin", &pin_arg]);
+        let r = sb.mind(&["meld", &sb.spec(), "--pin", &pin_arg, "--register-only"]);
         assert!(r.success, "{range}: {}", r.stderr);
         let (pin, _) = sb.pin();
         assert_eq!(pin["value"]["range"], recorded, "{range}: {pin}");
@@ -142,7 +142,7 @@ fn a_range_that_does_not_parse_is_a_usage_error() {
     // spec: VER-22
     let (sb, _) = released("ver-bad-range", RELEASE_TAGS);
     for bad in ["version=<v2", "version=v1", "version=1.2.3.4", "version="] {
-        let r = sb.mind(&["meld", &sb.spec(), "--pin", bad]);
+        let r = sb.mind(&["meld", &sb.spec(), "--pin", bad, "--register-only"]);
         assert!(!r.success, "{bad}: {}", r.stdout);
         assert!(
             r.stderr.contains("invalid --pin value"),
@@ -163,7 +163,7 @@ fn no_release_tags_uses_the_default_template() {
     sb.tag("v1.3.0", &b);
     sb.tag("release-1.9.0", &b);
     sb.commit("tip", "");
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=1", "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let (pin, commit) = sb.pin();
     assert_eq!(pin["value"]["resolved"], "1.3.0", "{pin}");
@@ -173,7 +173,7 @@ fn no_release_tags_uses_the_default_template() {
     let sb = Sandbox::new("ver-no-releases");
     let a = sb.commit("only", "");
     sb.tag("stable", &a);
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(!r.success);
     assert!(r.stderr.contains("no tag is a release"), "{}", r.stderr);
     assert!(sb.entry().is_none());
@@ -189,7 +189,7 @@ fn the_template_comes_from_the_default_branch() {
     sb.tag("skills-v1.0.0", &a);
     sb.tag("v1.5.0", &a);
     sb.commit("tip", "[source]\nrelease-tags = \"skills-v{version}\"\n");
-    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1"]);
+    let r = sb.mind(&["meld", &sb.spec(), "--pin", "version=^1", "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let (pin, _) = sb.pin();
     assert_eq!(pin["value"]["tag"], "skills-v1.0.0", "{pin}");
@@ -272,7 +272,7 @@ fn a_tip_written_for_a_newer_mind_still_leads_to_a_release() {
     // A local path pinned to a range reads the same keys from its tree, at the
     // first meld and at a re-pin.
     for range in ["version=^2", "version=^1"] {
-        let r = sb.mind(&["meld", &sb.spec(), "--pin", range]);
+        let r = sb.mind(&["meld", &sb.spec(), "--pin", range, "--register-only"]);
         assert!(r.success, "{range}: {}", r.stderr);
     }
     assert_eq!(sb.pin().1, b);

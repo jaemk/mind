@@ -32,7 +32,7 @@ fn hooks_run_source_update_event_runs_update_hooks() {
         "---\ndescription: scanner\n---\n# scanner\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     assert!(
         !sb.sentinel("update.sentinel").exists(),
@@ -110,7 +110,7 @@ fn hooks_list_shows_update_hook_with_pending_status() {
             "event = \"update\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "list", "update-list-src"]);
@@ -138,7 +138,7 @@ fn hooks_run_item_update_event_runs_update_hooks() {
         "---\ndescription: scanner\ninstall: touch install.sentinel\nupdate: touch update.sentinel\n---\n# scanner\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&[
         "learn",
@@ -197,7 +197,7 @@ fn upgrade_discloses_a_pending_install_hook_with_its_declared_name_and_flag() {
 
     // Non-TTY meld skips the hook (HOOK-22) and records it as never run, so it
     // is pending at the next upgrade.
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
 
     // Advance so `upgrade` has something to do, then take the interactive
@@ -240,7 +240,7 @@ fn a_skipped_source_hook_note_sanitizes_the_declared_label() {
         "[[hooks]]\nname = \"\\u001b[2Jwiped\"\nrun = \"echo hi\"\n",
     );
 
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);
 
     // A non-TTY `hooks run --force` reaches the HOOK-106 skip note, which is

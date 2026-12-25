@@ -120,7 +120,7 @@ fn curator_flat_skills_applies_when_nested_has_no_mind_toml() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     let probe = registry.mind(&["probe"]);
@@ -154,7 +154,7 @@ fn curator_flat_skills_ignored_with_warning_when_nested_has_mind_toml() {
         ),
     );
     let spec = registry.source_spec();
-    let r = registry.mind(&["meld", &spec]);
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld should succeed: {} {}", r.stdout, r.stderr);
 
     // DSC-60: the warning fires (flat-skills is a gated field) and names the source.

@@ -2,49 +2,22 @@
 
 use super::*;
 
-/// What a post-meld install pass did, for the caller's `--json` result
-/// (CLI-156). In text mode the pass narrates as it goes and this stays empty.
-#[derive(Debug, Default)]
-pub(crate) struct InstallOutcome {
-    /// Effective keys installed, closure items included (`--json` only).
-    pub installed: Vec<String>,
-    /// Under `--json` without `--yes`: the items left to install, counted
-    /// without prompting. Zero otherwise.
-    pub pending: usize,
-}
-
-impl InstallOutcome {
-    fn installed(installed: Vec<String>) -> Self {
-        InstallOutcome {
-            installed,
-            pending: 0,
-        }
-    }
-
-    fn pending(pending: usize) -> Self {
-        InstallOutcome {
-            installed: Vec::new(),
-            pending,
-        }
-    }
-}
-
 /// Run the post-meld auto-install flow (CLI-23) for one registered source by its
 /// name: preview and prompt to install its items (`<source>#*`), or install
 /// directly under `--yes`. Used for the top-level source and, via
 /// `install_curated_sources`, for nested sources installed with `--recursive`
 /// (DSC-55) or a curator `install = true` (DSC-58).
 ///
-/// Under `--json` it installs silently (no `learn` document) and never
-/// prompts: `--yes` installs and returns the keys, and without it the outcome
-/// carries the pending count, so the caller folds both into ONE object
-/// (CLI-156).
+/// Under `--json` it installs silently (no `learn` document) and returns the
+/// keys installed, which the caller folds into its ONE object (CLI-156). In
+/// text mode the pass narrates as it goes and returns nothing. With nobody to
+/// ask and no `--yes` it is an error (CLI-306).
 // spec: CLI-23 CLI-156
 pub(crate) fn install_source_items(
     paths: &Paths,
     source_name: &str,
     flow: InstallFlow,
-) -> Result<InstallOutcome> {
+) -> Result<Vec<String>> {
     let item_ref = format!("{source_name}#*");
     // spec: CLI-225 DSC-95 -- `item_ref` embeds the source-influenced
     // `source_name` and lands in a pasteable `mind learn` remedy.
@@ -52,54 +25,45 @@ pub(crate) fn install_source_items(
         "mind learn {}",
         crate::sanitize::shell_quote(&strip_ansi(&item_ref))
     );
-    let what = |count| format!("{} has {count} item(s) to install", strip_ansi(source_name));
     // A source that offers nothing is an ItemNotFound; there is nothing to
     // install then, which is no error here.
-    match install_selection(paths, Selection::Ref(&item_ref), &remedy, what, flow) {
-        Err(MindError::ItemNotFound { .. }) => Ok(InstallOutcome::default()),
+    match install_selection(paths, source_name, Selection::Ref(&item_ref), &remedy, flow) {
+        Err(MindError::ItemNotFound { .. }) => Ok(Vec::new()),
         done => done,
     }
 }
 
-/// The CLI-23 meld gate around one selection: under `--yes` install it, on a TTY
-/// preview it and ask once, and otherwise print how to install it later.
-/// `remedy` is the command that does, and `what` says what there is to install,
-/// given how many items would be.
-///
-/// Under `--json` it is silent and never asks: `--yes` installs, and without it
-/// the outcome carries the pending count, a shared dependency counted once.
-// spec: CLI-23 CLI-156
+/// The CLI-23 meld gate around one selection of a source: under `--yes`
+/// install it, on a TTY preview it and ask once, and otherwise refuse
+/// (CLI-306). `remedy` is the command that installs it later, for a declined
+/// prompt. Under `--json` it is silent and never asks.
+// spec: CLI-23 CLI-156 CLI-306
 fn install_selection(
     paths: &Paths,
+    source_name: &str,
     selection: Selection<'_>,
     remedy: &str,
-    what: impl FnOnce(usize) -> String,
     flow: InstallFlow,
-) -> Result<InstallOutcome> {
-    let json = json_mode();
-    if flow.yes && json {
-        return learn_collecting(paths, selection, flow).map(InstallOutcome::installed);
+) -> Result<Vec<String>> {
+    if flow.yes && json_mode() {
+        return learn_collecting(paths, selection, flow);
     }
     // What would install (excludes already-installed items, DEP-23).
     let plan = learn_plan(paths, selection)?;
-    let asks = !json && crate::hook::is_tty();
-    if plan.install_count == 0 || !(flow.yes || asks) {
+    if plan.install_count == 0 {
         report_left_out(&plan.left_out);
-        if json {
-            return Ok(InstallOutcome::pending(plan.install_count));
-        }
-        if plan.install_count > 0 {
-            println!(
-                "note: registered only, nothing installed (not a TTY); {}; run `{remedy}` (or \
-                 re-meld with --yes)",
-                what(plan.install_count)
-            );
-        }
-        return Ok(InstallOutcome::default());
+        return Ok(Vec::new());
     }
     if flow.yes {
         learn_selected(paths, selection, false, flow)?;
-        return Ok(InstallOutcome::default());
+        return Ok(Vec::new());
+    }
+    if !meld_can_ask() {
+        report_left_out(&plan.left_out);
+        return Err(MindError::install_unconfirmed(
+            source_name,
+            plan.install_count,
+        ));
     }
 
     // Interactive: show the install preview (the dry-run list), then the plan.
@@ -124,7 +88,13 @@ fn install_selection(
         PlanOutcome::Cancel => println!("skipped; run `{remedy}` to install later"),
         PlanOutcome::Abort => {}
     }
-    Ok(InstallOutcome::default())
+    Ok(Vec::new())
+}
+
+/// Whether `meld` can ask before it installs: on a TTY and not under `--json`.
+// spec: CLI-306
+pub(crate) fn meld_can_ask() -> bool {
+    !json_mode() && crate::hook::is_tty()
 }
 
 /// The command that installs exactly `targets`.
@@ -304,18 +274,14 @@ pub(in crate::commands) fn learn_targets(
 /// Unlike that offer, a pattern matching nothing in the source is an error: the
 /// user named it explicitly, so a typo must not pass as "nothing to install".
 ///
-/// Under `--json` it is silent like [`install_source_items`]. The pending count
-/// is the UNION of the matched items and their closures, not the sum over
-/// patterns: without `--yes` nothing installs between patterns, so summing
-/// would double-count an item two patterns both match, or a dependency shared
-/// by two of them.
+/// Under `--json` it is silent like [`install_source_items`].
 // spec: CLI-236 CLI-156
 pub(crate) fn install_source_items_matching(
     paths: &Paths,
     source_name: &str,
     patterns: &[String],
     flow: InstallFlow,
-) -> Result<InstallOutcome> {
+) -> Result<Vec<String>> {
     let (matched, fresh) = learn_targets(paths, source_name, patterns)?;
     if fresh.is_empty() {
         // Every match is already installed (CLI-157), reported once for the
@@ -326,13 +292,13 @@ pub(crate) fn install_source_items_matching(
                 matched.len()
             );
         }
-        return Ok(InstallOutcome::default());
+        return Ok(Vec::new());
     }
     install_selection(
         paths,
+        source_name,
         Selection::ExactMany(&fresh),
         &learn_commands(&fresh),
-        |_| format!("{} item(s) match --learn", fresh.len()),
         flow,
     )
 }
@@ -349,22 +315,22 @@ pub(crate) fn install_source_items_subset(
     source_name: &str,
     bare_refs: &[String],
     flow: InstallFlow,
-) -> Result<InstallOutcome> {
+) -> Result<Vec<String>> {
     if bare_refs.is_empty() {
-        return Ok(InstallOutcome::default());
+        return Ok(Vec::new());
     }
 
     // Scan only the named source to get its items.
     let registry = Registry::load(paths)?;
     let Some(source) = registry.find(source_name) else {
-        return Ok(InstallOutcome::default());
+        return Ok(Vec::new());
     };
     let source_items = catalog::scan(paths, &single(source))?;
 
     // Filter to only the listed bare refs.
     let subset: Vec<&CatalogItem> = select_by_bare_refs(&source_items, bare_refs);
     if subset.is_empty() {
-        return Ok(InstallOutcome::default());
+        return Ok(Vec::new());
     }
 
     // Not-yet-installed items only (DEP-23).
@@ -378,13 +344,13 @@ pub(crate) fn install_source_items_subset(
         })
         .collect();
     if targets.is_empty() {
-        return Ok(InstallOutcome::default());
+        return Ok(Vec::new());
     }
     install_selection(
         paths,
+        source_name,
         Selection::ExactMany(&targets),
         &learn_commands(&targets),
-        |count| format!("{} has {count} item(s) to install", strip_ansi(source_name)),
         flow,
     )
 }

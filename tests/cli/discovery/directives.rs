@@ -7,7 +7,7 @@ fn source_directive_follow_branch_applies_when_no_consumer_flag() {
     sb.write_and_commit("mind.toml", "[source]\nfollow-branch = \"stable\"\n");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld with directive: {}", r.stderr);
 
     // Directive follow-branch=stable => clone at stable (sha_v1).
@@ -44,7 +44,7 @@ fn consumer_flag_overrides_source_directive() {
     let spec = sb.source_spec();
 
     // Consumer says --pin branch=main which overrides the directive.
-    let r = sb.mind(&["meld", &spec, "--pin", "branch=main"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "branch=main", "--register-only"]);
     assert!(r.success, "meld override: {}", r.stderr);
 
     let commit = read_source_commit(&sb);
@@ -69,7 +69,7 @@ fn source_directive_conflict_is_error() {
     );
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(!r.success, "conflicting directives should fail meld");
     assert!(
         r.stderr.contains("conflicting pin"),
@@ -92,7 +92,7 @@ fn source_directive_pin_tag_applies_when_no_consumer_flag() {
     sb.write_and_commit("mind.toml", "[source]\npin-tag = \"v1.0\"\n");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld with pin-tag directive: {}", r.stderr);
 
     // The directive lands the clone on the tagged commit (sha_v1), not main tip.
@@ -123,7 +123,7 @@ fn source_directive_pin_ref_applies_when_no_consumer_flag() {
     sb.write_and_commit("mind.toml", &format!("[source]\npin-ref = \"{sha_v1}\"\n"));
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld with pin-ref directive: {}", r.stderr);
 
     assert_eq!(
@@ -150,7 +150,7 @@ fn a_pin_ref_that_names_a_branch_or_a_tag_stays_at_its_commit() {
     for name in ["main", "stable", "v1.0"] {
         let (sb, _, _) = make_pinnable_repo(&format!("pintest-named-{name}"));
         sb.write_and_commit("mind.toml", &format!("[source]\npin-ref = \"{name}\"\n"));
-        let r = sb.mind(&["meld", &sb.source_spec()]);
+        let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
         assert!(r.success, "{name}: {} {}", r.stdout, r.stderr);
         let melded = read_source_commit(&sb);
 
@@ -191,7 +191,7 @@ fn consumer_pin_ref_overrides_follow_branch_directive() {
         String::from_utf8(out.stdout).unwrap().trim().to_string()
     };
 
-    let r = sb.mind(&["meld", &spec, "--pin", &sha_main_tip]);
+    let r = sb.mind(&["meld", &spec, "--pin", &sha_main_tip, "--register-only"]);
     assert!(r.success, "meld cross-kind override: {}", r.stderr);
 
     assert_eq!(
@@ -220,7 +220,7 @@ fn meld_rejects_unknown_source_pin_field() {
     sb.write_and_commit("mind.toml", "[source]\npin-branch = \"stable\"\n");
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(
         !r.success,
         "an unknown [source] field must fail meld: stdout={} stderr={}",
@@ -256,7 +256,7 @@ fn meld_root_persists_in_sources_json_and_probe_shows_subtree_items() {
     // Nothing at the repo root (no conventional dirs).
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--root", "sub"]);
+    let r = sb.mind(&["meld", &spec, "--root", "sub", "--register-only"]);
     assert!(r.success, "meld --root: {}", r.stderr);
 
     // The root is persisted in sources.json.
@@ -298,7 +298,7 @@ fn meld_root_on_authoritative_source_prints_note() {
         ),
     );
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--root", "pkg"]);
+    let r = sb.mind(&["meld", &spec, "--root", "pkg", "--register-only"]);
     assert!(
         r.success,
         "meld should succeed even with ignored --root: {}",
@@ -325,7 +325,7 @@ fn meld_root_nonexistent_dir_exits_nonzero() {
     // the clone is an InvalidRoot error and exits non-zero.
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--root", "does-not-exist"]);
+    let r = sb.mind(&["meld", &spec, "--root", "does-not-exist", "--register-only"]);
     assert!(!r.success, "meld with missing root must fail");
     assert!(
         r.stderr.contains("not a directory"),
@@ -359,7 +359,15 @@ fn two_root_flags_union_and_both_persist() {
     );
     let spec = sb.source_spec();
 
-    let r = sb.mind(&["meld", &spec, "--root", "a", "--root", "b"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--root",
+        "a",
+        "--root",
+        "b",
+        "--register-only",
+    ]);
     assert!(r.success, "meld --root a --root b: {}", r.stderr);
 
     // Both roots persisted.
@@ -395,7 +403,7 @@ fn meld_absolute_root_exits_nonzero() {
     // registers nothing).
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--root", "/tmp"]);
+    let r = sb.mind(&["meld", &spec, "--root", "/tmp", "--register-only"]);
     assert!(!r.success, "absolute root must fail");
     assert!(
         r.stderr.contains("not a directory"),
@@ -420,7 +428,7 @@ fn mindfile_roots_discovered_without_flag() {
     );
     sb.write_and_commit("mind.toml", "[source]\nroots = [\"toolbox\"]\n");
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec]);
+    let r = sb.mind(&["meld", &spec, "--register-only"]);
     assert!(r.success, "meld with roots in mind.toml: {}", r.stderr);
 
     let probe = sb.mind(&["probe"]);
@@ -480,7 +488,15 @@ fn meld_pin_tag_uses_pinned_mindfile_for_authoritativeness_not_default_branch() 
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0", "--root", "sub"]);
+    let r = sb.mind(&[
+        "meld",
+        &spec,
+        "--pin",
+        "tag=v1.0",
+        "--root",
+        "sub",
+        "--register-only",
+    ]);
     assert!(r.success, "meld --pin tag=v1.0 --root sub: {}", r.stderr);
 
     // The pinned (non-authoritative) file means --root is HONORED, so the
@@ -561,7 +577,7 @@ fn meld_pin_tag_uses_pinned_mindfile_for_nested_discovery_not_default_branch() {
     );
 
     let spec = sb.source_spec();
-    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0"]);
+    let r = sb.mind(&["meld", &spec, "--pin", "tag=v1.0", "--register-only"]);
     assert!(
         r.success,
         "meld must use the pinned (no-nested) mind.toml and succeed: {} {}",

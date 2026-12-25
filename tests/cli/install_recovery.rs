@@ -256,7 +256,7 @@ fn a_forced_learn_killed_at_any_step_keeps_or_replaces_the_foreign_target() {
     loop {
         let sb = Sandbox::new();
         let src = sb.source("src", "alpha", "v1");
-        sb.ok(&["meld", src.to_str().unwrap()]);
+        sb.ok(&["meld", src.to_str().unwrap(), "--register-only"]);
         let foreign = sb.claude.join("skills/alpha");
         write(&foreign.join("SKILL.md"), "the user's own skill\n");
         let args = ["--yes", "learn", "alpha", "--force"];

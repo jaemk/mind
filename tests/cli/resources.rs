@@ -104,11 +104,10 @@ impl Sandbox {
         }
     }
 
-    /// Meld without installing anything: with no `--yes` and stdin at EOF,
-    /// the install offer reads as "no".
+    /// Meld without installing anything.
     fn meld_only(&self, extra: &[&str]) {
         let spec = self.spec();
-        let mut args = vec!["meld", spec.as_str()];
+        let mut args = vec!["meld", spec.as_str(), "--register-only"];
         args.extend_from_slice(extra);
         let r = self.mind(&args);
         assert!(r.success, "meld: {}\n{}", r.stdout, r.stderr);

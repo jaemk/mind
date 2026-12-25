@@ -9,7 +9,7 @@ use super::*;
 fn hooks_run_build_event_on_source_target_errors() {
     // spec: HOOK-103 CLI-195
     let sb = Sandbox::new("bld-src");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "run", "--event", "build", "bld-src"]);
@@ -46,7 +46,7 @@ fn hooks_run_source_install_skips_in_non_tty() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     // The registered source identity is `local/<base-name>/src-skip`, not the
@@ -104,7 +104,7 @@ fn hooks_run_source_install_runs_with_accept_hooks() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&[
@@ -170,7 +170,7 @@ fn hooks_run_running_hook_note_is_one_document() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&[
@@ -223,7 +223,7 @@ fn hooks_run_build_rebuilding_note_is_one_document() {
         ),
     );
     sb.write_and_commit("tools/widget/run.sh", "true\n");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
     let r = sb.mind(&["learn", "widget", "--accept-hooks=build"]);
     assert!(r.success, "learn: {}\n{}", r.stdout, r.stderr);
@@ -270,7 +270,7 @@ fn hooks_run_source_install_already_ran_not_rerun() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     // First run: hook executes (--accept-hooks).
@@ -320,7 +320,7 @@ fn hooks_run_source_install_force_reruns_hook() {
             "event = \"install\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     // First run.
@@ -372,7 +372,7 @@ fn hooks_run_source_uninstall_skips_in_non_tty() {
             "event = \"uninstall\"\n",
         ),
     );
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "run", "--event", "uninstall", "src-unskip"]);
@@ -398,7 +398,7 @@ fn hooks_run_source_uninstall_skips_in_non_tty() {
 fn hooks_run_source_no_hooks_prints_note() {
     // spec: CLI-194 HOOK-100
     let sb = Sandbox::new("no-hook-src");
-    let r = sb.mind(&["meld", &sb.source_spec()]);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
     assert!(r.success, "meld: {}", r.stderr);
 
     let r = sb.mind(&["hooks", "run", "--event", "install", "no-hook-src"]);
