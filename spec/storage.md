@@ -635,7 +635,8 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   would defeat the purpose of the knob. `resources/install.sh` applies an
   15 s network timeout and a 600 s whole-transfer deadline to both curl and wget;
   it does not read `MIND_HTTP_TIMEOUT_SECS`, because it runs before `mind` is
-  installed.
+  installed. What enforces the deadline on wget ends within a second of the
+  transfer, also when the signal that stops it is lost.
 - `STO-53` All wget invocations in `resources/install.sh` pass `--tries=1`. wget
   defaults to 20 retries, so without this flag a blackholed endpoint can take up
   to 20 times the configured timeout before failing. curl is already a single

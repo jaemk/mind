@@ -83,6 +83,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `install.sh` runs only once it has arrived in full, so a dropped connection no longer runs part of it. An interrupted install removes its temp directory.
 - `install.sh` treats any `MIND_REQUIRE_ATTESTATION` value but `0` as on. `true` left the check optional.
 - `install.sh` says it needs `curl` or GNU `wget` when only BusyBox's `wget` is there, e.g. on Alpine. It failed with "could not download latest release metadata".
+- `install.sh` over `wget` no longer stalls, now and then, for ten minutes after a download that ends at once.
 - A command whose output cannot be written, e.g. to a full disk, finishes, prints the error, and exits 1. It crashed partway, or with `--json` exited 0 with the output missing.
 - `review` no longer says that a hardcoded `~/.mind/store/tool/<name>` path does not resolve. It does in the default mind home without a namespace, and the message says so.
 
