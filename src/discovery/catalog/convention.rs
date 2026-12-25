@@ -108,11 +108,11 @@ pub(super) fn kind_extension(kind: ItemKind) -> &'static str {
 }
 
 /// Convention scan: fixed `skills/`, `agents/`, `rules/`, `commands/`,
-/// `workflows/`, and `tools/` directories.
+/// `workflows/`, `tools/`, and `resources/` directories.
 ///
 /// When `flat_skills` is true (DSC-74), skills are instead found as bare-name
 /// directories with a direct `SKILL.md` immediately under `root` (no `skills/`
-/// container); agent, rule, and tool discovery are unchanged either way.
+/// container); the other kinds are found the same either way.
 pub(super) fn scan_convention(
     root: &Path,
     source: &Source,

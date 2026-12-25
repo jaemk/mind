@@ -176,33 +176,33 @@ fn kind_agent_rule_command_are_the_only_cli_kind_flag_values() {
 }
 
 #[test]
-fn a_directory_kind_on_a_curated_file_link_is_a_mismatch() {
+fn a_kind_no_file_link_installs_on_a_curated_file_link_is_a_mismatch() {
     // spec: LNK-21 DSC-100
-    // The CLI flag can no longer name a directory kind (see the sibling test
+    // The CLI flag can no longer name such a kind (see the sibling test
     // above), but a curator's `kind =` is a bare TOML string and can still
     // declare one; the mismatch LNK-21 describes is still reachable that way.
     let lib = Sandbox::bare("lib");
     lib.write_and_commit("agents/dev.md", "---\ndescription: dev\n---\n# dev\n");
     let curator = Sandbox::bare("curator");
-    curator.write_and_commit(
-        "mind.toml",
-        &format!(
-            "[discover]\nsources = [{{ source = \"{}\", kind = \"skill\" }}]\n",
-            lib.link("blob/main/agents/dev.md")
-        ),
-    );
     let spec = curator.source.to_string_lossy().into_owned();
-    let r = curator.mind(&["meld", &spec, "--register-only"]);
-    assert!(
-        !r.success,
-        "a directory kind on a curated file link must fail: {}",
-        r.stdout
-    );
-    assert!(
-        r.stderr.contains("cannot be a skill"),
-        "the error must name the mismatch: {}",
-        r.stderr
-    );
+    for kind in ["skill", "workflow", "resource"] {
+        curator.write_and_commit(
+            "mind.toml",
+            &format!(
+                "[discover]\nsources = [{{ source = \"{}\", kind = \"{kind}\" }}]\n",
+                lib.link("blob/main/agents/dev.md")
+            ),
+        );
+        let r = curator.mind(&["meld", &spec, "--register-only"]);
+        assert!(!r.success, "{kind}: {}", r.stdout);
+        assert!(
+            r.stderr.contains(&format!(
+                "cannot be a {kind}: a link to a file installs an agent, rule, or command"
+            )),
+            "the error must name the mismatch: {}",
+            r.stderr
+        );
+    }
 }
 
 #[test]

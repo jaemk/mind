@@ -205,7 +205,7 @@ fn validate_expand(root: &Path, item: &CatalogItem) -> Result<()> {
             return Err(bad_expand(entry, InvalidRef));
         }
         // Must name a real file within the staged item. A single-file item
-        // (agent/rule) has no bundled files, so any entry is a miss.
+        // has no bundled files, so any entry is a miss.
         if !(root.is_dir() && root.join(rel).is_file()) {
             return Err(bad_expand(entry, NoMatch));
         }
@@ -321,8 +321,8 @@ pub(super) fn run_build_hook(
 }
 
 /// The working directory for an item lifecycle hook: the item's store path when
-/// it is a directory (a skill or tool), else its parent (an agent/rule store is a
-/// single file, so the kind directory is the working dir).
+/// it is a directory, else its parent (the store path of an agent, rule, command,
+/// or workflow is a single file, so the kind directory is the working dir).
 pub(super) fn hook_cwd(store: &Path) -> std::path::PathBuf {
     if store.is_dir() {
         store.to_path_buf()
