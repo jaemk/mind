@@ -85,7 +85,8 @@ CLI-17).
   POL-32), `mind` never runs a hook silently and never aborts: regardless of the
   interactive default (HOOK-20), it takes the skip path (the source and its items
   install, the tooling is not built) and reports it, unless
-  `--accept-hooks` accepts the hook's event (HOOK-150).
+  `--accept-hooks` accepts the hook's event (HOOK-150) or a managed policy
+  accepts the hook (POL-77).
 - `HOOK-200` A successful run that skipped `install`, `update`, or `build` hooks
   per HOOK-22 ends with one note: how many hooks were skipped, then the
   `mind hooks run <target> --event <event> --accept-hooks=<event>` command for
@@ -232,7 +233,8 @@ can point at a saved copy of the hook's output.
   signal, or could not be started; the last carries an `error` member with
   the reason), `skipped` (not run for want of consent: no terminal and no
   `--accept-hooks` for its event), `declined` (the user was asked and said
-  no), `aborted` (the user aborted at a required hook's prompt), or
+  no), `aborted` (the user aborted at a required hook's prompt), `forbidden`
+  (the managed policy does not allow it, POL-78), or
   `interrupted` (HOOK-171). Where an
   abort does not stop the operation (the `upgrade` re-run of HOOK-11, which
   treats it as a skip), the hook is recorded as `declined`. `label` is
@@ -1385,40 +1387,10 @@ source hooks run as before.
   then (HOOK-191). A source the managed policy locks out (POL-12) runs no hook,
   so the plan does not list its items hooks.
 
-## Managed-policy composition (research needed)
+## Managed policy
 
-Install hooks are arbitrary code execution, which is exactly what an enterprise
-managed policy (policy.md) exists to control, so the two compose. This section is
-NOT yet specified: it records the design space and open questions to research
-before any normative rule or stable ID is added. The default in the meantime is
-the unmanaged behavior above (a prompt whose default is run, HOOK-20; non-TTY
-skips per HOOK-22).
-
-Open questions to resolve:
-
-- Stance. Should a policy forbid hooks outright (refuse to meld a source that
-  declares one, or always skip hooks), allow them with the prompt unchanged, or
-  pre-approve a specific set? A locked-down org likely wants "forbid" or
-  "pre-approve", not "prompt".
-- Pre-approval shape. If pre-approving, what is the unit: a source identity plus an
-  expected exact command, plus a pinned commit, so a hook runs unattended only when
-  it matches the approved (source, command, commit) triple and is refused otherwise?
-- Bypass control. Should a policy be able to disallow
-  `--accept-hooks` (force the prompt, or forbid running
-  hooks at all), so a user cannot opt out of the policy's stance?
-- Non-interactive provisioning. `auto_meld` (POL-32) runs during `sync` with no
-  TTY, so a declared hook is skipped today (HOOK-22). This is partly resolved for
-  build hooks: an `auto_meld` entry with `install = true` (POL-58) installs the
-  source's items during provisioning, with build hooks skipped by default and
-  opted in per entry via `run-build-hooks = true` (POL-59). Install hooks remain
-  skipped per HOOK-22 (a policy provisioning a source whose tooling depends on an
-  install hook still leaves that tooling unrun); pre-approving install hooks for
-  unattended runs is the open part of this question.
-- Audit. Whether a managed deployment should record each hook execution (source,
-  command, commit, and how it was approved) for compliance. The hook history
-  (HOOK-160, HOOK-163) has all but how a hook was approved, and the user can turn
-  it off (HOOK-164).
-
-The crux is the threat model: a hook is the most dangerous surface mind has, so the
-policy's relationship to it should be deliberate. Resolve these before assigning
-stable IDs and folding the rules into policy.md.
+A managed policy can accept a source's hooks, so they run without the prompt
+(POL-77), forbid every other hook (POL-78), and turn `--accept-hooks` off
+(POL-79). See [policy.md](policy.md). The hook history (HOOK-160, HOOK-163) has
+every hook that ran, but not whether a prompt, the flag, or the policy accepted
+it, and the user can turn it off (HOOK-164).

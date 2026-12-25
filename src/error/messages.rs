@@ -65,11 +65,10 @@ pub(super) fn hooks_not_run_message(
     );
     match resolved {
         [one] => {
-            let quoted = shell_quote(one);
+            let (how, command) = crate::hook::rerun(&shell_quote(one), event);
             format!(
                 "hooks run '{one}': {skipped} hook(s) had work to do but were skipped for want \
-                 of consent (not a terminal); re-run unattended with:\n  mind hooks run {quoted} \
-                 --event {event} --accept-hooks={event}"
+                 of consent (not a terminal); re-run {how}:\n  {command}"
             )
         }
         _ => {
@@ -79,12 +78,11 @@ pub(super) fn hooks_not_run_message(
                 let quoted: Vec<String> = resolved.iter().map(|n| shell_quote(n)).collect();
                 format!(" ({})", quoted.join(", "))
             };
+            let (how, command) = crate::hook::rerun("<name>", event);
             format!(
                 "hooks run '{target}': {skipped} hook(s) had work to do but were skipped for \
                  want of consent (not a terminal), across {} matched target(s){names}; re-run \
-                 each individually with 'mind hooks run <name> --event {event} \
-                 --accept-hooks={event}', substituting each resolved name above \
-                 for <name>",
+                 each {how} '{command}', substituting each resolved name above for <name>",
                 resolved.len()
             )
         }

@@ -92,6 +92,10 @@ struct SourceHookJson {
     /// (HOOK-206).
     #[serde(skip_serializing_if = "Option::is_none")]
     replaced_by: Option<String>,
+    /// `accepted` or `forbidden` when the managed policy settles whether it
+    /// runs (POL-77, POL-78).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policy: Option<&'static str>,
     /// The hook's newest history record (HOOK-168); absent when the history
     /// holds none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,6 +121,9 @@ struct ItemHookJson {
     event: &'static str,
     required: bool,
     command: String,
+    /// As for a source hook.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    policy: Option<&'static str>,
     /// The hook's newest history record (HOOK-168).
     #[serde(skip_serializing_if = "Option::is_none")]
     last: Option<HookRecord>,
@@ -139,9 +146,7 @@ pub fn run(
     accept: crate::hook::Accept,
 ) -> Result<()> {
     let resolved = resolve_hook_target(paths, target)?;
-    if event != HookEventArg::Uninstall {
-        refuse_locked_out(paths, &resolved)?;
-    }
+    refuse_by_policy(paths, &resolved, event)?;
     refuse_unreadable(paths, &resolved)?;
     let tally = match resolved {
         HookTarget::Source(selector) => {

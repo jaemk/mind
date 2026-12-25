@@ -541,12 +541,8 @@ pub(in crate::commands) fn check_policy(
     // spec: LNK-11 -- allowlist matching uses the base repo identity, so a
     // policy that allows the repo allows links into it.
     let identity = source.base_identity();
-    let hint = || {
-        if let Some(path) = paths.settings().policy_path() {
-            // spec: POL-37
-            eprintln!("hint: managed policy at {}", path.display());
-        }
-    };
+    // spec: POL-37
+    let hint = || hint_policy_path(paths);
 
     // spec: POL-56 -- when allow-local is false under a lock, local-path and
     // file:// melds are refused regardless of allow patterns. This check

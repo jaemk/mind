@@ -3,7 +3,8 @@
 //! An organization distributes a policy file to a fixed per-OS system path. When
 //! present, it is authoritative over user configuration: it restricts melding to
 //! a trusted allowlist, can require pinned sources, declares an auto-meld base
-//! set, and can lock the agent homes ("lobes"). This module is the parsing and
+//! set, can accept or forbid hooks (`[hooks]`, POL-77..79), and can lock the
+//! agent homes ("lobes"). This module is the parsing and
 //! validation barrier the enforcing verbs build on; it is pure (no enforcement
 //! side effects) and fail-closed (a malformed or invalid policy is a hard error).
 //!
@@ -18,6 +19,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::error::{MindError, Result};
+use crate::hook::Ruling;
 use crate::source::Pin;
 
 /// The fixed per-OS system path the managed policy is read from (POL-1). Not
@@ -90,6 +92,14 @@ pub struct Policy {
     lobes_targets: Vec<String>,
     /// `[binary].self-update`: control over `mind evolve` (POL-51..54).
     self_update: SelfUpdateControl,
+    /// `[hooks].accept`: the sources whose hooks run without the prompt
+    /// (POL-77), raw as written.
+    hooks_accept: Vec<String>,
+    /// `[hooks].lock`: no other source's hooks run (POL-78).
+    hooks_lock: bool,
+    /// `[hooks].allow-accept-hooks`: whether `--accept-hooks` may be used
+    /// (POL-79). Defaults to `true`.
+    allow_accept_hooks: bool,
 }
 
 // --- TOML wire shape --------------------------------------------------------
@@ -154,6 +164,29 @@ struct RawPolicy {
     lobes: RawLobes,
     #[serde(default)]
     binary: RawBinary,
+    #[serde(default)]
+    hooks: RawHooks,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawHooks {
+    #[serde(default)]
+    accept: Vec<String>,
+    #[serde(default)]
+    lock: bool,
+    #[serde(default = "default_true", rename = "allow-accept-hooks")]
+    allow_accept_hooks: bool,
+}
+
+impl Default for RawHooks {
+    fn default() -> Self {
+        Self {
+            accept: Vec::new(),
+            lock: false,
+            allow_accept_hooks: true,
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -373,9 +406,24 @@ impl Policy {
         !self.lock || self.allow_matches(identity)
     }
 
+    /// What `[hooks]` says about the hooks supplied by the source with this
+    /// base identity (POL-67). `None` is a source that is no longer registered,
+    /// which no pattern matches.
+    // spec: POL-77 POL-78
+    pub fn hook_ruling(&self, identity: Option<&str>) -> Ruling {
+        if identity.is_some_and(|id| self.hooks_accept.iter().any(|p| glob_match(p, id))) {
+            Ruling::Accept
+        } else if self.hooks_lock {
+            Ruling::Forbid
+        } else {
+            Ruling::Unruled
+        }
+    }
+
     /// Enforce the internal invariants. Every `auto_meld` entry has a tag/ref when
     /// `pinned` (POL-21); every `auto_meld` entry satisfies `allow` when `lock`
-    /// (POL-31). Returns `Err(MindError::InvalidPolicy)` naming the problem.
+    /// (POL-31); one that runs build hooks may run them (POL-78). Returns
+    /// `Err(MindError::InvalidPolicy)` naming the problem.
     ///
     /// The production path is [`validate_at`](Policy::validate_at), called by
     /// `load_file` -> `parse_str` with the real file path so errors cite the
@@ -403,21 +451,36 @@ impl Policy {
                 }
             }
         }
+        // Match the parsed `host/owner/repo` identity, the same form runtime
+        // enforcement uses (POL-11), so a shorthand spec (e.g. `acme/baseline`)
+        // validates against a host-qualified pattern (e.g. `github.com/acme/*`).
+        // A repo that does not parse is itself invalid.
+        // spec: POL-67 -- the base identity, taken structurally from the parsed
+        // source rather than by scanning `name` for a suffix.
+        let identity_of = |am: &AutoMeld| {
+            crate::source::parse_spec(&am.repo)
+                .map(|s| s.base_identity())
+                .map_err(|_| MindError::InvalidPolicy {
+                    path: path.display().to_string(),
+                    reason: format!("auto_meld entry '{}' is not a valid repo spec", am.repo),
+                })
+        };
+        // spec: POL-78
+        for am in self.auto_meld.iter().filter(|am| am.run_build_hooks) {
+            let identity = identity_of(am)?;
+            if self.hook_ruling(Some(&identity)) == Ruling::Forbid {
+                return Err(MindError::InvalidPolicy {
+                    path: path.display().to_string(),
+                    reason: format!(
+                        "auto_meld entry '{}' (identity '{identity}') sets run-build-hooks but is outside [hooks].accept and [hooks].lock is true",
+                        am.repo
+                    ),
+                });
+            }
+        }
         if self.lock {
             for am in &self.auto_meld {
-                // Match the parsed `host/owner/repo` identity against `allow`, the
-                // same form runtime meld enforcement uses (POL-11), so a shorthand
-                // spec (e.g. `acme/baseline`) validates against a host-qualified
-                // pattern (e.g. `github.com/acme/*`). A repo that does not parse is
-                // itself invalid.
-                // spec: POL-67 -- the base identity, taken structurally from the
-                // parsed source rather than by scanning `name` for a suffix.
-                let identity = crate::source::parse_spec(&am.repo)
-                    .map(|s| s.base_identity())
-                    .map_err(|_| MindError::InvalidPolicy {
-                        path: path.display().to_string(),
-                        reason: format!("auto_meld entry '{}' is not a valid repo spec", am.repo),
-                    })?;
+                let identity = identity_of(am)?;
                 if !self.allow_matches(&identity) {
                     return Err(MindError::InvalidPolicy {
                         path: path.display().to_string(),
@@ -506,6 +569,16 @@ impl Policy {
     /// The raw `allow` patterns, for review reporting.
     pub fn allow(&self) -> &[String] {
         &self.allow
+    }
+
+    /// `[hooks].allow-accept-hooks` (POL-79). Defaults to `true`.
+    pub fn allow_accept_hooks(&self) -> bool {
+        self.allow_accept_hooks
+    }
+
+    /// The raw `[hooks].accept` patterns, for review reporting.
+    pub fn hooks_accept(&self) -> &[String] {
+        &self.hooks_accept
     }
 
     /// `[binary].self-update` control for `mind evolve` (POL-51..54).
@@ -729,15 +802,25 @@ fn parse_str(text: &str, path: &Path) -> Result<Policy> {
         lobes_lock: raw.lobes.lock,
         lobes_targets: raw.lobes.targets,
         self_update,
+        hooks_accept: raw.hooks.accept,
+        hooks_lock: raw.hooks.lock,
+        allow_accept_hooks: raw.hooks.allow_accept_hooks,
     };
     policy.validate_at(path)?;
     Ok(policy)
 }
 
-/// Match `identity` against an `allow` pattern where `*` matches within a single
-/// `/`-separated segment and does not cross a `/` (POL-10). Segments must align
-/// one-to-one; each pattern segment is matched against the corresponding identity
-/// segment with `*` as a per-segment wildcard.
+/// Parse a policy file's text, for a test outside this module.
+#[cfg(test)]
+pub(crate) fn parse_for_test(text: &str) -> Policy {
+    parse_str(text, Path::new("test-policy.toml")).unwrap()
+}
+
+/// Match `identity` against an `allow` or `[hooks].accept` pattern where `*`
+/// matches within a single `/`-separated segment and does not cross a `/`
+/// (POL-10). Segments must align one-to-one; each pattern segment is matched
+/// against the corresponding identity segment with `*` as a per-segment
+/// wildcard.
 fn glob_match(pattern: &str, identity: &str) -> bool {
     let pat: Vec<&str> = pattern.split('/').collect();
     let id: Vec<&str> = identity.split('/').collect();

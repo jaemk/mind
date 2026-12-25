@@ -83,13 +83,19 @@ pub(super) fn resolve_hook_target(paths: &Paths, target: &str) -> Result<HookTar
 
 /// Refuse, before any hook runs, a target that includes a source the managed
 /// policy's locked allowlist no longer permits, as `learn`, `sync`, and
-/// `upgrade` leave such a source alone. A target that matches nothing passes:
+/// `upgrade` leave such a source alone (an uninstall hook may still run), or
+/// one whose hooks the policy forbids. A target that matches nothing passes:
 /// the run reports it.
-// spec: POL-72 POL-12
-pub(super) fn refuse_locked_out(paths: &Paths, target: &HookTarget) -> Result<()> {
-    let Some(policy) = paths.settings().policy()?.filter(|p| p.lock()) else {
+// spec: POL-72 POL-12 POL-78
+pub(super) fn refuse_by_policy(
+    paths: &Paths,
+    target: &HookTarget,
+    event: HookEventArg,
+) -> Result<()> {
+    let Some(policy) = paths.settings().policy()? else {
         return Ok(());
     };
+    let locked = policy.lock() && event != HookEventArg::Uninstall;
     let registry = Registry::load(paths)?;
     let sources: Vec<String> = match target {
         HookTarget::Source(selector) => registry
@@ -105,11 +111,33 @@ pub(super) fn refuse_locked_out(paths: &Paths, target: &HookTarget) -> Result<()
     };
     for source in sources {
         let identity = crate::commands::policy_identity(&registry, &source);
-        if !policy.allow_matches(&identity) {
+        if locked && !policy.allow_matches(&identity) {
             return Err(crate::commands::shared::refuse_not_allowed(paths, identity));
+        }
+        let registered = registry.find(&source).map(Source::base_identity);
+        if policy.hook_ruling(registered.as_deref()) == crate::hook::Ruling::Forbid {
+            return Err(refuse_forbidden(paths, identity));
         }
     }
     Ok(())
+}
+
+/// The refusal of hooks the managed policy forbids, with the policy file named
+/// on stderr.
+// spec: POL-78 POL-37
+fn refuse_forbidden(paths: &Paths, identity: String) -> MindError {
+    crate::commands::shared::hint_policy_path(paths);
+    MindError::HooksForbidden { identity }
+}
+
+/// The source that supplies a hook the policy forbids. A run refuses a source
+/// whose own hooks are forbidden before it starts, so what is left to forbid is
+/// a curator's.
+fn forbidden_supplier(source: &Source) -> String {
+    source
+        .curated_by
+        .clone()
+        .unwrap_or_else(|| source.name.clone())
 }
 
 /// Refuse, before any hook runs, a source target that includes a source whose
@@ -145,6 +173,9 @@ struct SourceCtx<'a> {
     browse_url: Option<String>,
     override_cmd: Option<String>,
     replaced: Vec<String>,
+    /// The commands a curator supplies for this event.
+    curated: Vec<String>,
+    gate: crate::hook::Gate,
     hook_event: HookEvent,
     event_name: &'static str,
     accept: crate::hook::Accept,
@@ -157,6 +188,8 @@ struct SourceProgress {
     existed: usize,
     ran: usize,
     skipped_for_consent: usize,
+    /// The supplier of a hook the managed policy forbids (POL-78).
+    forbidden: Option<String>,
     dirty: bool,
     /// HOOK-106 HOOK-107: every source that contributed at least one
     /// considered hook, for the HooksNotRun remedy (paste-able only when this
@@ -219,11 +252,8 @@ fn offer_source_hook(
     let hook_event = ctx.hook_event;
 
     // spec: HOOK-111 -- only the override itself replaced anything.
-    let replaced_here: &[String] = if ctx.override_cmd.as_deref() == Some(h.run.as_str()) {
-        &ctx.replaced
-    } else {
-        &[]
-    };
+    let is_override = ctx.override_cmd.as_deref() == Some(h.run.as_str());
+    let replaced_here: &[String] = if is_override { &ctx.replaced } else { &[] };
     let disclosure = crate::hook::hook_disclosure_text(&crate::hook::HookDisclosure {
         label: h.label(),
         event: h.event.as_str(),
@@ -247,7 +277,9 @@ fn offer_source_hook(
     // `hooks run` is outside the unified plan (HOOK-180): no plan ever
     // lists these, so each is prompted on its own (HOOK-185).
     let key = crate::hook::consent::HookKey::source_hook(source_name, h.event.as_str(), &h.run);
-    match crate::hook::decide(&key, &disclosure, h.optional, ctx.accept.event(h.event))? {
+    let curated = !is_override && ctx.curated.contains(&h.run);
+    let consent = ctx.gate.consent(ctx.accept.event(h.event), curated);
+    match crate::hook::decide(&key, &disclosure, h.optional, consent)? {
         crate::hook::HookAct::Run => {
             progress.ran += 1;
             // Unlike the `note:`-prefixed lines around it this is a
@@ -266,7 +298,7 @@ fn offer_source_hook(
             // spec: HOOK-53 -- a non-zero exit is a hard stop; propagate
             // the error after saving whatever was recorded so far.
             // spec: HOOK-141 -- `hooks run` sees the recorded set.
-            let hook_env = crate::commands::source_hook_env(&registry.sources[ctx.idx]);
+            let hook_env = crate::commands::source_hook_env(&registry.sources[ctx.idx], ctx.gate);
             if let Err(e) = crate::hook::run_hook(
                 &h.run,
                 &ctx.clone_dir,
@@ -326,6 +358,18 @@ fn offer_source_hook(
                 progress.dirty = true;
             }
         }
+        crate::hook::HookAct::Forbid => {
+            crate::hook::log::forbidden(source_name, site, event_name, h.label(), &h.run);
+            crate::render::note(crate::hook::forbidden_note(
+                &format!("{event_name} hook '{}'", strip_ansi(h.label())),
+                source_name,
+            ));
+            progress.forbidden = Some(forbidden_supplier(&registry.sources[ctx.idx]));
+            if let Some(rec_event) = recorded_event(hook_event) {
+                record_install_hook(&mut registry.sources[ctx.idx], &h.run, rec_event, None);
+                progress.dirty = true;
+            }
+        }
         crate::hook::HookAct::Abort => {
             crate::hook::log::aborted(source_name, site, event_name, h.label(), &h.run);
             // spec: HOOK-100 -- a required hook's abort is a non-zero exit.
@@ -377,6 +421,11 @@ fn run_one_source_hooks(
     }
 
     let commit = source.commit.clone().unwrap_or_default();
+    let curated = crate::commands::hooks::curated_source_hooks(source, &clone_dir)
+        .into_iter()
+        .filter(|h| h.event == hook_event)
+        .map(|h| h.run)
+        .collect();
     let ctx = SourceCtx {
         paths,
         idx,
@@ -389,6 +438,8 @@ fn run_one_source_hooks(
         clone_dir,
         override_cmd,
         replaced,
+        curated,
+        gate: crate::hook::Gates::load(paths, registry)?.source(source),
         hook_event,
         event_name,
         accept,
@@ -490,6 +541,12 @@ pub(super) fn run_source_hooks(
             resolved: progress.contributors,
         });
     }
+    // spec: POL-78
+    if progress.ran == 0
+        && let Some(identity) = progress.forbidden
+    {
+        return Err(refuse_forbidden(paths, identity));
+    }
 
     Ok(HookTally {
         existed: progress.existed,
@@ -520,6 +577,7 @@ pub(super) fn run_items_hooks(
     }
     let mut tally = HookTally::default();
     let mut contributors: Vec<String> = Vec::new();
+    let mut forbidden: Option<String> = None;
     for name in &names {
         let source = registry.find(name).expect("matched above");
         if crate::hook::items::effective_hooks(paths, source).is_empty() {
@@ -542,6 +600,9 @@ pub(super) fn run_items_hooks(
                 strip_ansi(name)
             ));
         }
+        if t.forbidden > 0 {
+            forbidden = Some(forbidden_supplier(source));
+        }
         tally.existed += t.existed;
         tally.ran += t.ran;
         tally.skipped_for_consent += t.skipped_for_consent;
@@ -554,6 +615,12 @@ pub(super) fn run_items_hooks(
             skipped: tally.skipped_for_consent,
             resolved: contributors,
         });
+    }
+    // spec: POL-78
+    if tally.ran == 0
+        && let Some(identity) = forbidden
+    {
+        return Err(refuse_forbidden(paths, identity));
     }
     Ok(tally)
 }
@@ -579,7 +646,8 @@ impl HookTally {
     ///
     /// Every item lifecycle hook goes through the same ladder as a source hook
     /// (`install.rs::run_item_hook`), mirrored here in the same order: the
-    /// bypass flag runs it unattended (HOOK-83), a non-TTY run skips it
+    /// bypass flag or the managed policy runs it unattended (HOOK-83, POL-77;
+    /// one the policy forbids never gets here), a non-TTY run skips it
     /// outright (HOOK-22), and only a terminal prompts. So the outcome for the
     /// whole batch is known before the batch runs. An interactive run is the
     /// user's own decision per hook and is counted as neither a run nor a
@@ -746,9 +814,10 @@ pub(super) fn run_item_build(
         installed.display_key()
     );
     // spec: HOOK-141 -- the recorded set and the item's recorded reasons.
+    let gate = crate::hook::Gates::load(paths, &registry)?.source(source);
     let hook_env = crate::hook::HookEnv {
         item_profiles: installed.profiles.clone(),
-        ..crate::commands::source_hook_env(source)
+        ..crate::commands::source_hook_env(source, gate)
     };
     let rebuilt = crate::install::install(
         paths,
@@ -810,9 +879,10 @@ pub(super) fn run_item_lifecycle_hooks(
     let store = paths.mind_home.join(&installed.store);
     let commit = &installed.commit;
     // spec: HOOK-141 -- the recorded set and the item's recorded reasons.
+    let gate = crate::hook::Gates::load(paths, &registry)?.source(source);
     let hook_env = crate::hook::HookEnv {
         item_profiles: installed.profiles.clone(),
-        ..crate::commands::source_hook_env(source)
+        ..crate::commands::source_hook_env(source, gate)
     };
 
     match event {
@@ -859,7 +929,8 @@ pub(super) fn run_item_lifecycle_hooks(
                 return Ok(());
             }
             // spec: HOOK-108
-            tally.offered(hooks.len(), accept.event_str(event_name));
+            let accepted = gate.consent(accept.event_str(event_name), false).accepted();
+            tally.offered(hooks.len(), accepted);
             contributors.push(item_hook_target(installed));
             let (recorded, outcome) = crate::install::run_item_install_hooks_partial(
                 catalog_item,
@@ -891,7 +962,10 @@ pub(super) fn run_item_lifecycle_hooks(
                 return Ok(());
             }
             // spec: HOOK-108
-            tally.offered(hooks.len(), accept.uninstall);
+            tally.offered(
+                hooks.len(),
+                gate.consent(accept.uninstall, false).accepted(),
+            );
             contributors.push(item_hook_target(installed));
             crate::install::run_item_uninstall_hooks(
                 installed, &hooks, &store, commit, accept, &hook_env,

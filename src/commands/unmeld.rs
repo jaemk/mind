@@ -32,6 +32,7 @@ fn unmeld_plan(
     let Some(source) = registry.find(source_name) else {
         return Ok(Vec::new());
     };
+    let gates = crate::hook::Gates::load(paths, registry)?;
     let mut plan = Vec::new();
     if !keep_items {
         let manifest = Manifest::load(paths)?;
@@ -47,7 +48,9 @@ fn unmeld_plan(
                 item_catalog_match(&item_catalog, item)
                     .map(|c| c.uninstall_hooks())
                     .unwrap_or_default();
-            plan.extend(item_uninstall_plan(paths, item, &hooks, &commit, accept));
+            plan.extend(item_uninstall_plan(
+                paths, &gates, item, &hooks, &commit, accept,
+            ));
         }
         // spec: HOOK-198 HOOK-192 -- the items hooks run between the items'
         // uninstall hooks and the source's, with the emptied set.
@@ -61,6 +64,7 @@ fn unmeld_plan(
     }
     plan.extend(source_uninstall_plan(
         paths,
+        &gates,
         source,
         uninstall_hook,
         accept,

@@ -829,19 +829,42 @@ fn accept_hooks_parses_events() {
         other => panic!("expected Upgrade, got {other:?}"),
     }
 
-    // Every verb that runs hooks takes the flag.
-    for args in [
+    // Every verb that runs hooks takes the flag, and `verb::accept_hooks` sees
+    // it, which is what lets a policy refuse it.
+    // spec: POL-79
+    let verbs = [
         &["mind", "meld", "owner/repo", "--accept-hooks"][..],
         &["mind", "learn", "review", "--accept-hooks"],
         &["mind", "forget", "review", "--accept-hooks"],
+        &["mind", "prune", "--accept-hooks"],
         &["mind", "unmeld", "owner/repo", "--accept-hooks"],
         &["mind", "upgrade", "--accept-hooks"],
         &["mind", "sync", "--upgrade", "--accept-hooks"],
         &["mind", "curate", "--accept-hooks"],
         &["mind", "hooks", "run", "repo", "--accept-hooks"],
-    ] {
-        assert!(Cli::try_parse_from(args).is_ok(), "{args:?} should parse");
+    ];
+    for args in verbs {
+        let cli = Cli::try_parse_from(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        assert_eq!(verb::accept_hooks(&cli.command), Accept::ALL, "{args:?}");
+        let bare = Cli::try_parse_from(&args[..args.len() - 1]).unwrap();
+        assert_eq!(
+            verb::accept_hooks(&bare.command),
+            Accept::default(),
+            "{args:?}"
+        );
     }
+
+    // No other subcommand has the flag, so the list above is complete.
+    fn with_flag(cmd: &clap::Command) -> usize {
+        let own = cmd
+            .get_arguments()
+            .any(|a| a.get_long() == Some("accept-hooks"));
+        usize::from(own) + cmd.get_subcommands().map(with_flag).sum::<usize>()
+    }
+    assert_eq!(
+        with_flag(&<Cli as clap::CommandFactory>::command()),
+        verbs.len()
+    );
 }
 
 /// `evolve` (the binary self-update verb) parses with and without its flags

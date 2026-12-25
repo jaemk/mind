@@ -1,5 +1,7 @@
 //! Hook environment, acceptance, and profile scope.
 
+use super::Gate;
+
 /// The profile variables every hook runs with (HOOK-140): the enabled profiles
 /// of the hook's source, and for an item or build hook the profiles the item is
 /// installed for. Both are always set on the child, empty when there is nothing
@@ -11,6 +13,9 @@ pub struct HookEnv {
     /// The items document an items hook reads (HOOK-193); `None` for every
     /// other hook, which gets the variable set to empty.
     pub items_file: Option<std::path::PathBuf>,
+    /// What the managed policy says about the hook's source (POL-77, POL-78).
+    /// Not part of the child's environment.
+    pub gate: Gate,
 }
 
 impl HookEnv {

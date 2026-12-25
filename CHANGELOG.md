@@ -20,6 +20,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `config show` reports `absorb-to`.
 - `curate` handles the plugins a marketplace lists in other repos like any curated source: it registers a new one, follows a changed pin, and reports a renamed one. It only upgraded them, and proposed to drop a renamed one.
 - `recall --sources` takes a source filter (`recall --sources 'acme/*'`, or `--source`), which was ignored.
+- A managed policy rules on hooks with a `[hooks]` table: `accept` lists the sources whose hooks run without the prompt, `lock = true` skips every other hook, and `allow-accept-hooks = false` refuses `--accept-hooks`. `hooks list` shows which hooks it accepts or forbids, and the hook history has the outcome `forbidden`.
 - `recall --sources` shows the version a Claude plugin declares (`plugin-version:1.2.0`), which only `--json` had.
 
 ### Changed

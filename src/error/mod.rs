@@ -142,8 +142,9 @@ pub enum MindError {
     /// A home move would reinstall an item with a build hook where the hook
     /// cannot run, leaving it unbuilt (HOME-16).
     #[error(
-        "moving '{}' would rebuild {item} without its build hook (nothing to ask in a non-interactive run); run it from a terminal, or pass --accept-hooks=build",
-        crate::sanitize::strip_ansi(name)
+        "moving '{}' would rebuild {item} without its build hook (nothing to ask in a non-interactive run); run it from a terminal{}",
+        crate::sanitize::strip_ansi(name),
+        if crate::hook::accept_hooks_off() { "" } else { ", or pass --accept-hooks=build" }
     )]
     MoveNeedsBuild { name: String, item: String },
 
@@ -831,6 +832,20 @@ pub enum MindError {
 
     #[error("invalid managed policy at {path}: {reason}")]
     InvalidPolicy { path: String, reason: String },
+
+    /// POL-78: `hooks run` on a source or item whose hooks `[hooks].lock`
+    /// forbids. The identity is source-controlled (DSC-95).
+    #[error(
+        "the managed policy does not allow hooks from '{}' ([hooks].lock)",
+        crate::sanitize::strip_ansi(identity)
+    )]
+    HooksForbidden { identity: String },
+
+    /// POL-79
+    #[error(
+        "--accept-hooks is turned off by the managed policy ([hooks].allow-accept-hooks = false)"
+    )]
+    AcceptHooksForbidden,
 
     #[error(
         "the agent homes are locked by the managed policy ([lobes].lock); `mind {command}` is refused"

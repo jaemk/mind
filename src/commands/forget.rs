@@ -283,6 +283,7 @@ pub(super) fn preview_removals(
         },
         read_item_text,
     );
+    let gates = crate::hook::Gates::load(paths, &registry)?;
     let mut hooks = Vec::new();
     let mut sources = BTreeSet::new();
     let mut rows = Vec::new();
@@ -295,7 +296,9 @@ pub(super) fn preview_removals(
             .find(&item.source)
             .and_then(|s| s.commit.clone())
             .unwrap_or_default();
-        hooks.extend(item_uninstall_plan(paths, item, &resolved, &commit, accept));
+        hooks.extend(item_uninstall_plan(
+            paths, &gates, item, &resolved, &commit, accept,
+        ));
         sources.insert(item.source.clone());
         rows.push(ManagedRow {
             key: item.display_key(),

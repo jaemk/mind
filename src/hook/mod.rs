@@ -9,11 +9,13 @@
 
 mod decide;
 mod env;
+mod gate;
 mod prompt;
 mod run;
 
 pub use decide::*;
 pub use env::*;
+pub use gate::*;
 pub use prompt::*;
 pub use run::*;
 

@@ -199,6 +199,26 @@ pub(crate) fn verb_name(command: &Command) -> &'static str {
     }
 }
 
+/// The hook events the command's `--accept-hooks` accepts: the default for a
+/// command given no such flag, or that has none.
+// spec: POL-79
+pub(crate) fn accept_hooks(command: &Command) -> crate::hook::Accept {
+    match command {
+        Command::Meld(args) => args.accept.accept(),
+        Command::Learn { accept, .. }
+        | Command::Unmeld { accept, .. }
+        | Command::Forget { accept, .. }
+        | Command::Prune { accept, .. }
+        | Command::Curate { accept, .. }
+        | Command::Sync { accept, .. }
+        | Command::Upgrade { accept, .. }
+        | Command::Hooks {
+            action: HooksCmd::Run { accept, .. },
+        } => accept.accept(),
+        _ => crate::hook::Accept::default(),
+    }
+}
+
 /// The verb name, settle scope, and accepted events for a command that can
 /// change installed items (HOOK-191), or `None` for one that cannot. `unmeld`
 /// offers its source's items hooks itself, before the source's uninstall

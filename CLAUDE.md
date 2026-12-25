@@ -142,7 +142,7 @@ Sources and discovery:
 Install, lifecycle, and state:
 - `src/install/` - transactional copy into the store (`tree.rs`) + symlink into each lobe (`links.rs`); `{{ns:}}` expansion; `hooks.rs` runs install-time hooks.
 - `src/manifest.rs` - installed-item manifest (`manifest.json`), keyed `kind:name`, with the file registry.
-- `src/hook/` - source/item lifecycle hooks (install, update, uninstall) plus tool build hooks (the safety-prompted shell commands): `mod.rs` the types, `env.rs` the hook environment and acceptance, `prompt.rs` the prompt and disclosure text, `decide.rs` whether a hook runs, `run.rs` execution; `consent.rs` (the unified install plan's answer), `items.rs` (items hooks), `log.rs` (hook result records).
+- `src/hook/` - source/item lifecycle hooks (install, update, uninstall) plus tool build hooks (the safety-prompted shell commands): `mod.rs` the types, `env.rs` the hook environment and acceptance, `prompt.rs` the prompt and disclosure text, `decide.rs` whether a hook runs, `gate.rs` what the managed policy's `[hooks]` table says about it, `run.rs` execution; `consent.rs` (the unified install plan's answer), `items.rs` (items hooks), `log.rs` (hook result records).
 - `src/unmanaged.rs` - lobe items `mind` did not install (surfaced in `recall`/`probe`, removable via `forget`).
 - `src/hash.rs` - content hashing (drift detection).
 - `src/git/` - the git CLI wrapper: `exec.rs` runs git, `env.rs` the non-interactive and SSH environment, `classify.rs` ref validation and failure classification, `clone.rs`, `sync.rs`, `query.rs` remote queries and local repo helpers.
@@ -159,7 +159,7 @@ Foundations and cross-cutting:
 - `src/config.rs` - the `config.toml` schema (`lobes`, `ssh`, `absorb-to`, `max-metadata-size`, ...); read and written through `Settings`. `config/edit.rs` rewrites only the keys that changed.
 - `src/state_version.rs` - the schema-version gate for the state files (STO-50).
 - `src/lock.rs` - advisory file-lock + atomic registry writes guarding all persisted state.
-- `src/policy.rs` - enterprise managed policy (trusted sources, pins, lobe lock, self-update control).
+- `src/policy.rs` - enterprise managed policy (trusted sources, pins, lobe lock, hooks, self-update control).
 - `src/auto_update.rs` - per-source auto-update: the level a source updates at unattended, the run's state and report.
 
 ## Inventory & discovery

@@ -38,8 +38,8 @@ use super::profiles::{
     source_profile_leftovers,
 };
 use super::shared::{
-    MeldSummary, MutationResult, SkippedEntry, ask_plan, confirm, json_mode, print_json,
-    prompt_line, scan_one, short, single, unresolvable_managed_local_entry,
+    MeldSummary, MutationResult, SkippedEntry, ask_plan, confirm, hint_policy_path, json_mode,
+    print_json, prompt_line, scan_one, short, single, unresolvable_managed_local_entry,
 };
 use super::warnings::{warn_forged_namespaces, warn_unguarded_references};
 
@@ -447,11 +447,13 @@ fn meld_with_direct_sources(
         plugin,
     )
     .and_then(|is_authoritative| {
+        let gate = crate::hook::Gate::of(st.policy, st.registry, &acquired.source);
         let proceed = run_hooks_and_describe(
             &mut acquired,
             profiles,
             install_hook,
             accept,
+            gate,
             top_level,
             plugin,
         )?;

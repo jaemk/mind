@@ -277,7 +277,9 @@ pub(super) fn run_install_hooks(
             replaced: replaced_here,
         };
         let key = crate::hook::consent::HookKey::source_hook(&name, h.event.as_str(), &h.run);
-        match crate::hook::decide(&key, &disclosure, h.optional, accept.event(h.event))? {
+        let curated = origin_of(h) == Some(HookOrigin::Curated);
+        let consent = hook_env.gate.consent(accept.event(h.event), curated);
+        match crate::hook::decide(&key, &disclosure, h.optional, consent)? {
             crate::hook::HookAct::Run => {
                 // HOOK-60: indicate the running hook. A progress line, not an
                 // aside: stdout in text mode, and unreachable from `--json`
@@ -310,6 +312,17 @@ pub(super) fn run_install_hooks(
                     strip_ansi(&name)
                 ));
                 crate::hook::log::not_run(&name, site, "install", h.label(), &h.run);
+                record_install_hook(source, &h.run, RecordedEvent::Install, None);
+                stamp_origin(source, h, RecordedEvent::Install, origin_of(h));
+            }
+            // spec: POL-78 -- recorded like a skip, so it is offered again once
+            // the policy allows it.
+            crate::hook::HookAct::Forbid => {
+                crate::render::note(crate::hook::forbidden_note(
+                    &format!("install hook '{}'", strip_ansi(h.label())),
+                    &name,
+                ));
+                crate::hook::log::forbidden(&name, site, "install", h.label(), &h.run);
                 record_install_hook(source, &h.run, RecordedEvent::Install, None);
                 stamp_origin(source, h, RecordedEvent::Install, origin_of(h));
             }
@@ -451,27 +464,36 @@ pub(super) fn meld_aborted() -> bool {
 
 /// Whether this meld's top-level install hooks wait for the plan: only for an
 /// interactive meld whose install hooks would be prompted (HOOK-182: accepted
-/// hooks are not deferred).
-pub(super) fn defers_meld_hooks(accept: crate::hook::Accept) -> bool {
-    DEFER_MELD_HOOKS.with(std::cell::Cell::get) && !accept.install
+/// hooks are not deferred, nor are those the managed policy forbids).
+pub(super) fn defers_meld_hooks(accept: crate::hook::Accept, gate: crate::hook::Gate) -> bool {
+    DEFER_MELD_HOOKS.with(std::cell::Cell::get) && gate.may_ask(accept.install)
 }
 
 /// The plan entries for the deferred meld hooks (HOOK-180), in run order. Empty
-/// when nothing is deferred.
+/// when nothing is deferred. A hook the managed policy forbids is left out
+/// (POL-78).
 pub(super) fn deferred_meld_plan(paths: &Paths) -> Result<Vec<crate::hook::consent::PlannedHook>> {
-    let Some((name, dir, install_override, force_rerun, extra)) = DEFERRED_MELD_HOOKS.with(|d| {
-        d.borrow().as_ref().map(|d| {
-            (
-                d.source.clone(),
-                d.clone_dir.clone(),
-                d.install_override.clone(),
-                d.force_rerun,
-                d.extra_hooks.clone(),
-            )
+    let Some((name, dir, install_override, force_rerun, extra, gate)) =
+        DEFERRED_MELD_HOOKS.with(|d| {
+            d.borrow().as_ref().map(|d| {
+                (
+                    d.source.clone(),
+                    d.clone_dir.clone(),
+                    d.install_override.clone(),
+                    d.force_rerun,
+                    d.extra_hooks.clone(),
+                    d.hook_env.gate,
+                )
+            })
         })
-    }) else {
+    else {
         return Ok(Vec::new());
     };
+    let curated: Vec<String> = extra
+        .iter()
+        .filter(|h| h.event == HookEvent::Install)
+        .map(|h| h.run.clone())
+        .collect();
     let registry = Registry::load(paths)?;
     let Some(source) = registry.find(&name) else {
         return Ok(Vec::new());
@@ -488,9 +510,15 @@ pub(super) fn deferred_meld_plan(paths: &Paths) -> Result<Vec<crate::hook::conse
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let commit = source.commit.clone().unwrap_or_default();
+    // The hook an override produced is the user's, whatever its command is.
+    let consent = |h: &ResolvedHook| {
+        let curated = override_cmd != Some(h.run.as_str()) && curated.contains(&h.run);
+        gate.consent(false, curated)
+    };
     Ok(hooks
         .iter()
         .filter(|h| h.event == HookEvent::Install)
+        .filter(|h| consent(h) != crate::hook::Consent::Forbidden)
         .filter(|h| {
             force_rerun
                 || !hook_ran_at(
@@ -512,7 +540,7 @@ pub(super) fn deferred_meld_plan(paths: &Paths) -> Result<Vec<crate::hook::conse
                 .as_ref()
                 .filter(|_| override_cmd == Some(h.run.as_str()))
                 .map(|cmds| cmds.join("; ")),
-            accepted: false,
+            consent: consent(h),
         })
         .collect())
 }
@@ -619,6 +647,7 @@ pub(super) fn run_uninstall_hooks(
     let pin_desc = pin_description(&source_pin);
     let commit = source_commit.unwrap_or_default();
     let clone_path = clone_dir.display().to_string();
+    let gate = crate::hook::Gates::load(paths, registry)?.source(&registry.sources[idx]);
 
     for h in resolved.iter().filter(|h| h.event == HookEvent::Uninstall) {
         // Show the loud override note on the hook that replaced declared ones.
@@ -651,7 +680,8 @@ pub(super) fn run_uninstall_hooks(
             replaced: replaced_here,
         };
         let key = crate::hook::consent::HookKey::source_hook(source_name, h.event.as_str(), &h.run);
-        match crate::hook::decide(&key, &disclosure, h.optional, accept.event(h.event))? {
+        let consent = gate.consent(accept.event(h.event), false);
+        match crate::hook::decide(&key, &disclosure, h.optional, consent)? {
             crate::hook::HookAct::Run => {
                 // HOOK-60: indicate the running hook. Same as the install-hook
                 // line above. spec: CLI-217
@@ -663,7 +693,7 @@ pub(super) fn run_uninstall_hooks(
                 // HOOK-53: any failure (optional or required) is a hard stop;
                 // the unmeld stops and the source remains.
                 // spec: HOOK-141 -- an unmeld sees the recorded set.
-                let hook_env = source_hook_env(&registry.sources[idx]);
+                let hook_env = source_hook_env(&registry.sources[idx], gate);
                 crate::hook::run_hook(
                     &h.run,
                     &clone_dir,
@@ -683,6 +713,13 @@ pub(super) fn run_uninstall_hooks(
                 ));
                 crate::hook::log::not_run(source_name, site, "uninstall", h.label(), &h.run);
             }
+            crate::hook::HookAct::Forbid => {
+                crate::render::note(crate::hook::forbidden_note(
+                    &format!("uninstall hook '{}'", strip_ansi(h.label())),
+                    source_name,
+                ));
+                crate::hook::log::forbidden(source_name, site, "uninstall", h.label(), &h.run);
+            }
             crate::hook::HookAct::Abort => {
                 crate::hook::log::aborted(source_name, site, "uninstall", h.label(), &h.run);
                 println!("aborted; source left in place");
@@ -695,13 +732,19 @@ pub(super) fn run_uninstall_hooks(
 
 /// The plan entries for a source's uninstall hooks (HOOK-186): what
 /// [`run_uninstall_hooks`] would offer, with the same `--uninstall-hook`
-/// override applied (HOOK-59).
+/// override applied (HOOK-59). Empty when the managed policy forbids the
+/// source's hooks (POL-78).
 pub(super) fn source_uninstall_plan(
     paths: &Paths,
+    gates: &crate::hook::Gates<'_>,
     source: &crate::source::Source,
     uninstall_hook: Option<&str>,
     accept: crate::hook::Accept,
 ) -> Result<Vec<crate::hook::consent::PlannedHook>> {
+    let consent = gates.source(source).consent(accept.uninstall, false);
+    if consent == crate::hook::Consent::Forbidden {
+        return Ok(Vec::new());
+    }
     let clone_dir = source.clone_dir(paths);
     let mindfile = MindToml::load(&clone_dir).unwrap_or_default();
     let resolved = mindfile
@@ -728,7 +771,7 @@ pub(super) fn source_uninstall_plan(
                 .as_ref()
                 .filter(|_| override_cmd == Some(h.run.as_str()))
                 .map(|cmds| cmds.join("; ")),
-            accepted: accept.uninstall,
+            consent,
         })
         .collect())
 }
@@ -742,6 +785,7 @@ pub(super) fn meld_hook_env(
     table: Option<&crate::profile::ProfileTable>,
     selection: Option<&crate::profile::Selection>,
     recorded: Option<&Vec<String>>,
+    gate: crate::hook::Gate,
 ) -> crate::hook::HookEnv {
     let mut profiles: BTreeSet<String> = recorded.into_iter().flatten().cloned().collect();
     if let Some(sel) = selection {
@@ -754,6 +798,7 @@ pub(super) fn meld_hook_env(
         profiles: profiles.into_iter().collect(),
         item_profiles: Vec::new(),
         items_file: None,
+        gate,
     }
 }
 
@@ -770,12 +815,16 @@ pub(super) fn hook_token(s: &crate::source::Source) -> String {
 
 /// The profile environment a source hook of `source` runs with (HOOK-140,
 /// HOOK-141): an in-flight profile change's enabled set, else the recorded one.
-pub(crate) fn source_hook_env(source: &crate::source::Source) -> crate::hook::HookEnv {
+pub(crate) fn source_hook_env(
+    source: &crate::source::Source,
+    gate: crate::hook::Gate,
+) -> crate::hook::HookEnv {
     crate::hook::HookEnv {
         profiles: crate::hook::scoped_profiles(&source.name)
             .unwrap_or_else(|| source.profiles.clone().unwrap_or_default()),
         item_profiles: Vec::new(),
         items_file: None,
+        gate,
     }
 }
 
@@ -788,10 +837,12 @@ pub(crate) fn item_hook_env(
     item_profiles: Vec<String>,
 ) -> Result<crate::hook::HookEnv> {
     let registry = Registry::load(paths)?;
+    let gate = crate::hook::Gates::load(paths, &registry)?.named(source_name);
     let mut env = registry
         .find(source_name)
-        .map(source_hook_env)
+        .map(|source| source_hook_env(source, gate))
         .unwrap_or_default();
+    env.gate = gate;
     env.item_profiles = item_profiles;
     Ok(env)
 }

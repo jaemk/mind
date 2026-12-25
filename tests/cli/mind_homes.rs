@@ -1025,6 +1025,42 @@ fn a_move_that_would_skip_a_build_does_not_happen() {
     }
 }
 
+/// A policy that settles the build hook lets the move go ahead: accepted, the
+/// tool is rebuilt; forbidden, it moves unbuilt, since no flag could build it.
+#[test]
+fn a_move_goes_ahead_when_the_policy_settles_the_build_hook() {
+    // spec: HOME-16 POL-77 POL-78
+    let items = "[[items]]\nkind = \"tool\"\nname = \"mytool\"\npath = \"tools/mytool\"\nbuild = \"touch built.txt\"\n";
+    for (body, built) in [
+        ("[hooks]\naccept = [\"local/*/*\"]\n", true),
+        ("[hooks]\nlock = true\n", false),
+    ] {
+        let sb = Sandbox::new(Some(items));
+        write(
+            &sb.source.join("tools/mytool/TOOL.md"),
+            "---\ndescription: t\n---\n",
+        );
+        git(&sb.source, &["add", "-A"]);
+        git(&sb.source, &["commit", "-qm", "tool"]);
+        let r = sb.mind(&["--yes", "meld", &sb.spec(), "--accept-hooks=build"]);
+        assert!(r.ok(), "meld: {}\n{}", r.stdout, r.stderr);
+
+        let policy = sb.base.join("policy.toml");
+        write(&policy, body);
+        let extra = sb.extra_str();
+        let r = sb.mind_env(
+            &sb.base,
+            &[("MIND_POLICY_FILE", &policy)],
+            &["--yes", "meld", &sb.spec(), "--home", &extra],
+        );
+        assert!(r.ok(), "{body}: {}\n{}", r.stdout, r.stderr);
+        assert_eq!(sb.sources_in(&sb.extra), [sb.identity()]);
+        let store = sb.extra.join("store/tool/mytool");
+        assert!(store.exists());
+        assert_eq!(store.join("built.txt").exists(), built, "{body}");
+    }
+}
+
 fn config_json(sb: &Sandbox) -> Value {
     let r = sb.mind(&["--json", "config", "show"]);
     assert!(r.ok(), "{}", r.stderr);

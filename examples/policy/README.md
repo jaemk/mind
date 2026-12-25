@@ -37,6 +37,8 @@ auditability.
   `allow`.
 - `[lobes]` lock + targets: the agent homes are pinned to `~/.claude` and
   `config lobes` edits are refused.
+- `[hooks]`: hooks from sources under `github.com/acme/*` run without the prompt,
+  no other hook runs, and `--accept-hooks` is refused.
 
 ## Validate
 

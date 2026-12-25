@@ -195,7 +195,8 @@ pub(super) fn auto_update_level(
 /// Why moving `source` (already at its new commit in `dir`) would need hook
 /// consent a run cannot give (AUP-17): a pending source-level hook, or an
 /// installed item whose new content declares an install, update, or build
-/// hook. `None` when the move runs no hook.
+/// hook. `None` when the move runs no hook, or the managed policy settles each
+/// one (POL-77, POL-78).
 // spec: AUP-17
 fn auto_update_hold_reason(
     paths: &Paths,
@@ -203,8 +204,11 @@ fn auto_update_hold_reason(
     dir: &std::path::Path,
     manifest: &Manifest,
 ) -> Result<Option<String>> {
+    let registry = Registry::load(paths)?;
+    let gate = crate::hook::Gates::load(paths, &registry)?.source(source);
+    let asks = |curated| gate.consent(false, curated) == crate::hook::Consent::Ask;
     let pending = pending_update_hooks(source, dir);
-    if !pending.hooks.is_empty() {
+    if pending.hooks.iter().any(|h| asks(h.curated)) {
         return Ok(Some(format!("its {} hook needs consent", pending.event)));
     }
     let mut catalog: Vec<CatalogItem> = Vec::new();
@@ -221,7 +225,7 @@ fn auto_update_hold_reason(
                         | crate::discovery::mindfile::HookEvent::Update
                 )
             });
-        if has_hook && cat.content_hash()? != installed.hash {
+        if has_hook && asks(false) && cat.content_hash()? != installed.hash {
             return Ok(Some(format!(
                 "{} has a hook that needs consent",
                 installed.display_key()
@@ -240,7 +244,6 @@ fn auto_update_hold_reason(
         use crate::paths::normalize_home;
         let to = normalize_home(target.as_deref().unwrap_or(&paths.mind_home));
         if to != normalize_home(&paths.home_of(&source.name)) {
-            let registry = Registry::load(paths)?;
             let family = home_family(paths, &registry, &source.name);
             if let Some(item) = move_would_skip_build(
                 paths,

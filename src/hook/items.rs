@@ -166,6 +166,8 @@ pub struct ItemsHook {
     pub run: String,
     pub label: String,
     pub optional: bool,
+    /// A curator declares it, not the source (HOOK-190).
+    pub curated: bool,
 }
 
 /// The items hooks in effect for `source` (HOOK-190): the ones its clone's
@@ -185,6 +187,7 @@ pub fn effective_hooks(paths: &Paths, source: &Source) -> Vec<ItemsHook> {
                 label: h.label().to_string(),
                 run: h.run,
                 optional: h.optional,
+                curated: false,
             })
             .collect(),
         Ok(_) => source
@@ -200,6 +203,7 @@ pub fn effective_hooks(paths: &Paths, source: &Source) -> Vec<ItemsHook> {
                     .unwrap_or(&r.command)
                     .to_string(),
                 optional: r.optional,
+                curated: true,
             })
             .collect(),
         Err(_) => Vec::new(),
@@ -258,6 +262,8 @@ pub struct Tally {
     pub existed: usize,
     pub ran: usize,
     pub skipped_for_consent: usize,
+    /// Hooks the managed policy forbids (POL-78).
+    pub forbidden: usize,
     /// Hooks held back because nothing was pending.
     pub settled: usize,
 }
@@ -266,8 +272,9 @@ pub struct Tally {
 /// every one under `force`, is disclosed, decided, and run in the source's
 /// clone with the items document. `command` is the verb the document names.
 ///
-/// A successful run records the set it was given; a skip, decline, or abort
-/// leaves the record, so the hook stays pending. A failure is returned after
+/// A successful run records the set it was given; a skip, decline, or abort,
+/// and a hook the managed policy forbids (POL-78), leaves the record, so the
+/// hook stays pending. A failure is returned after
 /// the registry is saved, without touching the command's item changes.
 pub fn offer(
     paths: &Paths,
@@ -285,6 +292,7 @@ pub fn offer(
     if hooks.is_empty() {
         return Ok(tally);
     }
+    let gate = crate::hook::Gates::load(paths, &registry)?.source(&registry.sources[idx]);
     let manifest = Manifest::load(paths)?;
     let current = installed_set(paths, &manifest, source_name);
     let mut dirty = false;
@@ -333,12 +341,24 @@ pub fn offer(
             crate::hook::consent::answer_for(&key),
             Some(crate::hook::consent::Answer::RunAll | crate::hook::consent::Answer::SkipAll)
         );
-        let unasked = crate::prompt::captured() && !accept.items && !planned;
+        let consent = gate.consent(accept.items, hook.curated);
+        let unasked = crate::prompt::captured() && consent == crate::hook::Consent::Ask && !planned;
         let act = if unasked {
             crate::hook::HookAct::Skip
         } else {
-            crate::hook::decide(&key, &disclosure, hook.optional, accept.items)?
+            crate::hook::decide(&key, &disclosure, hook.optional, consent)?
         };
+        if act == crate::hook::HookAct::Forbid {
+            crate::render::note(crate::hook::forbidden_note(
+                &format!("items hook '{}'", strip_ansi(&hook.label)),
+                &source.name,
+            ));
+            crate::hook::log::forbidden(&source.name, site, EVENT, &hook.label, &hook.run);
+            tally.forbidden += 1;
+            record_mut(&mut registry.sources[idx], &hook.run);
+            dirty = true;
+            continue;
+        }
         if act != crate::hook::HookAct::Run {
             if act == crate::hook::HookAct::Abort {
                 crate::hook::log::aborted(&source.name, site, EVENT, &hook.label, &hook.run);
@@ -398,7 +418,7 @@ pub fn offer(
             installed: current.iter().map(|a| &a.entry).collect(),
         };
         let result = write_doc(paths, &doc).and_then(|file| {
-            let mut env = crate::commands::source_hook_env(source);
+            let mut env = crate::commands::source_hook_env(source, gate);
             env.items_file = Some(file.clone());
             let result = crate::hook::run_hook(
                 &hook.run,
@@ -450,11 +470,10 @@ fn write_doc(paths: &Paths, doc: &ItemsDoc) -> Result<PathBuf> {
 fn skip_note(label: &str, source_name: &str, why: &str) -> String {
     let label = strip_ansi(label);
     let source_name = strip_ansi(source_name);
-    let quoted = crate::sanitize::shell_quote(&source_name);
+    let (how, command) = crate::hook::rerun(&crate::sanitize::shell_quote(&source_name), EVENT);
     format!(
         "note: skipped items hook '{label}' for {source_name} ({why}); it stays \
-         pending. Run it unattended with:\n  mind hooks run {quoted} --event items \
-         --accept-hooks=items"
+         pending. Run it {how}:\n  {command}"
     )
 }
 
@@ -472,7 +491,7 @@ pub enum PlanWhen {
 /// The plan entries for `sources`' items hooks (HOOK-198), each source once,
 /// in registry order, the order [`settle`] offers them in. An items hook runs
 /// in the source's clone after the run's items, so there is nothing separate
-/// to inspect.
+/// to inspect. A hook the managed policy forbids is left out (POL-78).
 // spec: HOOK-198
 pub fn planned<S: AsRef<str>>(
     paths: &Paths,
@@ -505,7 +524,12 @@ pub fn planned<S: AsRef<str>>(
         };
         let commit = source.commit.clone().unwrap_or_default();
         let dir = source.clone_dir(paths);
+        let gate = crate::hook::Gate::of(policy.as_ref(), registry, source);
         for hook in effective_hooks(paths, source) {
+            let consent = gate.consent(accept.items, hook.curated);
+            if consent == crate::hook::Consent::Forbidden {
+                continue;
+            }
             if let Some(current) = &current {
                 let applied = source
                     .items_hooks
@@ -525,7 +549,7 @@ pub fn planned<S: AsRef<str>>(
                 inspect: None,
                 browse_url: source.browse_url(&commit),
                 replaced: None,
-                accepted: accept.items,
+                consent,
             });
         }
     }

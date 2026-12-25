@@ -1089,12 +1089,13 @@ The `mind` command surface. Verbs use a knowledge metaphor.
         "source": "<source name>",
         "hooks": [
           {"event": "install|update|uninstall|items", "required": true,
-           "command": "<run>", "status": "<CLI-196 status text>"}
+           "command": "<run>", "status": "<CLI-196 status text>",
+           "policy": "accepted|forbidden"}
         ],
         "items": [
           {"item": "<kind:name>", "hooks": [
             {"event": "install|update|uninstall|build", "required": true,
-             "command": "<run>"}
+             "command": "<run>", "policy": "accepted|forbidden"}
           ]}
         ]
       }
@@ -1123,7 +1124,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   `item` name plus its own `hooks` array), not bare strings, so a later addition
   (e.g. a per-item install/uninstall disclosure record) has somewhere to go
   without a breaking shape change. Any hook entry, source or item, also carries
-  `last`, its newest hook history record (HOOK-168), when the history holds one.
+  `last`, its newest hook history record (HOOK-168), when the history holds one,
+  and `policy` when the managed policy accepts or forbids the hook (POL-77,
+  POL-78). The text listing ends such a hook's line with `(accepted by the
+  managed policy)` or `(forbidden by the managed policy)`.
 - `CLI-253` `mind hooks history [target] [--failed] [--limit N]` prints recent
   hook results from the hook history (HOOK-167), oldest first, one line each:
   time, outcome, event, target, label (a source hook's only, since an item
@@ -1142,7 +1146,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   [...]}` (`target` omitted when none was given), each record the HOOK-160
   object. It only reads, so it takes the shared lock (STO-41).
 - `CLI-254` `hooks history` also filters by `--outcome <list>` (any of `ok`,
-  `failed`, `skipped`, `declined`, `aborted`, `interrupted`, comma-separated),
+  `failed`, `skipped`, `declined`, `aborted`, `forbidden`, `interrupted`, comma-separated),
   `--event <list>` (`install`, `update`, `uninstall`, `build`, `items`), and `--since
   <when>`: a duration (`30m`, `2h`, `7d`, counted back from now) or a UTC date
   or time (`2026-10-28`, `2026-10-28T14:00`, `2026-10-28T14:00:00Z`) that

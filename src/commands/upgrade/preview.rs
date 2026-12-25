@@ -36,15 +36,15 @@ pub(super) fn preview_upgrade(
     refuse_link_conflicts(paths, &manifest, pending.iter().map(|up| &up.cat), true)?;
     // spec: LIFE-68
     crate::install::refuse_item_symlinks(pending.iter().map(|up| &up.cat))?;
+    let gates = crate::hook::Gates::load(paths, &registry)?;
     let mut hooks = source_plan.clone();
     for up in &pending {
         let is_update = up.new_name == up.old.name;
-        hooks.extend(item_install_plan(
-            paths, &registry, &up.cat, is_update, accept,
-        ));
+        hooks.extend(item_install_plan(paths, &gates, &up.cat, is_update, accept));
         if !is_update {
             hooks.extend(item_uninstall_plan(
                 paths,
+                &gates,
                 &up.old,
                 &up.cat.uninstall_hooks(),
                 &up.old.commit,
@@ -62,6 +62,7 @@ pub(super) fn preview_upgrade(
             .unwrap_or_default();
         hooks.extend(item_uninstall_plan(
             paths,
+            &gates,
             item,
             &item_hooks,
             &commit,
@@ -110,7 +111,7 @@ pub(super) fn preview_upgrade(
         .map(CatalogItem::display_key)
         .collect();
     for it in &closure {
-        hooks.extend(item_install_plan(paths, &registry, it, false, accept));
+        hooks.extend(item_install_plan(paths, &gates, it, false, accept));
     }
     let touched: HashSet<&str> = pending
         .iter()

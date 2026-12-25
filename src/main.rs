@@ -49,8 +49,8 @@ use error::{MindError, Result};
 use paths::Paths;
 use settings::MIND_MAX_METADATA_SIZE;
 use verb::{
-    LockMode, is_dry_run, items_settle, json_reserves_stdout, lock_mode, probe_launches_tui,
-    verb_name,
+    LockMode, accept_hooks, is_dry_run, items_settle, json_reserves_stdout, lock_mode,
+    probe_launches_tui, verb_name,
 };
 
 fn main() -> std::process::ExitCode {
@@ -190,6 +190,12 @@ fn run(cli: Cli) -> Result<()> {
         // spec: POL-70 -- read quietly here; the verb's own load reports
         // permission warnings and parse errors.
         git::set_forbid_insecure_transport(paths.settings().forbids_insecure_transport());
+        // spec: POL-79 -- before the lock, so nothing has run or changed yet.
+        // A policy that cannot be read is the verb's own load to report.
+        hook::set_accept_hooks_off(paths.settings().forbids_accept_hooks());
+        if accept_hooks(&cli.command) != hook::Accept::default() {
+            commands::refuse_accept_hooks(&paths)?;
+        }
     }
 
     // spec: STO-40 STO-41 STO-42

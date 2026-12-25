@@ -43,3 +43,14 @@ ref = "9f3a1c2e7b1d0a4c5e6f8a9b0c1d2e3f40516273"
 # base set the user's configured lobes are unioned onto.
 lock = true
 targets = ["~/.claude"]
+
+[hooks]
+# Run the hooks of these sources without asking, on every event. The patterns
+# have the same form as `allow`.
+accept = ["github.com/acme/*"]
+
+# Skip every hook of any other source. With lock off, the user is asked.
+lock = true
+
+# Refuse --accept-hooks on every command.
+allow-accept-hooks = false

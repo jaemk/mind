@@ -168,6 +168,8 @@ impl MindError {
             MindError::InsecureTransportForbidden { .. } => "insecure-transport-forbidden",
             MindError::UnpinnedSourceForbidden { .. } => "unpinned-source-forbidden",
             MindError::InvalidPolicy { .. } => "invalid-policy",
+            MindError::HooksForbidden { .. } => "hooks-forbidden",
+            MindError::AcceptHooksForbidden => "accept-hooks-forbidden",
             MindError::LobesLocked { .. } => "lobes-locked",
             MindError::HookFailed { .. } => "hook-failed",
             MindError::UnsupportedPlatform { .. } => "unsupported-platform",

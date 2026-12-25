@@ -341,6 +341,15 @@ impl<'a> Settings<'a> {
         })
     }
 
+    /// Whether the policy in effect turns `--accept-hooks` off (POL-79), read as
+    /// quietly. Only messages depend on it: the refusal itself loads the policy,
+    /// so one that will not load is reported there.
+    pub fn forbids_accept_hooks(self) -> bool {
+        self.policy_path().is_some_and(|path| {
+            crate::policy::load_file(&path).is_ok_and(|p| !p.allow_accept_hooks())
+        })
+    }
+
     /// The policy file in effect, if any: the system path when it exists, else
     /// `$MIND_POLICY_FILE` when set and the file exists (POL-1, POL-2).
     pub fn policy_path(self) -> Option<PathBuf> {

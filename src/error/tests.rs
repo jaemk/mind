@@ -1095,6 +1095,18 @@ fn kind_slugs_are_stable() {
         MindError::HookAborted { label: "h".into() }.kind(),
         "hook-aborted"
     );
+    // spec: POL-78 POL-79
+    assert_eq!(
+        MindError::HooksForbidden {
+            identity: "i".into()
+        }
+        .kind(),
+        "hooks-forbidden"
+    );
+    assert_eq!(
+        MindError::AcceptHooksForbidden.kind(),
+        "accept-hooks-forbidden"
+    );
     // spec: HOOK-171 CLI-254
     assert_eq!(
         MindError::HookInterrupted {

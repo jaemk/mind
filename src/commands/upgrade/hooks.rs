@@ -1,6 +1,7 @@
 //! Update hooks an upgrade re-runs or proposes.
 
 use super::*;
+use crate::hook::{Consent, Gate};
 
 /// HOOK-11, HOOK-55, HOOK-121: run each source's pending hooks for an update.
 ///
@@ -12,7 +13,8 @@ use super::*;
 /// current commit.
 ///
 /// Same trust boundary as `meld`: prompt and disclose, unless
-/// `--accept-hooks` is set or there is no TTY. In
+/// `--accept-hooks` is set, the managed policy accepts or forbids the hook
+/// (POL-77, POL-78), or there is no TTY. In
 /// `upgrade`, Abort is treated as Skip: the source is already registered, so
 /// declining the re-run just leaves the existing install in place. Persists the
 /// registry only if a hook was run and its recorded commit advanced.
@@ -25,7 +27,12 @@ pub(in crate::commands) fn rerun_source_hooks(
     policy: Option<&Policy>,
 ) -> Result<()> {
     let mut changed = false;
-    for source in &mut registry.sources {
+    let gates: Vec<Gate> = registry
+        .sources
+        .iter()
+        .map(|s| Gate::of(policy, registry, s))
+        .collect();
+    for (source, gate) in registry.sources.iter_mut().zip(gates) {
         let dir = source.clone_dir(paths);
         let pending = pending_update_hooks(source, &dir);
         if pending.hooks.is_empty() {
@@ -58,10 +65,29 @@ pub(in crate::commands) fn rerun_source_hooks(
         let clone_path = dir.display().to_string();
 
         for hook in pending.hooks {
-            let run = if accept.event_str(event) {
+            let consent = gate.consent(accept.event_str(event), hook.curated);
+            let site = crate::hook::log::Site {
+                item: None,
+                commit: Some(commit.as_str()),
+                replaced: &hook.replaced,
+            };
+            if consent == Consent::Forbidden {
+                crate::render::note(crate::hook::forbidden_note(
+                    &format!("{event} hook '{}'", strip_ansi(&hook.label)),
+                    &source.name,
+                ));
+                crate::hook::log::forbidden(&source.name, site, event, &hook.label, &hook.run);
+                continue;
+            }
+            let run = if consent.accepted() {
                 // HOOK-23: re-run without prompting.
+                let why = if consent == Consent::Policy {
+                    "the managed policy accepts it"
+                } else {
+                    "--accept-hooks"
+                };
                 crate::render::note(format!(
-                    "note: running {event} hook for {shown} without the safety prompt (--accept-hooks)"
+                    "note: running {event} hook for {shown} without the safety prompt ({why})"
                 ));
                 true
             } else if !crate::hook::is_tty() {
@@ -112,11 +138,6 @@ pub(in crate::commands) fn rerun_source_hooks(
                 }
             };
 
-            let site = crate::hook::log::Site {
-                item: None,
-                commit: Some(commit.as_str()),
-                replaced: &hook.replaced,
-            };
             if !run {
                 // spec: HOOK-160
                 crate::hook::log::not_run(&source.name, site, event, &hook.label, &hook.run);
@@ -129,7 +150,7 @@ pub(in crate::commands) fn rerun_source_hooks(
                 // in this pass before propagating, so an earlier source's
                 // successful re-run is not lost (and its side effect not
                 // silently re-offered on the next pass).
-                let hook_env = source_hook_env(source);
+                let hook_env = source_hook_env(source, gate);
                 if let Err(e) = crate::hook::run_hook(
                     &hook.run,
                     &dir,
@@ -182,7 +203,12 @@ pub(super) fn source_hooks_plan(
         let dir = source.clone_dir(paths);
         let pending = pending_update_hooks(source, &dir);
         let commit = source.commit.clone().unwrap_or_default();
+        let gate = Gate::of(policy, registry, source);
         for hook in pending.hooks {
+            let consent = gate.consent(accept.event_str(pending.event), hook.curated);
+            if consent == Consent::Forbidden {
+                continue;
+            }
             plan.push(crate::hook::consent::PlannedHook {
                 key: crate::hook::consent::HookKey::source_hook(
                     &source.name,
@@ -196,7 +222,7 @@ pub(super) fn source_hooks_plan(
                 inspect: None,
                 browse_url: source.browse_url(&commit),
                 replaced: hook.declared_override(),
-                accepted: accept.event_str(pending.event),
+                consent,
             });
         }
     }
@@ -213,6 +239,8 @@ pub(in crate::commands) struct UpgradeHook {
     /// for the loud override note in the disclosure (HOOK-56) and the hook's
     /// record (HOOK-160). Empty when this is not an overriding hook.
     pub(in crate::commands) replaced: Vec<String>,
+    /// A curator declares it, not the source (HOOK-127).
+    pub(in crate::commands) curated: bool,
 }
 
 impl UpgradeHook {
@@ -297,6 +325,7 @@ pub(super) fn select_upgrade_hooks(
             label: h.label().to_string(),
             optional: h.optional,
             replaced: Vec::new(),
+            curated: false,
         })
         .collect();
     if keep_curated {
@@ -311,6 +340,7 @@ pub(super) fn select_upgrade_hooks(
                     label: r.label().to_string(),
                     optional: r.optional,
                     replaced: Vec::new(),
+                    curated: true,
                 }),
         );
     }
@@ -325,6 +355,7 @@ pub(super) fn select_upgrade_hooks(
                 label: cmd.to_string(),
                 optional: false,
                 replaced,
+                curated: false,
             }];
         }
         updates.retain(|h| !hook_ran_at(source, &h.run, RecordedEvent::Update, current));
@@ -370,6 +401,7 @@ pub(super) fn select_upgrade_hooks(
                         .to_string(),
                     optional: decl.map(|d| d.optional).unwrap_or(r.optional),
                     replaced,
+                    curated: r.origin == Some(HookOrigin::Curated),
                 }
             })
             .collect(),

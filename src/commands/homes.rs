@@ -398,9 +398,11 @@ pub(super) fn home_family(paths: &Paths, registry: &Registry, name: &str) -> Vec
 
 /// An installed item of `family`, not yet in home `to`, whose build hook a
 /// move there would have to run again (the move reinstalls it from the clone),
-/// when that hook cannot run here: no terminal to ask and `--accept-hooks`
-/// does not name `build` (HOOK-72). `None` when the move rebuilds nothing it
-/// cannot. A source that cannot be scanned is left to the move to report.
+/// when that hook cannot run here: no terminal to ask and neither
+/// `--accept-hooks` nor the managed policy accepts it (HOOK-72, POL-77). `None`
+/// when the move rebuilds nothing it cannot; a hook the policy forbids is no
+/// reason to refuse, since no flag would let it run (POL-78). A source that
+/// cannot be scanned is left to the move to report.
 // spec: HOME-16
 pub(super) fn move_would_skip_build(
     paths: &Paths,
@@ -415,10 +417,14 @@ pub(super) fn move_would_skip_build(
     }
     let target = normalize_home(to.unwrap_or(&paths.mind_home));
     let manifest = Manifest::load(paths)?;
+    let gates = crate::hook::Gates::load(paths, registry)?;
     for member in family {
         let Some(src) = registry.find(member) else {
             continue;
         };
+        if gates.source(src).consent(accept.build, false) != crate::hook::Consent::Ask {
+            continue;
+        }
         let mut catalog: Vec<CatalogItem> = Vec::new();
         if catalog::scan_source(paths, src, &mut catalog).is_err() {
             continue;

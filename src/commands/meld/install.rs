@@ -12,6 +12,7 @@ pub(super) fn run_hooks_and_describe(
     profiles: &mut MeldProfiles<'_>,
     install_hook: Option<String>,
     accept: crate::hook::Accept,
+    gate: crate::hook::Gate,
     top_level: bool,
     plugin: Option<&plugin_manifest::MarketplaceEntry>,
 ) -> Result<bool> {
@@ -32,6 +33,7 @@ pub(super) fn run_hooks_and_describe(
             .as_ref()
             .filter(|_| source.is_whole_repo())
             .and_then(|m| m.profiles.as_ref()),
+        gate,
     )?;
     // Install hooks (HOOK-50..60): the working tree is now checked out at the
     // resolved pin, so hooks run in the right tree. A fresh meld runs every
@@ -41,7 +43,7 @@ pub(super) fn run_hooks_and_describe(
     // and lists them in the plan it asks before installing, so no hook runs
     // before the user has seen what will install. A nested source registered
     // by a curator keeps its own prompt here.
-    let defer = top_level && defers_meld_hooks(accept);
+    let defer = top_level && defers_meld_hooks(accept, gate);
     if defer {
         DEFERRED_MELD_HOOKS.with(|d| {
             *d.borrow_mut() = Some(DeferredMeldHooks {
