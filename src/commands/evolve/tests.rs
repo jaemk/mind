@@ -1401,15 +1401,13 @@ fn no_explicit_target_leaves_the_updater_unpinned() {
 
 // spec: STO-88
 #[test]
-fn the_embedded_key_is_release_pub() {
-    let public = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/release.pub"))
-        .expect("read release.pub");
-    assert_eq!(
-        public.len(),
-        32,
-        "release.pub is a raw ed25519 verifying key"
-    );
-    assert_eq!(KEYS[..], [public.as_slice()]);
+fn the_embedded_keys_are_release_pub_and_the_backup() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let [signing, backup] = ["release.pub", "release-backup.pub"]
+        .map(|name| std::fs::read(root.join(name)).expect("read a verifying key"));
+    assert_eq!(KEYS[0][..], signing);
+    assert_eq!(KEYS[1][..], backup);
+    assert_ne!(signing, backup, "the backup is a key pair of its own");
 }
 
 // spec: STO-88

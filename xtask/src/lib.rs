@@ -38,18 +38,21 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Write a new signing key pair (release.key) and its verifying key (release.pub).
+    /// Write a new signing key pair (NAME.key) and its verifying key (NAME.pub).
     GenKey {
         /// Directory to write the keys into.
         #[arg(long)]
         out: PathBuf,
+        /// File name of the keys, without the extension.
+        #[arg(long, default_value = "release")]
+        name: String,
     },
     /// Sign release archives in place for `mind evolve` (STO-88).
     Sign {
         /// The 64-byte signing key pair `gen-key` wrote.
         #[arg(long)]
         key: PathBuf,
-        /// The verifying key `mind evolve` embeds; `key` must be its pair.
+        /// A verifying key `mind evolve` embeds; `key` must be its pair.
         #[arg(long, default_value = "release.pub")]
         public: PathBuf,
         /// The `.tar.gz` archives to sign.
@@ -69,8 +72,8 @@ pub fn run(args: impl IntoIterator<Item = OsString>, out: &mut impl Write) -> Re
         Err(e) => return Err(Error(e.to_string())),
     };
     match cli.command {
-        Command::GenKey { out: dir } => {
-            let (private, public) = gen_key(&dir)?;
+        Command::GenKey { out: dir, name } => {
+            let (private, public) = gen_key(&dir, &name)?;
             writeln!(out, "{}\n{}", private.display(), public.display())?;
         }
         Command::Sign {
@@ -89,12 +92,15 @@ pub fn run(args: impl IntoIterator<Item = OsString>, out: &mut impl Write) -> Re
     Ok(())
 }
 
-/// Write a new key pair into `dir`: `release.key`, the 64-byte signing key pair
-/// for the release workflow's `ZIPSIGN_KEY` secret, and `release.pub`, the
+/// Write a new key pair into `dir`: `<name>.key`, the 64-byte signing key pair
+/// for the release workflow's `ZIPSIGN_KEY` secret, and `<name>.pub`, the
 /// 32-byte verifying key `mind evolve` embeds. Refuses to overwrite either.
 /// Returns the two paths.
-pub fn gen_key(dir: &Path) -> Result<(PathBuf, PathBuf)> {
-    let (private, public) = (dir.join("release.key"), dir.join("release.pub"));
+pub fn gen_key(dir: &Path, name: &str) -> Result<(PathBuf, PathBuf)> {
+    let (private, public) = (
+        dir.join(format!("{name}.key")),
+        dir.join(format!("{name}.pub")),
+    );
     for p in [&private, &public] {
         if p.exists() {
             return Err(Error(format!("{} exists; not overwriting it", p.display())));
@@ -218,12 +224,12 @@ mod tests {
     #[test]
     fn signed_archives_verify() {
         let dir = tempfile::tempdir().unwrap();
-        let (private, public_path) = gen_key(dir.path()).unwrap();
-        let e = gen_key(dir.path()).unwrap_err();
+        let (private, public_path) = gen_key(dir.path(), "release").unwrap();
+        let e = gen_key(dir.path(), "release").unwrap_err();
         assert!(e.to_string().ends_with("exists; not overwriting it"), "{e}");
         let public = verifying_key(&public_path);
         let other_dir = tempfile::tempdir().unwrap();
-        let (other_private, other_path) = gen_key(other_dir.path()).unwrap();
+        let (other_private, other_path) = gen_key(other_dir.path(), "release").unwrap();
         let other = verifying_key(&other_path);
         // A key pair is checked against the verifying key it must match.
         let e = signing_key(&other_private, &public_path).unwrap_err();
@@ -243,6 +249,8 @@ mod tests {
         sign(&key, &archive).unwrap();
         self_update::verify_signature(&archive, &[public]).unwrap();
         assert!(self_update::verify_signature(&archive, &[other]).is_err());
+        // One of several verifying keys is enough, wherever it is in the list.
+        self_update::verify_signature(&archive, &[other, public]).unwrap();
         // The signature covers the name: the same bytes under another name fail.
         let renamed = dir
             .path()
@@ -264,11 +272,27 @@ mod tests {
     fn gen_key_writes_a_private_key_only_the_owner_reads() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let (private, public) = gen_key(dir.path()).unwrap();
+        let (private, public) = gen_key(dir.path(), "release-backup").unwrap();
+        assert!(private.ends_with("release-backup.key"), "{private:?}");
+        assert!(public.ends_with("release-backup.pub"), "{public:?}");
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&private), 0o600);
         assert_eq!(fs::read(&private).unwrap().len(), 64);
         assert_eq!(fs::read(&public).unwrap().len(), 32);
+    }
+
+    /// Each verifying key `mind evolve` embeds is one: a list with a bad key
+    /// would verify nothing.
+    #[test]
+    fn the_embedded_verifying_keys_load() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        for name in ["release.pub", "release-backup.pub"] {
+            let key = verifying_key(&root.join(name));
+            assert!(
+                zipsign_api::VerifyingKey::from_bytes(&key).is_ok(),
+                "{name}"
+            );
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `CLAUDE_CONFIG_DIR`, the directory Claude Code reads in place of `~/.claude`, is the default lobe of a new setup. An existing `config.toml` is not changed: `introspect` notes when items are not linked in that directory, with the command that links them.
+- `evolve` also accepts a release signed with a backup key, whose private half is kept offline, so a lost or leaked signing key can be replaced without a reinstall.
 
 ### Changed
 
