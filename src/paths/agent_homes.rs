@@ -9,6 +9,25 @@ pub struct PolicyLobes {
     pub homes: Vec<Lobe>,
 }
 
+/// The file a write to `target` changes: what a symlink leads to, whether or
+/// not that exists yet, else `target` itself.
+// spec: STO-100
+fn written_through(target: &Path) -> Result<PathBuf> {
+    if !target.is_symlink() {
+        return Ok(target.to_path_buf());
+    }
+    match std::fs::canonicalize(target) {
+        Ok(real) => Ok(real),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let link = std::fs::read_link(target).map_err(|e| MindError::io(target, e))?;
+            Ok(target
+                .parent()
+                .map_or_else(|| link.clone(), |d| d.join(&link)))
+        }
+        Err(e) => Err(MindError::io(target, e)),
+    }
+}
+
 impl Paths {
     /// The default link target for an item, relative to an agent home, or `None`
     /// for a kind that is store-only by default (a `tool`: it carries no symlink
@@ -304,7 +323,10 @@ impl Paths {
     /// The temp file is placed in the same directory as `target` (required for
     /// `rename` to be atomic within one filesystem). Named
     /// `.<filename>.tmp.<pid>` so it is identifiable on crash.
-    // spec: STO-43
+    ///
+    /// A `target` that is a symlink (a dotfiles checkout) is written through,
+    /// and an existing file keeps its mode.
+    // spec: STO-43 STO-100
     pub fn atomic_write(target: &std::path::Path, bytes: &[u8]) -> Result<()> {
         Self::atomic_write_with(target, bytes, false)
     }
@@ -321,6 +343,7 @@ impl Paths {
         bytes: &[u8],
         private: bool,
     ) -> Result<()> {
+        let target = &written_through(target)?;
         let dir = target
             .parent()
             .ok_or_else(|| MindError::io(target, std::io::Error::other("no parent directory")))?;
@@ -338,22 +361,34 @@ impl Paths {
         use std::io::Write as _;
         let mut open = std::fs::OpenOptions::new();
         open.write(true).create(true).truncate(true);
-        // A private file is created 0600, so no other user can open it in the
-        // moment before the `set_permissions` below and keep the descriptor.
         #[cfg(unix)]
-        if private {
+        let mode = {
+            use std::os::unix::fs::PermissionsExt as _;
+            if private {
+                Some(0o600)
+            } else {
+                std::fs::metadata(target)
+                    .ok()
+                    .map(|m| m.permissions().mode() & 0o777)
+            }
+        };
+        // The temp file is created with the final mode, so no other user can
+        // open it in the moment before the `set_permissions` below and keep
+        // the descriptor.
+        #[cfg(unix)]
+        if let Some(mode) = mode {
             use std::os::unix::fs::OpenOptionsExt as _;
-            open.mode(0o600);
+            open.mode(mode);
         }
         let write_result = open
             .open(&tmp_path)
             .and_then(|mut f| {
-                // On the open file, so a leftover temp from a crashed run is
-                // narrowed too before the new bytes go in.
+                // On the open file, so the umask does not apply and a leftover
+                // temp from a crashed run is narrowed before the new bytes go in.
                 #[cfg(unix)]
-                if private {
+                if let Some(mode) = mode {
                     use std::os::unix::fs::PermissionsExt as _;
-                    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+                    f.set_permissions(std::fs::Permissions::from_mode(mode))?;
                 }
                 #[cfg(not(unix))]
                 let _ = private;

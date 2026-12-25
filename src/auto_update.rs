@@ -154,9 +154,11 @@ impl State {
         Paths::atomic_write(&state_file(paths), &json)
     }
 
-    /// Whether a run is due under `--if-stale <every>` (AUP-19).
+    /// Whether a run is due under `--if-stale <every>` (AUP-19). A last run in
+    /// the future was recorded under a wrong clock, so it does not count.
     pub fn is_stale(&self, every: u64, now: u64) -> bool {
-        self.last_run.is_none_or(|t| now.saturating_sub(t) >= every)
+        self.last_run
+            .is_none_or(|t| now.checked_sub(t).is_none_or(|age| age >= every))
     }
 }
 
@@ -281,45 +283,16 @@ fn read_settings(file: &Path) -> Result<serde_json::Value> {
     }
 }
 
-/// Write `v` to `file` atomically. A symlinked `settings.json` (a dotfiles
-/// checkout) is written through, so the link survives, and the file keeps its
-/// mode, since it may hold tokens under `env`.
+/// Write `v` to `file` atomically. A symlinked `settings.json` survives and
+/// the file keeps its mode, since it may hold tokens under `env` (STO-100).
 fn write_settings(file: &Path, v: &serde_json::Value) -> Result<()> {
-    use std::io::Write as _;
-    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-    let target = match std::fs::symlink_metadata(file) {
-        Ok(m) if m.file_type().is_symlink() => {
-            std::fs::canonicalize(file).map_err(|e| MindError::io(file, e))?
-        }
-        _ => file.to_path_buf(),
-    };
-    let dir = target
-        .parent()
-        .ok_or_else(|| MindError::io(&target, std::io::Error::other("no parent directory")))?;
-    crate::paths::mkdir_p(dir)?;
-    let mode = std::fs::metadata(&target)
-        .map(|m| m.permissions().mode() & 0o777)
-        .unwrap_or(0o644);
+    if let Some(dir) = file.parent() {
+        crate::paths::mkdir_p(dir)?;
+    }
     let mut text = serde_json::to_string_pretty(v)
-        .map_err(|e| MindError::io(&target, std::io::Error::other(e)))?;
+        .map_err(|e| MindError::io(file, std::io::Error::other(e)))?;
     text.push('\n');
-    let tmp = dir.join(format!(".settings.json.mind.{}", std::process::id()));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(&tmp)
-        .and_then(|mut f| {
-            // `mode` is masked by the umask at creation; set it exactly.
-            f.set_permissions(std::fs::Permissions::from_mode(mode))?;
-            f.write_all(text.as_bytes())?;
-            f.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&tmp, &target));
-    written.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        MindError::io(&target, e)
-    })
+    Paths::atomic_write(file, text.as_bytes())
 }
 
 /// Install the `SessionStart` trigger in `file` (a lobe's `settings.json`),
@@ -472,6 +445,7 @@ mod tests {
         };
         assert!(!ran.is_stale(60, 1059));
         assert!(ran.is_stale(60, 1060));
+        assert!(ran.is_stale(60, 900), "a last run in the future");
     }
 
     #[test]

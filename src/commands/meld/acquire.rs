@@ -92,7 +92,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     // `source.pin` is still the default here, so `clone_dir` resolves a local
     // source to its working tree. A consumer/directive pin (resolved below) can
     // still switch a local source to a cloned snapshot.
-    let mut dir = clone_dir_checked(paths, &source)?;
+    let dir = clone_dir_checked(paths, &source)?;
 
     if !out.json {
         println!(
@@ -107,6 +107,54 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         check_policy(paths, policy, &source)?;
     }
     let no_tip = fetch_tree(&source, &dir, top_level)?;
+    let refused = source.clone();
+    settle_tree(
+        paths,
+        policy,
+        source,
+        dir,
+        Settle {
+            no_tip,
+            meld_home,
+            top_level,
+            curated: curated.unwrap_or_default(),
+            url_pin,
+            consumer_pin,
+        },
+    )
+    .inspect_err(|_| remove_clone(paths, refused))
+    .map(Some)
+}
+
+/// What [`settle_tree`] needs besides the source and its fetched tree.
+struct Settle {
+    /// The error to report if the meld installs from a default branch with no
+    /// files to read.
+    no_tip: Option<MindError>,
+    meld_home: crate::paths::MeldHome,
+    top_level: bool,
+    curated: CuratedConfig,
+    url_pin: Option<Pin>,
+    consumer_pin: PinRequest,
+}
+
+/// Settle the fetched source's home, pin, and lobe. The caller removes the
+/// clone on error.
+fn settle_tree(
+    paths: &Paths,
+    policy: Option<&Policy>,
+    mut source: Source,
+    mut dir: PathBuf,
+    settle: Settle,
+) -> Result<Acquired> {
+    let Settle {
+        no_tip,
+        meld_home,
+        top_level,
+        curated,
+        url_pin,
+        consumer_pin,
+    } = settle;
     let (mindfile, unreadable_tip) = load_tip(&dir)?;
     apply_declared_home(paths, &source, mindfile.as_ref(), &meld_home, &mut dir)?;
     // spec: HOME-6 -- the sources this one curates default to its home.
@@ -116,7 +164,6 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     });
     describe(&mut source, mindfile.as_ref());
 
-    let curated = curated.unwrap_or_default();
     // The curator pin is always extracted (DSC-65: authoritative, not gated).
     let curated_pin = curated.pin.clone();
     let toml_path = dir.join("mind.toml");
@@ -132,7 +179,6 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     if let Some(e) = no_tip.or(unreadable_tip)
         && checkout_pin == Pin::DefaultBranch
     {
-        remove_clone(&source, &dir);
         return Err(e);
     }
     let mut tree = Tree {
@@ -148,7 +194,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     } = tree;
     // spec: LOBE-1 DSC-60 -- both read the mind.toml of the commit the clone is
     // on, which a pin can make a different one from the tip's.
-    check_lobe(paths, &source, mindfile.as_ref(), &dir)?;
+    check_lobe(paths, &source, mindfile.as_ref())?;
     let apply_curated = gate_curated(&source, mindfile.as_ref(), &curated);
     let curated_hooks = if apply_curated {
         curated.hooks.clone()
@@ -162,7 +208,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         eprintln!("{}", full_history_linked_note(&source.name));
     }
     honor_full_history(&source, &dir)?;
-    Ok(Some(Acquired {
+    Ok(Acquired {
         source,
         dir,
         mindfile,
@@ -171,7 +217,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         apply_curated,
         curated_hooks,
         home_scope,
-    }))
+    })
 }
 
 /// The pins the layers above the source's own `mind.toml` supply.
@@ -186,7 +232,7 @@ struct PinLayers {
 
 /// Resolve the pin (CLI-17, DSC-41, DSC-65, CLI-200..202) and check it against
 /// policy. Returns the point to check out, and whether the commit found there is
-/// then frozen. A refusal removes the clone.
+/// then frozen.
 fn choose_pin(
     source: &Source,
     dir: &Path,
@@ -216,16 +262,12 @@ fn choose_pin(
     let base_pin = match base_pin {
         Some(p) => p,
         None if layers.consumer == PinRequest::None && !source.is_local() => {
-            match default_version_pin(source, mindfile, &toml_path, dir) {
-                Ok(Some(p)) => {
+            match default_version_pin(source, mindfile, &toml_path, dir)? {
+                Some(p) => {
                     default_release = true;
                     p
                 }
-                Ok(None) => Pin::DefaultBranch,
-                Err(e) => {
-                    let _ = std::fs::remove_dir_all(dir);
-                    return Err(e);
-                }
+                None => Pin::DefaultBranch,
             }
         }
         None => Pin::DefaultBranch,
@@ -251,13 +293,7 @@ fn choose_pin(
         Pin::FollowBranch(b)
             if from_url && git::current_branch(&source.url, dir).as_deref() != Some(&b) =>
         {
-            match resolve_link_ref(&source.url, Pin::FollowBranch(b)) {
-                Ok(pin) => pin,
-                Err(e) => {
-                    remove_clone(source, dir);
-                    return Err(e);
-                }
-            }
+            resolve_link_ref(&source.url, Pin::FollowBranch(b))?
         }
         other => other,
     };
@@ -267,13 +303,7 @@ fn choose_pin(
     // The VER-50 default arrives already resolved.
     let checkout_pin = match checkout_pin {
         Pin::Version(vp) if vp.resolved.is_none() => {
-            match resolve_meld_version(source, vp, mindfile, &toml_path, dir) {
-                Ok(pin) => pin,
-                Err(e) => {
-                    remove_clone(source, dir);
-                    return Err(e);
-                }
-            }
+            resolve_meld_version(source, vp, mindfile, &toml_path, dir)?
         }
         other => other,
     };
@@ -291,7 +321,6 @@ fn choose_pin(
     {
         // POL-20: pinned policy forbids a floating branch (default branch or
         // follow-branch); only a tag / ref / frozen pin is permitted.
-        remove_clone(source, dir);
         return Err(MindError::UnpinnedSourceForbidden {
             identity: source.name.clone(),
         });
@@ -483,7 +512,7 @@ fn settle_home(
                 strip_ansi(curator.unwrap_or("its curator"))
             );
             crate::paths::MeldHome {
-                home: paths.allowed_home(h, &origin)?,
+                home: paths.declared_home(h, &origin)?,
                 explicit: true,
             }
         }
@@ -597,9 +626,14 @@ fn clone_error(e: MindError, source: &Source, dir: &std::path::Path, top_level: 
     handle_top_level_clone_err(e, ssh, dir, crate::render::ctx())
 }
 
-/// Remove a refused source's clone. A linked local source is the user's own tree.
-fn remove_clone(source: &Source, dir: &std::path::Path) {
-    if !source.is_local() {
+/// Remove the clone of a source that is not registered after all, in the home it
+/// was settled in. Only the sources tree is touched, never a local source's own
+/// working tree.
+// spec: CLI-296
+pub(super) fn remove_clone(paths: &Paths, mut source: Source) {
+    // A pinned source resolves to its clone, a local one included.
+    source.pin = Pin::Ref(String::new());
+    if let Ok(dir) = clone_dir_checked(paths, &source) {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
@@ -636,13 +670,7 @@ fn apply_declared_home(
         "the `mind-home` in {}'s mind.toml",
         strip_ansi(&source.name)
     );
-    let target = match paths.allowed_home(&declared, &origin) {
-        Ok(t) => t,
-        Err(e) => {
-            remove_clone(source, dir);
-            return Err(e);
-        }
-    };
+    let target = paths.declared_home(&declared, &origin)?;
     if target != meld_home.home {
         paths.set_source_home(&source.name, target.as_deref());
         if !source.is_local() {
@@ -652,16 +680,11 @@ fn apply_declared_home(
     Ok(())
 }
 
-/// Refuse a lobe that is not allowed, removing the clone.
+/// Refuse a lobe that is not allowed.
 // spec: LOBE-2 -- before anything is registered or installed. Checked against the
 // home just settled: the consumer's `--lobe`, which outranks the source's own
 // (LOBE-7), else the source's `lobe`.
-fn check_lobe(
-    paths: &Paths,
-    source: &Source,
-    mindfile: Option<&MindToml>,
-    dir: &std::path::Path,
-) -> Result<()> {
+fn check_lobe(paths: &Paths, source: &Source, mindfile: Option<&MindToml>) -> Result<()> {
     let consumer_lobe = paths.consumer_lobe_decl(&source.name);
     let in_effect = match consumer_lobe.as_deref() {
         Some(l) => Some((l, true)),
@@ -671,19 +694,12 @@ fn check_lobe(
             .filter(|l| !l.trim().is_empty())
             .map(|l| (l, false)),
     };
-    if let Some((declared, consumer)) = in_effect
-        && let Err(e) = paths.resolve_lobe(
+    if let Some((declared, consumer)) = in_effect {
+        paths.resolve_lobe(
             &source.name,
             declared,
             &crate::paths::lobe_origin(&source.name, consumer),
-        )
-    {
-        // A pinned local source is a clone too; only a linked one is the
-        // user's own tree.
-        if !source.is_linked() {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-        return Err(e);
+        )?;
     }
     Ok(())
 }
@@ -757,7 +773,6 @@ fn gate_curated(source: &Source, mindfile: Option<&MindToml>, curated: &CuratedC
 }
 
 /// Resolve an unresolved version pin against the default branch's release-tags.
-/// The caller removes the clone on error.
 fn resolve_meld_version(
     source: &Source,
     vp: crate::source::VersionPin,

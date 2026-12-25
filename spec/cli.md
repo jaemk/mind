@@ -379,6 +379,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   ref, a curator's) names something else to check out, nor is a bare repository
   under `--pin HEAD`: the source is a clone then. A local directory with no
   commits, or no items yet, is linked as usual.
+- `CLI-296` A `meld` that fails leaves no clone behind: neither that of the source
+  it named nor of one it curates that had already been cloned. The working tree
+  of a linked source is not touched.
 - `CLI-274` A pin on a local source, at `meld` or on a re-pin, needs the path to
   be the root of a git repository, since git clones no other directory. A
   directory outside any repository, or a subdirectory of one, fails with

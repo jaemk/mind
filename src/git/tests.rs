@@ -1713,6 +1713,34 @@ fn is_auth_failure_matches_permission_denied_publickey() {
 }
 
 #[test]
+fn is_auth_failure_matches_every_ssh_method_list() {
+    // spec: DSC-68 -- ssh names each method the server offers.
+    for methods in [
+        "publickey,password",
+        "publickey,gssapi-keyex,gssapi-with-mic",
+        "publickey,keyboard-interactive",
+        "password",
+    ] {
+        let err = git_err(&format!(
+            "git@git.example.com: Permission denied ({methods}).\n\
+             fatal: Could not read from remote repository."
+        ));
+        assert!(is_auth_failure(&err), "({methods}) must match");
+        assert!(is_suppressed_prompt_failure(&err), "({methods}) is retried");
+    }
+    assert!(is_auth_failure(&git_err(
+        "Received disconnect from 192.0.2.1 port 22:2: Too many authentication failures"
+    )));
+    for other in [
+        "error: could not lock config file: Permission denied",
+        "open x: Permission denied (os error 13)",
+        "Permission denied (publickey",
+    ] {
+        assert!(!is_auth_failure(&git_err(other)), "{other}");
+    }
+}
+
+#[test]
 fn is_auth_failure_matches_http_401() {
     // spec: DSC-68
     let err = git_err(

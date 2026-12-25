@@ -114,16 +114,27 @@ pub(in crate::commands) fn auth_failure_lines(
     lines
 }
 
-/// Build the human-readable warning lines for a non-auth clone failure of a
-/// nested source, per DSC-79. The entry name and the underlying error are both
+/// Build the human-readable warning lines for a nested source skipped for a
+/// non-auth failure, per DSC-79. The entry name and the underlying error are both
 /// passed through `strip_ansi` so a malicious remote (via error text) or entry
 /// name cannot corrupt the terminal.
 pub(in crate::commands) fn clone_failure_lines(entry_name: &str, err: &MindError) -> Vec<String> {
     // spec: DSC-79
     let safe_name = strip_ansi(entry_name);
     let safe_err = strip_ansi(&err.to_string());
-    // spec: HOME-5 HOME-10 -- a home refusal is not a clone failure.
-    if matches!(err, MindError::HomeNotAllowed { .. }) {
+    // spec: DSC-79 HOME-5 HOME-10 -- a source that was cloned, or refused
+    // before that, says why without blaming the clone.
+    let clone_failed = matches!(
+        err,
+        MindError::Git { .. }
+            | MindError::GitNotFound
+            | MindError::NotADirectory { .. }
+            | MindError::InvalidRef { .. }
+            | MindError::NoCommits { .. }
+            | MindError::BareRepository { .. }
+            | MindError::Io { .. }
+    );
+    if !clone_failed {
         return vec![format!("  warning: skipping '{safe_name}': {safe_err}")];
     }
     vec![format!(

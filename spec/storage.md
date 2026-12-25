@@ -774,6 +774,10 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   a destination, a `meld` that records a home) rewrites only the keys whose
   value changed. Comments, the order of keys, and the other lobes stay as the
   user wrote them. A comment on the line of a lobe that is removed goes with it.
+- `STO-100` A `config.toml`, `sources.json`, or harness `settings.json`
+  (AUP-20) that is a symlink, e.g. into a dotfiles checkout, is written through:
+  the file it leads to is replaced (created when it does not exist yet) and the
+  link stays. A file that already exists keeps its mode.
 
 ## Per-project lobes
 

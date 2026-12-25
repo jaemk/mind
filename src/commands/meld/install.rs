@@ -5,7 +5,7 @@ use super::*;
 
 /// Run the install hooks (HOOK-50..60) and record the manifest origin.
 /// Returns `false` when the user aborted at a hook prompt, in which case
-/// nothing is registered.
+/// nothing is registered. Then, and on error, the caller removes the clone.
 pub(super) fn run_hooks_and_record_origin(
     acquired: &mut Acquired,
     profiles: &mut MeldProfiles<'_>,
@@ -74,22 +74,11 @@ pub(super) fn run_hooks_and_record_origin(
         Ok(HookOutcome::Proceed) => {}
         Ok(HookOutcome::Abort) => {
             // HOOK-21: aborting installs nothing; the source is not registered.
-            // Use `!source.is_linked()` so a pinned-local clone is removed on
-            // abort, while a linked working tree is never touched (CLI-27).
-            if !source.is_linked() {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
             println!("aborted; nothing installed");
             return Ok(false);
         }
-        Err(e) => {
-            // HOOK-30/HOOK-53: a hook failure fails the meld; remove the clone.
-            // Same guard: remove a pinned-local clone but not the working tree.
-            if !source.is_linked() {
-                let _ = std::fs::remove_dir_all(&dir);
-            }
-            return Err(e);
-        }
+        // HOOK-30/HOOK-53: a hook failure fails the meld.
+        Err(e) => return Err(e),
     }
 
     // MKT-6/MKT-10: record plugin/marketplace provenance and metadata when the

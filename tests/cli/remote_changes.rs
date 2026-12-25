@@ -240,3 +240,93 @@ fn meld_refuses_a_repository_with_nothing_to_read() {
     let r = sb.mind(&["meld", empty.to_str().unwrap(), "--yes"]);
     assert!(r.success, "{} {}", r.stdout, r.stderr);
 }
+
+#[test]
+fn a_failed_meld_leaves_no_clone() {
+    // spec: CLI-296
+    let sb = Sandbox::new();
+    let sources = sb.mind_home.join("sources/git.example.test/acme");
+    let commit = |text: &str| {
+        write(&sb.source.join("mind.toml"), text);
+        git(&sb.source, &["add", "-A"]);
+        git(&sb.source, &["commit", "-qm", "mind.toml"]);
+    };
+    let left = || -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&sources) else {
+            return Vec::new();
+        };
+        entries
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    let url = format!("{REMOTE}agents");
+
+    for (text, says) in [
+        ("[source\n", "mind.toml"),
+        ("[source]\npin-tag = \"v1\"\npin-ref = \"abc\"\n", "pin"),
+        ("[source]\nroots = [\"missing\"]\n", "missing"),
+    ] {
+        commit(text);
+        let r = remote_mind(&sb, &["meld", &url, "--yes"]);
+        assert!(!r.success, "{text}: {}", r.stdout);
+        assert!(r.stderr.contains(says), "{text}: {}", r.stderr);
+        assert_eq!(left(), Vec::<String>::new(), "{text}");
+    }
+
+    // The tip reads fine and the commit pinned does not.
+    commit("[source\n");
+    git(&sb.source, &["tag", "bad"]);
+    commit("");
+    let r = remote_mind(&sb, &["meld", &url, "--pin", "tag=bad", "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert_eq!(left(), Vec::<String>::new());
+
+    // A curated source already cloned when a later entry stops the meld.
+    let nested = sb.base.join("nested");
+    write(&nested.join("rules/a.md"), "a\n");
+    git(&nested, &["init", "-q", "-b", "main"]);
+    git(&nested, &["config", "user.email", "t@example.com"]);
+    git(&nested, &["config", "user.name", "t"]);
+    git(&nested, &["add", "-A"]);
+    git(&nested, &["commit", "-qm", "init"]);
+    commit(&format!(
+        "[[discover.sources]]\nsource = \"{REMOTE}nested\"\ninstall-items = [\"rule:none\"]\n"
+    ));
+    let r = remote_mind(&sb, &["meld", &url, "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stderr.contains("rule:none"), "{}", r.stderr);
+    assert_eq!(left(), Vec::<String>::new());
+
+    // The same repository melds once it is fixed.
+    commit("");
+    let r = remote_mind(&sb, &["meld", &url, "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(left(), ["agents"]);
+}
+
+#[test]
+fn a_nested_source_skipped_after_its_clone_says_why() {
+    // spec: DSC-79
+    let sb = Sandbox::new();
+    let nested = sb.base.join("nested");
+    write(&nested.join("mind.toml"), "[source\n");
+    write(
+        &sb.source.join("mind.toml"),
+        &format!("[[discover.sources]]\nsource = {nested:?}\n"),
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("warning: skipping") && !r.stderr.contains("clone failed"),
+        "{}",
+        r.stderr
+    );
+    std::fs::remove_dir_all(&nested).unwrap();
+    let sb2 = Sandbox::new();
+    write(
+        &sb2.source.join("mind.toml"),
+        &format!("[[discover.sources]]\nsource = {nested:?}\n"),
+    );
+    let r = sb2.mind(&["meld", &sb2.source_spec(), "--yes"]);
+    assert!(r.stderr.contains("clone failed"), "{}", r.stderr);
+}

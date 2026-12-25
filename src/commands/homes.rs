@@ -152,7 +152,7 @@ pub(super) fn follow_declared_homes(
         };
         let shown = strip_ansi(&name);
         let origin = format!("the `mind-home` in {shown}'s mind.toml");
-        let target = match paths.allowed_home(&declared, &origin) {
+        let target = match paths.declared_home(&declared, &origin) {
             Ok(t) => t,
             Err(e) => {
                 eprintln!(

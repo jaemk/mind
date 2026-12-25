@@ -71,6 +71,7 @@ and verified.
 | A warning that ends with an error keeps the error's line breaks | done | CLI-279 |
 | A clone's remote is `origin` whatever `clone.defaultRemoteName` says | done | CLI-280 |
 | `meld` refuses a remote with no commits and a bare local repository | done | CLI-285 |
+| A failed `meld` leaves no clone behind | done | CLI-296 |
 | `mind` run from a git hook leaves the user's repository alone | done | CLI-282 |
 | `dump` names the installed items it leaves out because their source is not melded | done | DUMP-13 |
 | `sync --upgrade` (refresh then upgrade) | done | CLI-53 |
@@ -234,6 +235,7 @@ and verified.
 | A local-path spec is made absolute before the source is constructed; identity derives from the absolute path | done | STO-72 |
 | `~`, `~/path`, `.`, and `..` are local-path specs | done | STO-97 |
 | Commands that change `config.toml` keep the user's comments and layout | done | STO-99 |
+| A symlinked `config.toml`, `sources.json`, or `settings.json` is written through and keeps its mode | done | STO-100 |
 | `init-source --namespace` refuses an invalid namespace before it writes | done | INIT-14 |
 | `Registry::load` migrates a relative local url to absolute when it resolves to an existing directory, rewriting `url` only, never `name` | done | STO-73 |
 | `install.sh`'s `fetch_to` requires curl or wget on `PATH`, matching `fetch`'s check, instead of surfacing a misleading generic download failure | done | STO-74 |

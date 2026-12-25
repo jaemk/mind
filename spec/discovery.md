@@ -897,7 +897,9 @@ field lets the curator opt in to named handling.
   error, non-zero exit). Authentication
   failure is detected by matching the following credential-denial patterns in
   the git subprocess stderr (case-insensitive): `authentication failed`,
-  `permission denied (publickey)`, `could not read username`,
+  `too many authentication failures`, ssh's `permission denied (<methods>)`
+  when the comma-separated list names an ssh authentication method (e.g.
+  `(publickey)` or `(publickey,password)`), `could not read username`,
   `could not read password`,
   `the requested url returned error: 401`,
   `the requested url returned error: 403`, `invalid username or password`,
@@ -952,7 +954,9 @@ field lets the curator opt in to named handling.
   surfaced in the `SkippedEntry` list (`--json` `skipped[]`) with `reason = "clone_failure"`.
   Scoping follows DSC-70: a failure arriving after the entry is already in the registry
   originates from a descendant and propagates unchanged. The same skip applies during `sync`
-  re-walk.
+  re-walk. An entry skipped for another reason (its `mind.toml` does not parse, the managed
+  policy refuses it) has the same `reason`, and the warning gives its error without calling it
+  a failed clone.
 - `DSC-80` — When the primary source is exclusively a curator (a catalog scan of its own
   directory yields zero items) and every nested `[discover].sources` entry fails to register,
   the meld hard-fails: registering a source with zero discoverable items is not useful. A

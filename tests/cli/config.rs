@@ -81,6 +81,28 @@ fn a_config_change_keeps_the_users_comments() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_config_change_writes_through_a_symlink() {
+    // spec: STO-100
+    let sb = Sandbox::new();
+    let real = sb.base.join("dotfiles/config.toml");
+    write(
+        &real,
+        &format!("lobes = [\"{}\"]\n", sb.claude_home.display()),
+    );
+    std::fs::create_dir_all(&sb.mind_home).unwrap();
+    let file = sb.mind_home.join("config.toml");
+    std::os::unix::fs::symlink(&real, &file).unwrap();
+
+    let new = sb.base.join("lobe").display().to_string();
+    let r = sb.mind(&["config", "lobes", "add", &new]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(file.is_symlink(), "config.toml is still the link");
+    let text = std::fs::read_to_string(&real).unwrap();
+    assert!(text.contains(&new), "{text}");
+}
+
 #[test]
 fn completions_emit_a_shell_script() {
     // spec: CLI-120

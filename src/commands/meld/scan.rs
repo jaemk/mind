@@ -18,7 +18,7 @@ pub(super) struct Overrides {
 
 /// Check the source's version gate, apply the overrides, scan, resolve name
 /// collisions, and print the meld summary. Returns whether the source's
-/// `mind.toml` is authoritative.
+/// `mind.toml` is authoritative. The caller removes the clone on error.
 pub(super) fn scan_and_report(
     st: &MeldState<'_>,
     acquired: &mut Acquired,
@@ -38,7 +38,7 @@ pub(super) fn scan_and_report(
     let top_level = overrides.top_level;
     let yes = overrides.yes;
 
-    gate_newer_mind(st, source, dir, mindfile, yes)?;
+    gate_newer_mind(st, source, mindfile, yes)?;
     let is_authoritative = mindfile.is_some_and(|m| m.is_authoritative());
     if !out.json {
         note_ignored_manifest(source, dir, mindfile, &overrides);
@@ -50,19 +50,17 @@ pub(super) fn scan_and_report(
         is_authoritative,
     );
 
-    // Scan before registering. If the source is rejected here (e.g. the
-    // version gate, DSC-40), the clone is removed so no orphan is left on disk.
-    let mut items = scan_or_discard(paths, source, dir)?;
+    let mut items = catalog::scan(paths, &single(source))?;
     if top_level && offer_declared_prefix(source, mindfile, &items)? {
-        items = scan_or_discard(paths, source, dir)?;
+        items = catalog::scan(paths, &single(source))?;
     }
     // spec: NS-41 -- ahead of the NS-43 refusal, whose namespace remedy does not
     // reach an agent.
     warn_link_conflicts(paths, &items);
     // NS-43: only a top-level `meld` is checked; the caller controls curated
     // nested sources.
-    if top_level && resolve_collisions(paths, source, dir, &items, yes)? {
-        items = scan_or_discard(paths, source, dir)?;
+    if top_level && resolve_collisions(paths, source, &items, yes)? {
+        items = catalog::scan(paths, &single(source))?;
     }
 
     warn_forged_namespaces(&items); // spec: DSC-99 advisory
@@ -103,26 +101,12 @@ pub(super) fn scan_and_report(
     Ok(is_authoritative)
 }
 
-/// Remove the clone of a source being rejected. Uses `is_linked` (not
-/// `is_local`) so a pinned-local clone, which is NOT a linked working tree, is
-/// also cleaned up (CLI-18, CLI-27).
-fn discard(source: &Source, dir: &Path) {
-    if !source.is_linked() {
-        let _ = std::fs::remove_dir_all(dir);
-    }
-}
-
-fn scan_or_discard(paths: &Paths, source: &Source, dir: &Path) -> Result<Vec<CatalogItem>> {
-    catalog::scan(paths, &single(source)).inspect_err(|_| discard(source, dir))
-}
-
 // spec: DSC-116 -- a source that declares a newer `min-mind-version` may not
 // work under this binary. Warn and ask before registering it; with no terminal
 // to ask on, only an explicit `--yes` carries on.
 fn gate_newer_mind(
     st: &MeldState<'_>,
     source: &Source,
-    dir: &Path,
     mindfile: Option<&MindToml>,
     yes: bool,
 ) -> Result<()> {
@@ -142,7 +126,6 @@ fn gate_newer_mind(
     if proceed {
         return Ok(());
     }
-    discard(source, dir);
     Err(MindError::IncompatibleVersion {
         source_name: source.name.clone(),
         required,
@@ -341,7 +324,6 @@ fn installed_conflicts(
 fn resolve_collisions(
     paths: &Paths,
     source: &mut Source,
-    dir: &Path,
     items: &[CatalogItem],
     yes: bool,
 ) -> Result<bool> {
@@ -369,7 +351,6 @@ fn resolve_collisions(
             return set_prefix(source, Some(chosen).filter(|c| !c.is_empty()));
         }
     }
-    discard(source, dir);
     Err(MindError::SkillCollision {
         conflicts,
         suggested,

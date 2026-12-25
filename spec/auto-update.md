@@ -104,7 +104,8 @@ mind auto-update run                    # what the trigger runs; also usable fro
 - `AUP-19` `--if-stale <duration>` skips the run when the last completed run
   is more recent. A duration is a positive whole number of minutes, hours, or
   days (`30m`, `12h`, `1d`); anything else is an error. The last run's time is
-  recorded under `~/.mind`; a run that steps aside (AUP-18) records nothing.
+  recorded under `~/.mind`; a run that steps aside (AUP-18) records nothing. A
+  recorded time in the future (the clock was wrong) does not count.
 
 ## Trigger
 
