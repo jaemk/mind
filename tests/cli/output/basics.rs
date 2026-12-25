@@ -217,10 +217,10 @@ fn review_report_lists_every_advisory_finding() {
     // clean item, a missing-description item, and an unguarded-ref item under a
     // prefix, ALL advisories must be printed (not just the first).
     let sb = Sandbox::new();
-    // lead.md: has a description AND an unguarded prose ref to sibling `dev`.
+    // lead.md: has a description AND an unguarded prose ref to the skill `review`.
     sb.write_and_commit(
         "agents/lead.md",
-        "---\ndescription: lead\n---\nDelegate to the dev agent.\n",
+        "---\ndescription: lead\n---\nStart with review.\n",
     );
     // nodesc.md: a sibling with no description (advisory: missing-description).
     sb.write_and_commit("agents/nodesc.md", "# no frontmatter\nbody\n");

@@ -37,7 +37,8 @@ identified by stable identity `(source, kind, bare_name)` (see namespacing.md).
   either (NS-53).
 - `DEP-2` Dependencies are intra-source only. A `{{ns:}}` token never crosses
   sources, so resolution stays within the one source and never pulls an item from
-  another source.
+  another source. Of the plugins of a marketplace, which share a source, a
+  reference names an item of its own first (MKT-24).
 - `DEP-3` A `{{ns:name}}` token resolves to the sibling(s) whose bare name is
   `name`; each such sibling is a dependency (normally exactly one). Resolving by
   bare name mirrors token expansion (NS-11), so installing the dependency makes
@@ -70,14 +71,15 @@ identified by stable identity `(source, kind, bare_name)` (see namespacing.md).
   repo (CLI-131), so its catalog holds the siblings a link instance's does not.
 - `DEP-7` The install-time `BadReference` for a bad `requires` entry names its
   specific cause, not the blanket "does not match any item": a malformed ref
-  reports it "is not a valid item ref", a source-qualified ref "crosses sources; a
-  requires entry is intra-source only" (DEP-5), a bare name matching several kinds
-  without a qualifier "is ambiguous across kinds; add a kind qualifier", and only a
-  genuine miss keeps "does not match any item". This mirrors the causes `review`
-  already distinguishes (CLI-131), so the install error and the review finding
-  agree instead of the install path collapsing all four into one wording. It is
-  the `requires` counterpart of the `{{tools:name}}` cause split (tooling.md
-  TOOL-17).
+  reports it "is not a valid item ref", a source-qualified ref "crosses sources;
+  a requires entry is intra-source only" (DEP-5), a bare name matching several
+  kinds without a qualifier "is ambiguous across kinds; add a kind qualifier",
+  one only several other plugins of a marketplace have names that cause
+  (MKT-24), and only a genuine miss keeps "does not match any item". This
+  mirrors the causes `review` already distinguishes (CLI-131), so the install
+  error and the review finding agree instead of the install path collapsing them
+  into one wording. It is the `requires` counterpart of the `{{tools:name}}`
+  cause split (tooling.md TOOL-17).
 - `DEP-8` A path token (tooling.md TOOL-10..12, resources.md RES-10) appearing
   in a file where it expands (the DEP-1 gate) is also a dependency edge, so a
   partial `learn` installs the tools and resources an item's tokens point at

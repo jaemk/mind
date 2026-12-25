@@ -15,10 +15,14 @@ pub(super) fn apply_fix(scan: &Scan, f: &mut Findings) -> Result<Vec<String>> {
         );
         return Ok(fixed);
     }
+    let mut names: HashMap<Option<&str>, HashSet<String>> = HashMap::new();
     for item in scan.items {
         let ctx = scan.path_ctx(item);
         // spec: CLI-138 NS-21 -- the item's own name is not a reference.
-        let mut siblings = scan.siblings.clone();
+        let mut siblings = names
+            .entry(item.plugin.as_deref())
+            .or_insert_with(|| scan.scope(item).names())
+            .clone();
         siblings.remove(&item.name);
         for file in review_item_files(item) {
             // NS-54: a non-markdown file is reported, never rewritten.
@@ -39,31 +43,6 @@ pub(super) fn apply_fix(scan: &Scan, f: &mut Findings) -> Result<Vec<String>> {
         }
     }
     Ok(fixed)
-}
-
-/// The set of bare item names for the given source, for reference validation.
-pub(super) fn siblings_of_source(items: &[CatalogItem], source: &str) -> HashSet<String> {
-    items
-        .iter()
-        .filter(|it| it.source == source)
-        .map(|it| it.name.clone())
-        .collect()
-}
-
-/// The NS-42 bare-name set for one source: sibling AGENT names, minus any name a
-/// non-agent sibling also holds.
-///
-/// Computed exactly as `install.rs`'s `expand_references` computes it, because
-/// its whole purpose is to predict what install will write: a `{{ns:}}` naming
-/// one of these expands bare even under a prefix, and a name held by both an
-/// agent and another kind keeps the prefix (the cross-kind shadow rule).
-pub(super) fn bare_names_of_source(items: &[CatalogItem], source: &str) -> HashSet<String> {
-    crate::namespace::bare_agent_names(
-        items
-            .iter()
-            .filter(|it| it.source == source)
-            .map(|it| (it.kind, it.name.as_str())),
-    )
 }
 
 /// Detect helper files duplicated byte-for-byte across two or more items, which
@@ -166,7 +145,8 @@ pub(super) fn path_remainder(after_close: &str) -> Option<String> {
 /// catch a gitignored bundled file that resolves in the author's working tree but
 /// is absent from a clone (CLI-191). A token with no `/`-path remainder addresses
 /// the item directory itself, not a specific file, and is skipped. `{{path:...}}`
-/// is resolved against `source_items` (same-source siblings).
+/// is resolved against `source_items` (same-source siblings), as install does
+/// (MKT-24).
 pub(in crate::review) fn referenced_source_files<'a>(
     content: &str,
     item: &'a CatalogItem,
@@ -204,10 +184,14 @@ pub(in crate::review) fn referenced_source_files<'a>(
                 Some((k, n)) => (crate::kind::ItemKind::parse(k), n.trim()),
                 None => (None, reference),
             };
-            source_items
+            let hits: Vec<&'a CatalogItem> = source_items
                 .iter()
-                .find(|s| s.name == name && want_kind.is_none_or(|k| s.kind == k))
                 .copied()
+                .filter(|s| s.name == name && want_kind.is_none_or(|k| s.kind == k))
+                .collect();
+            crate::namespace::of_plugin(item.plugin.as_deref(), hits, |s| s.plugin.as_deref())
+                .ok()
+                .and_then(|named| named.first().copied())
         } else {
             None
         };

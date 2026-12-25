@@ -2399,3 +2399,181 @@ fn marketplace_profile_covers_the_item_of_each_plugin() {
     );
     assert_eq!(installed_keys(&sb), keys);
 }
+
+#[test]
+fn marketplace_reference_names_the_item_of_its_own_plugin() {
+    // spec: MKT-24 NS-11 TOOL-13 DEP-4
+    let sb = twin_plugins();
+    sb.write_and_commit(
+        "plugins/b/skills/caller/SKILL.md",
+        "---\nname: caller\ndescription: caller\nrequires: skill:setup\n---\n\
+         Run {{ns:setup}} at {{path:skill:setup}}.\n",
+    );
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let r = sb.mind(&["learn", "skill:b:caller", "--yes"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert_eq!(installed_keys(&sb), ["skill:b:caller", "skill:b:setup"]);
+    let text = linked_skill(&sb, "b:caller");
+    assert!(
+        text.contains("Run b:setup at ") && text.contains("/store/skill/b:setup."),
+        "{text}"
+    );
+
+    let r = sb.mind(&["forget", "skill:b:setup", "--dry-run"]);
+    let said = format!("{}{}", r.stdout, r.stderr);
+    assert!(said.contains("skill:b:caller"), "its dependent: {said}");
+}
+
+/// Add plugin `c` to [`twin_plugins`], with one skill `caller` of text `body`.
+fn add_plugin_c(sb: &Sandbox, body: &str) {
+    sb.write_and_commit(
+        "plugins/c/skills/caller/SKILL.md",
+        &format!("---\nname: caller\ndescription: caller\n---\n{body}\n"),
+    );
+    sb.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"twins","plugins":[
+            {"name":"a","source":"./plugins/a"},
+            {"name":"b","source":"./plugins/b"},
+            {"name":"c","source":"./plugins/c"}]}"#,
+    );
+}
+
+#[test]
+fn marketplace_reference_reaches_the_only_other_plugin_that_has_the_item() {
+    // spec: MKT-24
+    let sb = twin_plugins();
+    sb.write_and_commit(
+        "plugins/a/skills/lint/SKILL.md",
+        "---\nname: lint\ndescription: lint\n---\nfrom a\n",
+    );
+    add_plugin_c(&sb, "Run {{ns:lint}} at {{path:lint}}.");
+    let review = sb.mind(&["review", &sb.source_spec()]);
+    assert!(review.success, "{}{}", review.stdout, review.stderr);
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let r = sb.mind(&["learn", "skill:c:caller", "--yes"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert_eq!(installed_keys(&sb), ["skill:a:lint", "skill:c:caller"]);
+    let text = linked_skill(&sb, "c:caller");
+    assert!(
+        text.contains("Run a:lint at ") && text.contains("/store/skill/a:lint."),
+        "{text}"
+    );
+}
+
+#[test]
+fn marketplace_reference_to_an_item_of_several_other_plugins_is_refused() {
+    // spec: MKT-24 NS-12
+    let sb = twin_plugins();
+    add_plugin_c(&sb, "Run {{ns:setup}} at {{path:skill:setup}}.");
+    let why = "matches items of several other plugins, and none of its own";
+    let review = sb.mind(&["review", &sb.source_spec()]);
+    assert!(!review.success, "{}", review.stdout);
+    for token in ["{{ns:setup}}", "{{path:skill:setup}}"] {
+        assert!(
+            review.stderr.contains(&format!("{token} {why}\n")),
+            "{token}: {}",
+            review.stderr
+        );
+    }
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let r = sb.mind(&["learn", "skill:c:caller", "--yes"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr.contains("{{ns:setup}}") && r.stderr.contains(why),
+        "{}",
+        r.stderr
+    );
+    let recall = sb.mind(&["recall", "--json"]).stdout;
+    assert!(!recall.contains("\"installed\":true"), "{recall}");
+}
+
+#[test]
+fn marketplace_templating_leaves_a_name_no_token_could_resolve() {
+    // spec: MKT-24 CLI-138 INIT-5
+    let sb = twin_plugins();
+    sb.write_and_commit(
+        "plugins/a/skills/lint/SKILL.md",
+        "---\nname: lint\ndescription: lint\n---\nThen setup.\n",
+    );
+    add_plugin_c(&sb, "Run lint, then setup.");
+    let caller = sb.source.join("plugins/c/skills/caller/SKILL.md");
+    let lint = sb.source.join("plugins/a/skills/lint/SKILL.md");
+    let written = std::fs::read_to_string(&caller).unwrap();
+    for args in [
+        vec!["review", "--fix"],
+        vec!["init-source", "--template", "--yes"],
+    ] {
+        std::fs::write(&caller, &written).unwrap();
+        let dir = sb.source.to_string_lossy().into_owned();
+        let args: Vec<&str> = args.into_iter().chain([dir.as_str()]).collect();
+        let r = sb.mind(&args);
+        assert!(r.success, "{args:?}: {}{}", r.stdout, r.stderr);
+        let text = std::fs::read_to_string(&caller).unwrap();
+        assert!(
+            text.ends_with("Run {{ns:lint}}, then setup.\n"),
+            "{args:?}: {text}"
+        );
+        let text = std::fs::read_to_string(&lint).unwrap();
+        assert!(text.ends_with("Then {{ns:setup}}.\n"), "{args:?}: {text}");
+    }
+}
+
+#[test]
+fn review_checks_a_plugin_under_the_namespace_it_installs_with() {
+    // spec: CLI-133 MKT-5
+    let sb = Sandbox::bare("kit");
+    sb.write_and_commit(".claude-plugin/plugin.json", r#"{"name":"kit"}"#);
+    sb.write_and_commit(
+        "skills/one/SKILL.md",
+        "---\nname: one\ndescription: one\n---\nHand off to second.\n",
+    );
+    sb.write_and_commit(
+        "skills/second/SKILL.md",
+        "---\nname: second\ndescription: second\n---\nbody\n",
+    );
+    let r = sb.mind(&["review", &sb.source_spec()]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("[unguarded-reference]") && r.stdout.contains("second"),
+        "{}",
+        r.stdout
+    );
+    // `--namespace ''` takes the plugin's own namespace away.
+    let r = sb.mind(&["review", &sb.source_spec(), "--namespace", ""]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert!(!r.stdout.contains("[unguarded-reference]"), "{}", r.stdout);
+}
+
+#[test]
+fn review_compares_a_release_plugin_by_plugin() {
+    // spec: VER-130 MKT-23 MKT-24
+    let sb = twin_plugins();
+    sb.write_and_commit(
+        "plugins/b/commands/start.md",
+        "---\ndescription: start\n---\nRun {{ns:setup}}.\n",
+    );
+    sb.write_and_commit("mind.toml", "[source]\nrelease-tags = \"v{version}\"\n");
+    git(&sb.source, &["tag", "v1.0.0"]);
+    let r = sb.mind(&["review", &sb.source_spec()]);
+    assert!(!r.stdout.contains("apparent-break"), "{}", r.stdout);
+
+    // Plugin `a` still has a `setup`, which is another item.
+    sb.remove_and_commit("plugins/b/skills/setup/SKILL.md");
+    let r = sb.mind(&["review", &sb.source_spec()]);
+    assert!(
+        r.stdout.contains("this tree drops skill:b:setup"),
+        "{}{}",
+        r.stdout,
+        r.stderr
+    );
+}

@@ -200,11 +200,12 @@ error names the version gap (DSC-117) instead of a bare schema error.
   notes never block the prompt.
 - `VER-65` A compatible move that looks breaking is warned about: one that drops
   an installed item from the catalog, changes an installed item's kind, or
-  removes the referent of a `{{ns:}}` token in an installed item. The warning
-  names each case and the release, one line each:
-  `<source> 1.0.0 -> 1.1.0 looks breaking: drops agent:gone`. It is advisory
-  and does not block the upgrade. A breaking move the user took (VER-62,
-  VER-63) is not checked, since a new major is expected to break.
+  removes the referent of a `{{ns:}}` token in an installed item. In a
+  marketplace an item is compared with its own plugin's (MKT-23), and a token's
+  referent is the one MKT-24 names. The warning names each case and the release,
+  one line each: `<source> 1.0.0 -> 1.1.0 looks breaking: drops agent:gone`. It
+  is advisory and does not block the upgrade. A breaking move the user took
+  (VER-62, VER-63) is not checked, since a new major is expected to break.
 
 ## Recommended range
 

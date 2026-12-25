@@ -114,7 +114,8 @@ the recorded content hash is of the source (token) form.
 - `TOOL-15` Path tokens resolve within the source only (sibling scope), as
   `{{ns:}}` does, so tool-to-tool and bundled-script-to-tool references resolve
   when both items ship in the same source. Cross-source tooling references are out
-  of scope: ship a tool in the same source as the items that use it.
+  of scope: ship a tool in the same source as the items that use it. In a
+  marketplace the token names an item of its own plugin first (MKT-24).
 - `TOOL-19` Path tokens follow NS-53's gate: `{{self}}`, `{{tools:name}}`, and
   `{{path:ref}}` all expand in a file when the file has a markdown extension (an
   extension of `md`, `markdown`, `mdown`, or `mkd`, case-insensitively), or the

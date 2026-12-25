@@ -513,11 +513,11 @@ fn review_missing_description_is_advisory_exit_zero() {
 #[test]
 fn review_unguarded_ref_under_as_is_advisory_exit_zero() {
     // An unguarded prose reference under --namespace <prefix> is advisory -> exit 0.
-    // spec: CLI-132, CLI-133
+    // spec: CLI-132, CLI-133, NS-42
     let sb = Sandbox::new();
     sb.write_and_commit(
         "agents/lead.md",
-        "---\ndescription: lead\n---\nDelegate to the dev agent.\n",
+        "---\ndescription: lead\n---\nDelegate to the dev agent, then review.\n",
     );
     let spec = sb.source_spec();
 
@@ -527,8 +527,10 @@ fn review_unguarded_ref_under_as_is_advisory_exit_zero() {
         "unguarded ref advisory must exit 0: stdout={} stderr={}",
         r.stdout, r.stderr
     );
+    // Only the skill: an agent keeps its bare name under a prefix.
     assert!(
-        r.stdout.contains("unguarded-reference"),
+        r.stdout.contains("[unguarded-reference]")
+            && r.stdout.contains("references sibling(s) in prose: review;"),
         "expected advisory finding: stdout={}",
         r.stdout
     );

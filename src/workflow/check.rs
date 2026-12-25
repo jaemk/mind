@@ -19,10 +19,10 @@
 //! Source-controlled text (a `meta.name`) is sanitized here, once, as it is
 //! composed into a message (DSC-95, CLI-224), so no call site has to remember.
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use crate::error::MindError;
+use crate::namespace::{Scope, Siblings};
 use crate::sanitize::{has_blocked_chars, strip_ansi};
 use crate::workflow::meta::WorkflowMeta;
 
@@ -134,11 +134,11 @@ pub fn skip_reasons(read: &WorkflowRead) -> Vec<String> {
                     // name mind cannot use: it prints as some OTHER name once
                     // sanitized, so a collision against that name reads as a
                     // comparison of a string with itself. Named here because
-                    // `harness_name_with_bare` then yields nothing, and an
+                    // `harness_name_in` then yields nothing, and an
                     // unusable name with no reason given is a silent drop.
                     //
                     // Tested on the TRIMMED value, because that is the name mind
-                    // uses (WF-20): `harness_name_with_bare` trims first and
+                    // uses (WF-20): `harness_name_in` trims first and
                     // then applies this same test, so testing the raw value here
                     // would report `name: '  review\n'` -- padding a template
                     // literal spanning lines produces exactly that -- as a name
@@ -173,37 +173,23 @@ pub fn skip_reasons(read: &WorkflowRead) -> Vec<String> {
 /// the token meant here would only add a second, derived complaint.
 ///
 /// This form models an INSTALLED file, where the tokens are already expanded,
-/// so there is no prefix and no sibling set to apply and this is a trim. It
-/// takes no such arguments precisely so the unsound call cannot be written: a
-/// caller that expands an UNINSTALLED file under a prefix must use
-/// [`harness_name_with_bare`], or a `{{ns:}}` naming a sibling agent is
-/// predicted with a prefix install would not write (NS-42).
+/// so there are no siblings to resolve against and this is a trim. A caller
+/// that expands an UNINSTALLED file must use [`harness_name_in`].
 pub fn harness_name(meta: &WorkflowMeta) -> Option<String> {
-    harness_name_with_bare(meta, &None, &HashSet::new(), &HashSet::new())
+    harness_name_in(meta, Siblings::default().scope(None))
 }
 
-/// [`harness_name`] with the NS-42 bare-name set spelled out.
-///
-/// This form models what INSTALL will write (`install.rs`'s `expand_references`):
-/// a `{{ns:}}` token naming a sibling agent expands BARE even under a prefix, so
-/// predicting the harness-facing name without that set would report a `prefix:x`
-/// the store never contains and raise a false WF-24 divergence. `bare_names` is
-/// the set install computes: sibling agent names minus any name a non-agent
-/// sibling also holds (the cross-kind shadow rule).
+/// The [`harness_name`] of a workflow that is not installed, whose tokens
+/// resolve in `scope`: what INSTALL will write (`expand_references`).
 ///
 /// spec: WF-58 -- a name carrying a control or invisible code point is no name
 /// either. The WF-29 collision test is an exact comparison while every message
 /// prints the name sanitized, so a `revi<U+200B>ew` would print as `review`,
 /// collide with nothing, and compose the absurd "resolves it as 'review', not
 /// 'review'". [`skip_reasons`] reports it as its own defect instead.
-pub fn harness_name_with_bare(
-    meta: &WorkflowMeta,
-    prefix: &Option<String>,
-    siblings: &HashSet<String>,
-    bare_names: &HashSet<String>,
-) -> Option<String> {
+pub fn harness_name_in(meta: &WorkflowMeta, scope: Scope) -> Option<String> {
     let raw = meta.name.as_deref()?;
-    let expanded = crate::namespace::expand(raw, prefix, siblings, bare_names).ok()?;
+    let expanded = crate::namespace::expand(raw, scope).ok()?;
     let trimmed = expanded.trim();
     if trimmed.is_empty() || has_blocked_chars(trimmed) {
         return None;

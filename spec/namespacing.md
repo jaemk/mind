@@ -204,14 +204,15 @@ that rewrite, so a prefix cannot transparently namespace an agent.
   does not reach the agent link), so two same-named agents from different sources
   cannot both be active; this is an inherent limit of the harness's global agent
   namespace, made explicit instead of mishandled.
-- `NS-42` An agent's effective harness name is always bare (NS-40), so a bare prose
-  reference to a sibling agent resolves correctly with or without a prefix. The
-  unguarded-reference warning (NS-20) therefore does not fire for a reference whose
-  referent is a sibling agent (it would be a false positive); the warning and the
-  `{{ns:}}` token machinery apply to references whose referent is prefixed (a
-  sibling skill). A `{{ns:}}` token naming a sibling agent still expands (to the
-  bare name) and is not an error, so an over-cautious author who tokenizes an agent
-  reference is not penalized.
+- `NS-42` An agent's effective harness name is always bare (NS-40), so a bare
+  prose reference to a sibling agent resolves correctly with or without a
+  prefix. The unguarded-reference warning (NS-20), and the `unguarded-reference`
+  advisory of `review` (CLI-133) and `init-source` (INIT-9), therefore do not
+  fire for a reference whose referent is a sibling agent (it would be a false
+  positive); the warning and the `{{ns:}}` token machinery apply to references
+  whose referent is prefixed (a sibling skill). A `{{ns:}}` token naming a
+  sibling agent still expands (to the bare name) and is not an error, so an
+  over-cautious author who tokenizes an agent reference is not penalized.
 
 ## Namespace mutability
 
@@ -243,7 +244,8 @@ at runtime. Prefixing changes installed names, so references must be rewritten.
   sibling's bare name.
 - `NS-11` At install, each `{{ns:name}}` token in a file NS-53 admits -- a
   markdown file, or a workflow's own `.js` (workflows.md WF-25) -- is expanded
-  to the effective name: `name` when unprefixed, `p:name` when prefixed.
+  to the effective name: `name` when unprefixed, `p:name` when prefixed. Which
+  plugin's item it names in a marketplace is MKT-24.
 - `NS-12` A token whose `name` is not a sibling in the same source is an error
   (`BadReference`), naming the referencing item and the bad referent. Applies within
   any file NS-53 admits (a markdown file, or a workflow's `.js`): a token with no

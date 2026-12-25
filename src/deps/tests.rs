@@ -188,6 +188,48 @@ fn references_never_cross_sources() {
 }
 
 #[test]
+fn a_reference_pulls_the_item_of_its_own_plugin() {
+    // spec: MKT-24 DEP-2
+    let of = |plugin: &str, name: &str| CatalogItem {
+        plugin: Some(plugin.to_string()),
+        prefix: Some(plugin.to_string()),
+        ..item(ItemKind::Skill, name, "s")
+    };
+    let mut items = vec![
+        of("a", "setup"),
+        of("b", "setup"),
+        of("a", "only"),
+        of("b", "token"),
+        of("b", "path"),
+        of("b", "field"),
+        of("b", "elsewhere"),
+        of("c", "ambiguous"),
+    ];
+    items[5].requires = vec!["skill:setup".into(), "only".into()];
+    let mut content = HashMap::new();
+    content.insert("skill:token".into(), "{{ns:setup}}".into());
+    content.insert("skill:path".into(), "{{path:skill:setup}}".into());
+    content.insert("skill:elsewhere".into(), "{{ns:only}}".into());
+    content.insert(
+        "skill:ambiguous".into(),
+        "{{ns:setup}} {{path:setup}} {{ns:only}}".into(),
+    );
+    let read = reader(content);
+    let order = |root: usize| {
+        let mut order = resolve(&items, &[root], &no_installed(), &read)
+            .install_order()
+            .to_vec();
+        order.sort();
+        order
+    };
+    assert_eq!(order(3), [1, 3]);
+    assert_eq!(order(4), [1, 4]);
+    assert_eq!(order(5), [1, 2, 5]);
+    assert_eq!(order(6), [2, 6], "the only plugin that has `only`");
+    assert_eq!(order(7), [2, 7], "`setup` is ambiguous for `c`");
+}
+
+#[test]
 fn transitive_chain_resolves_dependency_first() {
     // spec: DEP-11 DEP-21
     // a -> b -> c: selecting a brings in b and c, with c before b before a.

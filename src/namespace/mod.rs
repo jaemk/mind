@@ -13,9 +13,13 @@
 
 use std::collections::HashSet;
 
+use crate::error::BadRefReason;
+
 mod paths;
+mod siblings;
 mod structure;
 pub use paths::*;
+pub use siblings::*;
 pub use structure::*;
 
 /// The file extensions (case-insensitive) [`is_markdown`] recognizes as
@@ -397,42 +401,12 @@ pub fn validate_prefix(prefix: &str) -> crate::error::Result<()> {
     Ok(())
 }
 
-/// The NS-42 bare-name set: every sibling AGENT name that no non-agent sibling
-/// also holds (the cross-kind shadow rule). A `{{ns:}}` token naming one of
-/// these expands bare even under a prefix. The one definition shared by
-/// install (`expand_references`), `review`, and meld's unguarded-reference scan.
-pub(crate) fn bare_agent_names<'a>(
-    siblings: impl IntoIterator<Item = (crate::kind::ItemKind, &'a str)>,
-) -> HashSet<String> {
-    let mut agents: HashSet<String> = HashSet::new();
-    let mut others: HashSet<String> = HashSet::new();
-    for (kind, name) in siblings {
-        if kind == crate::kind::ItemKind::Agent {
-            agents.insert(name.to_string());
-        } else {
-            others.insert(name.to_string());
-        }
-    }
-    agents.retain(|n| !others.contains(n));
-    agents
-}
-
-/// Expand every `{{ns:name}}` token in `content` to its effective name.
+/// Expand every `{{ns:name}}` token in `content` to what it names in `scope`.
 ///
-/// Returns `Err(name)` if a token names something that is not a sibling, so the
-/// caller can report the typo. Sources with no tokens pass through unchanged.
-///
-/// `bare_names` is the set of sibling bare names that must expand to their bare
-/// name even when a prefix is in effect (NS-42: agent referents, unless they are
-/// also shadowed by a non-agent sibling of the same name). A name in
-/// `bare_names` is still validated against `siblings` as normal; only the output
-/// form is bare rather than `<prefix>:<name>`.
-pub fn expand(
-    content: &str,
-    prefix: &Option<String>,
-    siblings: &HashSet<String>,
-    bare_names: &HashSet<String>,
-) -> Result<String, String> {
+/// Returns `Err` with the name and the reason if a token names no sibling, so
+/// the caller can report the typo. Sources with no tokens pass through
+/// unchanged.
+pub fn expand(content: &str, scope: Scope) -> Result<String, (String, BadRefReason)> {
     const OPEN: &str = "{{ns:";
     let mut out = String::with_capacity(content.len());
     let mut rest = content;
@@ -445,15 +419,9 @@ pub fn expand(
             return Ok(out);
         };
         let name = after[..end].trim();
-        if !siblings.contains(name) {
-            return Err(name.to_string());
-        }
-        // spec: NS-42 -- agent referents expand bare; skill/rule/tool referents
-        // expand with the prefix as before.
-        if bare_names.contains(name) {
-            out.push_str(name);
-        } else {
-            out.push_str(&apply(name, prefix));
+        match scope.ns_name(name) {
+            Ok(expanded) => out.push_str(&expanded),
+            Err(reason) => return Err((name.to_string(), reason)),
         }
         rest = &after[end + 2..];
     }
@@ -462,18 +430,20 @@ pub fn expand(
 }
 
 /// The names of the `{{ns:}}` tokens in `content` that [`expand`] would refuse,
-/// each once, in document order.
-pub fn bad_names(content: &str, siblings: &HashSet<String>) -> Vec<String> {
+/// each once, in document order, with the reason.
+pub fn bad_names(content: &str, scope: Scope) -> Vec<(String, BadRefReason)> {
     const OPEN: &str = "{{ns:";
     let mut seen: HashSet<&str> = HashSet::new();
-    let mut bad: Vec<String> = Vec::new();
+    let mut bad: Vec<(String, BadRefReason)> = Vec::new();
     let mut rest = content;
     while let Some(pos) = rest.find(OPEN) {
         let after = &rest[pos + OPEN.len()..];
         let Some(end) = after.find("}}") else { break };
         let name = after[..end].trim();
-        if !siblings.contains(name) && seen.insert(name) {
-            bad.push(name.to_string());
+        if seen.insert(name)
+            && let Err(reason) = scope.ns_name(name)
+        {
+            bad.push((name.to_string(), reason));
         }
         rest = &after[end + 2..];
     }
@@ -587,16 +557,14 @@ pub fn inert_tokens(content: &str) -> Vec<String> {
 /// Find sibling TOOL names mentioned in `content`'s prose without a token
 /// (CLI-137). Unlike [`unguarded_refs`], this is prefix-independent: a tool is
 /// reached by a path token, never by name, so a bare tool name is always suspect.
-pub fn bare_tool_refs(content: &str, siblings: &[PathSibling]) -> Vec<String> {
+pub fn bare_tool_refs(content: &str, siblings: &Siblings) -> Vec<String> {
     let stripped = strip_braced(content);
     let mut found: Vec<String> = siblings
-        .iter()
-        .filter(|s| s.kind == crate::kind::ItemKind::Tool)
-        .map(|s| s.name.clone())
+        .tool_names()
         .filter(|name| whole_word_present(&stripped, name))
+        .map(str::to_string)
         .collect();
     found.sort();
-    found.dedup();
     found
 }
 

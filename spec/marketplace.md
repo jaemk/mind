@@ -229,6 +229,19 @@ curated super-source, so it reuses that machinery.
     `[skipped]`, and `--json` lists it in `skipped` as `{"source": "<identity>",
     "item": "<key>", "reason": "agent_link_taken"}`. `learn` of that agent by
     name is refused (NS-41).
+- `MKT-24` A reference in an item of an in-repo plugin (a `{{ns:}}` token, a path
+  token, a `requires` entry) names the matching item of the same plugin, whichever
+  other plugins have one of that name. When its own plugin has no match, it names
+  the item of the only other plugin that has one, and expands to that item's
+  effective name or store path (`{{ns:lint}}` in plugin `b` is `a:lint`). Matches
+  in several other plugins, and none in its own, are a `BadReference` that
+  "matches items of several other plugins, and none of its own": install refuses
+  the item, `review` reports a hard `bad-reference`, and the reference forms no
+  dependency edge. A kind qualifier narrows the matches first. Items no plugin
+  offers (the source's added roots, MKT-17) count as one more plugin. The
+  dependency graph, `review`, and `init-source` resolve references the same way,
+  and `review --fix` and `init-source --template` wrap no name that a token could
+  not resolve.
 - `MKT-19` An external source object with `"source": "git-subdir"` names the
   plugin's directory in its repo with `path`. The sub-source is convention-scanned
   with that directory as its scan root (STO-17), so nothing else in the repo is

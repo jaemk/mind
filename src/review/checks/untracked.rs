@@ -103,15 +103,11 @@ pub(super) fn ns_tool_reference_findings(scan: &Scan, f: &mut Findings) {
                 continue;
             };
             for name in crate::namespace::referenced_names(&content) {
-                let is_tool = scan
-                    .own
-                    .iter()
-                    .any(|s| s.name == name && s.kind == ItemKind::Tool);
-                let is_non_tool = scan
-                    .own
-                    .iter()
-                    .any(|s| s.name == name && s.kind != ItemKind::Tool);
-                if is_tool && !is_non_tool && flagged.insert(name.clone()) {
+                let only_tool = scan
+                    .scope(item)
+                    .named(&name, None)
+                    .is_ok_and(|named| named.iter().all(|s| s.kind == ItemKind::Tool));
+                if only_tool && flagged.insert(name.clone()) {
                     f.advisory(
                         "ns-tool-reference",
                         format!(
@@ -171,12 +167,8 @@ pub(super) fn workflow_findings(scan: &Scan, f: &mut Findings) {
         }
         // spec: NS-42 -- predict `meta.name` exactly as installed, including
         // the bare-name rule for agent referents.
-        let Some(harness) = crate::workflow::check::harness_name_with_bare(
-            &read.meta,
-            &scan.prefix,
-            &scan.siblings,
-            &scan.bare_names,
-        ) else {
+        let Some(harness) = crate::workflow::check::harness_name_in(&read.meta, scan.scope(item))
+        else {
             continue;
         };
         // spec: WF-24 -- the remedy names the BARE name.

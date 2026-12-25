@@ -50,15 +50,8 @@ fn rule(tmp: &TmpDir, name: &str, body: &str) -> CatalogItem {
     item(ItemKind::Rule, name, path)
 }
 
-fn scan<'a>(items: &'a [CatalogItem], prefix: Option<&str>) -> Scan<'a> {
-    Scan::new(
-        Path::new("/nonexistent"),
-        None,
-        items,
-        SOURCE,
-        prefix.map(str::to_string),
-        false,
-    )
+fn scan(items: &[CatalogItem]) -> Scan<'_> {
+    Scan::new(Path::new("/nonexistent"), None, items, SOURCE, false)
 }
 
 fn kinds(findings: &[Finding]) -> Vec<&'static str> {
@@ -120,7 +113,7 @@ fn requires_flags_missing_and_ambiguous_siblings() {
         foreign,
     ];
     let mut f = Findings::default();
-    requires_findings(&scan(&items, None), &mut f);
+    requires_findings(&scan(&items), &mut f);
     let messages: Vec<&str> = f.hard.iter().map(|f| f.message.as_str()).collect();
     assert_eq!(
         messages,
@@ -142,7 +135,7 @@ fn bare_tool_references_skip_self_and_repeat_once() {
         item(ItemKind::Tool, "fmt", tmp.0.join("fmt")),
         item(ItemKind::Tool, "lint", tmp.0.join("lint-tool")),
     ];
-    let s = scan(&items, None);
+    let s = scan(&items);
     let mut f = Findings::default();
     item_file_findings(&s, &items[0], &mut f);
     let bare: Vec<&Finding> = f
@@ -204,7 +197,7 @@ fn ns_tool_reference_needs_a_tool_and_no_other_kind() {
         item(ItemKind::Agent, "shared", tmp.0.join("shared.md")),
     ];
     let mut f = Findings::default();
-    ns_tool_reference_findings(&scan(&items, None), &mut f);
+    ns_tool_reference_findings(&scan(&items), &mut f);
     assert_eq!(kinds(&f.advisory), ["ns-tool-reference"]);
     assert!(f.advisory[0].message.contains("'onlytool'"));
 }
@@ -213,13 +206,23 @@ fn ns_tool_reference_needs_a_tool_and_no_other_kind() {
 #[test]
 fn unguarded_references_need_a_prefix() {
     let tmp = TmpDir::new();
-    let items = vec![
-        rule(&tmp, "a", "see b for details"),
+    let mut items = vec![
+        rule(&tmp, "a", "see b for details, or ask helper"),
         rule(&tmp, "b", "nothing"),
+        item(ItemKind::Agent, "helper", tmp.0.join("helper.md")),
     ];
     let mut f = Findings::default();
-    unguarded_reference_findings(&scan(&items, None), &mut f);
+    unguarded_reference_findings(&scan(&items), &mut f);
     assert!(f.advisory.is_empty());
-    unguarded_reference_findings(&scan(&items, Some("p")), &mut f);
+    for item in &mut items {
+        item.prefix = Some("p".into());
+    }
+    unguarded_reference_findings(&scan(&items), &mut f);
     assert_eq!(kinds(&f.advisory), ["unguarded-reference"]);
+    // spec: NS-42 -- an agent keeps its name, so its mention is fine.
+    let message = &f.advisory[0].message;
+    assert!(
+        message.contains('b') && !message.contains("helper"),
+        "{message}"
+    );
 }

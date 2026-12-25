@@ -795,10 +795,10 @@ fn unguarded_ref_under_prefix_is_advisory() {
     let source_dir = base.join("src");
     write_file(
         &source_dir.join("agents/lead.md"),
-        "---\ndescription: lead\n---\nDelegate to the dev agent.\n",
+        "---\ndescription: lead\n---\nFollow the dev rule.\n",
     );
     write_file(
-        &source_dir.join("agents/dev.md"),
+        &source_dir.join("rules/dev.md"),
         "---\ndescription: dev\n---\n# dev\n",
     );
     let paths = paths_for(base);
@@ -1124,10 +1124,10 @@ fn unguarded_ref_without_prefix_not_reported() {
     let source_dir = base.join("src");
     write_file(
         &source_dir.join("agents/lead.md"),
-        "---\ndescription: lead\n---\nDelegate to the dev agent.\n",
+        "---\ndescription: lead\n---\nFollow the dev rule.\n",
     );
     write_file(
-        &source_dir.join("agents/dev.md"),
+        &source_dir.join("rules/dev.md"),
         "---\ndescription: dev\n---\n# dev\n",
     );
     let paths = paths_for(base);
@@ -1161,10 +1161,10 @@ fn source_prefix_also_triggers_unguarded_check() {
     .unwrap();
     write_file(
         &source_dir.join("agents/lead.md"),
-        "---\ndescription: lead\n---\nDelegate to dev.\n",
+        "---\ndescription: lead\n---\nFollow dev.\n",
     );
     write_file(
-        &source_dir.join("agents/dev.md"),
+        &source_dir.join("rules/dev.md"),
         "---\ndescription: dev\n---\n# dev\n",
     );
     let paths = paths_for(base);

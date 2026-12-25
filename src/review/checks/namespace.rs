@@ -15,24 +15,22 @@ pub(super) fn ns_token_findings(scan: &Scan, f: &mut Findings) {
             };
             let expands = crate::namespace::item_expands_tokens(item, &item.path, &file);
             let at = item.locate(&item.path, &file);
-            for bad_ref in crate::namespace::bad_names(&content, &scan.siblings) {
+            for (bad_ref, reason) in crate::namespace::bad_names(&content, scan.scope(item)) {
+                let detail = unresolved(reason);
                 // spec: CLI-224 -- the raw referent as typed in prose.
                 let bad_ref = strip_ansi(&bad_ref);
                 if expands {
                     f.hard(
                         "bad-reference",
-                        format!(
-                            "{at}: {{{{ns:{bad_ref}}}}} does not resolve to any sibling in this source"
-                        ),
+                        format!("{at}: {{{{ns:{bad_ref}}}}} {detail}"),
                     );
                 } else {
                     f.advisory(
                         "bad-reference",
                         format!(
-                            "{at}: {{{{ns:{bad_ref}}}}} does not resolve to any sibling in this \
-                             source, but it will not expand here anyway -- tokens expand in \
-                             markdown only, so this is dead text, not a defect that would break \
-                             an install"
+                            "{at}: {{{{ns:{bad_ref}}}}} {detail}, but it will not \
+                             expand here anyway -- tokens expand in markdown only, so this is \
+                             dead text, not a defect that would break an install"
                         ),
                     );
                 }
@@ -70,45 +68,43 @@ pub(super) fn requires_findings(scan: &Scan, f: &mut Findings) {
                 );
                 continue;
             }
-            let matches = scan
-                .own
-                .iter()
-                .filter(|s| s.name == r.name && r.kind.is_none_or(|k| s.kind == k))
-                .count();
-            if matches == 0 {
-                f.hard(
+            match scan.scope(item).named(&r.name, r.kind) {
+                Err(reason) => f.hard(
+                    "bad-reference",
+                    format!("{key}: requires: {entry_display} {}", unresolved(reason)),
+                ),
+                Ok(named) if named.len() > 1 => f.hard(
                     "bad-reference",
                     format!(
-                        "{key}: requires: {entry_display} does not resolve to any sibling in this source"
+                        "{key}: requires: {entry_display} is ambiguous (matches {} siblings); use kind:name to narrow",
+                        named.len()
                     ),
-                );
-            } else if matches > 1 && r.kind.is_none() {
-                f.hard(
-                    "bad-reference",
-                    format!(
-                        "{key}: requires: {entry_display} is ambiguous (matches {matches} siblings); use kind:name to narrow"
-                    ),
-                );
+                ),
+                Ok(_) => {}
             }
         }
     }
 }
 
-/// Check 7: sibling names in bare prose (advisory), only when a prefix is in
-/// effect, since only then can they break.
+/// Check 7: sibling names in bare prose (advisory), only those a prefix
+/// changes, since only they can break.
 ///
 /// spec: CLI-132 CLI-133
 pub(super) fn unguarded_reference_findings(scan: &Scan, f: &mut Findings) {
-    if scan.prefix.is_none() {
-        return;
-    }
+    let mut prefixed: HashMap<Option<&str>, HashSet<String>> = HashMap::new();
     for item in scan.items {
+        let names = prefixed
+            .entry(item.plugin.as_deref())
+            .or_insert_with(|| scan.scope(item).prefixed_names());
+        if names.is_empty() {
+            continue;
+        }
         let mut refs: Vec<String> = Vec::new();
         for file in review_item_files(item) {
             let Ok(content) = crate::limits::read_text_capped(&file) else {
                 continue;
             };
-            for r in crate::namespace::unguarded_refs(&content, &scan.siblings) {
+            for r in crate::namespace::unguarded_refs(&content, names) {
                 if r != item.name && !refs.contains(&r) {
                     refs.push(r);
                 }
@@ -163,7 +159,7 @@ pub(super) fn item_file_findings(scan: &Scan, item: &CatalogItem, f: &mut Findin
         let reported = path_token_findings(&at, &content, &ctx, expands, f);
         hardcoded_path_findings(&at, &content, &ctx, expands, f);
         // Check 10: sibling tools named in prose without a token (CLI-137).
-        for t in crate::namespace::bare_tool_refs(&content, &scan.path_siblings) {
+        for t in crate::namespace::bare_tool_refs(&content, &scan.siblings) {
             if t != item.name && !bare_tools.contains(&t) {
                 bare_tools.push(t);
             }
@@ -186,6 +182,16 @@ pub(super) fn item_file_findings(scan: &Scan, item: &CatalogItem, f: &mut Findin
     expand_entry_findings(item, f);
 }
 
+/// What is wrong with a reference that names nothing.
+fn unresolved(reason: crate::error::BadRefReason) -> String {
+    match reason {
+        crate::error::BadRefReason::NoMatch => {
+            "does not resolve to any sibling in this source".into()
+        }
+        other => other.to_string(),
+    }
+}
+
 /// Check 8: the path tokens in `content` that do not resolve. Hard where the
 /// file expands (CLI-135), advisory where they are dead text (NS-53).
 ///
@@ -197,33 +203,22 @@ pub(super) fn path_token_findings(
     expands: bool,
     f: &mut Findings,
 ) -> Vec<String> {
-    use crate::error::BadRefReason::*;
     let mut reported = Vec::new();
     for (token, reason) in crate::namespace::bad_path_tokens(content, ctx) {
         // Name the specific cause (TOOL-17/TOOL-18).
-        let detail = match reason {
-            ToolNoBin => "names a tool with no resolvable entrypoint (bin)",
-            NoMatch => "does not resolve to any sibling",
-            AmbiguousKind => "is ambiguous across kinds; add a kind qualifier",
-            // `requires`-only (DEP-7); a path token never yields these.
-            CrossSource => "crosses sources; a requires entry is intra-source only",
-            InvalidRef => "is not a valid item ref",
-        };
+        let detail = unresolved(reason);
         // spec: CLI-224 -- sanitize a display copy; the raw token is what the
         // CLI-223 exclusion matches against.
         let shown = strip_ansi(&token);
         if expands {
-            f.hard(
-                "bad-reference",
-                format!("{at}: {shown} {detail} in this source"),
-            );
+            f.hard("bad-reference", format!("{at}: {shown} {detail}"));
         } else {
             f.advisory(
                 "bad-reference",
                 format!(
-                    "{at}: {shown} {detail} in this source, but it will not expand \
-                     here anyway -- tokens expand in markdown only, so this is dead text, \
-                     not a defect that would break an install"
+                    "{at}: {shown} {detail}, but it will not expand here anyway -- \
+                     tokens expand in markdown only, so this is dead text, not a defect that \
+                     would break an install"
                 ),
             );
         }
