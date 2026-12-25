@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `review` reports a path after a token (`{{self}}/scripts/run.sh`), and a tool's `bin`, that names no file of the item (`missing-file`, advisory). Such an item installs, and the path in its text leads nowhere.
 - A repo or item link may be given without its `https://` (`meld github.com/owner/repo`), and the SSH form with any login name (`org-12@github.com:owner/repo`), which was read as a GitHub owner.
 - A marketplace plugin in a subdirectory of another repo (`git-subdir`) is melded as that plugin alone, whatever else its repo offers, and `sync` follows it when the marketplace moves it. A bare plugin path starts from `metadata.pluginRoot`, and `skills` may be one string or name a directory of skills.
+- A Claude plugin's `skills`, `agents`, `commands`, and `workflows` keys say where its components are, in its `plugin.json` or its marketplace entry, e.g. `"skills": "./more-skills"`. `mind` read only an entry's `skills`, and said nothing about the others. `meld` and `review` name a declared path with no component at it.
+- A Claude plugin that is one skill, with a `SKILL.md` at its root, is offered as that skill. It offered nothing.
 - `learn`, `sync`, and `upgrade` with `--json` list each source the managed policy does not allow in `skipped` (reason `source_not_allowed`). `learn` answered `installed` with nothing installed; it is `no-op` now.
 - `hooks list` shows the `--install-hook` command a source was melded with, and marks the hooks it replaces (`replaced_by` in `--json`).
 - `introspect --fix --json` lists what it repaired in `repaired`.
@@ -25,6 +27,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `meld --learn` with several matches, and a curator's `install-items`, install as one batch: one preview, and nothing installs when one of the items is refused. The items ahead of it stayed installed.
 - An `[[items]]` entry whose path is missing or is not what the kind is made of (a file for a skill, a directory for an agent) is skipped with a warning, and the source's other items install. A missing path stopped the install partway, and the others installed as something the harness does not load.
 - An `[[items]]` skill may name its `SKILL.md` as the `path`. It installed as a link to the file, which the harness does not load.
+- A plugin whose `plugin.json` has an `agents`, `commands`, or `workflows` key offers what the key lists in place of the default directory, as in Claude. Items only the default directory has are no longer offered: `upgrade` warns about the installed ones, and `mind prune` removes them.
+- The `skills` of an in-repo marketplace entry add to the plugin's `skills/` directory. They limit the plugin to those skills only when its `source` is the marketplace's own root, where several plugins can share one `skills/`.
+- A marketplace entry with an unsafe `skills` path (`../x`) no longer makes the marketplace fail to meld. The path is not read, and `meld` names it.
 - `config lobes` and the other commands that change `config.toml` keep your comments and layout. They wrote the whole file again.
 - The TUI lists the items a suggested source offers before it asks to meld it. It gave only their number.
 - The TUI closes the confirm and shows `Working...` while an action runs. The confirm stayed on screen, as if `y` had done nothing.

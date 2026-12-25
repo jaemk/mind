@@ -259,6 +259,12 @@ The on-disk layout and the two persisted JSON files.
   directory of its repo records that directory, relative to the repo's root, as
   `plugin_path` (MKT-19). It follows the entry (MKT-22). Absent when the source is
   the whole repo.
+- `STO-103` The sub-source of a marketplace entry that declares component paths
+  records them as `plugin_components` (MKT-27): per kind (`skills`, `agents`,
+  `commands`, `workflows`), a list of `path`, with a command's `name` and
+  `description` when the entry gives them. It follows the entry (MKT-22). Absent
+  when the entry declares none. A path is checked each time it is read (MKT-26),
+  so an unsafe one does not drop the source (STO-68).
 - `STO-81` An item-link source records an optional `item_kind`: the consumer's
   explicit `--kind` / curator `kind =` value for a file link (LNK-21, LNK-22).
   Persisted at meld and not changed by `sync`. Absent means the kind is resolved

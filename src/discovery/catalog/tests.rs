@@ -104,6 +104,7 @@ fn make_source_for(clone: &std::path::Path) -> Source {
         add_roots: None,
         item_path: None,
         plugin_path: None,
+        plugin_components: None,
         item_kind: None,
         curated_by: None,
         origin: None,

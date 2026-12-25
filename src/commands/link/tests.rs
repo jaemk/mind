@@ -202,6 +202,7 @@ fn link_source_at(dir: &std::path::Path, item_path: &str) -> crate::source::Sour
         add_roots: None,
         item_path: Some(item_path.to_string()),
         plugin_path: None,
+        plugin_components: None,
         item_kind: None,
         curated_by: None,
         origin: None,

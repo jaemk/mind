@@ -353,6 +353,54 @@ fn a_dump_names_the_plugin_items_a_remeld_would_not_offer() {
     assert!(dump.stdout.contains("install = false"), "{}", dump.stdout);
 }
 
+// spec: MKT-27 MKT-22 STO-103 DUMP-12
+// The component paths an entry declares are the sub-source's, and follow it.
+#[test]
+fn an_entrys_component_paths_are_recorded_and_followed() {
+    let ext = Sandbox::bare("paths-ext");
+    ext.write_and_commit("skills/std/SKILL.md", &skill("std"));
+    ext.write_and_commit("pack/late/SKILL.md", &skill("late"));
+    ext.write_and_commit("other/next/SKILL.md", &skill("next"));
+    let catalog = Sandbox::bare("paths-catalog");
+    let source = repo_source(&ext);
+    list_ext(&catalog, &format!(r#"{source},"skills":"./pack""#));
+    ok(catalog.mind(&["meld", &catalog.source_spec(), "--recursive", "--yes"]));
+    assert_eq!(
+        installed_keys(&catalog),
+        ["skill:ext:late", "skill:ext:std"]
+    );
+    let recorded = |sb: &Sandbox| source_named(sb, "@ext")["plugin_components"].clone();
+    assert_eq!(
+        recorded(&catalog),
+        serde_json::json!({"skills": [{"path": "./pack"}]})
+    );
+
+    // A dump has no key for them, so it leaves out what only they reach.
+    let dump = ok(catalog.mind(&["dump"]));
+    assert!(
+        dump.stderr.contains(
+            "@ext: left out of the dump: skill:late; only the component paths of a marketplace \
+             entry reach them, and a dump cannot record those"
+        ),
+        "{}",
+        dump.stderr
+    );
+    assert!(!dump.stdout.contains("late"), "{}", dump.stdout);
+
+    list_ext(&catalog, &format!(r#"{source},"skills":"./other""#));
+    ok(catalog.mind(&["sync"]));
+    assert_eq!(
+        recorded(&catalog),
+        serde_json::json!({"skills": [{"path": "./other"}]})
+    );
+    let probe = ok(catalog.mind(&["probe", "--no-tui"]));
+    assert!(probe.stdout.contains("skill:ext:next"), "{}", probe.stdout);
+
+    list_ext(&catalog, &source);
+    ok(catalog.mind(&["sync"]));
+    assert_eq!(recorded(&catalog), serde_json::Value::Null);
+}
+
 // spec: MKT-7 DSC-68 DSC-57
 // A marketplace has no way to say what happens when a plugin's repo asks for
 // credentials, so one private plugin does not keep the others out.

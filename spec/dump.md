@@ -24,7 +24,8 @@ and the manifest are defined in [storage.md](storage.md).
   source so the reproduction matches: the prefix (`namespace`, namespacing.md),
   the scan `roots` (STO-17), and the pin resolved to the current commit
   (DUMP-1). An entry has no key for the directory of a plugin (STO-102), so that
-  is emitted as the one scan root. A `namespace` re-melds as an identity alias
+  is emitted as the one scan root, nor for component paths (STO-103), which are
+  not emitted. A `namespace` re-melds as an identity alias
   (STO-58, DSC-78), so it is emitted for an identity alias, and for a display
   prefix only when it differs from the source's own `[source].namespace`. A
   source whose only prefix is its own `[source].namespace` emits no `namespace`:
@@ -80,9 +81,10 @@ and the manifest are defined in [storage.md](storage.md).
   the source's own `mind.toml` closes the DSC-60 gate, a re-meld ignores the
   entry's `roots`, `add-roots`, and `flat-skills`, so an installed item only they
   reach would not be offered, and naming it in `install-items` would fail the
-  re-meld (DSC-63). Such an item is left out of the directive (it counts as
-  neither offered nor installed), with a warning naming it, so the output still
-  melds (DUMP-7).
+  re-meld (DSC-63). Nor does it offer an item that only a marketplace entry's
+  component paths reach (STO-103). Such an item is left out of the directive (it
+  counts as neither offered nor installed), with a warning naming it, so the
+  output still melds (DUMP-7).
 - `DUMP-13` An installed item whose source is not melded (`unmeld --keep-items`)
   has no entry to be listed under. `dump` names these items in a warning on
   stderr and writes the rest.

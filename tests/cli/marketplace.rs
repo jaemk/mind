@@ -2654,3 +2654,54 @@ fn review_compares_a_release_plugin_by_plugin() {
         r.stderr
     );
 }
+
+// spec: MKT-26 MKT-4 CLI-295
+// Declared components install like the ones in the default directories; `meld`
+// and `review` name a path that has none.
+#[test]
+fn a_plugins_declared_components_install() {
+    let sb = Sandbox::bare("declared");
+    sb.write_and_commit(
+        ".claude-plugin/plugin.json",
+        r#"{"name":"acme",
+            "skills":["./pack","./gone"],
+            "commands":{"about":{"source":"./docs/readme.md","description":"What this is"}}}"#,
+    );
+    let text = |name: &str| format!("---\nname: {name}\ndescription: d\n---\n# {name}\n");
+    sb.write_and_commit("skills/std/SKILL.md", &text("std"));
+    sb.write_and_commit("pack/late/SKILL.md", &text("late"));
+    sb.write_and_commit("docs/readme.md", &text("readme"));
+
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout
+            .contains("note: no component at the declared path gone"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(
+        installed_keys(&sb),
+        ["command:acme:about", "skill:acme:late", "skill:acme:std"]
+    );
+    assert!(sb.claude_home.join("commands/acme:about.md").is_file());
+    let recall = sb.mind(&["recall", "command:acme:about"]);
+    assert!(recall.stdout.contains("What this is"), "{}", recall.stdout);
+
+    // An upgrade finds the renamed file again.
+    sb.write_and_commit("docs/readme.md", &format!("{}more\n", text("readme")));
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let installed = std::fs::read_to_string(sb.claude_home.join("commands/acme:about.md"));
+    assert!(installed.unwrap().ends_with("more\n"));
+
+    let review = sb.mind(&["review", &sb.source_spec()]);
+    assert!(!review.success, "{}", review.stdout);
+    let all = format!("{}{}", review.stdout, review.stderr);
+    assert!(
+        all.contains(
+            "[item-not-offered]: no component at 'gone', which a plugin manifest declares"
+        ),
+        "{all}"
+    );
+}

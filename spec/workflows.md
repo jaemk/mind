@@ -470,13 +470,9 @@ posture: state the assumption, do not defend it.
   reported as an unmapped `workflows/` entry. A mapped `workflows/<name>.js` is
   never counted, for the reason MKT-4 gives about commands: it is installed, and
   naming it in the message whose job is to say what was dropped would be false.
-- `WF-41` A plugin manifest's `workflows` key (a path or list of paths, and the
-  `experimental.workflows` spelling beside it) is a component-path override that
-  mind ignores, as it ignores `commands`, `outputStyles`, and the rest (MKT-3).
-  A plugin that sets it is loaded by the harness from the declared path and by
-  mind from the convention directory, and the two disagree. This is the existing
-  treatment of every component override, recorded here because `workflows` is the
-  newest of them, not because the kind changes it.
+- `WF-41` A plugin manifest's `workflows` key, also as `experimental.workflows`,
+  says where the plugin's workflows are (MKT-26): `.js` files, or directories of
+  them, read in place of the `workflows/` directory.
 - `WF-42` The harness names a plugin's workflow `<plugin>:<meta.name>`. mind
   installs a plugin's items under the plugin name as the default effective prefix
   (MKT-5), so an expanded `{{ns:}}` name (WF-23) produces the same string the

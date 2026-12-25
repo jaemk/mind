@@ -468,6 +468,7 @@ fn build_source(source_dir: &Path, mindfile: &Option<MindToml>, alias: Option<St
         add_roots: None,
         item_path: None,
         plugin_path: None,
+        plugin_components: None,
         item_kind: None,
         curated_by: None,
         origin: None,

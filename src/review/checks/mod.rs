@@ -9,7 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::{Finding, ReviewResult, build_source};
-use crate::discovery::catalog::{CatalogItem, item_files, scan_source_reporting};
+use crate::discovery::catalog::{
+    CatalogItem, item_files, scan_source_reporting, skipped_components,
+};
 use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
@@ -173,6 +175,21 @@ pub(super) fn run_checks(
             return Ok(f.into_result(Vec::new()));
         }
     };
+
+    // The scan has already reported the manifests this reads again.
+    let (skipped, _) = crate::discovery::catalog::collecting_dropped(|| {
+        skipped_components(source_dir, &source, mindfile.as_ref(), None)
+    });
+    // spec: CLI-295 MKT-26
+    for path in &skipped.missing {
+        f.hard(
+            "item-not-offered",
+            format!(
+                "no component at '{}', which a plugin manifest declares",
+                strip_ansi(path)
+            ),
+        );
+    }
 
     let scan = Scan::new(
         source_dir,

@@ -413,9 +413,20 @@ thread_local! {
 /// scan collects these ([`collecting_dropped`]).
 // spec: DSC-96 DSC-98 DSC-102 DSC-129
 fn warn_dropped(source: &Source, what: &str, why: &str) {
+    warn_or_collect(
+        format!("{what} is not offered: {why}"),
+        format!(
+            "warning: skipping {what} in source '{}': {why}",
+            crate::sanitize::strip_ansi(&source.name)
+        ),
+    );
+}
+
+/// Add `message` to what [`collecting_dropped`] collects, or print `warning`.
+fn warn_or_collect(message: String, warning: String) {
     let collected = DROPPED.with(|d| match d.borrow_mut().as_mut() {
         Some(list) => {
-            list.push(format!("{what} is not offered: {why}"));
+            list.push(message);
             true
         }
         None => false,
@@ -424,10 +435,6 @@ fn warn_dropped(source: &Source, what: &str, why: &str) {
         return;
     }
     static WARNED: std::sync::Mutex<BTreeSet<String>> = std::sync::Mutex::new(BTreeSet::new());
-    let warning = format!(
-        "warning: skipping {what} in source '{}': {why}",
-        crate::sanitize::strip_ansi(&source.name)
-    );
     let mut warned = WARNED.lock().unwrap_or_else(|p| p.into_inner());
     // A muted warning is not one the user has seen (DSC-102).
     if !crate::render::scan_quiet() && warned.insert(warning.clone()) {

@@ -240,19 +240,40 @@ pub(super) fn make_item(
     path: PathBuf,
     meta: &Path,
 ) -> Result<Option<CatalogItem>> {
-    let bare = match kind {
+    let bare = name_of(kind, &path);
+    make_named_item(root, source, prefix, kind, bare, path, meta, None)
+}
+
+/// The bare name an item of `kind` has from its path.
+pub(super) fn name_of(kind: ItemKind, path: &Path) -> String {
+    match kind {
         // Directory-shaped items take the directory name; file items the stem.
-        ItemKind::Skill | ItemKind::Tool => file_name(&path),
+        ItemKind::Skill | ItemKind::Tool => file_name(path),
         // spec: RES-2 -- a resource keeps its full file name, extension
         // included, so `allowlist.json` and `allowlist.yaml` stay distinct.
-        ItemKind::Resource => file_name(&path),
+        ItemKind::Resource => file_name(path),
         // spec: WF-1 WF-21 -- a workflow's name is its file stem, as for every
         // other file-shaped kind, and NOT its `meta.name` (WF-20).
         ItemKind::Agent | ItemKind::Rule | ItemKind::Command | ItemKind::Workflow => path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default(),
-    };
+    }
+}
+
+/// [`make_item`] for an item a plugin manifest may name itself, and describe
+/// (MKT-26, MKT-28).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn make_named_item(
+    root: &Path,
+    source: &Source,
+    prefix: &Option<String>,
+    kind: ItemKind,
+    bare: String,
+    path: PathBuf,
+    meta: &Path,
+    description: Option<String>,
+) -> Result<Option<CatalogItem>> {
     // spec: DSC-96 DSC-102
     if !is_safe_item_name(&bare) {
         warn_dropped(
@@ -262,10 +283,11 @@ pub(super) fn make_item(
         );
         return Ok(None);
     }
-    // Convention discovery carries no overrides: every field falls back to the
-    // item's own declaration sites (HOOK-131/132: its directory manifest, else
-    // its frontmatter). `root` is the scan root this item was found under, which
-    // is the one directory whose `mind.toml` could be the source's own.
+    // Convention discovery carries no overrides, but for a plugin manifest's
+    // description: every field falls back to the item's own declaration sites
+    // (HOOK-131/132: its directory manifest, else its frontmatter). `root` is
+    // the scan root this item was found under, which is the one directory whose
+    // `mind.toml` could be the source's own.
     build_item(
         source,
         prefix,
@@ -274,6 +296,7 @@ pub(super) fn make_item(
         path,
         meta,
         ItemOverrides {
+            description,
             manifest_dir: Some(root),
             ..ItemOverrides::default()
         },

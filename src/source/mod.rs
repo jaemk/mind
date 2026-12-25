@@ -394,6 +394,11 @@ pub struct Source {
     /// again (MKT-22).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_path: Option<String>,
+    /// The component paths a marketplace entry declares for the plugin this
+    /// source is (STO-103, MKT-27). As written there: the scan checks each
+    /// before it reads anything. Follows the entry as `plugin_path` does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_components: Option<crate::discovery::plugin_manifest::ComponentPaths>,
     /// The curator this source was registered from (STO-82): the identity of the
     /// `[discover].sources` super-source (or marketplace catalog) whose list
     /// named it. Set at registration and not changed by `sync`; absent for a

@@ -1,7 +1,7 @@
 export const meta = {
-  name: 'release',
+  name: '{{ns:release}}',
   description: 'Cut a release from the declared workflows path',
-  whenToUse: 'when the plugin manifest points workflows elsewhere',
+  whenToUse: 'when the plugin manifest lists a second workflows directory',
   phases: [{ title: 'Cut' }],
 }
 

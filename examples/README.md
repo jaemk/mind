@@ -39,8 +39,8 @@ Simplest to most advanced:
   the curator's list changes.
 - [marketplace-plugin/](marketplace-plugin/) - a Claude `.claude-plugin/plugin.json`
   melded as a source: skills, agents, commands, and workflows become items,
-  unsupported components report a skipped count, and a component-path override
-  (`workflows`) shows mind and the harness disagreeing about which file loads.
+  unsupported components report a skipped count, and the manifest lists the two
+  directories its workflows are in.
 - [marketplace-catalog/](marketplace-catalog/) - a Claude `.claude-plugin/marketplace.json`
   catalog of in-repo plugins, each a namespaced sub-source.
 - [marketplace-curator/](marketplace-curator/) - a repo that is both a Claude

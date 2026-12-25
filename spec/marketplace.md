@@ -99,15 +99,16 @@ directories sit at the plugin root. Claude's plugin component layout for skills,
 agents, and commands is byte-for-byte `mind`'s convention layout, so the mapping
 is direct.
 
-- `MKT-3` A `.claude-plugin/plugin.json` defines a plugin rooted at the manifest's
-  parent directory. Its components map to `mind` item kinds by the convention rules
-  (DSC-10..12, DSC-14, WF-2) applied at the plugin root: `skills/<name>/SKILL.md`
-  -> a `skill`, `agents/<name>.md` -> an `agent`, `commands/<name>.md` -> a
-  `command` (MKT-18), `workflows/<name>.js` -> a `workflow` (WF-40). Component
-  kinds the native format defines that have no `mind` equivalent - `hooks/`,
-  `.mcp.json`, LSP, monitors, themes, output-styles - are not installed. A
-  plugin has no `rules` or `tools` component, so nothing maps to those `mind`
-  kinds from a plugin.
+- `MKT-3` A `.claude-plugin/plugin.json` defines a plugin rooted at the
+  manifest's parent directory. Its components map to `mind` item kinds by the
+  convention rules (DSC-10..12, DSC-14, WF-2) applied at the plugin root:
+  `skills/<name>/SKILL.md` -> a `skill`, `agents/<name>.md` -> an `agent`,
+  `commands/<name>.md` -> a `command` (MKT-18), `workflows/<name>.js` -> a
+  `workflow` (WF-40). A manifest may say that it has them elsewhere (MKT-26).
+  Component kinds the native format defines that have no `mind` equivalent -
+  `hooks/`, `.mcp.json`, LSP, monitors, themes, output-styles - are not
+  installed. A plugin has no `rules` or `tools` component, so nothing maps to
+  those `mind` kinds from a plugin.
 
 - `MKT-4` When a plugin declares unsupported components (MKT-3), `mind` reports a
   count of skipped components on meld (e.g. `2 hooks, 1 mcp server not installed
@@ -125,7 +126,8 @@ is direct.
   (`hooks`, `mcpServers`, `lspServers`, `monitors`, `themes`, `outputStyles`,
   also under `experimental`), inline or as a path. One declared in two places
   counts once. A declared path that is missing, does not parse, or is outside the
-  clone (which is not read) counts as one.
+  clone (which is not read) counts as one. A command whose text a `commands` map
+  holds itself (`content`) counts as an inline command.
 
   A mapped `commands/<name>.md` is not counted (MKT-18):
   it is installed, and naming it in the one message whose job is to say what was
@@ -143,22 +145,60 @@ is direct.
   `workflows/` is counted by the same rule (WF-40): a flat `workflows/<name>.js`
   is installed and so is not named, and an entry that scan does not map -- a
   subdirectory, or a `workflows/deploy.ts` -- IS counted, reported as an
-  unmapped `workflows/` entry.
+  unmapped `workflows/` entry. So is an `agents/` entry that is not a flat
+  `agents/<name>.md`. The rule is about the directories read: a directory that
+  a manifest declares (MKT-26) counts like the default one, an entry that
+  another declared path reaches does not count, and a default directory that a
+  manifest key replaces is not looked at. Nor is the plugin root, when a key names
+  it: it holds everything else the plugin has.
 
 - `MKT-18` A plugin's `commands/<name>.md` files map to the `command` item kind
   (commands.md CMD-1), on every path that reads a plugin: a directly melded
   `.claude-plugin/plugin.json` (MKT-3) and each in-repo entry of a
   `.claude-plugin/marketplace.json` (MKT-14). The scan is the same flat one
-  convention discovery uses (CMD-2), rooted at the plugin root, and it always
-  runs: an entry's explicit `skills` array narrows only its skill scan, never
-  its agents or commands, since that array names skill directories alone. A
-  mapped command is an ordinary item from there on -- namespaced by the plugin
-  name like any other (MKT-5, MKT-8), installed and upgraded through the normal
-  paths -- and is no longer reported as a skipped component (MKT-4). Before this
-  rule a plugin's commands were left behind with a "not installed (no mind
-  equivalent)" note, which is now false: the equivalent exists. What the flat
-  scan does not map it does not install, and MKT-4 counts those entries, so
-  nothing under `commands/` is dropped without being reported.
+  convention discovery uses (CMD-2), rooted at the plugin root. An entry's
+  `skills` has no effect on its agents or commands, since it names skill
+  directories alone. A mapped command is an ordinary item from there on --
+  namespaced by the plugin name like any other (MKT-5, MKT-8), installed and
+  upgraded through the normal paths -- and is no longer reported as a skipped
+  component (MKT-4). Before this rule a plugin's commands were left behind with
+  a "not installed (no mind equivalent)" note, which is now false: the
+  equivalent exists. What the flat scan does not map it does not install, and
+  MKT-4 counts those entries, so nothing under `commands/` is dropped without
+  being reported.
+
+- `MKT-26` The `skills`, `agents`, `commands`, and `workflows` keys of a
+  `plugin.json`, or of a marketplace entry, say where a plugin has those
+  components. The value is a path or a list of paths, relative to the plugin
+  root. For `commands` it may be a map of command names to `{"source": <path>,
+  "description": <text>}` too: the command installs under that name, and the
+  description stands in for the file's.
+  - A path is a component or a directory of them: for `skills`, a skill's
+    directory or a directory of such directories; for the others, a file of the
+    kind or a directory that is read flat (CMD-2, WF-2).
+  - `skills` adds to the `skills/` directory. Each other key replaces the
+    directory of its kind: with `"commands": "./extra"`, `commands/` is not read.
+  - The keys of an entry are the manifest of a plugin that has no `plugin.json`.
+    When it has one, the paths of the entry are read as well, and replace no
+    default directory. An entry at the marketplace's own root is the exception
+    in MKT-14. `strict` is not read: Claude refuses a plugin that has both under
+    `"strict": false`, where `mind` reads both.
+  - A path that MKT-9 refuses, that does not exist, or that is not a component of
+    the kind or a directory (a symlink is neither, DSC-108) offers nothing, and
+    the rest of the manifest stands. `meld` names it after the counts of MKT-4
+    (`no component at the declared path plugins/a/skills/x`), at most five of
+    them, and `review` reports each (CLI-295).
+  - Of two components of one kind and name, from two paths, the first is offered
+    and the other dropped with a warning (MKT-23). A command file that a map
+    gives two names is two commands.
+  - A `plugin.json` that does not load, of a plugin that a marketplace lists, is
+    a warning, and the plugin is read as one without it. The repo's own is an
+    error (MKT-9).
+
+- `MKT-28` A plugin with a `SKILL.md` at its root, no `skills/` directory, and no
+  `skills` key is one skill, whose directory is the plugin's. So is the path
+  `"."` in `skills`. The skill has the `name` of its frontmatter, else that of
+  the plugin, since the directory's name is that of a clone.
 
 - `MKT-5` A plugin's `name` (from `plugin.json`) is the default effective prefix
   (namespacing.md) for that plugin's items, mirroring Claude's mandatory
@@ -215,20 +255,17 @@ curated super-source, so it reuses that machinery.
 
 - `MKT-14` In-repo marketplace entries (those whose `source` is a string that
   names a path of the repo, MKT-9) are scanned as scan roots within the catalog
-  repo, handled directly in `catalog/` without sub-melding. When an entry
-  declares a non-empty `skills` array, each element is a path relative to the
-  plugin root: a skill's own directory, with its `SKILL.md`, or a directory of
-  such directories; only those explicit paths are scanned for skills. `skills`
-  may also be one string. When the `skills` array is absent or empty, the plugin
-  root's `skills/` directory is scanned conventionally per DSC-10. Agents are
-  always scanned conventionally from the plugin root's `agents/` directory
-  (DSC-11). A `marketplace.json` is authoritative for its source: when found,
-  convention discovery is skipped (same as a `plugin.json` per MKT-2). A repo
-  that ships both manifests offers its own plugin's items (MKT-3, under the
-  MKT-5 namespace), then those of the in-repo entries. External entries in the
-  marketplace are not scanned by `catalog/`; they are sub-melded by `commands/`.
-  A plugin root, and each explicit `skills` path, whose canonical path (symlinks
-  resolved) falls outside the clone is skipped without error.
+  repo, handled directly in `catalog/` without sub-melding. Each offers the
+  components of MKT-3 and MKT-26. An entry whose root is the marketplace's own,
+  with a `skills` that names something, offers the skills of its paths and not
+  those of the `skills/` directory: several entries can share that root, each
+  with some of its skills. A `marketplace.json` is authoritative for its source:
+  when found, convention discovery is skipped (same as a `plugin.json` per
+  MKT-2). A repo that ships both manifests offers its own plugin's items (MKT-3,
+  under the MKT-5 namespace), then those of the in-repo entries. External
+  entries in the marketplace are not scanned by `catalog/`; they are sub-melded
+  by `commands/`. A plugin root whose canonical path (symlinks resolved) falls
+  outside the clone is skipped without error.
 
 - `MKT-23` The in-repo plugins of a marketplace are items of one source, and two
   of them may each have an item of one kind and bare name. An item's stable
@@ -299,6 +336,12 @@ curated super-source, so it reuses that machinery.
   follow its entry at every `sync`, `upgrade` pre-sync, and re-pin. A new
   directory applies once the sub-source's checkout has it.
 
+- `MKT-27` The component paths (MKT-26) of an external entry are those of the
+  plugin its sub-source is, recorded with it (STO-103) and followed as in MKT-22.
+  With them, a repo without a `plugin.json` is a plugin, and offers the
+  components of MKT-3 and MKT-26 in place of a convention scan. A repo whose
+  `mind.toml` declares its items (MKT-2, MKT-15) offers those.
+
 - `MKT-25` A source object's `ref` is a branch or a tag, read as an item link's
   ref is (LNK-3): the sub-source follows the branch of that name, or the tag
   when the remote has no such branch. One it has neither of is an `InvalidRef`
@@ -343,12 +386,13 @@ held to the same guards as `mind.toml`.
 - `MKT-9` Plugin and marketplace manifests are parsed strictly: unknown required
   shapes are an error (`MindToml`-class), and a manifest is rejected rather than
   partially trusted. Every path a manifest contributes - a plugin root, an
-  in-repo plugin path, a component path, a link target - is validated by the
-  same safe-relative-path rule as `[[items]]` `path`/`link` (DSC-71..73): a
-  value that is absolute, begins with `~`, contains a `..` component, or
-  contains a NUL byte is rejected, so a melded marketplace cannot read host
-  files outside its clone or place a symlink outside a lobe. A string `source`
-  is external when it is a URL (`<scheme>://...`), an scp-style address
+  in-repo plugin path, a component path - is validated by the same
+  safe-relative-path rule as `[[items]]` `path`/`link` (DSC-71..73): a value
+  that is absolute, begins with `~`, contains a `..` component, or contains a
+  NUL byte is rejected, so a melded marketplace cannot read host files outside
+  its clone or place a symlink outside a lobe. A component path is rejected
+  alone: it is not read, and the manifest stands (MKT-26). A string `source` is
+  external when it is a URL (`<scheme>://...`), an scp-style address
   (`git@host:owner/repo`), `github:<owner>/<repo>`, or `<owner>/<repo>` (one
   `/`, and no leading `.`, `/`, or `~`); any other is an in-repo path. An
   external plugin `source` is parsed and pinned through the same path as a

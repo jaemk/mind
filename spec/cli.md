@@ -1363,10 +1363,11 @@ only appear at meld or install time. It is read-only and installs nothing.
   (CLI-295).
 - `CLI-295` `review` reports each item the scan does not offer although the
   source ships or declares it (an unsafe name, DSC-96; an unreadable item
-  manifest, DSC-98; a declared path that is not the item, DSC-108, DSC-129) as a
-  hard `item-not-offered` finding, in place of the warning other verbs print. A
-  `[discover]` `include` pattern that matches no item is an advisory
-  `empty-glob` finding, which says what a glob of that kind matches.
+  manifest, DSC-98; a declared path that is not the item, DSC-108, DSC-129; a
+  plugin's component path with no component, or a `plugin.json` that does not
+  load, MKT-26) as a hard `item-not-offered` finding, in place of the warning
+  other verbs print. A `[discover]` `include` pattern that matches no item is an
+  advisory `empty-glob` finding, which says what a glob of that kind matches.
 - `CLI-132` `review`'s exit status: a hard error (malformed `mind.toml`, an unknown
   item kind, a conflicting `[source]` pin, or an unresolved `{{ns:}}` / path token
   in a markdown item file) exits non-zero; advisory findings only (unguarded

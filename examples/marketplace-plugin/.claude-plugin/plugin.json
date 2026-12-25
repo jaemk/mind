@@ -2,5 +2,5 @@
   "name": "acme-tools",
   "version": "1.0.0",
   "description": "Acme developer tools plugin",
-  "workflows": "./elsewhere/workflows"
+  "workflows": ["./workflows", "./elsewhere/workflows"]
 }
