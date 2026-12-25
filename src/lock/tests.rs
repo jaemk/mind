@@ -202,14 +202,13 @@ fn shared_lock_excludes_an_exclusive_writer() {
 fn exclusive_write_blocks_until_holder_releases() {
     // End-to-end through the public API (open + write): a second exclusive
     // acquisition must BLOCK (not error, not proceed) until the first is
-    // released. We prove blocking by ordering: thread B records the time it
-    // acquires, and must acquire only after thread A has held the lock for a
-    // measurable interval. A non-locking implementation would let B proceed
-    // immediately and the ordering invariant would fail.
+    // released. We prove blocking by ordering: A sets a flag just before it
+    // releases, and B must find it set once it acquires. A non-locking
+    // implementation would let B proceed during A's hold and find it unset.
     // spec: STO-42
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let (paths, base) = temp_paths("blockwait");
     mkdir_p(&paths.mind_home).unwrap();
@@ -241,7 +240,6 @@ fn exclusive_write_blocks_until_holder_releases() {
 
     let p_b = Arc::clone(&paths);
     let rel_b = Arc::clone(&a_released);
-    let start = Instant::now();
     let b = std::thread::spawn(move || {
         let mut lock = open(&p_b).expect("open B");
         let _guard = lock.write().expect("B exclusive");
@@ -250,15 +248,10 @@ fn exclusive_write_blocks_until_holder_releases() {
             rel_b.load(Ordering::SeqCst),
             "B acquired the exclusive lock before A released it (no mutual exclusion)"
         );
-        start.elapsed()
     });
 
     a.join().unwrap();
-    let waited = b.join().unwrap();
-    assert!(
-        waited >= Duration::from_millis(200),
-        "B should have blocked roughly until A released; only waited {waited:?}"
-    );
+    b.join().unwrap();
     cleanup(&base);
 }
 

@@ -185,7 +185,3 @@ git pull                                # pick up the bot's formula + dev commit
   re-committed. A re-run on a commit other than the one the tag points at
   fails with a diagnostic. If the failure was in the tree, fix the cause on
   `main` first; a draft that is left is published at the newer commit.
-- Known flake: `ci-macos` can fail the timing-based lock test
-  `tui::action::tests::execute_lock_is_exclusive_not_shared` under a loaded
-  runner. If that single test is the only failure, re-run the failed jobs.
-  Investigate only if it fails deterministically across re-runs.
