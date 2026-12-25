@@ -60,11 +60,11 @@ ls -l ~/.claude/skills/notes               # -> ~/.mind/store/skill/notes
 
 1. `--to <path>` (the flag used above).
 2. the `MIND_ABSORB_TO` environment variable.
-3. the `absorb_to` key in `~/.mind/config.toml`.
+3. the `absorb-to` key in `~/.mind/config.toml`.
 
 The first one set wins. With none set, an interactive run prompts and offers the
 built-in `~/.mind/personal` (git-init'd on demand) and can save your choice as
-`absorb_to` (ABS-3/4); a global `--yes` with none configured uses and persists
+`absorb-to` (ABS-3/4); a global `--yes` with none configured uses and persists
 `~/.mind/personal`; a non-TTY run with none configured errors and changes
 nothing. The destination must be a git repository (ABS-5). A `kind:name`
 collision at the destination errors unless you pass `--force` (`-f`) to overwrite

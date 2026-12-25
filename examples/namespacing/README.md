@@ -47,14 +47,14 @@ cp -r examples/namespacing /tmp/ns-demo
 cd /tmp/ns-demo && git init -q && git add -A && git commit -qm init
 
 # Unprefixed: tokens expand to the bare names.
-mind meld /tmp/ns-demo
-mind learn lead --yes      # --yes confirms the dep-closure prompt
+mind meld /tmp/ns-demo --register-only
+mind learn lead --yes      # also installs dev, review, and style, which lead names
 cat ~/.mind/store/agent/lead        # "the dev agent", "the review skill", ...
 
 # Prefixed: skill/rule tokens expand to jk:<name>; the agent token stays bare.
-# To switch to a namespace, forget any installed items first (mind errors if items remain).
-mind forget lead --yes
-mind meld /tmp/ns-demo --namespace jk
+# Drop the unprefixed source first: both would link agents/dev.md and agents/lead.md.
+mind unmeld ns-demo --yes
+mind meld /tmp/ns-demo --namespace jk --register-only
 mind learn jk:lead --yes
 cat ~/.mind/store/agent/jk:lead     # "the dev agent", "the jk:review skill", "the jk:style rule"
 
@@ -70,12 +70,11 @@ does not warn, since agents keep their bare name under a prefix.
 
 ## Teardown
 
-After following Try it, `jk:lead` and its sibling dependencies are installed. Run in
-inverse order:
+After following Try it, `jk:lead` and its sibling dependencies are installed.
+`unmeld` uninstalls them with the source:
 
 ```
-mind forget jk:lead
-mind unmeld ns-demo
+mind unmeld ns-demo --yes
 rm -rf /tmp/ns-demo
 ```
 

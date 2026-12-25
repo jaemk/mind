@@ -104,8 +104,9 @@ Shapes:
 - `introspect`: `{"schema": 1, "issues": [...], "sources": N, "items": N}`, plus
   `repaired`, a line for each thing `--fix` repaired (absent when none).
 - Every changing verb (`meld`, `learn`, `forget`, `prune`, `sync`, `upgrade`,
-  `unmeld`, `config lobes add` and `remove`) returns an object with
-  `"schema": 1` and at least `action`, `target`, and `outcome`. `forget`,
+  `unmeld`, `absorb`, `link-project`, `config lobes add` and `remove`) returns
+  an object with `"schema": 1` and at least `action`, `target`, and `outcome`.
+  (`link-project` has action `lobe-add` or `lobe-remove`.) `forget`,
   `prune`, `upgrade`, and `sync --upgrade` list the keys they removed in
   `removed` (absent when none); an `upgrade` that only pruned (a source declaring `prune = true`)
   has outcome `pruned`. `learn`, `sync`, and `upgrade` list the sources they

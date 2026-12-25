@@ -53,8 +53,8 @@ mind learn 'github.com/acme/skills#skill:*'
 
 ## When a namespaced item breaks
 
-Items that mention each other by name (a skill that says "hand off to the
-`dev` agent") can break under a namespace, since `dev` is now `acme:dev`.
+Items that mention each other by name (a skill that says "then run the `test`
+skill") can break under a namespace, since `test` is now `acme:test`.
 Authors guard against this with `{{ns:name}}` references, which `mind` rewrites
 at install. When melding a namespaced source, `meld --verbose` warns about
 items that name a sibling in plain text. See

@@ -42,7 +42,7 @@ applies, independent of the DSC-60 gate below.
 
 An entry may also carry configuration the nested source would normally declare in
 its own `mind.toml`: a pin directive (one of `follow-branch` / `pin-tag` /
-`pin-ref`, DSC-41), `roots` (DSC-50), and `[[discover.sources.hooks]]` (HOOK-50).
+`pin-ref` / `pin-version`, DSC-41), `roots` (DSC-50), and `[[discover.sources.hooks]]` (HOOK-50).
 These split into two categories with different precedence:
 
 * `roots` and `hooks` are fallback-only (DSC-60). They apply only while the
@@ -97,8 +97,8 @@ mind.toml                 [source] metadata + [discover].sources curating the ch
 * `../explicit` plain: registered and left available.
 * `../namespacing` with `namespace = "rev"` and `install = true`: all items
   installed, namespaced to `rev:`.
-
-* `../tooling` with `install-items = ["skill:scan"]`: only `skill:scan` installed.
+* `../tooling` with `install-items = ["skill:scan"]`: `skill:scan` installed, with
+  the tool and resource it names.
 * `../starter` adopt entry: a fallback-only `hooks` entry for a source that
   ships no `mind.toml` (DSC-59/60/61; `roots`, DSC-50, works the same way but
   is omitted here since `../starter`'s own convention layout needs no
@@ -140,8 +140,8 @@ path; the bare repo names are used below for brevity:
 + melded super-source (1 item(s))
 + melded explicit (2 item(s))
 + melded namespacing (4 item(s))
-+ melded tooling (2 item(s))
-+ melded starter (4 item(s))
++ melded tooling (3 item(s))
++ melded starter (5 item(s))
 note: skipped install hook 'build adopted tooling' for starter; its items may not work until it runs
 melded 5 source(s)
 learned skill:team:onboard from super-source
@@ -149,6 +149,8 @@ learned skill:rev:review from namespacing
 learned agent:rev:dev from namespacing
 learned agent:rev:lead from namespacing
 learned rule:rev:style from namespacing
+learned tool:detect from tooling
+learned resource:markers.json from tooling
 learned skill:scan from tooling
 note: this source curates other sources; run `mind probe` to browse and search what is available
 note: 1 hook skipped (not a terminal); to run it:
@@ -157,8 +159,9 @@ note: 1 hook skipped (not a terminal); to run it:
 
 `../explicit` is registered but none of its items are installed (no install
 flag), `../namespacing` installs all four items under the `rev:` prefix, and
-`../tooling` installs only `skill:scan`. `meld --recursive` (`-r`) would instead
-offer every nested source's items for install, including `../explicit`.
+`../tooling` installs `skill:scan` with the tool and resource its tokens name.
+`meld --recursive` (`-r`) would instead offer every nested source's items for
+install, including `../explicit`.
 
 Browse what the chain offers without the TUI:
 
@@ -167,7 +170,7 @@ mind probe --no-tui
 ```
 
 `recall --sources` shows the recorded pin/commit for each registered source, the
-`as:` prefix where one is in effect, and a `hook` marker on the adopt entry (the
+`namespace:` where one is in effect, and a `hook` marker on the adopt entry (the
 commit hashes vary by clone):
 
 ```
@@ -179,7 +182,7 @@ commit hashes vary by clone):
 ```
 
 `recall` shows the installed items, including the prefixed names from the
-`namespace = "rev"` entry and the single subset item from `../tooling`:
+`namespace = "rev"` entry and the ones from `../tooling`:
 
 ```
 * namespacing  [2c427fc4 namespace:rev]
@@ -188,8 +191,9 @@ commit hashes vary by clone):
   +  rule:rev:style    installed
   +  skill:rev:review  installed
 * tooling  [b80d1a2d]
-  +  skill:scan   installed
-  -  tool:detect  available
+  +  resource:markers.json  installed
+  +  skill:scan             installed
+  +  tool:detect            installed
 ```
 
 ### dump
@@ -223,7 +227,7 @@ install = true
 [[discover.sources]]
 source = "../tooling"
 pin-ref = "b80d1a2dc4f6b5b6f273926663e22567f0c8b094"
-install-items = ["skill:scan"]
+install = true
 ```
 
 Each entry carries a `pin-ref` of that source's recorded commit. This is the
@@ -257,8 +261,8 @@ this super-source: `mind sync` would register a newly listed entry but never
 install it, and neither `sync` nor `upgrade` notice a changed pin directive or
 an entry the curator dropped. `mind curate --check` reports all of that in one
 plan; `mind curate --yes` applies it (`--prune` to also uninstall an entry the
-curator dropped). See [Commands](../../docs/src/curate.md)
-and [spec/curate.md](../../spec/curate.md).
+curator dropped). See
+[Follow a curated collection](../../docs/src/curate.md) and [spec/curate.md](../../spec/curate.md).
 
 `curate` only ever changes a source it (or a curator) actually registered.
 Since this example's four nested sources were registered by melding this

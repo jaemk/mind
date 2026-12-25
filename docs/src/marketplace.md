@@ -92,6 +92,9 @@ reuses that machinery: each listed plugin becomes a sub-source.
   sources it is registered and left available; `meld --recursive` extends install
   to the whole chain. A `git-subdir` source is scanned at its `path` only.
 - A plugin from a package registry (`"source": "npm"`) is skipped with a warning.
+- An entry's `skills` (a path or a list of paths, relative to the plugin root)
+  limits an in-repo plugin's skills to those. Its agents, commands, and
+  workflows are scanned as usual.
 
 Each entry's `name` namespaces that plugin's items, and an entry may carry a
 `version` read as metadata. Where a marketplace entry and an in-repo `plugin.json`

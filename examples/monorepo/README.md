@@ -6,8 +6,8 @@ root, discovered by setting `[source].roots`.
 ## What it shows
 
 By default convention discovery scans the repo root for `skills/<name>/SKILL.md`,
-`agents/<name>.md`, `rules/<name>.md`, and `tools/<name>/`. In a monorepo the
-items live under each package instead. Setting `[source].roots` relocates the
+`agents/<name>.md`, `rules/<name>.md`, and the directories of the other item
+kinds. In a monorepo the items live under each package instead. Setting `[source].roots` relocates the
 scan: mind looks for the same standard layout under each listed directory rather
 than at the repo root.
 

@@ -570,8 +570,8 @@ run = "make build"
   (DSC-65). `namespace` (DSC-39) and `install` (DSC-58) are registry/consumer concerns
   and are likewise unaffected by this gate; they always apply.
 - `DSC-61` A curator-supplied entry behaves as if the source had declared the
-  same in its own `mind.toml`: when applied (the DSC-60 gate permits, i.e. the
-  nested source ships no `mind.toml`), `roots` governs convention discovery
+  same in its own `mind.toml`: when applied (the DSC-60 gate permits),
+  `roots` governs convention discovery
   (DSC-50) and the supplied hooks run under the same disclosure and safety prompt
   as a source's own hooks (HOOK-50..60), including the non-TTY skip and
   `--accept-hooks`. The curator-supplied pin always

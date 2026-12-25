@@ -61,7 +61,7 @@ unset CLAUDE_HOME
 
 A lobe entry in `~/.mind/config.toml` may carry a `kinds` filter. Use this
 to add a non-Claude harness home that receives only the item kinds it understands
-(skills and agents; not rules, which are Claude-only). The easiest path is the
+(every preset takes skills only). The easiest path is the
 `--preset` flag, which sets the canonical path and `kinds` for a known harness:
 
 ```
