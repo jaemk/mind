@@ -83,28 +83,31 @@ Grouped by concern. Each verb starts in `src/commands/` and fans out to the modu
 
 CLI surface and output:
 - `src/cli/` - clap command/flag definitions. `mod.rs` holds the `Command` enum, `meld_args.rs` the
-  `meld` arguments, `subcommands.rs` the nested subcommand enums. Doc comments here are the `--help` text.
-- `src/commands/` - the per-verb implementations, one submodule per verb (`forget.rs`, `sync.rs`,
-  ...; the larger ones are directories: `meld/`, `learn/`, `upgrade/`, `profiles/`, `absorb/`,
-  `curate/`, `dump/`, `evolve/`, `hooks_run/`, `link/`, `pin/`) plus shared helpers (`homes.rs`,
-  `hooks.rs`, `tracking.rs`, `warnings.rs`, `shared.rs`). `meld/` is the driver in `mod.rs`
-  plus one file per phase of a direct meld: `acquire.rs` (parse, clone, pin), `scan.rs`
-  (discovery overrides, scan, summary), `install.rs` (install hooks), `nested.rs` (register,
-  then meld what the source curates). `pin/` splits into `request`, `version`, `release`,
-  `sync`, `repin`. `mod.rs` re-exports the submodules for `main` and
+  `meld` arguments, `subcommands.rs` the nested subcommand enums, `removed.rs` the flags `mind` no
+  longer accepts. Doc comments here are the `--help` text.
+- `src/commands/` - the per-verb implementations, one submodule per verb (`recall.rs`, `forget.rs`
+  with `prune`, ...; the larger ones are directories: `meld/`, `learn/`, `upgrade/`, `sync/`,
+  `profiles/`, `curate/`, `hooks_run/`, `pin/`) plus shared helpers (`homes.rs`, `hooks.rs`,
+  `tracking.rs`, `warnings.rs`, `source_meta.rs`, `collisions.rs`, `shared.rs`). `meld/` is the
+  driver in `mod.rs` plus one file per phase of a direct meld: `acquire.rs` (parse, clone, pin),
+  `scan.rs` (discovery overrides, scan, summary), `install.rs` (install hooks), `nested.rs`
+  (register, then meld what the source curates, listed by `curated.rs`); `remeld.rs` handles a
+  source that is already melded. `pin/` splits into `request`, `version`, `release`, `sync`,
+  `repin`. `mod.rs` re-exports the submodules for `main` and
   the TUI; inside `commands`, a submodule imports each helper from the sibling that defines it
   (`use super::pin::PinRequest`). Unit tests
   live in each submodule; fixtures shared between them are in `test_support.rs`. Four verbs are
   self-contained and reached by path instead (`commands::curate::run`, ...):
-  - `curate.rs` - `curate`: reconcile the melded state with what the registered curators declare.
+  - `curate/` - `curate`: reconcile the melded state with what the registered curators declare.
   - `dump.rs` - `dump`: emit a pinned super-source `mind.toml` from the installed set.
   - `evolve.rs` - `evolve`: in-place upgrade of the `mind` binary; checks the archive's signature against `release.pub` (STO-88).
-  - `hooks_run.rs` - `hooks run`/`hooks list`/`hooks history`: on-demand hook execution and inspection, outside meld/learn/forget/upgrade.
+  - `hooks_run/` - `hooks run`/`hooks list`/`hooks history`: on-demand hook execution and inspection, outside meld/learn/forget/upgrade.
 - `src/main.rs` - entrypoint: parse, acquire the lock, dispatch (`match cli.command`) to `commands`, map errors to exit codes.
 - `src/verb.rs` - per-verb classification `main` reads before dispatch: lock mode, `--json` stdout reservation, dry run, hook verb name, items hooks settle scope. Classify a new verb here.
 - `src/json_stdout.rs` - the `--json` stdout reservation: one recorded result document, or the error envelope instead (CLI-217).
 - `src/output.rs` - the crate's `print!`/`println!`/`eprint!`/`eprintln!`, which drop what a closed pipe does not take (CLI-287).
 - `src/render.rs` - output context: color, Unicode glyphs, and the `--json` emitter.
+- `src/prompt.rs` - fixed-choice terminal prompts (CLI-257..259); `src/progress.rs` - the transient progress line on stderr.
 - `src/sanitize.rs` - ANSI/control/bidi stripping for source-derived strings (shared by CLI and TUI), and `shell_quote` for pasteable remedies.
 - `src/tui/` - the interactive `probe` TUI (`app`, `event`, `render`, `tree`, `preview`, ...).
 - `src/review/` - `review`: author/consumer-side source validation. `mod.rs` resolves the target and runs the release-tag checks; `checks/` holds one function per check, run in order by `run_checks` (`manifest`, `content`, `namespace`, `untracked`; `fix.rs` the `--fix` rewrite and shared helpers).
@@ -131,6 +134,8 @@ Sources and discovery:
 - `src/resolve.rs` - item-ref parsing (`name`, `skill:name`, `owner/repo#name`) + resolution.
 - `src/namespace/` - source prefixing and `{{ns:}}` reference expansion (`mod.rs`), which item a reference names (`siblings.rs`), path tokens and the hardcoded install-path scan (`paths.rs`), and the markdown structure map that decides what is prose (`structure.rs`).
 - `src/deps/` - dependencies: `graph.rs` edges and reachability, `resolve.rs` resolving and rendering a dependency tree, `installed.rs` the installed-item graph.
+- `src/profile.rs` - install profiles: named sets of a source's items (spec/profiles.md).
+- `src/ignore.rs` - ignored files: which paths under an item `mind` leaves out (spec/ignore.md).
 - `src/version.rs` - release versions: the `release-tags` template, semver tags, version ranges.
 
 Install, lifecycle, and state:
@@ -149,8 +154,9 @@ Foundations and cross-cutting:
 - `src/kind.rs` - `ItemKind`, the item kinds `mind` installs.
 - `src/limits.rs` - size caps on reading source files: the configurable metadata cap (DSC-103) and the fixed content cap (DSC-125), with the bounded readers.
 - `src/settings.rs` - every settings read: `Env` (one method per environment variable, plus the home dir) and `Settings` (`paths.settings()`: `config()`, `save_config()`, `policy()`, `policy_path()`). Reads are live, not cached. `tests/settings_reads.rs` fails on a direct `std::env::var*`, `dirs::home_dir`, or config/policy load elsewhere in production code; add a method here instead.
-- `src/paths/` - `layout.rs` the `~/.mind` and `~/.claude` roots (overridable via `MIND_HOME` / `CLAUDE_HOME`, used for test isolation), `homes.rs` and `agent_homes.rs` the agent homes (lobes).
-- `src/config.rs` - the `config.toml` schema (`lobes`, `ssh`, `absorb-to`, `max-metadata-size`); read and written through `Settings`.
+- `src/paths/` - `layout.rs` the `~/.mind` and `~/.claude` roots (overridable via `MIND_HOME` / `CLAUDE_HOME`, used for test isolation), `homes.rs` the `mind` homes a source can live in and how a declared lobe resolves, `agent_homes.rs` the agent homes (lobes), `trees.rs` removing and renaming directory trees.
+- `src/config.rs` - the `config.toml` schema (`lobes`, `ssh`, `absorb-to`, `max-metadata-size`, ...); read and written through `Settings`. `config/edit.rs` rewrites only the keys that changed.
+- `src/state_version.rs` - the schema-version gate for the state files (STO-50).
 - `src/lock.rs` - advisory file-lock + atomic registry writes guarding all persisted state.
 - `src/policy.rs` - enterprise managed policy (trusted sources, pins, lobe lock, self-update control).
 - `src/auto_update.rs` - per-source auto-update: the level a source updates at unattended, the run's state and report.

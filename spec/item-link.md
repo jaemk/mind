@@ -36,7 +36,8 @@ same repo, and a plain meld of that repo, coexist as separate sources.
   snapshot at its pin (the CLI-27 pinned-local flow), never a live-read working
   tree. Tools are not linkable: a tool directory has no anchor file to
   classify it by, and a tool is store-only (tooling.md), meaningful only
-  alongside the item that references it.
+  alongside the item that references it. The same goes for a resource
+  (resources.md). A workflow is a `.js` file, which no link takes (WF-6).
 - `LNK-2` An item link is accepted anywhere a repo spec (CLI-11) is: `meld`,
   `learn` (LNK-6), and a `[discover].sources` entry (DSC-38), so a curator can
   curate individual items. A URL with a `tree`/`blob` segment whose tail fails
@@ -112,20 +113,20 @@ same repo, and a plain meld of that repo, coexist as separate sources.
      conventional directory.
 
   Directory outranks frontmatter so that a link installs the SAME item a plain
-  meld of the repo would (a whole-repo scan classifies by directory, DSC-11..14):
-  a file under `agents/` is an agent to both. Only agent, rule, and command
-  resolve here: `skill` and `tool` are directory kinds, so an explicit or
-  frontmatter `kind` naming either on a file link is `LinkKindMismatch`, as is an
-  explicit kind other than `skill` on a link naming a directory. `meld`/`learn
-  --kind` is typed to accept only `agent`, `rule`, or `command` in the first
-  place (a clap value enum, distinct from `recall`/`probe --kind`'s five-kind
-  filter), so `skill`/`tool` there is refused before any clone rather than
-  reaching this mismatch; a curator's `kind =` is a bare TOML string with no
-  such upfront check, so it still reaches LNK-21 directly. A file link none of
-  the three steps resolves is `LinkKindUnresolved`, which names the three ways
-  to resolve it; when step 3's frontmatter `kind:` is present but not an item
-  kind word, the error additionally names `--kind` as the override. Every error
-  here is raised before anything is installed, and before anything registers.
+  meld of the repo would (a whole-repo scan classifies by directory,
+  DSC-11..14): a file under `agents/` is an agent to both. Only agent, rule, and
+  command resolve here: an explicit or frontmatter `kind` naming any other kind
+  on a file link is `LinkKindMismatch`, as is an explicit kind other than
+  `skill` on a link naming a directory. `meld`/`learn --kind` is typed to accept
+  only `agent`, `rule`, or `command` in the first place (a clap value enum,
+  distinct from `recall`/`probe --kind`'s, which takes every kind), so another
+  kind there is refused before any clone rather than reaching this mismatch; a
+  curator's `kind =` is a bare TOML string with no such upfront check, so it
+  still reaches LNK-21 directly. A file link none of the three steps resolves is
+  `LinkKindUnresolved`, which names the three ways to resolve it; when step 3's
+  frontmatter `kind:` is present but not an item kind word, the error
+  additionally names `--kind` as the override. Every error here is raised before
+  anything is installed, and before anything registers.
 - `LNK-22` An explicit kind (LNK-21 step 1) is recorded on the source instance
   (`item_kind` in sources.json, STO-81) and applies to every later scan of it,
   so `recall`, `upgrade`, and `sync` classify the item exactly as the meld did,
@@ -284,15 +285,15 @@ same repo, and a plain meld of that repo, coexist as separate sources.
 
   The `<root>` is DERIVED from the link's own path, not fixed at `.`. An added
   root is convention-scanned one level deep (flat child directories, plus the
-  kind containers `skills/`, `agents/`, `rules/`, `commands/`, `tools/`
-  directly under it), so the root that reaches the linked item is its parent
-  directory, or its grandparent when that parent is the kind's container:
-  `skills/foo` and a flat `foo` both give `.`, `agents/dev.md` gives `.`, while
-  `vendor/pkg/skills/foo` gives `vendor/pkg` and a flat `vendor/foo` gives
-  `vendor`. A fixed `.` would reach only an item at the repo root, so for
-  anything deeper the meld half would fail with `LearnPatternNoMatch` AFTER the
-  unmeld half had already succeeded -- the destroy-then-fail sequence this
-  two-branch remedy exists to prevent.
+  kind containers `skills/`, `agents/`, `rules/`, `commands/`, `workflows/`,
+  `tools/`, `resources/` directly under it), so the root that reaches the linked
+  item is its parent directory, or its grandparent when that parent is the
+  kind's container: `skills/foo` and a flat `foo` both give `.`, `agents/dev.md`
+  gives `.`, while `vendor/pkg/skills/foo` gives `vendor/pkg` and a flat
+  `vendor/foo` gives `vendor`. A fixed `.` would reach only an item at the repo
+  root, so for anything deeper the meld half would fail with
+  `LearnPatternNoMatch` AFTER the unmeld half had already succeeded -- the
+  destroy-then-fail sequence this two-branch remedy exists to prevent.
 
   A file link (LNK-20) whose parent directory is NOT its kind's container is
   the one shape with no working remedy: convention discovery finds a file item
@@ -393,9 +394,9 @@ same repo, and a plain meld of that repo, coexist as separate sources.
 
 ## Display
 
-- `LNK-12` `recall --sources` and the probe source view show a link instance
-  under its full `#`-suffixed identity. Compare and browse URLs (CLI-176,
-  HOOK-24) derive from the base repo and keep their host-gated shapes.
+- `LNK-12` `recall --sources` and the `probe` TUI show a link instance under its
+  full `#`-suffixed identity. Compare and browse URLs (CLI-176, HOOK-24) derive
+  from the base repo and keep their host-gated shapes.
 
 ## Reproduction
 

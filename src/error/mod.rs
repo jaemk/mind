@@ -1005,7 +1005,8 @@ pub enum MindError {
     #[error("{}", link_conflict_message(.0))]
     LinkCollision(Box<LinkConflict>),
 
-    /// Cross-source skill/rule/tool name collision detected at `meld` (NS-43/NS-45).
+    /// A name another source's item of the same kind has, at `meld` (NS-43/NS-45).
+    /// An agent's is [`MindError::AgentCollision`].
     /// One or more incoming items share a `(kind, effective_name)` with an already-
     /// installed item from a different source, and the session is non-interactive.
     #[error("{}", skill_collision_message(conflicts, suggested))]

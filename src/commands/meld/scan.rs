@@ -319,9 +319,9 @@ fn installed_conflicts(
         .collect()
 }
 
-/// NS-43: the cross-source skill/rule/tool collision check. Returns whether a
-/// prefix chosen to resolve a collision changed the alias, so the caller
-/// re-scans.
+/// NS-43: the cross-source collision check of every kind but agents. Returns
+/// whether a prefix chosen to resolve a collision changed the alias, so the
+/// caller re-scans.
 fn resolve_collisions(
     paths: &Paths,
     source: &mut Source,

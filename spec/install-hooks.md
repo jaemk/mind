@@ -48,7 +48,8 @@ CLI-17).
 
 - `HOOK-10` An install hook runs during `meld`, once, in the source's clone
   directory, after the working tree is checked out at the resolved pin. It is a
-  source-level step; `learn` does not run hooks.
+  source-level step; `learn` does not run a source's install hooks (it runs
+  those of the items it installs, HOOK-81).
 - `HOOK-11` `upgrade` re-runs a source's hook (subject to the same prompt) when the
   source has advanced to a new commit and a hook is in effect, so the tooling
   tracks the source. `sync` alone (which only fetches and records the new commit)
@@ -99,13 +100,14 @@ CLI-17).
   enables hooks in non-interactive use. Bare, it accepts every hook;
   `--accept-hooks=<events>` accepts only the listed events (HOOK-150, CLI-250).
 - `HOOK-150` `--accept-hooks` takes an optional comma-separated list of hook
-  events: `install`, `update`, `uninstall`, `build`. The flag is repeatable and
-  the lists union. A hook runs unattended only when its own event is listed: an
-  `install` hook (source or item) needs `install`, an `update` hook `update`, an
-  `uninstall` hook `uninstall`, and an item build hook (HOOK-70) `build`. A hook
-  whose event is not listed takes the ordinary path (prompt on a TTY, HOOK-22
-  skip without one). So `upgrade --accept-hooks=install` re-runs a source's
-  pending install hooks but not its update hooks (HOOK-122).
+  events: `install`, `update`, `uninstall`, `build`, `items` (HOOK-194). The
+  flag is repeatable and the lists union. A hook runs unattended only when its
+  own event is listed: an `install` hook (source or item) needs `install`, an
+  `update` hook `update`, an `uninstall` hook `uninstall`, and an item build
+  hook (HOOK-70) `build`. A hook whose event is not listed takes the ordinary
+  path (prompt on a TTY, HOOK-22 skip without one). So
+  `upgrade --accept-hooks=install` re-runs a source's pending install hooks but
+  not its update hooks (HOOK-122).
 - `HOOK-24` The consent disclosure (HOOK-20) makes both ways to inspect
   the code one action away. It labels the on-disk clone path as its own line (the
   path HOOK-20 already shows), so the user can open the working tree that will run
@@ -183,17 +185,17 @@ CLI-17).
   carries the spawn failure's own reason instead. Side effects the hook
   already had on the system (an installed binary, a global package) are
   outside `mind`'s state and are not rolled back.
-  The message names the hook's EVENT (`install`, `uninstall`, `build`), which
+  The message names the hook's EVENT (`install`, `build`, ...), which
   the call site fixes, so a failing uninstall or build hook is never reported
   as an install one. When the frame's heading differs from the event it is
   named too, quoted, so the error points at the frame the user actually saw:
   a source hook is headed by its author's `[[hooks]].name`, or by the command
   itself when it declares none (HOOK-51), while a per-item lifecycle hook's
   heading already IS its event and is not repeated.
-- `HOOK-31` `mind` records the in-effect hook command and the commit it ran at on
-  the source registry entry, so `upgrade` can detect a changed command or commit
-  and re-prompt (HOOK-11), and `recall` / `introspect` can report that a source
-  has an install hook.
+- `HOOK-31` `mind` records the commands of the hooks in effect, each with the
+  commit it ran at, on the source registry entry (as the set of HOOK-55), so
+  `upgrade` can detect a changed command or commit and re-prompt (HOOK-11), and
+  `recall` / `introspect` can report that a source has an install hook.
 - `HOOK-32` Streaming is safe under `--json` (CLI-217) without a special
   case, on unix (the redirect is `#[cfg(unix)]`; a non-unix build performs no
   redirect and relies on discipline instead): the whole run executes with fd
@@ -370,9 +372,10 @@ can point at a saved copy of the hook's output.
 
 ## Multiple hooks and lifecycle events
 
-A source may declare more than one hook, for two lifecycle events (install at
-`meld`, uninstall at `unmeld`), and mark a hook optional so the user can skip
-that step.
+A source may declare more than one hook, for several lifecycle events (install at
+`meld`, uninstall at `unmeld`, update at `upgrade`, HOOK-120, and items after any
+change to its installed items, HOOK-190), and mark a hook optional so the user can
+skip that step.
 
 - `HOOK-50` A source declares hooks via a `[[hooks]]` array-of-tables in
   `mind.toml`. Each hook runs, in declaration order, in the source's clone
@@ -381,9 +384,9 @@ that step.
 - `HOOK-51` A `[[hooks]]` entry's fields are: `run` (the shell command,
   required), `name` (an optional label shown in the disclosure; defaults to the
   command), `optional` (bool, default `false` = required), and `event`
-  (`"install"`, `"update"` (HOOK-120), or `"uninstall"`, default `"install"`).
-  An unknown `event` value is a `mind.toml` schema error naming the bad value and
-  the legal set.
+  (`"install"`, `"update"` (HOOK-120), `"items"` (HOOK-190), or `"uninstall"`,
+  default `"install"`). An unknown `event` value is a `mind.toml` schema error
+  naming the bad value and the legal set.
 - `HOOK-52` An optional hook (`optional = true`) is disclosed like any hook but
   prompted with a two-way `[Y/n]` choice: run it (`y`/`Y`/Enter, the default), or
   skip it (`n`/`N`). `optional` means the user may decline to run the step (skip
@@ -479,8 +482,8 @@ that step.
   `optional` example's comment states that optional lets the user decline running
   the hook (it does not mean the hook may fail).
 - `HOOK-58` `recall --sources` marks a source carrying install hooks with a
-  count-aware token; `mind review <target>` lists every declared hook (install and
-  uninstall), showing each hook's command, event, and whether it is required or
+  count-aware token; `mind review <target>` lists every declared hook, of any
+  event, showing each hook's command, event, and whether it is required or
   optional (extending HOOK-40).
 - `HOOK-59` `unmeld --uninstall-hook <cmd>` supplies or overrides a source's
   uninstall hook: it replaces all the source's declared uninstall hooks with one
@@ -556,29 +559,29 @@ the item is in place and is for host side effects.
   value is treated as absent (HOOK-3). (HOOK-86 adds a `[[items.hooks]]`
   array form for multiple/named/optional item hooks; these scalars are then its
   shorthand.)
-- `HOOK-81` An item's install hook runs as the final step of installing the item:
-  after its store copy is swapped in and its links are created (LIFE-1), with the
-  working directory set to the item's installed store location (the item directory
-  `~/.mind/store/<kind>/<name>/` for directory-backed kinds like skill and tool;
-  the parent `~/.mind/store/<kind>/` for single-file agent and rule items, which
-  have no `<name>/` directory), and after the item's `build` hook (which runs
-  earlier, in staging).
-  It runs at `learn` and re-runs whenever the item is reinstalled or upgraded
-  (`upgrade`), so the side effect tracks the item's content, mirroring the build
-  hook's re-run rule (HOOK-73). A non-zero exit is a `HookFailed` hard stop that
-  rolls back that item's install (its store copy and links are removed, leaving it
-  not installed); host side effects the hook already performed are outside `mind`'s
+- `HOOK-81` An item's install hook runs as the final step of installing the
+  item: after its store copy is swapped in and its links are created (LIFE-1),
+  with the working directory set to the item's installed store location (the
+  item directory `~/.mind/store/<kind>/<name>/` for directory-backed kinds like
+  skill and tool; the parent `~/.mind/store/<kind>/` for single-file kinds like
+  agent, rule, and command, which have no `<name>/` directory), and after the
+  item's `build` hook (which runs earlier, in staging). It runs at `learn` and
+  re-runs whenever the item is reinstalled or upgraded (`upgrade`), so the side
+  effect tracks the item's content, mirroring the build hook's re-run rule
+  (HOOK-73). A non-zero exit is a `HookFailed` hard stop that rolls back that
+  item's install (its store copy and links are removed, leaving it not
+  installed); host side effects the hook already performed are outside `mind`'s
   state and are not rolled back (HOOK-30).
-- `HOOK-82` An item's uninstall hook runs when the item is removed: at `forget`,
-  at `unmeld` (which removes the source's items), and for the OLD item when an
-  `upgrade` renames it (a namespace change removes the old item via its registry).
-  It runs with the same working directory as the install hook (HOOK-81) before the
-  store copy and links are removed, so cleanup can use the installed files. It
-  does NOT run on an in-place upgrade (same effective name, content swapped),
-  since the item is not removed, only its install hook re-runs (HOOK-81). A
-  non-zero exit is a hard stop (HOOK-53): the removal stops and the item is
-  left installed, mirroring a failed source uninstall hook leaving the source
-  melded (HOOK-54).
+- `HOOK-82` An item's uninstall hook runs when the item is removed: at `forget`
+  and `prune`, at `unmeld` (which removes the source's items), in an `upgrade`'s
+  prune pass (PROF-39), and for the OLD item when an `upgrade` renames it (a
+  namespace change removes the old item via its registry). It runs with the same
+  working directory as the install hook (HOOK-81) before the store copy and
+  links are removed, so cleanup can use the installed files. It does NOT run on
+  an in-place upgrade (same effective name, content swapped), since the item is
+  not removed, only its install hook re-runs (HOOK-81). A non-zero exit is a
+  hard stop (HOOK-53): the removal stops and the item is left installed,
+  mirroring a failed source uninstall hook leaving the source melded (HOOK-54).
 - `HOOK-83` Item install and uninstall hooks are arbitrary code, so each is
   disclosed and its output framed exactly as other hooks (HOOK-20, HOOK-30). On a
   TTY each is prompted two-way (run / skip), like the build hook (HOOK-72): for an
@@ -587,40 +590,40 @@ the item is in place and is for host side effects.
   abort, so one item's hook never aborts a multi-item `learn`/`forget`. A non-TTY
   context skips them, and `--accept-hooks` runs them
   unattended (HOOK-22, HOOK-23).
-- `HOOK-84` Nothing beyond the item's content hash is recorded for an item's
-  install/uninstall hooks (as for `build`, HOOK-73): the install hook re-runs on
-  every (re)install or upgrade of the item, and the uninstall hook fires on every
-  removal. Together with the source-level rule (a source's install hooks re-run
-  when the source advances, HOOK-11/55), an install hook re-runs whenever its
-  source OR its item is upgraded.
-- `HOOK-85` `mind review <target>` lists an item's declared install and uninstall
-  hooks as advisory findings, showing each command and event, so a consumer sees
-  before installing that an item will run code (the item-level counterpart of the
-  source-hook disclosure, HOOK-40/58). A tool's `build` hook (HOOK-70) is
-  listed the same way, as a required build hook: it runs at install too, and a
-  failed build fails the install.
-- `HOOK-86` An item may declare lifecycle hooks as an array, `[[items.hooks]]` in
-  `mind.toml`, with the same fields and semantics as a source's `[[hooks]]`
-  (HOOK-51): `run`, `name`, `optional`, and `event` (`"install"` | `"uninstall"`),
-  run in declaration order at the item's install/removal. This is the per-item
-  analog of the source `[[hooks]]` array (HOOK-50), giving items full parity:
-  multiple, named, and optional hooks per event. The scalar `[[items]].install` /
-  `[[items]].uninstall` (HOOK-80) remain as a shorthand for one required hook of
-  each event, folded in ahead of any `[[items.hooks]]` entries. In a tool's `TOOL.md`
-  frontmatter the scalar `install:` / `uninstall:` keys stay the only form, since
-  the frontmatter reader is scalar-only (DSC-21); the array form requires
-  `mind.toml`. Each `[[items.hooks]]` entry is disclosed, prompted, recorded, and
-  fails exactly as the scalar item hooks do (HOOK-81..84).
+- `HOOK-84` What is recorded for an item's install hook (HOOK-110) does not hold
+  it back at a (re)install or upgrade of the item: it re-runs on every one, as
+  `build` does (HOOK-73). Nothing is recorded for the uninstall hook, which
+  fires on every removal. Together with the source-level rule (a source's
+  install hooks re-run when the source advances, HOOK-11/55), an install hook
+  re-runs whenever its source OR its item is upgraded.
+- `HOOK-85` `mind review <target>` lists an item's declared install, update, and
+  uninstall hooks as advisory findings, showing each command and event, so a
+  consumer sees before installing that an item will run code (the item-level
+  counterpart of the source-hook disclosure, HOOK-40/58). A tool's `build` hook
+  (HOOK-70) is listed the same way, as a required build hook: it runs at install
+  too, and a failed build fails the install.
+- `HOOK-86` An item may declare lifecycle hooks as an array, `[[items.hooks]]`
+  in `mind.toml`, with the same fields and semantics as a source's `[[hooks]]`
+  (HOOK-51): `run`, `name`, `optional`, and `event` (`"install"` | `"update"` |
+  `"uninstall"`), run in declaration order at the item's install, update, or
+  removal. This is the per-item analog of the source `[[hooks]]` array
+  (HOOK-50), giving items full parity: multiple, named, and optional hooks per
+  event. The scalar `[[items]].install` / `[[items]].uninstall` (HOOK-80) remain
+  as a shorthand for one required hook of each event, folded in ahead of any
+  `[[items.hooks]]` entries. In frontmatter the scalar keys (HOOK-130) stay the
+  only form, since the frontmatter reader is scalar-only (DSC-21); the array
+  form requires a `mind.toml`, the source's or the item's own (HOOK-131). Each
+  `[[items.hooks]]` entry is disclosed, prompted, recorded, and fails exactly as
+  the scalar item hooks do (HOOK-81..84).
 - `HOOK-87` Install and uninstall hooks nest: a source is the outer scope, its
   items the inner. Setup runs outer-to-inner and teardown inner-to-outer. On a
-  `meld` that installs, the source's install hooks (HOOK-50) run first, then each
-  item installs with its `build` (HOOK-71) and install hooks (HOOK-81). On
-  teardown the order reverses: each item's uninstall hooks (HOOK-82/86) run before
-  the source's uninstall hooks (HOOK-54). This reorders the current `unmeld`
-  behavior, where the source's uninstall hooks run before the items'; under
-  HOOK-87 the source's uninstall hooks run last, in the clone, after every item
-  has been removed and before the clone and registry entry are dropped (the
-  multi-item confirmation, CLI-42, still gates all of it). The end-to-end flow is
+  `meld` that installs, the source's install hooks (HOOK-50) run first, then
+  each item installs with its `build` (HOOK-71) and install hooks (HOOK-81). On
+  teardown the order reverses: each item's uninstall hooks (HOOK-82/86) run
+  before the source's uninstall hooks (HOOK-54), which run last, in the clone,
+  after every item has been removed and before the clone and registry entry are
+  dropped (the multi-item confirmation, CLI-42, still gates all of it). The
+  end-to-end flow is
   `source.install -> item.install* ... item.uninstall* -> source.uninstall`.
 
 ## Unified install prompt
@@ -650,7 +653,7 @@ CLI-60 point here.
   accepted. The plan replaces the prompts the run would otherwise ask, so a run
   that would ask nothing today (a `learn` of items with no hooks) still asks
   nothing. `unmeld` follows the same pattern (HOOK-186). `hooks run`, `forget`,
-  and `curate` are out of scope and keep their current prompts.
+  `prune`, and `curate` are out of scope and prompt for each hook on its own.
 - `HOOK-181` The plan ends in one prompt, `[Y/s/r/n]`:
   - `y`/`Y`/Enter (the default): install the items and run every listed hook.
   - `s`: install the items and skip every listed hook. Each skip is reported and
@@ -1011,7 +1014,7 @@ outside the surrounding verb, under the same consent model.
   applied its side effect. This applies only where the item stays installed
   regardless of the batch's outcome, i.e. `hooks run`; on the `learn`/
   `upgrade` install path a hook's failure rolls the whole just-installed item
-  back (HOOK-86), so there is no manifest entry left to attach a partial
+  back (HOOK-81), so there is no manifest entry left to attach a partial
   record to and nothing is persisted for that path.
 - `HOOK-109` The interactive-terminal test (HOOK-22's gate, `hook::is_tty`)
   reads `$MIND_TTY` before falling back to inspecting stdin. When the variable
@@ -1132,14 +1135,15 @@ installed.
   recorded on the nested source at `meld`, marked as curated, and are offered by
   `upgrade` from that record. They are declared in the PARENT super-source's
   manifest, so the nested clone can never be asked what it declares (HOOK-55),
-  and they apply exactly when the nested source ships no `mind.toml` of its own
-  (the DSC-60 gate). Without the record a curated `event = "update"` entry could
-  never run at all (it is filtered out at `meld` by HOOK-121 and is invisible in
-  the clone), and curated install hooks would be re-offered at every `upgrade`
-  in defiance of HOOK-122's superseding rule. A curated record stops applying
-  once the nested source gains a `mind.toml`, which is the same gate evaluated
-  at `meld`. The record carries the entry's `name` and `optional` flag, since
-  there is no declaration to read them back from.
+  and they apply exactly while the nested source's own `mind.toml`, if any,
+  declares no discovery or hooks (the DSC-60 gate). Without the record a curated
+  `event = "update"` entry could never run at all (it is filtered out at `meld`
+  by HOOK-121 and is invisible in the clone), and curated install hooks would be
+  re-offered at every `upgrade` in defiance of HOOK-122's superseding rule. A
+  curated record stops applying once the nested source's `mind.toml` declares
+  some, which is the same gate evaluated at `meld`. The record carries the
+  entry's `name` and `optional` flag, since there is no declaration to read them
+  back from.
 
 ## Where an item declares its hooks
 
@@ -1153,11 +1157,12 @@ its own hooks instead, next to the item.
 
 - `HOOK-130` The scalar lifecycle keys `install:`, `update:`, and `uninstall:`
   are read from ANY kind's meta file frontmatter -- a skill's `SKILL.md`, a
-  tool's `TOOL.md`, and an agent's or rule's own `.md` -- not only a tool's
-  `TOOL.md`. This supersedes HOOK-80's tool-only restriction on the frontmatter
-  spelling (the `mind.toml` spelling was already valid on any kind). Each is one
-  required hook of its event (HOOK-80), and the frontmatter reader stays
-  scalar-only (DSC-21), so the array form still requires a manifest. An empty or
+  tool's `TOOL.md`, and an agent's, rule's, or command's own `.md` -- not only a
+  tool's `TOOL.md`. A workflow and a resource have no frontmatter (WF-4, RES-5).
+  This supersedes HOOK-80's tool-only restriction on the frontmatter spelling
+  (the `mind.toml` spelling was already valid on any kind). Each is one required
+  hook of its event (HOOK-80), and the frontmatter reader stays scalar-only
+  (DSC-21), so the array form still requires a manifest. An empty or
   whitespace-only value is absent (HOOK-3).
   Compatibility: frontmatter is free-form, and `mind` previously ignored these
   keys on every kind but a tool. A repo whose `SKILL.md` carries `install: pip
@@ -1211,7 +1216,7 @@ hooks to do different setup depending on which profiles the consumer enabled.
 `mind` tells each hook through its environment.
 
 - `HOOK-140` Every hook `mind` runs gets two environment variables: a source's
-  install and uninstall hooks, an item's install, update, and uninstall hooks, a
+  hooks of every event, an item's install, update, and uninstall hooks, a
   tool build hook, and each of these when run through `hooks run`.
   - `MIND_PROFILES`: the enabled profiles of the hook's source.
   - `MIND_ITEM_PROFILES`: for an item hook or a build hook, the profiles the
@@ -1386,7 +1391,8 @@ Install hooks are arbitrary code execution, which is exactly what an enterprise
 managed policy (policy.md) exists to control, so the two compose. This section is
 NOT yet specified: it records the design space and open questions to research
 before any normative rule or stable ID is added. The default in the meantime is
-the unmanaged behavior above (prompt, default No; non-TTY skips per HOOK-22).
+the unmanaged behavior above (a prompt whose default is run, HOOK-20; non-TTY
+skips per HOOK-22).
 
 Open questions to resolve:
 
@@ -1409,7 +1415,9 @@ Open questions to resolve:
   install hook still leaves that tooling unrun); pre-approving install hooks for
   unattended runs is the open part of this question.
 - Audit. Whether a managed deployment should record each hook execution (source,
-  command, commit, and how it was approved) for compliance.
+  command, commit, and how it was approved) for compliance. The hook history
+  (HOOK-160, HOOK-163) has all but how a hook was approved, and the user can turn
+  it off (HOOK-164).
 
 The crux is the threat model: a hook is the most dangerous surface mind has, so the
 policy's relationship to it should be deliberate. Resolve these before assigning
