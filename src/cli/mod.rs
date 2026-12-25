@@ -994,10 +994,10 @@ EXAMPLES:
     ///
     /// `curate` only ever changes a source it (or a curator) actually
     /// registered: it fetches every curator and every source it owns, then
-    /// prints the plan and asks once before applying it. A source curated
-    /// before this changed nothing: run `mind curate --adopt <identity>` (the
-    /// identity is named in the plan's `adopt` line) to let a curator that
-    /// lists it start managing it.
+    /// prints the plan and asks once before applying it. A listed source you
+    /// melded yourself, or one whose former curator was unmelded or no longer
+    /// lists it, is reported as `adopt` and left alone: run the `mind curate
+    /// --adopt <identity>` shown there to hand it to the curator that lists it.
     #[command(visible_alias = "reconcile")]
     Curate {
         /// Report the plan and change nothing. Outranks `--yes`.
@@ -1017,9 +1017,9 @@ EXAMPLES:
         #[arg(long)]
         no_sync: bool,
 
-        /// Claim ownership of one listed-but-unowned identity (named in the
-        /// plan's `adopt` line) on behalf of the curator that lists it, and do
-        /// nothing else. Never implied by `--yes`.
+        /// Hand one source no curator manages (named in the plan's `adopt`
+        /// line) to the curator that lists it, and do nothing else. Never
+        /// implied by `--yes`.
         #[arg(long, value_name = "IDENTITY")]
         adopt: Option<String>,
 

@@ -96,11 +96,8 @@ A *curator* is a registered source that declares `[discover].sources` in its
   running `--prune` unattended. And if a DIFFERENT curator lists an identity
   whose `curated_by` still names the departed one, CUR-7 keeps it listed (any
   curator naming it is enough) while CUR-12 still refuses to let the new
-  curator mutate it, since ownership did not transfer: the source is frozen
-  (no install, no repin, no upgrade) until `--adopt` re-claims it -- adopt
-  requires no owner today, so an orphaned source (a curator gone, no
-  `curated_by` match) is not yet a valid `--adopt` target; only a genuinely
-  unowned one is.
+  curator mutate it, since ownership did not transfer: there is no install,
+  repin, or upgrade of it until `--adopt` hands it over (CUR-23).
 - `CUR-8` `namespace` covers an entry whose declared namespace (DSC-78) differs
   from the registered instance's identity alias (STO-58). It is reported and
   never applied: the alias is part of the instance's identity, so adopting a new
@@ -147,12 +144,13 @@ A *curator* is a registered source that declares `[discover].sources` in its
   changes a directly-melded source: the plan is a function of the curators'
   `mind.toml` (and marketplace manifests) plus the registry and manifest. This
   holds even when an entry's identity collides with a source registered some
-  other way: `install` (CUR-4), `repin` (CUR-5), and the CUR-6 upgrade sweep
-  act on a registered source only when its recorded curator (STO-82) is the
-  one whose entry matched it. An entry naming an identity already owned by a
-  direct meld or a different curator proposes nothing against it; it still
-  counts toward CUR-7's "still listed" check (any curator listing an identity
-  protects it from unlisting), just not toward mutating it.
+  other way: `install` (CUR-4), `repin` (CUR-5), and the CUR-6 upgrade sweep act
+  on a registered source only when its recorded curator (STO-82) is the one
+  whose entry matched it. An entry naming an identity already owned by a direct
+  meld or a different curator proposes nothing against it, except the `adopt` of
+  a source no curator owns (CUR-16, CUR-23); it still counts toward CUR-7's
+  "still listed" check (any curator listing an identity protects it from
+  unlisting), just not toward mutating it.
 
 ## Resilience, adoption, and self-listing
 
@@ -177,21 +175,21 @@ A *curator* is a registered source that declares `[discover].sources` in its
     cannot be read is reported once: the checks that would scan its items are
     not run, so they do not report the same error again. A re-pin of it is
     still planned, since that can be what repairs it.
-- `CUR-16` `adopt` covers a registered source that is unowned
-  (`curated_by` absent, STO-82) and that a curator's entry or marketplace
+- `CUR-16` `adopt` covers a registered source that is unowned (`curated_by`
+  absent, STO-82, or CUR-23) and that a curator's entry or marketplace
   membership currently names. It is reported like any other change but is
-  **never** applied by `curate` itself, `--yes` included: only
-  `mind curate --adopt <identity>` claims it, by stamping `curated_by` on that
-  one source and changing nothing else. A later `curate` run then plans
-  `install`/`repin`/`upgrade` for it normally, through the ordinary
-  confirmation gate. This is the one way a source curated before this
-  consumer's binary recorded provenance -- which is to say every source a
-  curator's list currently names but does not yet own -- becomes visible to
-  `install`/`repin`/`upgrade`; until adopted, it is reported (`adopt`) rather
-  than silently treated as up to date. `--adopt` needs no `--yes`: naming the
-  identity is the confirmation, and which curator the claim resolves to is
-  CUR-20's rule. `--check` still outranks it (CUR-9): under both flags the
-  claim is resolved and reported, and nothing is written.
+  **never** applied by `curate` itself, `--yes` included: only `mind curate
+  --adopt <identity>` claims it, by stamping `curated_by` on that one source and
+  changing nothing else. A later `curate` run then plans
+  `install`/`repin`/`upgrade` for it normally, through the ordinary confirmation
+  gate. This is the one way a source curated before this consumer's binary
+  recorded provenance -- which is to say every source a curator's list currently
+  names but does not yet own -- becomes visible to `install`/`repin`/`upgrade`;
+  until adopted, it is reported (`adopt`) rather than silently treated as up to
+  date. `--adopt` needs no `--yes`: naming the identity is the confirmation, and
+  which curator the claim resolves to is CUR-20's rule. `--check` still outranks
+  it (CUR-9): under both flags the claim is resolved and reported, and nothing
+  is written.
 - `CUR-17` An entry (or marketplace plugin) whose resolved identity is the
   curator's OWN registered identity contributes nothing: not a `register`, not
   `install`/`repin`/`upgrade`, and not membership toward CUR-7's "still
@@ -219,6 +217,12 @@ A *curator* is a registered source that declares `[discover].sources` in its
     that happens to derive the same `local/<parent>/<dir>` identity) is
     refused, naming both, so a curator cannot capture a source by listing
     something that only shares its name.
+- `CUR-23` A source is also unowned, for CUR-16 and CUR-20, once its recorded
+  curator gave it up: that curator is no longer registered, or no longer lists
+  the source. Another curator that lists the source is then reported as an
+  `adopt` line that names the former curator, and `--adopt` replaces
+  `curated_by`. A curator whose list could not be read in full (CUR-15) gives up
+  nothing.
 - `CUR-21` A pin directive a CURATOR declares (DSC-59) may name only a branch,
   a tag, or a commit: a ref value that starts with `refs/` must continue
   `refs/heads/<branch>` or `refs/tags/<tag>`, while a plain branch/tag name

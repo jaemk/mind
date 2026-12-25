@@ -59,8 +59,9 @@ never applied by `curate`, `--yes` included.
 
 `curate` changes only sources a curator registered. A source you melded
 yourself, even one a curator also lists, shows up as `adopt` instead of being
-changed. Run the printed `--adopt` command to hand it to the curator; after
-that it is managed like any curated source.
+changed. So does a source whose own curator you unmelded, or whose curator
+dropped it, when another curator lists it. Run the printed `--adopt` command to
+hand it to the curator; after that it is managed like any curated source.
 
 A failure on one source (an unreadable curator, a bad pin, a scan error) is
 listed under `skipped` and does not stop the run. A non-interactive run without
