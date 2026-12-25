@@ -294,7 +294,7 @@ curated super-source, so it reuses that machinery.
     leaves out an agent whose link an agent of another plugin has, with a warning
     that names both, and installs the rest; the dependency tree marks it
     `[skipped]`, and `--json` lists it in `skipped` as `{"source": "<identity>",
-    "item": "<key>", "reason": "agent_link_taken"}`. `learn` of that agent by
+    "item": "<key>", "reason": "agent-link-taken"}`. `learn` of that agent by
     name is refused (NS-41).
 - `MKT-24` A reference in an item of an in-repo plugin (a `{{ns:}}` token, a path
   token, a `requires` entry) names the matching item of the same plugin, whichever
@@ -326,14 +326,14 @@ curated super-source, so it reuses that machinery.
   `url`, `git-subdir`, or `git` is of a kind `mind` cannot fetch (`npm`,
   `archive`, `command`), whatever its other keys are. `meld` skips the entry
   with a warning naming it and the kind, and reports it in the `--json`
-  `skipped[]` with `reason = "unsupported_source"`. The other entries meld.
+  `skipped[]` with `reason = "unsupported-source"`. The other entries meld.
 
 - `MKT-29` Each entry of a `marketplace.json` is read on its own, as in Claude.
   One that is invalid (it has no `name`, its `source` is missing, unsafe, or does
   not parse, its pin is refused, or a key has the wrong type) is not used, and
   the other entries stand. `meld` skips it with a warning that names it and says
   why, and reports it in the `--json` `skipped[]` with `reason =
-  "entry_invalid"`; each `sync` does too (DSC-57), and `review` has a finding
+  "entry-invalid"`; each `sync` does too (DSC-57), and `review` has a finding
   (CLI-295). To `curate`, a marketplace with such an entry is a list not read in
   full (CUR-15), since the entry may be that of a source it registered. An entry
   without a name goes by its place (`plugins[2]`).

@@ -1105,7 +1105,7 @@ fn policy_skipped_member_stays_out_of_the_snapshot() {
         assert_eq!(doc["outcome"], outcome, "{doc:#}");
         assert_eq!(
             doc["skipped"],
-            serde_json::json!([{"source": sb.identity(), "reason": "source_not_allowed"}]),
+            serde_json::json!([{"source": sb.identity(), "reason": "source-not-allowed"}]),
             "{doc:#}"
         );
     }

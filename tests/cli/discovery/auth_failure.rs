@@ -219,8 +219,8 @@ fn on_auth_failure_skip_json_output_has_skipped_array() {
     let skipped = v["skipped"].as_array().expect("skipped must be an array");
     assert_eq!(skipped.len(), 1, "exactly one skipped entry: {}", r.stdout);
     assert_eq!(
-        skipped[0]["reason"], "auth_failure",
-        "reason must be auth_failure: {}",
+        skipped[0]["reason"], "auth-failure",
+        "reason must be auth-failure: {}",
         r.stdout
     );
     assert!(
@@ -435,7 +435,7 @@ fn on_auth_failure_multiple_nested_sources_all_skipped() {
         );
     }
 
-    // JSON mode: skipped array has exactly two entries, each with reason = "auth_failure".
+    // JSON mode: skipped array has exactly two entries, each with reason = "auth-failure".
     {
         let registry = Sandbox::bare("registry");
         let fake_dir = fake_git_bin_dir(&registry.base);
@@ -457,8 +457,8 @@ fn on_auth_failure_multiple_nested_sources_all_skipped() {
         );
         for entry in skipped {
             assert_eq!(
-                entry["reason"], "auth_failure",
-                "each entry must have reason auth_failure: {}",
+                entry["reason"], "auth-failure",
+                "each entry must have reason auth-failure: {}",
                 rj.stdout
             );
         }
@@ -555,8 +555,8 @@ fn on_auth_failure_skip_sync_json_has_skipped_array() {
         rs.stdout
     );
     assert_eq!(
-        skipped[0]["reason"], "auth_failure",
-        "reason must be auth_failure: {}",
+        skipped[0]["reason"], "auth-failure",
+        "reason must be auth-failure: {}",
         rs.stdout
     );
     assert!(

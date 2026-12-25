@@ -494,7 +494,7 @@ run = "make build"
 - `DSC-93` The absolute entry wins. A `[discover].sources` entry whose DSC-92
   resolution lands inside mind's own managed sources tree
   (`<mind_home>/sources`) at a path that does not exist is skipped with a stderr
-  warning and a `SkippedEntry` (`reason = "unresolvable_local_path"`), instead of
+  warning and a `SkippedEntry` (`reason = "unresolvable-local-path"`), instead of
   being attempted, failing to clone, and counting toward the DSC-80 curator
   guard. That combination only arises for a relative entry in a CLONED curator:
   DSC-92 resolves it against the directory the `mind.toml` was read from, which
@@ -636,7 +636,7 @@ run = "make build"
   is left registered (removal stays an explicit `unmeld`): `sync` only adds. A
   newly listed entry that a meld of the curator would refuse as invalid (e.g.
   `install` beside `install-items`, DSC-64) is skipped with a warning and the
-  `skipped[]` reason `entry_invalid`, and the rest of the `sync` goes on.
+  `skipped[]` reason `entry-invalid`, and the rest of the `sync` goes on.
 - `DSC-66` Pin/ref values supplied in a `mind.toml` `[source]` or
   `[[discover.sources]]` pin directive (`follow-branch`, `pin-tag`, `pin-ref`)
   are validated at parse time before any git subprocess is invoked. A value that
@@ -941,7 +941,7 @@ field lets the curator opt in to named handling.
   curator-controlled content. Under `"error"`, the message (if any)
   is printed before the process exits non-zero. Under `--json`, skipped entries
   appear as objects in a `"skipped"` array on the outer mutation result, each
-  object carrying `"source"` and `"reason": "auth_failure"`. No separate JSON
+  object carrying `"source"` and `"reason": "auth-failure"`. No separate JSON
   object is emitted per skipped source; the outer result is one JSON object
   total, consistent with CLI-153.
 
@@ -956,7 +956,7 @@ field lets the curator opt in to named handling.
 - `DSC-79` A `[discover].sources` entry whose clone fails for a non-auth reason (network
   error, not-found, etc.) is skipped with a stderr warning rather than hard-failing the meld;
   the primary source and every successfully-cloned nested source remain registered. The skip is
-  surfaced in the `SkippedEntry` list (`--json` `skipped[]`) with `reason = "clone_failure"`.
+  surfaced in the `SkippedEntry` list (`--json` `skipped[]`) with `reason = "clone-failure"`.
   Scoping follows DSC-70: a failure arriving after the entry is already in the registry
   originates from a descendant and propagates unchanged. The same skip applies during `sync`
   re-walk. An entry skipped for another reason (its `mind.toml` does not parse, the managed

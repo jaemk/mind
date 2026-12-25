@@ -9,15 +9,44 @@ use crate::error::{MindError, Result};
 static CTX: OnceLock<OutputCtx> = OnceLock::new();
 
 /// `value` as a pretty-printed `--json` document. Every document is an object
-/// with a top-level `"schema": 1`; a debug build panics on one that is not, so
-/// a test driving the verb catches it.
-// spec: CLI-270
+/// with a top-level `"schema": 1`, and its tokens are hyphenated; a debug build
+/// panics on one that is not, so a test driving the verb catches it.
+// spec: CLI-270 CLI-309
 pub(crate) fn json_document<T: Serialize>(value: &T) -> Result<String> {
-    debug_assert!(
-        serde_json::to_value(value).is_ok_and(|v| v["schema"] == 1),
-        "a --json document is an object with `schema: 1`"
-    );
+    if cfg!(debug_assertions) {
+        let doc = serde_json::to_value(value).unwrap_or_default();
+        assert!(
+            doc["schema"] == 1,
+            "a --json document is an object with `schema: 1`"
+        );
+        assert_eq!(misspelled_token(&doc), None, "not a hyphenated token");
+    }
     serde_json::to_string_pretty(value).map_err(|e| MindError::json("json output", e))
+}
+
+/// The first `action`, `outcome`, `reason`, or `kind` in `doc`, at any depth,
+/// that is not lowercase words joined by hyphens.
+// spec: CLI-309
+fn misspelled_token(doc: &serde_json::Value) -> Option<&str> {
+    use serde_json::Value;
+    let hyphenated = |s: &str| {
+        s.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+    };
+    match doc {
+        Value::Object(fields) => fields.iter().find_map(|(name, v)| match v {
+            Value::String(s) if ["action", "outcome", "reason", "kind"].contains(&&**name) => {
+                (!hyphenated(s)).then_some(s.as_str())
+            }
+            v => misspelled_token(v),
+        }),
+        Value::Array(entries) => entries.iter().find_map(misspelled_token),
+        _ => None,
+    }
 }
 
 /// Serialize `value` as pretty JSON to stdout (for the `--json` flags). Shared by

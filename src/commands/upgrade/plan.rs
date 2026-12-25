@@ -550,7 +550,7 @@ impl ItemScan<'_> {
             // `introspect` to diagnose the drift.
             UpgradeDisposition::SourceNotRegistered => (
                 "source is not registered (not currently melded); run `mind introspect` to check for drift",
-                SkippedEntry::new(&installed.source, "source_not_registered"),
+                SkippedEntry::new(&installed.source, "source-not-registered"),
             ),
         };
         // spec: DSC-95

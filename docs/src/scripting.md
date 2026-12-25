@@ -85,7 +85,9 @@ it with exactly one JSON document on stdout, except:
 
 Every document is an object with `"schema": 1`. The number changes only when a
 field is removed or changes meaning. New fields can appear without a change, so
-ignore the ones you do not know.
+ignore the ones you do not know. The words a script compares (`action`,
+`outcome`, `reason`, and `kind` values) are hyphenated, e.g. `up-to-date`; field
+names use underscores.
 
 Shapes:
 
@@ -116,7 +118,7 @@ Shapes:
   has outcome `pruned`. `learn`, `sync`, and `upgrade` list the sources they
   left alone in `skipped`, as `{"source": "...", "reason": "<slug>"}`, with an
   `item` when it is one item and not the whole source, e.g.
-  `source_not_allowed` for one the managed policy does not allow. `learn` has
+  `source-not-allowed` for one the managed policy does not allow. `learn` has
   outcome `no-op` when that is all it was asked for. `unmeld` with a glob that
   matched several sources has the glob as its `target`, and a `sources` array of
   `{"source": "...", "outcome": "...", "count": N}`.
@@ -133,12 +135,13 @@ Shapes:
 - Any verb that considered a hook: a `hooks` array of results (see
   [Hooks](#hooks)).
 - `curate`: one document whose `outcome` is `clean`, `pending`, or `applied`.
-- `auto-update run`: `{"schema": 1, "action": "auto-update run", "target": "*",
+- `auto-update run`: `{"schema": 1, "action": "auto-update-run", "target": "*",
   "outcome": "ok|partial|skipped", "moved": [...], "pruned": [...], "held":
   [...], "failed": [...], "breaking": [...]}`.
 
-`config auto-update on|off` returns the changing-verb object with `count` set
-to the number of `settings.json` files changed.
+`config auto-update on|off` returns the changing-verb object with the action
+`config-auto-update`, and `count` set to the number of `settings.json` files
+changed.
 
 `learn --json` refuses with `confirmation-required` when the dependency closure
 adds items you did not name, unless `--yes` is given, since there is no prompt

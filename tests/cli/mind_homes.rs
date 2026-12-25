@@ -831,7 +831,7 @@ fn a_curator_entry_naming_an_unlisted_home_is_refused() {
     );
     let r = curator.mind(&["--yes", "--json", "sync"]);
     assert!(r.ok(), "{}\n{}", r.stdout, r.stderr);
-    assert!(r.stdout.contains("home_not_allowed"), "{}", r.stdout);
+    assert!(r.stdout.contains("home-not-allowed"), "{}", r.stdout);
     assert!(
         !curator
             .sources_in(&curator.default_home)

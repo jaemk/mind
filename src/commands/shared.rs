@@ -136,7 +136,7 @@ impl SkippedEntry {
     /// `source` was left alone because a locked policy does not allow it.
     // spec: POL-12
     pub(crate) fn not_allowed(source: &str) -> Self {
-        SkippedEntry::new(source, "source_not_allowed")
+        SkippedEntry::new(source, "source-not-allowed")
     }
 
     /// An agent was left alone because one of another plugin of its marketplace
@@ -145,7 +145,7 @@ impl SkippedEntry {
     pub(crate) fn agent_link_taken(conflict: &crate::error::LinkConflict) -> Self {
         SkippedEntry {
             item: Some(conflict.item.clone()),
-            ..SkippedEntry::new(&conflict.source, "agent_link_taken")
+            ..SkippedEntry::new(&conflict.source, "agent-link-taken")
         }
     }
 

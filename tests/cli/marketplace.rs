@@ -778,8 +778,8 @@ fn an_invalid_marketplace_entry_is_skipped() {
         assert_eq!(
             parse_json(&run.stdout)["skipped"],
             serde_json::json!([
-                {"source": "evil", "reason": "entry_invalid"},
-                {"source": "plugins[1]", "reason": "entry_invalid"}
+                {"source": "evil", "reason": "entry-invalid"},
+                {"source": "plugins[1]", "reason": "entry-invalid"}
             ])
         );
     };
@@ -2459,7 +2459,7 @@ fn marketplace_agent_left_out_is_in_the_json_result() {
     let left_out = serde_json::json!([{
         "source": source_named(&sb, "twins")["name"],
         "item": "agent:b:helper",
-        "reason": "agent_link_taken"
+        "reason": "agent-link-taken"
     }]);
     let r = sb.mind(&["learn", "*", "--dry-run", "--json"]);
     assert!(r.success, "{}{}", r.stdout, r.stderr);

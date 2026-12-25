@@ -110,7 +110,7 @@ this document states the rules normatively. Source identity is
   or prompted for on their account. Under `--json` the report goes to stderr, and
   the result (and the document of `learn --dry-run` and `upgrade --dry-run`)
   lists each such source once in `skipped`, as `{"source": "<identity>",
-  "reason": "source_not_allowed"}`; the field is absent when it is empty, except
+  "reason": "source-not-allowed"}`; the field is absent when it is empty, except
   in the `upgrade --dry-run` document.
 - `POL-72` When `lock` is true, `hooks run` on a target that includes a source
   whose identity does not match `allow` is refused (`SourceNotAllowed`, with the

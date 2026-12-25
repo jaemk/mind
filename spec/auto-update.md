@@ -80,7 +80,7 @@ mind auto-update run                    # what the trigger runs; also usable fro
 - `AUP-13` A breaking move taken by a run is reported like one taken by
   `upgrade --allow-breaking` (VER-91): `run --json` lists it in a `breaking`
   array of `{source, from, to, applied, recommended}`. The document is the
-  mutating-verb result (CLI-153) with `action: "auto-update run"`, `target:
+  mutating-verb result (CLI-153) with `action: "auto-update-run"`, `target:
   "*"`, an `outcome` of `ok`, `partial` (a source failed), or `skipped` (not
   stale, AUP-19, or the lock was held, AUP-18), and `moved`, `pruned`, `held`,
   and `failed` lists of the lines AUP-21 logs.
@@ -123,8 +123,9 @@ mind auto-update run                    # what the trigger runs; also usable fro
   removes exactly the hook `on` added (that command, with any valid duration),
   and any container that leaves empty. A non-Claude lobe gets no trigger;
   `config auto-update on` names it and suggests cron. Under `--json` the
-  result lists the `settings.json` files it changed (`files`) and the lobes
-  it skipped (`skipped_lobes`), each omitted when empty.
+  result has `action` `config-auto-update`, and lists the `settings.json` files
+  it changed (`files`) and the lobes it skipped (`skipped_lobes`), each omitted
+  when empty.
 - `AUP-21` A run prints each source it moved, held, or failed
   (`auto-update: moved acme/skills 1.4.2 -> 1.5.0`), each item it pruned
   because the source declares `prune` (LIFE-57, `auto-update: pruned

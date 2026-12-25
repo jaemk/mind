@@ -176,19 +176,19 @@ An *entry* below is either: an external plugin stands for the
     nothing about them at all, applying the same absent-provenance reasoning
     CUR-7 already uses for a source no binary ever stamped.
   - A marketplace entry that is invalid (MKT-29) is skipped with reason
-    `entry_invalid`, and an entry whose `source` does not parse with reason
-    `entry_spec_unparseable`. The curator's list is then read only in part, so
+    `entry-invalid`, and an entry whose `source` does not parse with reason
+    `entry-spec-unparseable`. The curator's list is then read only in part, so
     nothing is `unlist`ed from it.
   - A curated entry whose pin directive is invalid, or whose catalog scan
     fails (a renamed upstream file, an oversized manifest), skips only the
     `install`/`repin`/`upgrade` change that one failure would have produced;
     every other entry and curator in the run is still planned normally.
   - An `install-items` ref that names no item the source offers (DSC-63) is
-    skipped with reason `install_item_not_offered`, when the entry is registered
+    skipped with reason `install-item-not-offered`, when the entry is registered
     and on each later run. The entry's other items install.
   - An unregistered entry that a meld of the curator would refuse as invalid
     (`install` beside `install-items`, DSC-64; a bad `kind`, DSC-100; a hook
-    that does not resolve) is skipped with reason `entry_invalid`, and not
+    that does not resolve) is skipped with reason `entry-invalid`, and not
     planned as `register`.
   - Every such failure appears in the `skipped` array (CUR-13) and, in text
     mode, as a `warning:` line naming the source and the error. A source that

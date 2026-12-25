@@ -77,7 +77,7 @@ fn a_curator_pin_outside_refs_heads_or_tags_is_skipped_not_applied() {
     let doc: serde_json::Value =
         serde_json::from_str(&env.mind(&["curate", "--json", "--check"]).stdout).expect("json");
     assert_eq!(
-        doc["skipped"][0]["reason"], "pin_ref_not_allowed",
+        doc["skipped"][0]["reason"], "pin-ref-not-allowed",
         "the CUR-13 skipped slug must name the cause: {doc}"
     );
     assert!(
@@ -140,7 +140,7 @@ fn a_curator_pin_outside_refs_heads_or_tags_blocks_registering_a_new_entry() {
     let doc: serde_json::Value =
         serde_json::from_str(&env.mind(&["curate", "--json", "--check"]).stdout).expect("json");
     assert_eq!(
-        doc["skipped"][0]["reason"], "pin_ref_not_allowed",
+        doc["skipped"][0]["reason"], "pin-ref-not-allowed",
         "the CUR-13 skipped slug must name the cause: {doc}"
     );
     assert!(
@@ -220,7 +220,7 @@ fn a_curator_pin_tag_or_pin_ref_outside_refs_heads_or_tags_is_skipped_too() {
             "{directive} = {value} must propose no repin: {doc}"
         );
         assert_eq!(
-            doc["skipped"][0]["reason"], "pin_ref_not_allowed",
+            doc["skipped"][0]["reason"], "pin-ref-not-allowed",
             "and be reported as skipped ({directive}): {doc}"
         );
     }
@@ -293,7 +293,7 @@ fn a_refused_curator_pin_that_already_matches_the_recorded_pin_proposes_nothing(
     );
     let doc: serde_json::Value = serde_json::from_str(&after.stdout).expect("json");
     assert_eq!(
-        doc["skipped"][0]["reason"], "pin_ref_not_allowed",
+        doc["skipped"][0]["reason"], "pin-ref-not-allowed",
         "a changed out-of-namespace pin is refused and reported: {doc}"
     );
 }

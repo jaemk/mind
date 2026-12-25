@@ -221,7 +221,7 @@ fn a_marketplace_pin_outside_branches_and_tags_is_refused() {
         r.stdout
     );
     assert_eq!(
-        r.stdout.matches("pin_ref_not_allowed").count(),
+        r.stdout.matches("pin-ref-not-allowed").count(),
         2,
         "{}",
         r.stdout
@@ -264,7 +264,7 @@ fn an_entry_that_cannot_be_cloned_does_not_stop_the_run() {
         only.stderr
     );
     assert!(
-        only.stdout.contains(&format!("{gone}: clone_failure")),
+        only.stdout.contains(&format!("{gone}: clone-failure")),
         "{}",
         only.stdout
     );
@@ -284,7 +284,7 @@ fn an_entry_that_cannot_be_cloned_does_not_stop_the_run() {
     );
     assert_eq!(
         doc["skipped"],
-        serde_json::json!([{"source": gone, "reason": "clone_failure"}])
+        serde_json::json!([{"source": gone, "reason": "clone-failure"}])
     );
     assert!(env.claude_home.join("skills/kit").exists());
 }
@@ -320,7 +320,7 @@ fn curate_keeps_an_entrys_auth_failure_policy() {
     let doc = curate_json(&env, &["--yes"], &envs);
     assert_eq!(
         doc["skipped"],
-        serde_json::json!([{"source": "example.com/o/private", "reason": "auth_failure"}])
+        serde_json::json!([{"source": "example.com/o/private", "reason": "auth-failure"}])
     );
     assert_eq!(
         doc["applied"],
@@ -343,7 +343,7 @@ fn an_entry_the_curator_got_wrong_costs_only_itself() {
         // Registered already, so its pins are not read for a new one.
         format!("{{ source = \"{}\" }}", lib.spec()),
     ]);
-    let wrong = serde_json::json!([{"source": env.ident("kit"), "reason": "entry_invalid"}]);
+    let wrong = serde_json::json!([{"source": env.ident("kit"), "reason": "entry-invalid"}]);
 
     let doc = curate_json(&env, &["--check"], &[]);
     assert_eq!(changes(&doc), [format!("register:{}", env.ident("gear"))]);
@@ -386,7 +386,7 @@ fn an_invalid_marketplace_entry_gives_up_nothing() {
     assert_eq!(changes(&doc), [format!("register:{gear}")]);
     assert_eq!(
         doc["skipped"],
-        serde_json::json!([{"source": "kit", "reason": "entry_invalid"}])
+        serde_json::json!([{"source": "kit", "reason": "entry-invalid"}])
     );
     assert!(installed.exists());
     assert!(source(&env, &gear).is_some());

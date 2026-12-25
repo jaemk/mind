@@ -697,7 +697,7 @@ fn breaking_moves_follow_the_recommended_range() {
     let v: Value = serde_json::from_str(r.stdout.trim()).unwrap();
     // spec: CLI-153
     assert_eq!(v["schema"], 1, "{v}");
-    assert_eq!(v["action"], "auto-update run", "{v}");
+    assert_eq!(v["action"], "auto-update-run", "{v}");
     assert_eq!(v["outcome"], "ok", "{v}");
     assert_eq!(
         v["moved"][0],
@@ -1029,6 +1029,8 @@ fn config_auto_update_installs_and_removes_the_trigger() {
     let r = sb.mind(&["config", "auto-update", "on", "--json"]);
     assert!(r.success, "{}", r.stderr);
     let v: Value = serde_json::from_str(r.stdout.trim()).unwrap();
+    // spec: CLI-309
+    assert_eq!(v["action"], "config-auto-update", "{v}");
     assert_eq!(v["outcome"], "ok", "{v}");
     assert_eq!(
         v["files"],

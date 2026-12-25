@@ -223,7 +223,7 @@ fn allows_nothing(sb: &Sandbox) -> String {
 fn skipped_source(sb: &Sandbox) -> serde_json::Value {
     serde_json::json!([{
         "source": format!("local/{}/agents", sb.base_name()),
-        "reason": "source_not_allowed",
+        "reason": "source-not-allowed",
     }])
 }
 

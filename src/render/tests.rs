@@ -17,6 +17,31 @@ fn rich() -> OutputCtx {
 // ==========================================================================
 
 /// All five inputs true -> color and unicode are true.
+/// The check every `--json` document passes through finds a value that a script
+/// would have to spell another way, however deep it is.
+// spec: CLI-309
+#[test]
+fn a_document_with_an_unhyphenated_token_is_caught() {
+    let good = serde_json::json!({
+        "schema": 1, "action": "auto-update-run", "outcome": "ok",
+        "target": "a_b c", "duration_ms": 3,
+        "skipped": [{"source": "github.com/o/r_s", "reason": "source-not-allowed"}],
+    });
+    assert_eq!(misspelled_token(&good), None);
+    for bad in [
+        "source_not_allowed",
+        "auto-update run",
+        "Skipped",
+        "",
+        "a--b",
+    ] {
+        for field in ["action", "outcome", "reason", "kind"] {
+            let nested = serde_json::json!({"schema": 1, "skipped": [{field: bad}]});
+            assert_eq!(misspelled_token(&nested), Some(bad), "{nested}");
+        }
+    }
+}
+
 #[test]
 fn compute_all_true_yields_rich() {
     let ctx = OutputCtx::compute(false, false, true, false, true);
