@@ -64,22 +64,8 @@ struct Tally {
     provisioned_keys: Vec<String>,
 }
 
-/// `mind sync [--upgrade] [--accept-hooks[=EVENTS]]` — fetch every source and
-/// refresh its recorded commit. With `--upgrade`, an `upgrade` pass runs after
-/// the refresh (reporting pending upgrades and prompting before applying,
-/// exactly like `mind upgrade`), so one command both fetches upstream and
-/// applies pending upgrades. `accept` is forwarded to the `upgrade` pass so
-/// hooks can run unattended in CI; it is unused when `--upgrade` is absent.
-///
-/// spec: LIFE-49 -- M1: `yes` is the same global `--yes` the CLI already
-/// threads into `mind upgrade`/`mind forget`; it is forwarded to the
-/// `--upgrade` pass's `upgrade_pass` call below instead of being hardcoded to
-/// `false`, so `sync --upgrade --yes` (and, since B1/LIFE-45, `sync --upgrade
-/// --json --yes`) actually skips the confirmation instead of silently
-/// cancelling or refusing.
-/// `mind sync` over ALL sources: the historical entry point, kept for callers
-/// that never scope the sync (e.g. the TUI's sync action). Delegates to
-/// [`sync_with_selector`] with no selector.
+/// `mind sync` over all sources, for callers that never scope the sync (e.g. the
+/// TUI's sync action): [`sync_with_selector`] with no selector.
 pub fn sync(
     paths: &Paths,
     then_upgrade: Option<NewItems>,
@@ -109,7 +95,9 @@ pub(super) fn select_sources(registry: &Registry, sel: &str) -> Result<Vec<Strin
 /// `mind sync [source]` — refresh melded source clones and catalogs. With a
 /// `[source]` selector, only matching sources are fetched (CLI-231); with none,
 /// every source is (CLI-50). `then_upgrade` is `--upgrade`, carrying its
-/// `--skip-new` / `--ignore-new` mode (LIFE-55).
+/// `--skip-new` / `--ignore-new` mode (LIFE-55): an `upgrade` pass runs after the
+/// refresh, reporting and prompting as `mind upgrade` does. `yes` (LIFE-49) and
+/// `accept` go to that pass and are unused without it.
 pub fn sync_with_selector(
     paths: &Paths,
     source_selector: Option<&str>,

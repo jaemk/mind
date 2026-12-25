@@ -259,8 +259,7 @@ fn recall_tree_says_it_ignores_the_filters() {
     let r = sb.mind(&["recall", "--tree", "--kind", "workflow"]);
     assert!(r.success, "{}", r.stderr);
     assert!(
-        r.stderr
-            .contains("ignored with --sources, --tree, or a single item"),
+        r.stderr.contains("ignored with --tree or a single item"),
         "{}",
         r.stderr
     );
@@ -427,36 +426,6 @@ fn probe_source_glob_composes_with_kind_and_query() {
 }
 
 #[test]
-fn recall_sources_ignores_source_filter_glob() {
-    // spec: CLI-83, CLI-86 - the `--source` filter (glob or not) applies to the
-    // installed-items listing, NOT to the `--sources` view. Per CLI-83, passing
-    // `--source` with `--sources` lists ALL sources and prints a note that the
-    // filter is ignored; it does not narrow the source list.
-    let (sb, _tools) = melded_two_sources();
-    let agents_full = format!("{}/agents", sb.base_name());
-
-    let r = sb.mind(&["recall", "--sources", "--source", "*agents"]);
-    assert!(r.success, "{} {}", r.stdout, r.stderr);
-    // Both sources are still listed: the filter does not narrow `--sources`.
-    assert!(
-        r.stdout.contains(&agents_full),
-        "the agents source must be listed: {}",
-        r.stdout
-    );
-    assert!(
-        r.stdout.contains("/tools"),
-        "the non-matching tools source must STILL be listed (filter ignored): {}",
-        r.stdout
-    );
-    // The ignored-filter note is printed (CLI-83).
-    assert!(
-        r.stderr.contains("ignored with --sources"),
-        "a note that the filter is ignored must be printed: {}",
-        r.stderr
-    );
-}
-
-#[test]
 fn probe_query_matches_name_in_one_item_and_description_in_another() {
     // spec: CLI-85
     // A single query resolves via the NAME of one item and the DESCRIPTION of
@@ -595,11 +564,57 @@ fn probe_and_recall_filter_by_kind_and_source() {
     assert!(only_agents.contains("agent:dev"), "{only_agents}");
     assert!(!only_agents.contains("skill:review"), "{only_agents}");
 
-    // Filters are meaningless with --sources; recall says so rather than
-    // silently ignoring them.
-    let warned = sb.mind(&["recall", "--sources", "--kind", "skill"]);
-    assert!(warned.success, "{}", warned.stderr);
-    assert!(warned.stderr.contains("ignored"), "{}", warned.stderr);
+    // A filter that does not apply is named rather than silently ignored.
+    for args in [
+        &["recall", "--sources", "--kind", "skill"][..],
+        &["recall", "skill:review", "--source", "agents"],
+    ] {
+        let warned = sb.mind(args);
+        assert!(warned.success, "{}", warned.stderr);
+        assert!(warned.stderr.contains("ignored"), "{}", warned.stderr);
+    }
+}
+
+#[test]
+fn recall_sources_takes_a_source_filter() {
+    // spec: CLI-303
+    let (sb, _tools) = melded_two_sources();
+    let names = |args: &[&str]| -> Vec<String> {
+        let r = sb.mind(&[&["recall", "--sources", "--json"][..], args].concat());
+        assert!(r.success, "{}", r.stderr);
+        let doc: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+        doc["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                s["name"]
+                    .as_str()
+                    .unwrap()
+                    .rsplit('/')
+                    .next()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    };
+    assert_eq!(names(&[]), ["agents", "tools"]);
+    assert_eq!(names(&["tools"]), ["tools"]);
+    assert_eq!(names(&["--source", "*agents"]), ["agents"]);
+    assert_eq!(names(&["local/*", "--source", "tools"]), ["tools"]);
+
+    let text = sb.mind(&["recall", "--sources", "tools"]);
+    assert!(text.stdout.contains("/tools"), "{}", text.stdout);
+    assert!(!text.stdout.contains("/agents "), "{}", text.stdout);
+
+    for args in [&["nope"][..], &["tools", "--source", "agents"]] {
+        let none = sb.mind(&[&["recall", "--sources"][..], args].concat());
+        assert!(none.success, "{}", none.stderr);
+        assert_eq!(none.stdout, "no sources match the filter\n");
+        // spec: CLI-292
+        let unknown = args == ["nope"];
+        assert_eq!(none.stderr.contains("nope"), unknown, "{}", none.stderr);
+    }
 }
 
 #[test]

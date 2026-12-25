@@ -198,9 +198,9 @@ impl<'a> Listing<'a> {
         managed.chain(unmanaged).collect()
     }
 
-    // spec: DEP-62
     /// Print the table, nesting each hit's transitive dependencies beneath it,
     /// then the profiles of the sources hit.
+    // spec: DEP-62
     fn print(&self) {
         let out = crate::render::ctx();
         // Build a graph over all catalog items (an always-true membership makes

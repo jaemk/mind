@@ -784,7 +784,9 @@ EXAMPLES:
     // spec: CLI-172 - added `list` visible alias; `status` kept.
     #[command(visible_aliases = ["status", "list"])]
     Recall {
-        /// Show melded sources instead of installed items.
+        /// Show melded sources instead of installed items: all of them, or
+        /// those matching ITEM or `--source` as a source filter.
+        // spec: CLI-303
         #[arg(long)]
         sources: bool,
 

@@ -1,4 +1,4 @@
-//! warnings
+//! Warnings and workflow detail shared by the verbs that install or list items.
 
 use crate::discovery::catalog::CatalogItem;
 use crate::kind::ItemKind;

@@ -4,14 +4,11 @@ use super::*;
 
 /// Refuse upgrade renames that would collide with installed or pending items.
 pub(super) fn validate_upgrade_collisions(pending: &[Upgrade], manifest: &Manifest) -> Result<()> {
-    // spec: LIFE-46 CLI-232 -- these two collision checks used to run BEFORE
-    // the pending report above, so a batch that hit either collision aborted
-    // with no visibility into what else was pending. They now run after the
-    // report so a human run always sees the full pending list first, even
-    // when it then aborts. Both raise `UpgradeRenameCollision`, which (unlike
-    // `AmbiguousItem`) names the collision explicitly and states both real
-    // remedies (`mind forget`, re-meld under a namespace) rather than
-    // phrasing it as a "query" the user never typed with no next step.
+    // spec: LIFE-46 CLI-232 -- called after the pending report, so a human run
+    // sees the full pending list even when it then aborts. Both checks raise
+    // `UpgradeRenameCollision`, which names the collision and its two remedies
+    // (`mind forget`, re-meld under a namespace); `AmbiguousItem` would call it
+    // a query the user never typed.
     for up in pending {
         if up.new_name == up.old.name {
             continue;

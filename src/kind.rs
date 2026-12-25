@@ -61,9 +61,8 @@ impl ItemKind {
     }
 
     /// The plural directory name for this kind, used by the source-repo
-    /// convention layout, the `~/.claude` link layout, and `~/.mind/store`
-    /// (`skills`/`agents`/`rules`/`commands`/`tools`). The single source of truth for the
-    /// kind-to-directory mapping; `from_dir` is its inverse.
+    /// convention layout and the `~/.claude` link layout. The single source of
+    /// truth for the kind-to-directory mapping; `from_dir` is its inverse.
     pub fn dir(self) -> &'static str {
         match self {
             ItemKind::Skill => "skills",

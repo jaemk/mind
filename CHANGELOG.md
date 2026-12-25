@@ -15,6 +15,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `hooks list` shows the `--install-hook` command a source was melded with, and marks the hooks it replaces (`replaced_by` in `--json`).
 - `introspect --fix --json` lists what it repaired in `repaired`.
 - `config show` reports `absorb-to`.
+- `recall --sources` takes a source filter (`recall --sources 'acme/*'`, or `--source`), which was ignored.
 
 ### Changed
 
