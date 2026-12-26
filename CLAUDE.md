@@ -100,7 +100,7 @@ CLI surface and output:
   self-contained and reached by path instead (`commands::curate::run`, ...):
   - `curate/` - `curate`: reconcile the melded state with what the registered curators declare.
   - `dump.rs` - `dump`: emit a pinned super-source `mind.toml` from the installed set.
-  - `evolve.rs` - `evolve`: in-place upgrade of the `mind` binary; checks the archive's signature against `release.pub` (STO-88).
+  - `evolve.rs` - `evolve`: in-place upgrade of the `mind` binary; checks the archive's signature against `release.pub` and `release-backup.pub` (STO-88).
   - `hooks_run/` - `hooks run`/`hooks list`/`hooks history`: on-demand hook execution and inspection, outside meld/learn/forget/upgrade.
 - `src/main.rs` - entrypoint: parse, acquire the lock, dispatch (`match cli.command`) to `commands`, map errors to exit codes.
 - `src/verb.rs` - per-verb classification `main` reads before dispatch: lock mode, `--json` stdout reservation, dry run, hook verb name, items hooks settle scope. Classify a new verb here.

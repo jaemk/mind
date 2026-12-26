@@ -42,7 +42,8 @@ meld a source you do not control:
   its own HTTPS requests, to GitHub only (the `self_update` crate, with `ureq`
   and `rustls`), and nothing else in `mind` uses that client. It replaces the
   binary only after the archive matches the release's `SHA256SUMS` and carries
-  a signature by the key built into `mind` (`release.pub`, `STO-88` in
+  a signature by a key built into `mind`: `release.pub`, or
+  `release-backup.pub`, whose private half is kept offline (`STO-88` in
   [spec/storage.md](spec/storage.md)).
 - **Discovery metadata reads are size-capped.** `mind.toml`, item frontmatter
   (`SKILL.md`/`TOOL.md`, agent, rule, and `commands/<name>.md` files), a

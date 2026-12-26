@@ -34,10 +34,13 @@ allow deployments only from `main`. Its `ZIPSIGN_KEY` secret is the
 base64-encoded 64-byte signing key pair matching `release.pub`; `cargo xtask
 sign` refuses a mismatched key.
 
-`cargo xtask gen-key --out DIR` writes a new `release.key` and `release.pub`.
-Keep `release.key` outside the repository. Replacing an existing key needs the
-bridge release described in STO-88, or installed binaries cannot verify the
-next release.
+`mind evolve` also trusts `release-backup.pub`, whose private half is kept
+offline and never uploaded. It signs the next release when `ZIPSIGN_KEY` is lost
+or leaked; STO-88 has the steps.
+
+`cargo xtask gen-key --out DIR` writes a new `release.key` and `release.pub`,
+and `--name release-backup` a `release-backup.key` and `release-backup.pub`.
+Keep the `.key` file outside the repository.
 
 ## The spec
 

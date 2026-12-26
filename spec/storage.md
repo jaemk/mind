@@ -614,8 +614,9 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   <url>` error that hides the real cause.
 - `STO-88` Before extracting a release archive, `evolve` verifies that it
   carries a zipsign (ed25519) signature, over its bytes with its file name as
-  the context, by a key whose verifying key is built into `mind` (`release.pub`
-  at the repo root, embedded as `KEYS` in `src/commands/evolve.rs`). It is the
+  the context, by a key whose verifying key is built into `mind`: `release.pub`
+  or `release-backup.pub` at the repo root, embedded as `KEYS` in
+  `src/commands/evolve.rs`. It is the
   updater's `verifying_keys` check, run after the digest checks (STO-47) and
   inside the same download-and-swap step (STO-46). A missing or bad signature
   is `SignatureVerificationFailed` (`--json` kind
@@ -625,8 +626,10 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   The release workflow's `sign` job signs each archive with `cargo xtask sign`,
   which refuses a key that is not the pair of `release.pub`. The key pair is
   the `ZIPSIGN_KEY` secret (base64) of the `signing` environment, which only
-  `main` can deploy to. `cargo xtask gen-key --out DIR` writes a new pair; keep
-  `release.key` outside the repository. The archives are attested
+  `main` can deploy to. The backup pair signs nothing while the first is good,
+  and its private half is kept offline, never as a secret of the repository.
+  `cargo xtask gen-key --out DIR [--name NAME]` writes a new pair; keep the
+  `.key` file outside the repository. The archives are attested
   (`actions/attest-build-provenance`) after signing, so
   `gh attestation verify` still works on them, but `evolve` does not run it.
 
@@ -635,12 +638,13 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   without downloading), and every release newer than a binary carrying this
   check is signed.
 
-  Key rotation needs a bridge release: (1) list both the old and new verifying
-  keys in `KEYS`, keeping `release.pub` and `ZIPSIGN_KEY` on the old pair, and
-  release that signed with the old key; (2) for a later release, replace
-  `release.pub` and `ZIPSIGN_KEY` with the new pair. An installation that
-  skipped the bridge must run `mind evolve --to BRIDGE_VERSION` first, or
-  reinstall.
+  A lost or leaked signing key is replaced in one release: `release-backup.pub`
+  becomes `release.pub`, `ZIPSIGN_KEY` the backup pair, and `release-backup.pub`
+  that of a new backup pair. Every installation that carries the backup key
+  verifies that release, and from it on trusts the old key no longer. A planned
+  rotation is the same. An installation that carries neither key of a release
+  (0.59.0 and earlier have no backup key) must first run `mind evolve --to` a
+  release between the two, signed with a key it has, or reinstall.
 - `STO-66` Removed, superseded by STO-88. Stated `evolve`'s soft check of the
   archive's build-provenance attestation through `gh attestation verify` when
   `gh` was on PATH. The number is retained so it is not reused.

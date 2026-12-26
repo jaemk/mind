@@ -67,8 +67,8 @@ cached = { version = "4", default-features = false }
 # on every network whose proxy re-signs HTTPS with a company CA. curl read the system
 # store, so this is parity with the pre-0.26.0 downloader, not new behavior.
 #
-# `signatures` is the zipsign check against the verifying key in `release.pub`
-# (STO-88).
+# `signatures` is the zipsign check against the verifying keys in `release.pub`
+# and `release-backup.pub` (STO-88).
 #
 # 1.4 is the floor: `max_download_size` (STO-96) landed there.
 self_update = { version = "1.4", default-features = false, features = [

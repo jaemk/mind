@@ -28,10 +28,14 @@ const REPO: &str = "jaemk/mind";
 /// The release asset carrying the published digests (STO-47).
 const SHA256SUMS_ASSET: &str = "SHA256SUMS";
 
-/// The zipsign verifying keys a release archive must be signed by (STO-88).
-/// The release workflow signs with the pair of `release.pub`; during a key
-/// rotation this lists the old key and the new one.
-const KEYS: [self_update::VerifyingKey; 1] = [*include_bytes!("../../release.pub")];
+/// The zipsign verifying keys, one of which must have signed a release archive
+/// (STO-88). The release workflow signs with the pair of `release.pub`. The pair
+/// of `release-backup.pub` is kept offline, to sign with once the first is lost
+/// or leaked.
+const KEYS: [self_update::VerifyingKey; 2] = [
+    *include_bytes!("../../release.pub"),
+    *include_bytes!("../../release-backup.pub"),
+];
 
 /// The most bytes one `evolve` download may stream (STO-96). A release archive
 /// is about 6 MB. The cap has to outlast this binary: an old `mind` must still
