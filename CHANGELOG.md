@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-25
+
 ### Added
 
 - `CLAUDE_CONFIG_DIR`, the directory Claude Code reads in place of `~/.claude`, is the default lobe of a new setup. An existing `config.toml` is not changed: `introspect` notes when items are not linked in that directory, with the command that links them.
@@ -2976,7 +2978,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   discovery, frontmatter descriptions, transactional install/upgrade/uninstall
   with a file registry, and a tag-driven release pipeline with a Homebrew tap.
 
-[Unreleased]: https://github.com/jaemk/mind/compare/v0.59.0...HEAD
+[Unreleased]: https://github.com/jaemk/mind/compare/v0.60.0...HEAD
+[0.60.0]: https://github.com/jaemk/mind/compare/v0.59.0...v0.60.0
 [0.59.0]: https://github.com/jaemk/mind/compare/v0.58.0...v0.59.0
 [0.58.0]: https://github.com/jaemk/mind/compare/v0.57.0...v0.58.0
 [0.57.0]: https://github.com/jaemk/mind/compare/v0.56.0...v0.57.0
