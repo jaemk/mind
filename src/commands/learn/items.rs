@@ -173,9 +173,6 @@ pub(in crate::commands) fn install_item(
         accept,
         is_update,
     } = opts;
-    // spec: LIFE-50 -- refuse cleanly on a platform mind's symlink model does not
-    // support, before creating (or reusing) any link.
-    require_link_platform(paths)?;
     // spec: LOBE-8 -- every install path (the `--json` and profile installs
     // do not pass through the `learn` preview) names the lobe before the
     // first link; once per source and lobe, so a preview's callout stands.

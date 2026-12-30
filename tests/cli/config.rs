@@ -41,6 +41,27 @@ fn config_lobes_add_list_remove() {
 }
 
 #[test]
+fn an_empty_path_is_not_the_current_directory() {
+    // spec: CLI-311
+    let sb = Sandbox::new();
+    for args in [
+        &["config", "lobes", "add", ""][..],
+        &["config", "lobes", "remove", ""][..],
+        &["link-project", ""][..],
+        &["review", ""][..],
+    ] {
+        let r = sb.mind_cwd(args, &sb.source);
+        assert_eq!(r.code, Some(2), "{args:?}: {} {}", r.stdout, r.stderr);
+        assert!(
+            r.stderr.contains("a value is required"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
+    assert!(!sb.mind_home.join("config.toml").exists());
+}
+
+#[test]
 fn config_show_creates_default_and_reports_lobes() {
     // spec: CLI-110, STO-15
     let sb = Sandbox::new();

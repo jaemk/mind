@@ -50,7 +50,7 @@ fn auto_meld_partial_failure_does_not_persist_partial_entry() {
     let super_str = super_src.to_string_lossy();
     let first_str = first_spec.as_str();
     let policy_body = format!(
-        "[[sources.auto_meld]]\nrepo = \"{first_str}\"\n\n[[sources.auto_meld]]\nrepo = \"{super_str}\"\n"
+        "[[sources.auto-meld]]\nrepo = \"{first_str}\"\n\n[[sources.auto-meld]]\nrepo = \"{super_str}\"\n"
     );
     let policy = write_policy(&sb, &policy_body);
 
@@ -119,7 +119,7 @@ fn auto_meld_rollback_on_dsc64_validate_failure() {
     let super_str = super_src.to_string_lossy();
     let first_str = first_spec.as_str();
     let policy_body = format!(
-        "[[sources.auto_meld]]\nrepo = \"{first_str}\"\n\n[[sources.auto_meld]]\nrepo = \"{super_str}\"\n"
+        "[[sources.auto-meld]]\nrepo = \"{first_str}\"\n\n[[sources.auto-meld]]\nrepo = \"{super_str}\"\n"
     );
     let policy = write_policy(&sb, &policy_body);
 

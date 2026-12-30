@@ -623,6 +623,14 @@ run = "make build"
   `install = true` entries are offered (DSC-54, DSC-58). `--register-only` (register,
   install nothing) takes precedence: combined with `--recursive` it still installs
   nothing.
+- `DSC-131` A curated source whose items `meld` cannot install, or whose own list
+  of sources does not read, does not stop the others in the chain (DSC-54,
+  DSC-55): they are installed, and the meld then exits non-zero with that
+  source's error, or, when several failed, with a line on stderr naming each and
+  `CuratedInstallFailed`. Every source stays melded, so a re-meld installs what
+  is missing. Two errors stop the meld at once, after a line for each source that
+  had failed: a hook that fails or is aborted (HOOK-172), and an install that
+  needs an answer nobody is there to give (CLI-306).
 - `DSC-56` After a successful `meld` of a source that lists other sources (a
   `[discover].sources` entry, or an external plugin of its marketplace, MKT-7),
   `mind` prints a one-time advisory note pointing the user to `mind probe` to

@@ -1114,7 +1114,7 @@ fn a_managed_policy_caps_the_level() {
     // A source the policy provisions keeps the policy's range, so a breaking
     // grant runs at compatible.
     let pinned = sb.policy(&format!(
-        "[[sources.auto_meld]]\nrepo = '{}'\nversion = \"^1\"\n",
+        "[[sources.auto-meld]]\nrepo = '{}'\nversion = \"^1\"\n",
         sb.spec()
     ));
     let env = [("MIND_POLICY_FILE", pinned.as_str())];

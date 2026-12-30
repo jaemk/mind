@@ -1231,14 +1231,7 @@ fn marketplace_symlink_outside_clone_is_skipped() {
 
     // Create the clone root and a symlink `clone/external` -> `../outside-clone`.
     std::fs::create_dir_all(clone.join(".claude-plugin")).unwrap();
-    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, clone.join("external")).unwrap();
-    // On non-Unix platforms, skip this test by writing no marketplace.json so
-    // the scan yields zero items but doesn't fail.
-    #[cfg(not(unix))]
-    {
-        return;
-    }
 
     // marketplace.json declares an in-repo entry pointing at the symlink.
     write_file(

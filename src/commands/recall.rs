@@ -283,10 +283,21 @@ fn source_doc(
     cap: Option<crate::auto_update::Level>,
 ) -> Result<serde_json::Value> {
     let json_error = |e| MindError::json("recall sources", e);
-    let mut v = serde_json::to_value(s).map_err(json_error)?;
-    let Some(obj) = v.as_object_mut() else {
-        return Ok(v);
+    let record = match serde_json::to_value(s).map_err(json_error)? {
+        serde_json::Value::Object(record) => record,
+        other => return Ok(other),
     };
+    // spec: CLI-312 -- `alias` is the registry's name for the namespace, and
+    // `as_alias` the part of it that `name` already ends in.
+    let mut doc: serde_json::Map<String, serde_json::Value> = record
+        .into_iter()
+        .filter_map(|(key, value)| match key.as_str() {
+            "alias" => Some(("namespace".to_string(), value)),
+            "as_alias" => None,
+            _ => Some((key, value)),
+        })
+        .collect();
+    let obj = &mut doc;
     insert_profile_json(paths, s, obj);
     // spec: VER-91
     if let Some(version) = version_json(&s.pin) {
@@ -318,7 +329,7 @@ fn source_doc(
             None => serde_json::Value::Null,
         },
     );
-    Ok(v)
+    Ok(serde_json::Value::Object(doc))
 }
 
 /// `recall <item>`: one installed item's detail.
@@ -586,7 +597,7 @@ impl<'a> Status<'a> {
             "name": strip_ansi(name),
             "url": null,
             "commit": null,
-            "alias": null,
+            "namespace": null,
             "melded": false,
             "items": rows,
         })
@@ -670,7 +681,7 @@ impl<'a> Status<'a> {
             "name": s.name,
             "url": s.url,
             "commit": s.commit,
-            "alias": s.alias,
+            "namespace": s.alias, // spec: CLI-312
             "items": rows,
         });
         // spec: CLI-284

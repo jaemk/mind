@@ -38,10 +38,11 @@ Namespace one: `mind meld <repo> --namespace <prefix>` installs its items as
 `<prefix>:<name>`. Agents are different, since the harness keys them by
 frontmatter name. See [Fix name collisions](collisions.md).
 
-### An install is refused as an unsupported platform
+### `install.sh` says `unsupported OS`, or `mind evolve` finds no prebuilt binary
 
-`mind` links with real symlinks and supports unix-like systems only. On
-Windows, run it under WSL.
+Releases have binaries for Linux and macOS, on x86_64 and aarch64. On another
+unix-like system, build from source with `cargo install --locked mind-cli`.
+`mind` does not build on Windows: run it under WSL.
 
 ### `learn` asks to install a tool or resource I did not select
 

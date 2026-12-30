@@ -114,6 +114,12 @@ impl MindError {
         )
     }
 
+    /// Whether this error is a meld with nobody to ask whether to install
+    /// (CLI-306).
+    pub fn is_meld_unconfirmed(&self) -> bool {
+        matches!(self, MindError::MeldUnconfirmed { .. })
+    }
+
     /// A stable kebab-case slug that identifies this error variant. Used as the
     /// `kind` field in the JSON error envelope emitted under `--json` (CLI-181).
     /// These slugs are API: they must not change once assigned.
@@ -170,6 +176,7 @@ impl MindError {
             MindError::BadReference { .. } => "bad-reference",
             MindError::Git { .. } => "git",
             MindError::CuratorAllNestedFailed { .. } => "curator-all-nested-failed",
+            MindError::CuratedInstallFailed { .. } => "curated-install-failed",
             MindError::GitNotFound => "git-not-found",
             MindError::BadPinSpec { .. } => "bad-pin-spec",
             MindError::BadAutoUpdate { .. } => "bad-auto-update",
@@ -197,7 +204,9 @@ impl MindError {
             MindError::ProfileFlagOnItemLink { .. } => "profile-flag-on-item-link",
             MindError::DuplicateItem { .. } => "duplicate-item",
             MindError::ReviewFailed { .. } => "review-failed",
-            MindError::SourceNotAllowed { .. } => "source-not-allowed",
+            MindError::SourceNotAllowed { .. } | MindError::AutoMeldSpelling { .. } => {
+                "source-not-allowed"
+            }
             MindError::LocalMeldForbidden { .. } => "local-meld-forbidden",
             MindError::InsecureTransportForbidden { .. } => "insecure-transport-forbidden",
             MindError::UnpinnedSourceForbidden { .. } => "unpinned-source-forbidden",

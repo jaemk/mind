@@ -37,7 +37,7 @@ and init a repo before melding:
 cp -r examples/monorepo /tmp/monorepo-demo
 cd /tmp/monorepo-demo && git init -q && git add -A && git commit -qm init
 
-mind meld /tmp/monorepo-demo
+mind meld /tmp/monorepo-demo --register-only
 mind probe --no-tui            # both items appear: deploy (web), release (cli)
 
 mind learn deploy              # install the web skill from its subtree
@@ -58,7 +58,7 @@ rule globs match the `.md` file directly (DSC-33).
 ```
 mind forget deploy
 mind forget release
-mind unmeld /tmp/monorepo-demo
+mind unmeld monorepo-demo
 rm -rf /tmp/monorepo-demo
 ```
 

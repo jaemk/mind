@@ -17,7 +17,7 @@ use crate::source::Registry;
 use super::collisions::{AgentLinks, refuse_link_conflicts};
 use super::hooks::{catalog_item_hook_env, item_hook_env};
 use super::init_source::read_item_text;
-use super::link::{link_reconciled, require_link_platform, siblings_of};
+use super::link::{link_reconciled, siblings_of};
 use super::pin::release_version;
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, item_install_plan,

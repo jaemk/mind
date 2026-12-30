@@ -256,10 +256,10 @@ those references are rewritten. We do NOT guess in prose (sibling names like
   sibling (errors via `MindError::BadReference` on a typo). Unprefixed sources
   with tokens still work: the token expands to the bare name. Existing repos with
   no tokens are unaffected (expansion is a no-op when no `{{ns:` is present).
-- **Unguarded-reference warning.** When melding a source that has a prefix in
-  effect, `meld` scans each item for sibling names appearing in bare prose
-  (outside a token) and warns. Advisory and heuristic, but it surfaces refs that
-  will break at runtime instead of letting them fail silently.
+- **Unguarded-reference warning.** With a prefix in effect, `meld --verbose` and
+  `review --namespace <prefix>` scan each item for sibling names appearing in
+  bare prose (outside a token) and warn. Advisory and heuristic, but it surfaces
+  refs that will break at runtime.
 
 Drift note: the manifest records the hash of the *source* content, not the
 expanded store copy, so `upgrade`/`introspect` compare source-vs-source.

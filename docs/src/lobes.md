@@ -25,10 +25,10 @@ A preset knows a harness's directory and which item kinds it understands:
 
 ```
 mind config lobes add --preset gemini
-# + added gemini lobe ~/.gemini/config [skill]
+# + added gemini lobe /home/you/.gemini/config [skill]
 
 mind config lobes add --preset devin-cli
-# + added devin-cli lobe ~/.config/devin [skill]
+# + added devin-cli lobe /home/you/.config/devin [skill]
 ```
 
 Adding a lobe creates its directory and links every already-installed item of
@@ -95,7 +95,8 @@ only that project should see. Devin Desktop reads project skills from
 ```
 cd ~/projects/myapp
 mind link-project
-# + added devin lobe ./.devin [skill]
+# + added devin lobe /home/you/projects/myapp/.devin [skill]
+# note: /home/you/projects/myapp/.devin/skills/ contains symlinks into /home/you/.mind/store; add it to .gitignore so the symlinks are not committed
 ```
 
 `link-project` is shorthand for `config lobes add . --preset devin`. Use

@@ -471,19 +471,20 @@ fn is_already_melded(st: &mut MeldState<'_>, source: &Source, top_level: bool) -
     if !st.visited.insert(format!("{}|{}", source.name, source.url)) {
         return Ok(true);
     }
-    let Some(existing) = st.registry.find(&source.name) else {
+    // spec: STO-105 -- a name that differs only in letter case is taken too.
+    let Some(existing) = st.registry.find_same(source) else {
         return Ok(false);
     };
     if top_level {
         return Err(MindError::SourceExists {
-            name: source.name.clone(),
+            name: existing.name.clone(),
             url: existing.url.clone(),
         });
     }
     if existing.url != source.url {
         eprintln!(
             "warning: source name '{}' already melded from {}; skipping {}",
-            strip_ansi(&source.name),
+            strip_ansi(&existing.name),
             strip_ansi(&existing.url),
             strip_ansi(&source.url)
         );

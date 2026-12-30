@@ -336,7 +336,6 @@ fn summary_line(captured: &str) -> String {
 /// (mirroring the STO-61 `write_curl_auth_config` test) without needing to
 /// intercept the stdout-redirect machinery around it.
 // spec: TUI-61
-#[cfg(unix)]
 fn open_capture_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt as _;
     std::fs::OpenOptions::new()
@@ -355,7 +354,6 @@ fn open_capture_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
 /// capturing rather than erroring out over it (capture is a display nicety,
 /// not something worth failing a verb over).
 // spec: TUI-61
-#[cfg(unix)]
 fn create_capture_file() -> Option<std::fs::File> {
     let dir = crate::commands::evolve::mktemp_dir_prefixed("mind-tui-capture").ok()?;
     let path = dir.join("capture");
@@ -386,7 +384,6 @@ fn create_capture_file() -> Option<std::fs::File> {
 /// The dup2 mutates the process-global stdout/stderr fds, so the whole
 /// sequence is serialized and the original fds are always restored, even if
 /// `f` panics.
-#[cfg(unix)]
 fn with_captured_stdout<R>(f: impl FnOnce() -> R) -> (R, String) {
     use std::io::{Read, Seek, Write};
     use std::os::unix::io::AsRawFd;
@@ -446,11 +443,6 @@ fn with_captured_stdout<R>(f: impl FnOnce() -> R) -> (R, String) {
     let _ = file.rewind();
     let _ = file.read_to_end(&mut buf);
     (result, String::from_utf8_lossy(&buf).into_owned())
-}
-
-#[cfg(not(unix))]
-fn with_captured_stdout<R>(f: impl FnOnce() -> R) -> (R, String) {
-    (f(), String::new())
 }
 
 #[cfg(test)]

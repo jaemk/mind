@@ -44,7 +44,7 @@ mind.toml                       [source] metadata only (convention scanning stay
 ```
 cp -r examples/tooling /tmp/tooling-demo
 cd /tmp/tooling-demo && git init -q && git add -A && git commit -qm init
-mind meld /tmp/tooling-demo
+mind meld /tmp/tooling-demo --register-only
 
 # The skill's path tokens are dependencies, so learning it installs the tool
 # and the resource too (after showing the dependency tree).

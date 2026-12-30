@@ -1,3 +1,7 @@
+// spec: LIFE-50
+#[cfg(not(unix))]
+compile_error!("mind runs on Linux and macOS; on Windows, build and run it under WSL");
+
 // First: its macros are in scope only for the modules declared after it.
 #[macro_use]
 mod output;
@@ -208,10 +212,6 @@ fn run(cli: Cli) -> Result<()> {
         LockMode::Exclusive => {
             let mut lock = lock::open(&paths)?;
             let _guard = lock.write()?;
-            // spec: STO-87 LIFE-61
-            if dry_run {
-                transaction::refuse_pending(&paths)?;
-            }
             transaction::recover(&paths)?;
             // spec: LIFE-59 LIFE-62 -- one transaction per mutating command:
             // committed by each manifest save and at a successful end, rolled
@@ -229,6 +229,7 @@ fn run(cli: Cli) -> Result<()> {
                     if !transaction::pending(&paths)? {
                         return dispatch(cli, &paths);
                     }
+                    // spec: STO-87 LIFE-61
                     if dry_run {
                         transaction::refuse_pending(&paths)?;
                     }

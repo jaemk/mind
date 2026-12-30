@@ -43,7 +43,7 @@ and init a repo before melding:
 cp -r examples/explicit /tmp/explicit-demo
 cd /tmp/explicit-demo && git init -q && git add -A && git commit -qm init
 
-mind meld /tmp/explicit-demo
+mind meld /tmp/explicit-demo --register-only
 ```
 
 List the catalog without launching the TUI:

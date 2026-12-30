@@ -64,17 +64,19 @@ mind probe --no-tui
 
 Because every sibling reference here is a token, prefixing produces no
 unguarded-reference warnings. Change a skill or rule token to bare prose (e.g.
-write `review` instead of `{{ns:review}}`) and re-meld with `--namespace` to see
-the warning that flags references prefixing would break. A bare agent reference
-does not warn, since agents keep their bare name under a prefix.
+write `review` instead of `{{ns:review}}`) and run
+`mind review /tmp/ns-demo --namespace jk` to see the warning that flags references
+prefixing would break (`mind meld --verbose` prints it too). A bare agent
+reference does not warn, since agents keep their bare name under a prefix.
 
 ## Teardown
 
 After following Try it, `jk:lead` and its sibling dependencies are installed.
-`unmeld` uninstalls them with the source:
+`unmeld` uninstalls them with the source, whose name ends in the namespace it was
+melded under:
 
 ```
-mind unmeld ns-demo --yes
+mind unmeld ns-demo@jk --yes
 rm -rf /tmp/ns-demo
 ```
 

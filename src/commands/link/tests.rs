@@ -394,22 +394,4 @@ fn expandable_files_depth_caps_a_pathological_item_tree() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// On a unix host the platform guard is a no-op, so an item install is not
-/// refused (LIFE-50). The non-unix refusal branch is `#[cfg(not(unix))]` and
-/// cannot run in CI here; this pins the supported-platform half of the
-/// contract. The ID is cited by this test, so no allowlist entry is needed.
-// spec: LIFE-50
-#[cfg(unix)]
-#[test]
-fn require_link_platform_is_ok_on_unix() {
-    let paths = Paths::new(
-        PathBuf::from("/tmp/mind-life50"),
-        PathBuf::from("/tmp/claude-life50"),
-    );
-    assert!(
-        require_link_platform(&paths).is_ok(),
-        "the platform guard must be a no-op on unix"
-    );
-}
-
 // ----- DSC-69: auth-failure message rendering -----

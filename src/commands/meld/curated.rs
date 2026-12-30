@@ -162,6 +162,10 @@ pub(crate) fn marketplace_sources(paths: &Paths, source: &Source) -> Result<Vec<
 /// Under `--json` every install is silent and the installed keys are returned,
 /// so the meld dispatcher folds them into ONE object (CLI-156); in text mode
 /// the list is empty.
+///
+/// A source whose items cannot be installed, or whose own list does not read,
+/// does not stop the ones after it; its error is returned once the chain is done.
+// spec: DSC-131
 pub(crate) fn install_curated_sources(
     paths: &Paths,
     super_name: &str,
@@ -176,14 +180,22 @@ pub(crate) fn install_curated_sources(
     let mut visited: HashSet<String> = HashSet::from([super_name.to_string()]);
     let mut queue: Vec<String> = vec![super_name.to_string()];
     let mut all_keys: Vec<String> = Vec::new();
+    let mut failures: Vec<(String, MindError)> = Vec::new();
     while let Some(name) = queue.pop() {
         let Some(source) = registry.find(&name) else {
             continue;
         };
+        let listed = match listed_sources(paths, source) {
+            Ok(listed) => listed,
+            Err(e) => {
+                failures.push((name, e));
+                continue;
+            }
+        };
         // spec: MKT-7 -- a marketplace's plugins have no install directive, so
         // they install only under `all`, as DSC-54 has it for any entry.
-        for listed in listed_sources(paths, source)? {
-            let Ok(spec) = listed.source() else {
+        for listed in listed {
+            let Ok(spec) = listed.source().map(|s| registry.as_registered(s)) else {
                 continue;
             };
             let ns = &listed.entry;
@@ -191,50 +203,80 @@ pub(crate) fn install_curated_sources(
                 continue; // already seen (cycle guard / diamond dedup)
             }
             if registry.find(&spec.name).is_some() {
-                // Traverse every nested source, but install according to the
-                // directive in effect (DSC-55 > DSC-62 > DSC-58):
-                // - `all` (--recursive): install everything
-                // - `install_items` Some(list): install exactly that subset
-                //   (empty list = install nothing, like install = false)
-                // - `install = true`: install all of the nested source
-                let keys = if all {
-                    install_source_items(paths, &spec.name, flow)?
-                } else if let Some(selection) =
-                    curated_profile_selection(paths, &registry, ns, &spec.name, &name)?
-                {
-                    // spec: PROF-26 -- the entry's profiles / default-profile
-                    // apply like the flags; `install-items` joins the batch.
-                    let patterns = curated_install_item_patterns(
-                        paths,
-                        &registry,
-                        &spec.name,
-                        ns.install_items.as_ref(),
-                    )?;
-                    install_source_profiles(
-                        paths,
-                        &ProfileInstall {
-                            source_name: &spec.name,
-                            selection: &selection,
-                            learn_patterns: &patterns,
-                            only_missing_from_snapshot: false,
-                            replace: false,
-                        },
-                        flow,
-                    )?
-                    .installed_keys
-                } else if let Some(refs) = &ns.install_items {
-                    // DSC-62: install_items governs; refs is the subset to offer.
-                    install_source_items_subset(paths, &spec.name, refs, flow)?
-                } else if ns.install {
-                    // DSC-58: install all of this nested source.
-                    install_source_items(paths, &spec.name, flow)?
-                } else {
-                    Vec::new()
-                };
-                all_keys.extend(keys);
+                match install_listed(paths, &registry, &name, &spec.name, ns, all, flow) {
+                    Ok(keys) => all_keys.extend(keys),
+                    // spec: HOOK-172 CLI-306
+                    Err(e) if e.is_hook_stop() || e.is_meld_unconfirmed() => {
+                        name_failures(&failures);
+                        return Err(e);
+                    }
+                    Err(e) => failures.push((spec.name.clone(), e)),
+                }
                 queue.push(spec.name);
             }
         }
     }
-    Ok(all_keys)
+    chain_result(all_keys, failures)
+}
+
+/// Install what the entry `ns` of `curator` declares for the registered source
+/// `source`, or everything it offers under `all` (DSC-55 > DSC-62 > DSC-58).
+fn install_listed(
+    paths: &Paths,
+    registry: &Registry,
+    curator: &str,
+    source: &str,
+    ns: &NestedSource,
+    all: bool,
+    flow: InstallFlow,
+) -> Result<Vec<String>> {
+    if all {
+        return install_source_items(paths, source, flow);
+    }
+    if let Some(selection) = curated_profile_selection(paths, registry, ns, source, curator)? {
+        // spec: PROF-26 -- the entry's profiles / default-profile apply like the
+        // flags; `install-items` joins the batch.
+        let patterns =
+            curated_install_item_patterns(paths, registry, source, ns.install_items.as_ref())?;
+        let req = ProfileInstall {
+            source_name: source,
+            selection: &selection,
+            learn_patterns: &patterns,
+            only_missing_from_snapshot: false,
+            replace: false,
+        };
+        return Ok(install_source_profiles(paths, &req, flow)?.installed_keys);
+    }
+    match &ns.install_items {
+        // DSC-62: the named subset; an empty list is like `install = false`.
+        Some(refs) => install_source_items_subset(paths, source, refs, flow),
+        None if ns.install => install_source_items(paths, source, flow),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The installed keys, or the error of the sources that failed: the error
+/// itself when there is one, else a count after a line for each.
+// spec: DSC-131
+fn chain_result(keys: Vec<String>, mut failures: Vec<(String, MindError)>) -> Result<Vec<String>> {
+    if failures.len() < 2 {
+        return failures.pop().map_or(Ok(keys), |(_, e)| Err(e));
+    }
+    name_failures(&failures);
+    Err(MindError::CuratedInstallFailed {
+        failed: failures.len(),
+    })
+}
+
+/// A line on stderr for each source that failed, with its error.
+// spec: DSC-131
+fn name_failures(failures: &[(String, MindError)]) {
+    for (source, e) in failures {
+        eprintln!(
+            "  {} install failed for '{}': {}",
+            crate::render::ctx().warn(),
+            strip_ansi(source),
+            strip_ansi_lines(e.to_string().trim_end())
+        );
+    }
 }

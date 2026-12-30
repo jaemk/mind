@@ -146,10 +146,11 @@ pub fn meld_verb(
     };
     // spec: STO-58 -- the alias is part of the source identity, so the
     // instance a re-meld/install targets is `host/owner/repo@<alias>`.
-    let source_ident = instance_name(&repo, args.alias.as_deref()).unwrap_or_else(|_| repo.clone());
+    let registry = Registry::load(paths)?;
+    let source_ident = instance_name(&registry, &repo, args.alias.as_deref())?;
     // CLI-12: re-melding an already-melded source is not an error; it
     // ensures the items are installed, else reports their status.
-    let already_melded = is_melded(paths, &repo, args.alias.as_deref())?;
+    let already_melded = registry.find(&source_ident).is_some();
     let target = Target {
         repo,
         source_ident,
@@ -208,7 +209,7 @@ fn named_instance(paths: &Paths, name: &str) -> Result<Option<(String, Option<St
     let alias = source.as_alias.clone();
     // The spec is only a stand-in for the name, so it must lead back to it.
     Ok(spec
-        .filter(|s| instance_name(s, alias.as_deref()).is_ok_and(|n| n == name))
+        .filter(|s| instance_name(&registry, s, alias.as_deref()).is_ok_and(|n| n == name))
         .map(|s| (s, alias)))
 }
 

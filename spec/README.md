@@ -27,6 +27,7 @@ and verified.
 | On-disk layout, source registry, manifest + file registry | done | [storage.md](storage.md) |
 | Multiple agent homes (link into all configured dirs) | done | STO-14, LIFE-40 |
 | `config show` + `config lobes` (manage agent homes) | done | CLI-110, CLI-111, CLI-112, CLI-113 |
+| An empty path (`config lobes add ''`) is a usage error, not the current directory | done | CLI-311 |
 | Source identity = `host/owner/repo` (collision fix, suffix selectors) | done | STO-13, CLI-5, CLI-20 |
 | Convention discovery + frontmatter descriptions | done | [discovery.md](discovery.md) |
 | Frontmatter reader interprets folded/literal block scalars (`>-`, `\|-`) | done | DSC-22 |
@@ -37,6 +38,7 @@ and verified.
 | Curated super-source (`[discover].sources`, nested `namespace`) | done | DSC-38, DSC-39 |
 | Super-source meld registers the chain but auto-installs only its own items | done | DSC-54 |
 | Super-source: `--recursive`, per-source `install = true`, post-meld `probe` hint, `sync` re-walks the discover chain | done | DSC-55, DSC-56, DSC-57, DSC-58 |
+| A curated source that fails to install does not stop the others in the chain | done | DSC-131 |
 | Curator adopts an un-onboarded nested source: per-entry `follow-branch`/`roots`/`[[hooks]]`, applied only while its `mind.toml`, if any, declares no discovery or hooks | done | DSC-59, DSC-60, DSC-61 |
 | Namespacing: prefix, `{{ns:}}` tokens, unguarded-ref warning | done | [namespacing.md](namespacing.md) |
 | `--verbose`/`-v` global flag; gates unguarded-ref warning | done | CLI-162 |
@@ -83,6 +85,7 @@ and verified.
 | `sync` per-source resilience (continue + report, exit non-zero) | done | CLI-54 |
 | `sync` / `upgrade` fetch sources in parallel (up to 8), reporting in registry order; prompt-requiring failures retried serially with prompts; `MIND_MAX_PARALLEL_FETCHES` sets the limit | done | CLI-248, CLI-249 |
 | `--json` output (recall, probe, introspect) | done | CLI-73, CLI-84, CLI-92, CLI-189 |
+| `recall --json` has a source's namespace under `namespace` | done | CLI-312 |
 | Shell completions + man page | done | CLI-120, CLI-121 |
 | Scan roots: `[source].roots` + `meld --root` (monorepo/subtree sources) | done | DSC-50, DSC-51, DSC-52, DSC-53, STO-17, CLI-16 |
 | Flat skill layout: `[source].flat-skills` + `meld --flat-skills` + per-entry `[[discover.sources]]` flag (skill dirs at a root, no `skills/` container); `dump` propagates it | done | DSC-74, DSC-75, DSC-76, DSC-77, STO-44, CLI-158, DUMP-10 |
@@ -165,17 +168,19 @@ and verified.
 | `evolve` integrity: SHA256SUMS verification before extraction, unique staging name, exclusive lock (self-managed, no outer lock), download size cap | done | STO-45, STO-46, STO-47, STO-48, STO-96 |
 | Uninstall confinement: recorded paths must resolve under the store or a configured lobe | done | LIFE-44 |
 | State-file schema versions in sources.json/manifest.json (absent = 1; newer errors whatever the file's shape), and an unknown config key pointing at `evolve` | done | STO-50, STO-51, STO-94, STO-95 |
+| A home written by 0.60 or later keeps working, its content hashes included | done | STO-106 |
 | Content-hash framing: length-prefixed fields, type-tagged symlinks | done | LIFE-35 |
 | Content hash covers the execute bit, so an upstream `chmod +x` is offered by `upgrade` | done | LIFE-66 |
 | TUI sanitization: source-derived strings stripped of ANSI/control/bidi at the model boundary | done | TUI-60 |
 | Managed-policy pin values validated as git refs | done | POL-33 |
+| Managed-policy `auto-meld` and `follow-branch` keys; `auto_meld` and `follow_branch` parse aliases | done | POL-81 |
 | Managed-policy `[binary].self-update` control: disable, pin to a version, or allow | done | POL-51, POL-52, POL-53, POL-54 |
-| Managed-policy `auto_meld` pin reconciliation: pin-bump propagates to already-provisioned machines on next `sync` | done | POL-55 |
+| Managed-policy `auto-meld` pin reconciliation: pin-bump propagates to already-provisioned machines on next `sync` | done | POL-55 |
 | Managed-policy `[sources].allow-local` knob: forbid local-path and `file://` melds under lock | done | POL-56, POL-57 |
 | Managed-policy `[sources].allow-insecure-transport` knob: forbid `http://` and `git://` for every source | done | POL-70, POL-71 |
 | `hooks run` is refused for a source a locked allowlist does not permit | done | POL-72 |
 | A managed policy that is there but cannot be reached fails closed | done | POL-75 |
-| Managed-policy `auto_meld` `install = true`: headless item install after provisioning; `run-build-hooks` opt-in; per-item soft-fail | done | POL-58, POL-59, POL-60 |
+| Managed-policy `auto-meld` `install = true`: headless item install after provisioning; `run-build-hooks` opt-in; per-item soft-fail | done | POL-58, POL-59, POL-60 |
 | Managed-policy `min-mind-version` gate: checked before strict parse; gives a clear error on schema skew instead of an opaque unknown-field error | done | POL-61, POL-62, POL-63 |
 | Managed-policy permission warning: warn when the system policy file or its parent dir is group/world-writable or not root-owned; skipped for `$MIND_POLICY_FILE` | done | POL-64, POL-65 |
 | Managed-policy lobes marked in `config show` and `config lobes list`; `recall` works while the policy cannot be read | done | POL-73, POL-74 |
@@ -234,6 +239,8 @@ and verified.
 | Managed-policy `allow`/`lock` matching is always performed on the base `host/owner/repo` identity, never on an extended instance identity carrying an item-link `#path` and/or consumer `@alias` suffix | done | POL-67 |
 | A repo spec may leave out `https://` (`github.com/owner/repo`), and its SSH form takes any login name | done | CLI-297 |
 | A remote repo whose host is `local`, the identity of a repo on disk, is refused | done | CLI-298 |
+| A shorthand prefix other than `github:` (`gh:owner/repo`) is refused | done | CLI-310 |
+| A remote repo named in another letter case is the source that is registered; the host of an identity is lowercase | done | STO-104, STO-105 |
 | Marketplace entries in a repo's subdirectory (`git-subdir`), under `metadata.pluginRoot`, or from a package registry (skipped); entries found by `sync` keep their pin, and sub-sources follow their entry's directory and metadata | done | MKT-19..22, STO-102 |
 | A marketplace entry's `ref` follows the branch, or the tag, it names | done | MKT-25 |
 | An invalid marketplace entry, or one of a kind `mind` cannot fetch, is skipped and named; the other plugins meld | done | MKT-20, MKT-29, CUR-15 |
@@ -297,7 +304,7 @@ and verified.
 | `upgrade` rename excludes the new install's own links from the old item's link cleanup, so a shared link path (e.g. an agent's bare-name link) is not deleted out from under the new install | done | LIFE-47 |
 | A mid-batch `upgrade`/hook-rerun failure saves the manifest/registry for every already-applied item before the error propagates | done | LIFE-48 |
 | `sync --upgrade --yes` forwards `--yes` into the upgrade pass instead of forcing it off | done | LIFE-49 |
-| mind refuses an item install up front on a non-unix platform instead of falling back to an unrecognized copy | done | LIFE-50 |
+| mind builds only for unix-like platforms (on Windows, under WSL) | done | LIFE-50 |
 | `upgrade`'s rename-collision checks run after the pending report, so an aborting batch still shows what else was pending | done | LIFE-51 |
 | `upgrade` and `sync --upgrade` install items new to a source installed whole; `--skip-new` defers them, `--ignore-new` records them as seen | done | LIFE-53, LIFE-54, LIFE-55, LIFE-56 |
 | `mind prune [source]` removes installed items no longer part of a melded source (the `forget --dropped` set), narrowed by a source filter | done | CLI-261 |

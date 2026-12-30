@@ -31,13 +31,17 @@
 //!   - docs/src/commands.md (and `forget --help`): the source-qualified
 //!     `forget` examples for a local source remove one item, every skill, and
 //!     every item (CLI-40, CLI-41).
+//!   - docs/src/install.md: `mind` does not build on Windows (LIFE-50).
+//!   - examples/*/README.md: the walkthroughs run as printed, teardown included.
+//!   - docs/src/mind-toml.md: a `[discover]` skill glob ends at `SKILL.md`
+//!     (DSC-33).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 mod common;
-use common::{git, write};
+use common::{git, src_scan::files_with_ext, write};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -625,6 +629,148 @@ fn a_workflow_kinds_lobe_receives_a_workflow_and_no_other_kind() {
             && std::fs::symlink_metadata(sb.claude_home.join("skills/hello")).is_ok(),
         "the unfiltered lobe must receive both items"
     );
+}
+
+/// docs/src/install.md: `mind` does not build on Windows. The build stops with
+/// a message naming WSL, and no source file carries a branch for a target it
+/// could never be built for.
+#[test]
+fn a_build_for_another_platform_stops_with_a_message() {
+    // spec: LIFE-50
+    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
+    let main = std::fs::read_to_string(src.join("main.rs")).unwrap();
+    let (_, guard) = main
+        .split_once("#[cfg(not(unix))]\ncompile_error!(")
+        .expect("main.rs refuses a target that is not unix");
+    assert!(guard.lines().next().unwrap().contains("WSL"));
+
+    let branches = ["cfg(not(unix))", "cfg(windows)", "target_os = \"windows\""];
+    for file in files_with_ext(&src, "rs") {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let allowed = usize::from(file.ends_with("src/main.rs"));
+        let found: usize = branches.iter().map(|b| text.matches(b).count()).sum();
+        assert_eq!(found, allowed, "{}", file.display());
+    }
+}
+
+/// The code blocks of `readme` that a reader pastes into a shell, in order: the
+/// untagged ones that start with a command, not a file listing or an output.
+fn shell_blocks(readme: &str) -> Vec<&str> {
+    let commands = ["cp", "cd", "ls", "mind", "mkdir", "export", "echo"];
+    readme
+        .split("```")
+        .skip(1)
+        .step_by(2)
+        .filter(|block| {
+            block
+                .lines()
+                .find(|l| !l.is_empty() && !l.starts_with('#'))
+                .and_then(|l| l.split_whitespace().next())
+                .is_some_and(|word| commands.contains(&word))
+        })
+        .collect()
+}
+
+/// The walkthroughs of the example READMEs run from the first command to the
+/// teardown, pasted as they are printed: with `/tmp` and the home directory
+/// moved into the sandbox, and "y" as the answer to every prompt.
+#[test]
+fn the_commands_of_the_example_readmes_work_as_printed() {
+    // spec: CLI-23 CLI-28 CLI-290
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for example in [
+        "absorb",
+        "discover",
+        "drift",
+        "explicit",
+        "monorepo",
+        "multi-lobe",
+        "namespacing",
+        "tooling",
+    ] {
+        let sb = Sandbox::new("readme");
+        let (bin, log) = (sb.base.join("bin"), sb.base.join("failed"));
+        write_exec(
+            &bin.join("mind"),
+            &format!(
+                "#!/bin/sh\nyes 2>/dev/null | MIND_TTY=1 {:?} \"$@\"\ncode=$?\n\
+                 [ $code -eq 0 ] || echo \"mind $* -> exit $code\" >> {log:?}\n",
+                env!("CARGO_BIN_EXE_mind")
+            ),
+        );
+        std::fs::create_dir_all(sb.base.join("tmp")).unwrap();
+        let readme = root.join("examples").join(example).join("README.md");
+        let readme = std::fs::read_to_string(readme).unwrap();
+        let blocks = shell_blocks(&readme);
+        assert!(!blocks.is_empty(), "{example}");
+        // `local/tmp/...` is a source's name, which stays as it is.
+        let script = [" ", "="].iter().fold(blocks.join("\n"), |s, before| {
+            let moved = format!("{before}{}/tmp/", sb.base.display());
+            s.replace(&format!("{before}/tmp/"), &moved)
+        });
+        let path = std::env::var("PATH").unwrap();
+        let out = Command::new("sh")
+            .args(["-c", &script])
+            .current_dir(&root)
+            .env("PATH", format!("{}:{path}", bin.display()))
+            .env("HOME", &sb.base)
+            .env_remove("MIND_HOME")
+            .env_remove("CLAUDE_HOME")
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .envs(["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"].map(|k| (k, "t")))
+            .envs(["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"].map(|k| (k, "t@t")))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{example}: {}\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let failed = std::fs::read_to_string(&log).unwrap_or_default();
+        assert!(failed.is_empty(), "{failed}{shown}");
+        // The last teardown command removes the directory the reader is in.
+        let problem = shown.lines().find(|l| {
+            (l.contains("No such file") && !l.contains("getcwd")) || l.contains("nothing to do")
+        });
+        assert_eq!(problem, None, "{shown}");
+        // The teardown leaves nothing melded and nothing installed.
+        for state in ["sources.json", "manifest.json"] {
+            let text = std::fs::read_to_string(sb.base.join(".mind").join(state)).unwrap();
+            assert!(!text.contains("\"name\""), "{state}: {text}\n{shown}");
+        }
+    }
+}
+
+/// A `[discover]` skill glob names each skill's `SKILL.md`. One that names the
+/// directory matches nothing, and an authoritative `mind.toml` then offers no
+/// skills.
+#[test]
+fn every_skill_glob_in_the_docs_ends_at_the_skill_file() {
+    // spec: DSC-33
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    doc_markdown(&root.join("examples"), &mut files);
+    doc_markdown(&root.join("docs/src"), &mut files);
+    let mut checked = 0;
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (_, rest) in text
+            .match_indices("skills = { include = [")
+            .map(|(at, m)| text.split_at(at + m.len()))
+        {
+            for glob in rest.split(']').next().unwrap().split(',') {
+                checked += 1;
+                assert!(
+                    glob.trim().trim_matches('"').ends_with("SKILL.md"),
+                    "{}: {glob}",
+                    file.display()
+                );
+            }
+        }
+    }
+    assert!(checked > 2, "found only {checked} skill globs");
 }
 
 /// The markdown files that point readers at the test verifying a claim.

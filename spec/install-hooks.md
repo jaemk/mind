@@ -198,8 +198,7 @@ CLI-17).
   `upgrade` can detect a changed command or commit and re-prompt (HOOK-11), and
   `recall` / `introspect` can report that a source has an install hook.
 - `HOOK-32` Streaming is safe under `--json` (CLI-217) without a special
-  case, on unix (the redirect is `#[cfg(unix)]`; a non-unix build performs no
-  redirect and relies on discipline instead): the whole run executes with fd
+  case: the whole run executes with fd
   1 pointed at fd 2 by a real `dup2`, and an inherited child writes to that
   same redirected descriptor, so a hook's output cannot reach the result
   document on stdout. The descriptor `--json` saves aside to write that
@@ -1292,7 +1291,7 @@ source hooks run as before.
   the end of any command that installs, updates, or removes items of the source,
   each pending items hook of that source is offered once:
   - installs: `meld`, `learn` (including `learn <source> --profile`), `curate`,
-    `absorb`, an `upgrade` addition (LIFE-54, PROF-21), and an `auto_meld`
+    `absorb`, an `upgrade` addition (LIFE-54, PROF-21), and an `auto-meld`
     install (POL-58);
   - updates: `upgrade`'s in-place swap (an `upgrade` rename is a removal plus
     an install);

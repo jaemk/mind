@@ -51,7 +51,7 @@ pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>
     // repo spec plus the consumer alias. `is_melded` used the same identity to
     // route here, so the alias matches this instance and is not a re-prefixing
     // (CLI-13): `--namespace` denoting a different alias would have been a fresh meld.
-    let source_name = instance_name(repo, alias.as_deref())?;
+    let source_name = instance_name(&Registry::load(paths)?, repo, alias.as_deref())?;
     if !out.json {
         print_already_melded(&source_name, ignored_flags);
         if pin == PinRequest::None && !by_name {

@@ -380,20 +380,12 @@ fn stderr_width() -> usize {
 /// It asks `fd` itself, the terminal the spinner draws on, rather than
 /// `/dev/tty`, and never falls back to running `tput` on a redraw.
 // spec: PRG-7
-#[cfg(unix)]
 fn columns_of(fd: impl std::os::fd::AsFd) -> Option<usize> {
     use std::os::fd::AsRawFd as _;
     // SAFETY: TIOCGWINSZ only fills the zeroed `winsize` it is given.
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
     let rc = unsafe { libc::ioctl(fd.as_fd().as_raw_fd(), libc::TIOCGWINSZ, &mut ws) };
     (rc == 0 && ws.ws_col > 0).then(|| usize::from(ws.ws_col))
-}
-
-#[cfg(not(unix))]
-fn columns_of(_: std::io::Stderr) -> Option<usize> {
-    crossterm::terminal::size()
-        .ok()
-        .map(|(c, _)| usize::from(c))
 }
 
 static GLOBAL: OnceLock<Progress> = OnceLock::new();
@@ -452,7 +444,6 @@ pub fn init(json: bool, no_progress: bool, ascii: bool) {
 /// kept. A hook's own SIGINT handling (HOOK-171) saves and restores this one
 /// around the hook.
 // spec: PRG-10
-#[cfg(unix)]
 fn clear_on_interrupt() {
     extern "C" fn on_signal(sig: libc::c_int) {
         // `OnceLock::get` and `stop` are atomic operations, and `write`,
@@ -488,9 +479,6 @@ fn clear_on_interrupt() {
         }
     }
 }
-
-#[cfg(not(unix))]
-fn clear_on_interrupt() {}
 
 /// Whether a spinner may draw in this process now: progress is on, not
 /// hidden, and not suspended.

@@ -29,7 +29,7 @@ printf -- '---\ndescription: my personal notes skill\n---\n# notes\n' \
 # recall (before): the skill shows up under the unmanaged group.
 mind recall
 #   * unmanaged: not installed by mind
-#     !  skill:notes  ~/.claude/skills/notes
+#     !  skill:notes  /home/you/.claude/skills/notes
 
 # 2. A target source the user owns: any git repo. Create a throwaway one.
 mkdir -p /tmp/absorb-target

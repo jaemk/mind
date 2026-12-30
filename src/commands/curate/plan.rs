@@ -15,10 +15,10 @@ pub(super) struct Curator {
 impl Curator {
     /// The identities this curator lists. `None` when an entry's `source` does
     /// not parse: the list is then read only in part (CUR-15).
-    fn identities(&self) -> Option<HashSet<String>> {
+    fn identities(&self, registry: &Registry) -> Option<HashSet<String>> {
         self.listed
             .iter()
-            .map(|l| Some(l.source().ok()?.name))
+            .map(|l| Some(registry.as_registered(l.source().ok()?).name))
             .collect()
     }
 }
@@ -36,7 +36,7 @@ pub(super) fn given_up(
 ) -> HashSet<String> {
     let lists: HashMap<&str, Option<HashSet<String>>> = curators
         .iter()
-        .map(|c| (c.source.name.as_str(), c.identities()))
+        .map(|c| (c.source.name.as_str(), c.identities(registry)))
         .chain(unreadable.iter().map(|(name, _)| (name.as_str(), None)))
         .collect();
     let gave_up = |curator: &str, source: &str| {
@@ -159,7 +159,7 @@ struct Planner<'a> {
     listed: HashSet<String>,
     /// Curated sources reached this run, for the CUR-6 upgrade pass.
     curated: Vec<String>,
-    /// Identities already proposed for `register` this run, so two curators
+    /// Identity keys already proposed for `register` this run, so two curators
     /// listing the same unregistered entry produce one plan line, not two.
     proposed_register: HashSet<String>,
     /// spec: CUR-20 -- `(curator, identity)` pairs already proposed for
@@ -186,7 +186,7 @@ impl Planner<'_> {
         } = curator;
         let identities: HashSet<String> = listed
             .iter()
-            .filter_map(|l| Some(l.source().ok()?.name))
+            .filter_map(|l| Some(self.registry.as_registered(l.source().ok()?).name))
             .collect();
         for entry in listed {
             self.plan_entry(&curator, entry, &identities);
@@ -200,7 +200,7 @@ impl Planner<'_> {
         let registry = self.registry;
         let entry = &listed.entry;
         let spec = match listed.source() {
-            Ok(spec) => spec,
+            Ok(spec) => registry.as_registered(spec),
             // spec: CUR-15 -- an entry that stopped parsing (edited into a
             // malformed URL upstream) is a per-entry failure: report it.
             // Dropping it silently would also drop the identity it used to
@@ -279,7 +279,7 @@ impl Planner<'_> {
         if let Some(existing) = self.registry.sources.iter().find(|s| {
             !identities.contains(&s.name)
                 && !self.listed.contains(&s.name)
-                && s.base_identity() == spec.base_identity()
+                && s.repo_key() == spec.repo_key()
                 && s.item_path == spec.item_path
                 // spec: MKT-19 -- another plugin of the repo is another source.
                 && s.plugin_path == spec.plugin_path
@@ -315,7 +315,7 @@ impl Planner<'_> {
         // already tolerates this (the second `meld_curated_entry`
         // call sees it registered and returns `added == 0`), but the
         // plan should say so once.
-        if !self.proposed_register.insert(spec.name.clone()) {
+        if !self.proposed_register.insert(spec.identity_key()) {
             return;
         }
         // spec: CUR-21 -- the same ref allowlist applies before a

@@ -510,6 +510,8 @@ fn hooks_list_json_answers_with_the_cli_220_document() {
     // The top-level `items` field (for an item-ref target) is absent here,
     // since this target resolved as a source.
     assert!(doc.get("items").is_none(), "{doc}");
+    // The document replaces the text listing, which is not sent to stderr.
+    assert_eq!(json.stderr, "");
 }
 
 /// `hooks list <source>` on a source with no hooks prints a note, not an error.
@@ -566,13 +568,8 @@ fn hooks_list_json_source_without_hooks_still_has_an_empty_hooks_array() {
         serde_json::json!([]),
         "an empty `items` array, not an absent member: {doc}"
     );
-    // The "(no source-level hooks declared)" text still reaches the user, on
-    // stderr, because CLI-217 redirects fd 1 rather than dropping the line.
-    assert!(
-        r.stderr.contains("no source-level hooks"),
-        "the text note must survive the redirect: {:?}",
-        r.stderr
-    );
+    // The empty array says it; the text listing is not sent to stderr.
+    assert_eq!(r.stderr, "");
 }
 
 /// A glob selector matching SEVERAL sources still answers with exactly ONE
@@ -735,6 +732,7 @@ fn hooks_list_json_item_target_answers_with_items_and_no_sources() {
 
     let r = sb.mind(&["--json", "hooks", "list", "item-json-src#myscan"]);
     assert!(r.success, "hooks list --json: {} {}", r.stdout, r.stderr);
+    assert_eq!(r.stderr, "", "the text listing is not sent to stderr");
     let doc: serde_json::Value = serde_json::from_str(r.stdout.trim())
         .unwrap_or_else(|e| panic!("one JSON document ({e}): {:?}", r.stdout));
     assert_eq!(doc["action"], "hooks-list", "{doc}");

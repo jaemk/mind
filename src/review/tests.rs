@@ -1635,7 +1635,7 @@ fn policy_review_valid_file_passes() {
     std::fs::write(
         &policy_path,
         "[sources]\nallow = [\"github.com/acme/*\"]\nlock = true\n\
-             [[sources.auto_meld]]\nrepo = \"acme/baseline\"\n",
+             [[sources.auto-meld]]\nrepo = \"acme/baseline\"\n",
     )
     .unwrap();
 
@@ -1683,7 +1683,7 @@ fn policy_review_unpinned_entry_with_pinned_flag_is_hard() {
     std::fs::write(
         &policy_path,
         "[sources]\npinned = true\n\
-             [[sources.auto_meld]]\nrepo = \"github.com/acme/baseline\"\n",
+             [[sources.auto-meld]]\nrepo = \"github.com/acme/baseline\"\n",
     )
     .unwrap();
 
@@ -1710,7 +1710,7 @@ fn policy_review_auto_meld_outside_allow_with_lock_is_hard() {
     std::fs::write(
         &policy_path,
         "[sources]\nlock = true\nallow = [\"github.com/acme/*\"]\n\
-             [[sources.auto_meld]]\nrepo = \"github.com/other/x\"\n",
+             [[sources.auto-meld]]\nrepo = \"github.com/other/x\"\n",
     )
     .unwrap();
 
@@ -1760,7 +1760,7 @@ fn policy_review_two_pins_is_hard() {
     let policy_path = tmp.path().join("policy.toml");
     std::fs::write(
         &policy_path,
-        "[[sources.auto_meld]]\nrepo = \"github.com/acme/a\"\ntag = \"v1\"\nref = \"abc123\"\n",
+        "[[sources.auto-meld]]\nrepo = \"github.com/acme/a\"\ntag = \"v1\"\nref = \"abc123\"\n",
     )
     .unwrap();
 
@@ -1834,7 +1834,7 @@ fn policy_review_unpinned_auto_meld_is_advisory_only() {
     let policy_path = tmp.path().join("policy.toml");
     std::fs::write(
         &policy_path,
-        "[[sources.auto_meld]]\nrepo = \"github.com/acme/baseline\"\n",
+        "[[sources.auto-meld]]\nrepo = \"github.com/acme/baseline\"\n",
     )
     .unwrap();
 
@@ -1884,7 +1884,7 @@ fn dispatch_policy_valid_returns_ok() {
     std::fs::write(
         &policy_path,
         "[sources]\nallow = [\"github.com/acme/*\"]\nlock = true\n\
-             [[sources.auto_meld]]\nrepo = \"acme/baseline\"\n",
+             [[sources.auto-meld]]\nrepo = \"acme/baseline\"\n",
     )
     .unwrap();
 
@@ -1918,7 +1918,7 @@ fn dispatch_policy_validate_failure_returns_review_failed() {
     std::fs::write(
         &policy_path,
         "[sources]\npinned = true\n\
-             [[sources.auto_meld]]\nrepo = \"github.com/acme/baseline\"\n",
+             [[sources.auto-meld]]\nrepo = \"github.com/acme/baseline\"\n",
     )
     .unwrap();
 

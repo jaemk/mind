@@ -219,8 +219,8 @@ pub struct SnapshotUnmanaged {
 /// every installed item, which means a full content hash of every item's source
 /// tree. For a markdown skill that is trivial; for a `tool` directory carrying a
 /// vendored binary it is tens of megabytes re-read per second. The cheap stat
-/// fingerprint (`hash::stat_fingerprint_ignoring`: `mtime`, `size`, and -- under
-/// `cfg(unix)` -- `ctime` and inode number) stands in for the content: it is
+/// fingerprint (`hash::stat_fingerprint_ignoring`: `mtime`, `size`, `ctime`,
+/// and inode number) stands in for the content: it is
 /// part of the KEY, not a token stored beside the value and compared by hand,
 /// so a tree that changed simply misses and re-reads. There is no validity
 /// check to get wrong, and no way to serve a value whose fingerprint does not
@@ -321,8 +321,7 @@ fn fit_memo(
 /// `fake_hash`. This simulates "the memo believes this path is clean"
 /// independent of whatever `path`'s real content hash is right now.
 ///
-/// Needed because `stat_fingerprint_ignoring` folds in `ctime`/inode under
-/// `cfg(unix)` (a prior commit closed the mtime-preserving blind spot), so a
+/// Needed because `stat_fingerprint_ignoring` folds in `ctime`/inode, so a
 /// real on-disk edit always moves the fingerprint and the memo always
 /// recomputes -- there is no longer a realistic sequence of filesystem calls
 /// that reproduces "memo says clean, real content differs". Poisoning the

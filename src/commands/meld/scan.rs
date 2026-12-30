@@ -382,7 +382,7 @@ fn note_new_instance(registry: &crate::source::Registry, source: &Source) {
     if source.as_alias.as_deref().is_none_or(str::is_empty) {
         return;
     }
-    let base = source.base_identity();
+    let repo = source.repo_key();
     // spec: STO-63 -- name the actual registered instance(s) sharing this base
     // identity, not the bare base itself: when every pre-existing instance is
     // aliased, the bare `host/owner/repo` never appears in the registry and is
@@ -390,7 +390,7 @@ fn note_new_instance(registry: &crate::source::Registry, source: &Source) {
     let existing: Vec<&str> = registry
         .sources
         .iter()
-        .filter(|s| s.base_identity() == base)
+        .filter(|s| s.repo_key() == repo)
         .map(|s| s.name.as_str())
         .collect();
     if existing.is_empty() {

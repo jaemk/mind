@@ -27,7 +27,7 @@ hook-log-keep = "all"
 | `source-homes` | mind homes `mind` recorded for sources while `mind-homes` and `MIND_HOMES` are unset | [Mind homes](#mind-homes) |
 | `known-lobes` | lobes of sources in other homes that `mind` linked items into; recovery trusts them | [Mind homes](#mind-homes) |
 
-The legacy spelling `absorb_to` is still read.
+A key spelled with `_` for `-` (`absorb_to`) is still read.
 
 ## Environment variables
 
@@ -256,14 +256,16 @@ link). See [spec/source-lobes.md](https://github.com/jaemk/mind/blob/main/spec/s
 
 ## Concurrency
 
-A global advisory lock (`~/.mind/.lock`, plus each extra mind home's `.lock`) is held by every mutating command
-(`meld`, `unmeld`, `learn`, `forget`, `sync`, `upgrade`, `introspect --fix`,
-`config lobes add|remove`, `config auto-update`). A second concurrent `mind`
-invocation blocks until the first finishes, except `auto-update run`, which
-exits without doing anything when the lock is held. The lock is released when the holding process exits, even on
-crash, so an aborted run never wedges the next one. Read-only commands (`recall`,
-`probe`, `introspect`, `config show`) take a shared lock and proceed concurrently
-with each other, but never observe a writer mid-update.
+A global advisory lock (`~/.mind/.lock`, plus each extra mind home's `.lock`) is
+held by every mutating command (`meld`, `unmeld`, `learn`, `forget`, `prune`,
+`sync`, `upgrade`, `curate`, `absorb`, `hooks run`, `introspect --fix`,
+`link-project`, `config lobes add|remove|detect`, `config auto-update`). A second
+concurrent `mind` invocation blocks until the first finishes, except
+`auto-update run`, which exits without doing anything when the lock is held. The
+lock is released when the holding process exits, even on crash, so an aborted run
+never wedges the next one. Read-only commands (`recall`, `probe`, `introspect`,
+`review`, `dump`, `config show`) and `--dry-run` take a shared lock and proceed
+concurrently with each other, but never observe a writer mid-update.
 
 A command holding the lock exclusively records itself in `.lock.holder` next
 to the lock (pid, command line with any URL credentials removed, working

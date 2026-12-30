@@ -259,12 +259,12 @@ pub fn review_policy(path: &Path) -> crate::error::Result<ReviewResult> {
                     "lock=true but [sources].allow is empty; every meld will be blocked",
                 ));
             }
-            // Advisory: auto_meld entries present without lock or pinned constraints
+            // Advisory: auto-meld entries present without lock or pinned constraints
             // means org-provisioned sources float freely.
             if !policy.auto_meld().is_empty() && !policy.pinned() && !policy.lock() {
                 advisory.push(Finding::advisory(
                     "unpinned-auto-meld",
-                    "[[sources.auto_meld]] entries are present but pinned=false and lock=false; \
+                    "[[sources.auto-meld]] entries are present but pinned=false and lock=false; \
                      org-provisioned sources will track floating branches",
                 ));
             }

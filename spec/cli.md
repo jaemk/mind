@@ -141,6 +141,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   place of `git` (`org-12@github.com:owner/repo`), made of ASCII letters,
   digits, `.`, `-`, `_`, and `+` and not starting with `-`; it stays in the
   recorded url and never joins the identity.
+- `CLI-310` The owner of the `owner/repo` shorthand holds no `:`
+  (`InvalidRepoSpec`), so a prefix other than `github:` (`gh:acme/lib`) is
+  refused, not read as the GitHub owner `gh:acme`.
 - `CLI-298` A network spec's host may not be `local` (`UnsafeRepoSpec`):
   `local/<owner>/<repo>` is the identity of a repo on disk (STO-13), and a
   remote one would be read, and allowed by the managed policy (POL-56), as one.
@@ -948,7 +951,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   also previews unmanaged entries, including an exact unmanaged fallback;
   `--profile` reports the profile disable plan, retained dependents, and the
   profiles that would remain. `unmeld` uses the same source selection and
-  hook plan as removal and honors `--keep-items`. The JSON document has the
+  hook plan as removal and honors `--keep-items`. With nothing to remove the
+  text is the line the removal itself prints. The JSON document has the
   outcome `dry-run` (CLI-153). A JSON hook row here and in
   `upgrade --dry-run` (CLI-263) carries the hook's `label` (HOOK-51) and its
   `command`, shown as HOOK-199 shows it. The normal shared-lock
@@ -1077,7 +1081,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-228` `mind hooks run --rerun` is a visible alias for `--force` (CLI-195):
   same flag, same field, just a name that reads as "re-run recorded hooks"
   rather than the borrowed `meld --force` clobber sense. Both spellings are
-  interchangeable in `--help` and on the command line.
+  interchangeable in `--help` and on the command line. `-f` is its short form, as
+  for every other `--force`.
 - `CLI-196` `mind hooks list <target>` lists the hooks in effect for a source
   and its installed items -- each hook's event, required/optional flag,
   command, and, for a recorded source install or update hook, whether it is
@@ -1086,7 +1091,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   behind the `recall --sources` hook marker (HOOK-58). Under `--json` it
   answers with a document instead of this text listing (CLI-220).
 - `CLI-220` `mind hooks list --json` answers with one JSON document instead of
-  the CLI-196 text listing:
+  the CLI-196 text listing, no part of which is written to stderr:
 
   ```json
   {
@@ -1224,6 +1229,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   source list. Array
   outputs (default view, `--sources`) are wrapped in the envelope introduced by
   CLI-167. An empty registry emits `{"schema": 1, "items": []}`.
+- `CLI-312` A source's entry in `recall --json`, with or without `--sources`,
+  has the source's namespace under `namespace`, null when it has none.
+  `sources.json` keeps it under `alias` (STO-106), and its `as_alias` is not
+  shown: `name` has it as the `@<alias>` suffix (STO-58).
 - `CLI-74` In the default status view, each item line marks its install state
   inline: an installed item shows that it is installed and its short commit; a
   not-installed item is marked available. Items are grouped under their source, so
@@ -1233,7 +1242,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   source name each records, with a header that says the source is not melded and
   names `mind prune`. With no source melded they follow the CLI-187 line. Under
   `--json` each such source is an entry with `"melded": false`, a null `url`,
-  `commit`, and `alias`, and its items marked `"orphaned": true`; a melded
+  `commit`, and `namespace`, and its items marked `"orphaned": true`; a melded
   source's entry has no `melded` field. `--kind` and `--source` filter them as
   they do other items.
 - `CLI-75` The status view marks an installed item out of date exactly when
@@ -1406,7 +1415,8 @@ only appear at meld or install time. It is read-only and installs nothing.
   changes, so not an agent's (NS-42).
 - `CLI-134` Supplying both `<target>` and `--policy` to `review` is a usage
   error: clap rejects the combination before any logic runs, exits non-zero, and
-  prints a conflict diagnostic to stderr.
+  prints a conflict diagnostic to stderr. So is `--policy` with `--namespace` or
+  `--fix`, which are for a source.
 - `CLI-135` `review` validates an item's path-reference tokens the same way it
   validates `{{ns:}}` (CLI-131): a `{{self}}` / `{{tools:name}}` / `{{path:ref}}`
   token whose referent does not resolve in this source (a `{{tools:}}` naming a
@@ -1878,6 +1888,9 @@ release artifacts as the install script and the Homebrew formula.
 - `CLI-113` `config lobes remove <path>` drops a configured agent home; a path
   that is not configured is an error (`UnknownLobe`). Removing the last one leaves
   the default home in effect (STO-14), and a note says so.
+- `CLI-311` An empty path given to `config lobes add`, `config lobes remove`,
+  `link-project`, or `review` is a usage error (exit 2). It is what an unset
+  shell variable gives, and is not read as the current directory.
 
 `config lobes add` also accepts `--preset <name>` to add a non-Claude harness
 home with its canonical path and `kinds` filter in one step, and `config lobes

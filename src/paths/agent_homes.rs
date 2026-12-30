@@ -359,25 +359,20 @@ impl Paths {
         // reached disk (a truncated/zero-length manifest.json/sources.json). The
         // sync_all flushes both the file contents and its length. Clean up on error.
         use std::io::Write as _;
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
         let mut open = std::fs::OpenOptions::new();
         open.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        let mode = {
-            use std::os::unix::fs::PermissionsExt as _;
-            if private {
-                Some(0o600)
-            } else {
-                std::fs::metadata(target)
-                    .ok()
-                    .map(|m| m.permissions().mode() & 0o777)
-            }
+        let mode = if private {
+            Some(0o600)
+        } else {
+            std::fs::metadata(target)
+                .ok()
+                .map(|m| m.permissions().mode() & 0o777)
         };
         // The temp file is created with the final mode, so no other user can
         // open it in the moment before the `set_permissions` below and keep
         // the descriptor.
-        #[cfg(unix)]
         if let Some(mode) = mode {
-            use std::os::unix::fs::OpenOptionsExt as _;
             open.mode(mode);
         }
         let write_result = open
@@ -385,13 +380,9 @@ impl Paths {
             .and_then(|mut f| {
                 // On the open file, so the umask does not apply and a leftover
                 // temp from a crashed run is narrowed before the new bytes go in.
-                #[cfg(unix)]
                 if let Some(mode) = mode {
-                    use std::os::unix::fs::PermissionsExt as _;
                     f.set_permissions(std::fs::Permissions::from_mode(mode))?;
                 }
-                #[cfg(not(unix))]
-                let _ = private;
                 f.write_all(bytes)?;
                 f.sync_all()
             })

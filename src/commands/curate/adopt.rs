@@ -33,7 +33,7 @@ pub(super) fn run_adopt(paths: &Paths, identity: &str, check: bool) -> Result<()
     }
     let claims: Vec<Claim> = curators_list
         .iter()
-        .flat_map(|c| entry_claims(c, identity))
+        .flat_map(|c| entry_claims(c, &registry, identity))
         .collect();
     if claims.is_empty() {
         return Err(MindError::NotAnAdoptCandidate {
@@ -143,10 +143,11 @@ pub(super) struct Claim {
 /// repo); all of them are yielded, so no claim is validated away unseen.
 pub(super) fn entry_claims<'a>(
     curator: &'a Curator,
+    registry: &'a Registry,
     target: &'a str,
 ) -> impl Iterator<Item = Claim> + 'a {
     curator.listed.iter().filter_map(move |listed| {
-        let source = listed.source().ok()?;
+        let source = registry.as_registered(listed.source().ok()?);
         (source.name == target && source.name != curator.source.name).then(|| Claim {
             curator: curator.source.name.clone(),
             via: match listed.plugin {

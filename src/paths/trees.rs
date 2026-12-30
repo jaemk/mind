@@ -58,7 +58,6 @@ fn unlock_dirs(root: &Path) {
 
 /// Give the owner full access to the directory `dir` (not a symlink to one),
 /// and return the permissions it had. `None` when nothing changed.
-#[cfg(unix)]
 fn unlock_dir(dir: &Path) -> Option<std::fs::Permissions> {
     use std::os::unix::fs::PermissionsExt;
     let meta = std::fs::symlink_metadata(dir).ok()?;
@@ -71,12 +70,7 @@ fn unlock_dir(dir: &Path) -> Option<std::fs::Permissions> {
     Some(before)
 }
 
-#[cfg(not(unix))]
-fn unlock_dir(_dir: &Path) -> Option<std::fs::Permissions> {
-    None
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;

@@ -6,6 +6,26 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `recall --json` and `recall --sources --json` have a source's namespace under `namespace`. It was `alias`; a script that reads `.alias` now reads `.namespace`. `recall --sources --json` no longer has `as_alias`, which repeated the `@<namespace>` at the end of `name`.
+- The managed policy spells its two underscored keys with a hyphen like every other key: `[[sources.auto-meld]]` and its `follow-branch`. The old spellings still work.
+- The host in a repo URL is read without regard to letter case, also in the managed policy's patterns.
+- `learn --dry-run` no longer waits for other read-only commands, or keeps them waiting.
+- `forget --unmanaged` with nothing unmanaged says so and exits 0. It was an error.
+- `forget --dropped --dry-run` and `prune --dry-run` with nothing to remove say so, as they do without `--dry-run`.
+- `hooks list --json` no longer repeats the text listing on stderr.
+- `hooks run` takes `-f` for `--force`, as the other verbs do.
+- A build for Windows stops with a message that names WSL. It failed with compiler errors.
+
+### Fixed
+
+- A repo spelled in another letter case (`Acme/agents` for `acme/agents`) is the source that is already melded, in `meld`, in an item link, in what a curator lists, and in a policy's `auto-meld`. It was melded a second time, and its items collided with the first one's. When a locked policy's `allow` does not match the melded spelling, `sync` names the source to unmeld.
+- A curated source that fails to install no longer keeps the sources listed after it from being melded. `meld` installs the others, names the ones that failed, and exits 1.
+- `gh:owner/repo` is refused. It was read as a GitHub owner named `gh:owner`.
+- `config lobes add ''`, `config lobes remove ''`, `link-project ''`, and `review ''` are usage errors. An empty path, e.g. from an unset variable in a script, was taken for the current directory.
+- `review --policy` refuses `--namespace`, which it ignored.
+
 ## [0.60.0] - 2026-12-25
 
 ### Added

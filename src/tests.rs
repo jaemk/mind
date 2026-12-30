@@ -109,6 +109,14 @@ fn read_only_commands_take_the_shared_lock() {
         mode_of(&["mind", "config", "lobes", "list"]),
         LockMode::Shared
     );
+    // A dry run changes nothing, whichever verb it is.
+    for verb in ["learn", "forget", "unmeld", "upgrade", "prune"] {
+        assert_eq!(
+            mode_of(&["mind", verb, "agents", "--dry-run"]),
+            LockMode::Shared,
+            "{verb}"
+        );
+    }
 }
 
 /// Under `--json`, stdout is reserved for the one result document (CLI-217)

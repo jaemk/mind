@@ -39,11 +39,11 @@ impl Listings {
                 };
                 // spec: STO-82 -- a source another list registered, or the
                 // user melded, is not this marketplace's to describe.
-                if registry
-                    .find(&sub.name)
-                    .is_some_and(|s| s.curated_by.as_deref() == Some(&curator.name))
+                if let Some(registered) = registry
+                    .find_same(&sub)
+                    .filter(|s| s.curated_by.as_deref() == Some(&curator.name))
                 {
-                    listed.insert(sub.name, entry);
+                    listed.insert(registered.name.clone(), entry);
                 }
             }
         }

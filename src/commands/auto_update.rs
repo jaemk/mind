@@ -73,7 +73,7 @@ pub(super) fn auto_update_cap(
     let pinned_by_policy = policy
         .auto_meld()
         .iter()
-        .any(|am| parse_spec_quiet(&am.repo).is_ok_and(|spec| spec.name == source.name));
+        .any(|am| parse_spec_quiet(&am.repo).is_ok_and(|spec| spec.is_same_source(source)));
     match (policy.auto_update_cap(), pinned_by_policy) {
         (cap, false) => cap,
         (Some(cap), true) => Some(cap.min(Level::Compatible)),

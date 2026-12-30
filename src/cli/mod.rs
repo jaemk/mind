@@ -11,6 +11,7 @@
 //!   probe  -> find available items
 //!   introspect -> diagnose drift
 
+use clap::builder::NonEmptyStringValueParser;
 use clap::{Parser, Subcommand, ValueEnum};
 
 mod meld_args;
@@ -320,7 +321,7 @@ EXAMPLES:
         /// Override the plugin name / `[source].namespace` written to `mind.toml`
         /// and the marketplace manifest `name` field.
         // spec: CLI-163 - short moved to -N (uppercase).
-        #[arg(short = 'N', long)]
+        #[arg(short = 'N', long, value_name = "PREFIX")]
         namespace: Option<String>,
     },
 
@@ -869,14 +870,20 @@ EXAMPLES:
         /// The source to validate: a local path, melded-source selector, or repo
         /// spec. Defaults to the current directory (`.`) when omitted.
         /// Cannot be used with `--policy`.
-        #[arg(conflicts_with = "policy")]
+        // spec: CLI-311
+        #[arg(conflicts_with = "policy", value_parser = NonEmptyStringValueParser::new())]
         target: Option<String>,
 
         /// Evaluate the source under this prospective prefix (affects effective
         /// names, `{{ns:}}` expansion, and the unguarded-reference scan).
-        /// Ignored when `--policy` is given.
+        /// Cannot be used with `--policy`.
         // spec: CLI-163 - short moved to -N (uppercase).
-        #[arg(short = 'N', long = "namespace", value_name = "PREFIX")]
+        #[arg(
+            short = 'N',
+            long = "namespace",
+            value_name = "PREFIX",
+            conflicts_with = "policy"
+        )]
         alias: Option<String>,
 
         /// Validate a managed policy TOML file at this path instead of a source.
@@ -886,7 +893,7 @@ EXAMPLES:
 
         /// Rewrite the source in place: hardcoded install paths become tokens and
         /// bare sibling names become `{{ns:}}`. Local-path target only; the sole
-        /// `review` mode that writes to disk. Ignored with `--policy`.
+        /// `review` mode that writes to disk. Cannot be used with `--policy`.
         #[arg(long, conflicts_with = "policy")]
         fix: bool,
     },
@@ -923,6 +930,8 @@ EXAMPLES:
     #[command(name = "link-project")]
     LinkProject {
         /// Project directory to link into (default: current working directory).
+        // spec: CLI-311
+        #[arg(value_parser = NonEmptyStringValueParser::new())]
         dir: Option<String>,
 
         /// Harness preset to use (default: devin).

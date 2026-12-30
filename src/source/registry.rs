@@ -192,6 +192,27 @@ impl Registry {
         self.sources.iter().find(|s| s.name == name)
     }
 
+    /// The registered source that `source` names, under its own spelling or one
+    /// that differs only in letter case ([`Source::is_same_source`]).
+    // spec: STO-105
+    pub fn find_same(&self, source: &Source) -> Option<&Source> {
+        self.find(&source.name)
+            .or_else(|| self.sources.iter().find(|s| s.is_same_source(source)))
+    }
+
+    /// `source` under the identity it is registered with, so a later lookup by
+    /// name finds it. Unchanged when it is not registered.
+    // spec: STO-105
+    pub fn as_registered(&self, mut source: Source) -> Source {
+        if let Some(registered) = self.find_same(&source) {
+            source.host.clone_from(&registered.host);
+            source.owner.clone_from(&registered.owner);
+            source.repo.clone_from(&registered.repo);
+            source.name.clone_from(&registered.name);
+        }
+        source
+    }
+
     /// The error for a `selector` that matches no source. It suggests the
     /// sources whose repo it matches, melded under a namespace or as an item
     /// link: `agents` for `github.com/owner/agents@jk`.

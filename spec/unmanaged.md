@@ -103,7 +103,9 @@ manifest and its per-item `links` are defined in [storage.md](storage.md).
   removes every unmanaged item across the configured lobes (STO-14). A kind prefix
   composes with the glob (`--unmanaged 'skill:*'`). Managed items are never matched
   in this mode, so it cannot delete a `mind`-installed link or store copy. A
-  `<ref>` (or the no-ref form) that matches no unmanaged item is `NotInstalled`.
+  `<ref>` that matches no unmanaged item is `NotInstalled`. With no `<ref>` and no
+  unmanaged item there is nothing to do, which is not an error: it says so and
+  exits 0 (`no-op` under `--json`), as `forget --dropped` does (CLI-245).
 - `UNM-8` A removal under `--unmanaged` keeps the UNM-5 safety contract
   for every matched item: it lists the matched items and confirms once before
   removing any, stating they are not managed by `mind` and that removal deletes the

@@ -35,18 +35,16 @@ pub(crate) fn not_regular_file(path: &Path) -> MindError {
 
 /// Open `path` for reading as a regular file, refusing anything else from the
 /// opened handle's own type (LIFE-65). Callers have already checked the type,
-/// but the entry can be swapped between that check and this open; on unix the
-/// open is `O_NONBLOCK`, so a FIFO swapped in fails the check here rather than
-/// blocking the open. `O_NONBLOCK` has no effect on reading a regular file.
+/// but the entry can be swapped between that check and this open; the open is
+/// `O_NONBLOCK`, so a FIFO swapped in fails the check here rather than blocking
+/// the open. `O_NONBLOCK` has no effect on reading a regular file.
 pub(crate) fn open_regular(path: &Path) -> Result<std::fs::File> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NONBLOCK);
-    }
-    let file = opts.open(path).map_err(|e| MindError::io(path, e))?;
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+        .map_err(|e| MindError::io(path, e))?;
     let meta = file.metadata().map_err(|e| MindError::io(path, e))?;
     if !meta.is_file() {
         return Err(not_regular_file(path));
@@ -316,19 +314,12 @@ pub(crate) fn copy_tree_keeping_links(src: &Path, dst: &Path) -> Result<Vec<std:
     Ok(skipped)
 }
 
-#[cfg(unix)]
 pub(super) fn is_fifo(ft: &std::fs::FileType) -> bool {
     use std::os::unix::fs::FileTypeExt;
     ft.is_fifo()
 }
 
-#[cfg(not(unix))]
-pub(super) fn is_fifo(_ft: &std::fs::FileType) -> bool {
-    false
-}
-
 /// Create a FIFO at `path` with the permission bits of `like`.
-#[cfg(unix)]
 pub(super) fn make_fifo(path: &Path, like: &std::fs::Metadata) -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::PermissionsExt;
@@ -348,22 +339,6 @@ pub(super) fn make_fifo(path: &Path, like: &std::fs::Metadata) -> Result<()> {
         .map_err(|e| MindError::io(path, e))
 }
 
-#[cfg(not(unix))]
-pub(super) fn make_fifo(_path: &Path, _like: &std::fs::Metadata) -> Result<()> {
-    unreachable!("is_fifo is false off unix")
-}
-
-#[cfg(unix)]
 pub(super) fn symlink(target: &Path, link: &Path) -> Result<()> {
     std::os::unix::fs::symlink(target, link).map_err(|e| MindError::io(link, e))
-}
-
-#[cfg(not(unix))]
-pub(super) fn symlink(target: &Path, link: &Path) -> Result<()> {
-    // On non-unix, fall back to a copy so the layout still works. Known
-    // limitation: a copied link is not recognized as mind's own by the clobber
-    // guard (`ensure_unoccupied` keys on "symlink into the store"), so reinstall
-    // / upgrade over it reports `LinkOccupied`. mind is unix-first; see the
-    // platform-limitation note in spec/lifecycle.md.
-    copy_recursive(target, link)
 }

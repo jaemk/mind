@@ -47,6 +47,8 @@ pub enum LobesCmd {
         /// `~` is expanded. Omitting this for a project preset defaults to cwd;
         /// omitting it with no preset and no `--subdir` is an error: `add` needs
         /// a path or `--preset <name>`.
+        // spec: CLI-311
+        #[arg(value_parser = NonEmptyStringValueParser::new())]
         path: Option<String>,
 
         /// Add a known harness preset (gemini, codex, universal, devin,
@@ -86,6 +88,8 @@ pub enum LobesCmd {
     Remove {
         /// The configured directory to drop. With `--unlink`, also one dropped
         /// earlier that still holds links.
+        // spec: CLI-311
+        #[arg(value_parser = NonEmptyStringValueParser::new())]
         path: String,
 
         /// Before removing the config entry, convert symlinks confined under
@@ -145,7 +149,8 @@ EXAMPLES:
         /// `install`, `update`, and `uninstall` are valid for source and item targets.
         /// `build` is valid only for an item target and re-installs the item
         /// through the transactional path (stage, expand, build, swap), leaving
-        /// the existing copy untouched if the build fails.
+        /// the existing copy untouched if the build fails. `items` is valid only
+        /// for a source target.
         #[arg(long, value_enum, default_value = "install")]
         event: HookEventArg,
 
@@ -157,7 +162,7 @@ EXAMPLES:
         /// `--rerun` is a visible alias that names this flag's actual meaning
         /// here more directly than the borrowed `--force`.
         // spec: CLI-228
-        #[arg(long, visible_alias = "rerun")]
+        #[arg(short = 'f', long, visible_alias = "rerun")]
         force: bool,
 
         // spec: CLI-250

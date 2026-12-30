@@ -542,6 +542,38 @@ impl Source {
         n
     }
 
+    /// What the repo of this source is compared by: its `host/owner/repo` in
+    /// lowercase. Forges read those parts without regard to case, and so do some
+    /// file systems, where two spellings would share a clone. A local path is
+    /// compared as written.
+    // spec: STO-105
+    pub fn repo_key(&self) -> String {
+        let base = self.base_identity();
+        if self.is_local() {
+            base
+        } else {
+            base.to_ascii_lowercase()
+        }
+    }
+
+    /// What this source is compared by: its `name` with the [`Self::repo_key`]
+    /// in it. Two spellings of one source have the same key. `name` is what it
+    /// is registered, shown, and selected by.
+    // spec: STO-105
+    pub fn identity_key(&self) -> String {
+        let repo = self.repo_key();
+        match self.name.get(repo.len()..) {
+            Some(tail) => format!("{repo}{tail}"),
+            None => self.name.clone(),
+        }
+    }
+
+    /// Whether `other` names this source, in the same letter case or another.
+    // spec: STO-105
+    pub fn is_same_source(&self, other: &Source) -> bool {
+        self.name == other.name || self.identity_key() == other.identity_key()
+    }
+
     /// Recompute `name` from the source's parts (`host/owner/repo`, item_path,
     /// identity alias). Idempotent.
     pub fn refresh_name(&mut self) {

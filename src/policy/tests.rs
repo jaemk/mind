@@ -64,12 +64,12 @@ fn malformed_toml_is_error() {
     );
 }
 
-// POL-5: an auto_meld entry with two pins is invalid.
+// POL-5: an auto-meld entry with two pins is invalid.
 // spec: POL-5
 #[test]
 fn two_pins_is_error() {
     let text = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 tag = "v1"
 ref = "abc123"
@@ -273,7 +273,7 @@ fn glob_match_performs_no_truncation_itself() {
 
 // POL-31/POL-68: validate_at's lock-vs-auto_meld check matches on the
 // parsed source's structural base identity, the same form every runtime
-// gate uses, so a shorthand auto_meld entry validates against a
+// gate uses, so a shorthand auto-meld entry validates against a
 // host-qualified pattern.
 // spec: POL-68
 // spec: POL-31
@@ -283,7 +283,7 @@ fn lock_matches_auto_meld_on_structural_base_identity() {
 [sources]
 lock = true
 allow = ["github.com/acme/*"]
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "acme/baseline"
 "#;
     assert!(parse(text).is_ok());
@@ -305,7 +305,20 @@ allow = ["github.com/acme/agent-*"]
     assert!(!p.allow_matches("github.com/acme/agent-x/y"));
 }
 
-// POL-21: with pinned = true, every auto_meld entry must declare a tag or ref;
+// spec: POL-10 STO-104
+#[test]
+fn a_pattern_compares_the_host_without_letter_case() {
+    let text = r#"
+[sources]
+allow = ["GitHub.com/acme/*"]
+"#;
+    let p = parse(text).unwrap();
+    assert!(p.allow_matches("github.com/acme/lib"));
+    assert!(p.allow_matches("GITHUB.com/acme/lib"));
+    assert!(!p.allow_matches("github.com/Acme/lib"));
+}
+
+// POL-21: with pinned = true, every auto-meld entry must declare a tag or ref;
 // an unpinned or follow_branch entry makes the policy invalid.
 // spec: POL-21
 #[test]
@@ -314,7 +327,7 @@ fn pinned_requires_tag_or_ref() {
     let unpinned = r#"
 [sources]
 pinned = true
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 "#;
     let err = parse(unpinned).unwrap_err();
@@ -333,9 +346,9 @@ repo = "github.com/acme/a"
     let branch = r#"
 [sources]
 pinned = true
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
-follow_branch = "main"
+follow-branch = "main"
 "#;
     assert!(matches!(
         parse(branch).unwrap_err(),
@@ -346,10 +359,10 @@ follow_branch = "main"
     let ok = r#"
 [sources]
 pinned = true
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 tag = "v1.0.0"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/b"
 ref = "9f3a1c2e"
 "#;
@@ -360,7 +373,7 @@ ref = "9f3a1c2e"
 #[test]
 fn auto_meld_accepts_a_version_range_on_ver_100_terms() {
     let entry = |range: &str| {
-        format!("[[sources.auto_meld]]\nrepo = \"github.com/acme/a\"\nversion = \"{range}\"\n")
+        format!("[[sources.auto-meld]]\nrepo = \"github.com/acme/a\"\nversion = \"{range}\"\n")
     };
     let p = parse(&entry("^1.2")).unwrap();
     match &p.auto_meld()[0].pin {
@@ -375,7 +388,7 @@ fn auto_meld_accepts_a_version_range_on_ver_100_terms() {
     ));
     // A version is one pin of the at-most-one rule.
     let two =
-        "[[sources.auto_meld]]\nrepo = \"github.com/acme/a\"\ntag = \"v1\"\nversion = \"^1\"\n";
+        "[[sources.auto-meld]]\nrepo = \"github.com/acme/a\"\ntag = \"v1\"\nversion = \"^1\"\n";
     assert!(matches!(
         parse(two).unwrap_err(),
         MindError::InvalidPolicy { .. }
@@ -402,19 +415,19 @@ fn auto_meld_accepts_a_version_range_on_ver_100_terms() {
 #[test]
 fn auto_meld_parses_each_pin_variant() {
     let text = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/tagged"
 tag = "v1.4.0"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/reffed"
 ref = "9f3a1c2e"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/branched"
-follow_branch = "release"
+follow-branch = "release"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/floating"
 "#;
     let p = parse(text).unwrap();
@@ -458,7 +471,29 @@ repo = "github.com/acme/floating"
     );
 }
 
-// POL-31: with lock = true, every auto_meld repo must satisfy allow, matched
+// The spellings before 1.0 still parse, and one key given both ways is invalid.
+// spec: POL-81
+#[test]
+fn underscored_auto_meld_keys_are_still_read() {
+    let old = "[[sources.auto_meld]]\nrepo = \"github.com/acme/a\"\nfollow_branch = \"release\"\n";
+    let new = "[[sources.auto-meld]]\nrepo = \"github.com/acme/a\"\nfollow-branch = \"release\"\n";
+    let entries = |text: &str| parse(text).unwrap().auto_meld().to_vec();
+    assert_eq!(entries(old).len(), 1);
+    assert_eq!(entries(old), entries(new));
+
+    for both in [
+        format!("{old}\n{new}"),
+        format!("{new}follow_branch = \"main\"\n"),
+    ] {
+        let err = parse(&both).unwrap_err();
+        assert!(
+            matches!(err, MindError::InvalidPolicy { .. }),
+            "{both}\n{err:?}"
+        );
+    }
+}
+
+// POL-31: with lock = true, every auto-meld repo must satisfy allow, matched
 // on its parsed `host/owner/repo` identity (so a shorthand spec validates
 // against a host-qualified pattern). One outside is invalid; an all-matching
 // set is accepted.
@@ -469,7 +504,7 @@ fn lock_requires_auto_meld_in_allow() {
 [sources]
 lock = true
 allow = ["github.com/acme/*"]
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "other/x"
 "#;
     let err = parse(outside).unwrap_err();
@@ -487,7 +522,7 @@ repo = "other/x"
 [sources]
 lock = true
 allow = ["github.com/acme/*"]
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "acme/baseline"
 "#;
     assert!(parse(inside).is_ok());
@@ -821,7 +856,7 @@ fn segment_match_unicode() {
 
 // POL-5: deny_unknown_fields must fire on EACH nested table, not just the
 // top level. An unknown key under [sources], under [lobes], and under an
-// [[sources.auto_meld]] entry each fail closed.
+// [[sources.auto-meld]] entry each fail closed.
 // spec: POL-5
 #[test]
 fn deny_unknown_fields_on_each_table() {
@@ -840,9 +875,9 @@ fn deny_unknown_fields_on_each_table() {
         parse("[lobes]\nlocked = true\n").unwrap_err(),
         MindError::InvalidPolicy { .. }
     ));
-    // Unknown key under an [[sources.auto_meld]] entry.
+    // Unknown key under an [[sources.auto-meld]] entry.
     let am = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 branch = "main"
 "#;
@@ -866,7 +901,7 @@ fn pinned_and_lock_violation_is_deterministic() {
 pinned = true
 lock = true
 allow = ["github.com/acme/*"]
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/other/x"
 "#;
     // Run repeatedly to catch any nondeterminism.
@@ -926,7 +961,7 @@ fn invalid_policy_names_the_file() {
     let unpinned = r#"
 [sources]
 pinned = true
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 "#;
     match parse_str(unpinned, path).unwrap_err() {
@@ -938,7 +973,7 @@ repo = "github.com/acme/a"
     }
     // The two-pins parse-time normalization error is likewise attributed.
     let two = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 tag = "v1"
 ref = "abc"
@@ -959,18 +994,18 @@ ref = "abc"
 #[test]
 fn auto_meld_mixed_pins_round_trip_in_order() {
     let text = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/floating"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/branched"
-follow_branch = "release"
+follow-branch = "release"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/reffed"
 ref = "9f3a1c2e"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/tagged"
 tag = "v2.0.0"
 "#;
@@ -1015,12 +1050,12 @@ tag = "v2.0.0"
 fn invalid_policy_display() {
     let e = MindError::InvalidPolicy {
         path: "/etc/mind/policy.toml".into(),
-        reason: "auto_meld entry 'x' must declare a tag or ref".into(),
+        reason: "auto-meld entry 'x' must declare a tag or ref".into(),
     };
     assert_eq!(
         e.to_string(),
         "invalid managed policy at /etc/mind/policy.toml: \
-             auto_meld entry 'x' must declare a tag or ref"
+             auto-meld entry 'x' must declare a tag or ref"
     );
 }
 
@@ -1105,7 +1140,7 @@ targets = [""]
 fn pin_values_are_validated_against_ref_rules() {
     // Leading dash is rejected (looks like a git option).
     let leading_dash = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 tag = "--upload-pack=/tmp/evil"
 "#;
@@ -1126,7 +1161,7 @@ tag = "--upload-pack=/tmp/evil"
 
     // Whitespace in a tag is rejected.
     let with_space = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 tag = "v1 0"
 "#;
@@ -1138,7 +1173,7 @@ tag = "v1 0"
 
     // `..` range syntax in a ref is rejected.
     let with_range = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 ref = "HEAD..evil"
 "#;
@@ -1150,9 +1185,9 @@ ref = "HEAD..evil"
 
     // Leading dash in follow_branch is rejected.
     let dash_branch = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
-follow_branch = "-bad-branch"
+follow-branch = "-bad-branch"
 "#;
     let err = parse(dash_branch).unwrap_err();
     assert!(
@@ -1161,7 +1196,7 @@ follow_branch = "-bad-branch"
     );
 
     // Empty pin value is rejected.
-    let empty_tag = "[[sources.auto_meld]]\nrepo = \"github.com/acme/a\"\ntag = \"\"\n";
+    let empty_tag = "[[sources.auto-meld]]\nrepo = \"github.com/acme/a\"\ntag = \"\"\n";
     let err = parse(empty_tag).unwrap_err();
     assert!(
         matches!(err, MindError::InvalidPolicy { .. }),
@@ -1170,17 +1205,17 @@ follow_branch = "-bad-branch"
 
     // Normal values are accepted.
     let ok = r#"
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/a"
 tag = "v1.4.0"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/b"
 ref = "9f3a1c2edeadbeef"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "github.com/acme/c"
-follow_branch = "main"
+follow-branch = "main"
 "#;
     assert!(parse(ok).is_ok(), "normal pin values must be accepted");
 }
@@ -1615,7 +1650,7 @@ fn hooks_accept_and_lock_rule_on_a_source() {
 fn an_auto_meld_entry_cannot_run_build_hooks_the_policy_forbids() {
     let entry = |repo: &str| {
         format!(
-            "[[sources.auto_meld]]\nrepo = \"{repo}\"\ninstall = true\nrun-build-hooks = true\n"
+            "[[sources.auto-meld]]\nrepo = \"{repo}\"\ninstall = true\nrun-build-hooks = true\n"
         )
     };
     let locked = "[hooks]\nlock = true\naccept = [\"github.com/acme/*\"]\n";
@@ -1630,6 +1665,6 @@ fn an_auto_meld_entry_cannot_run_build_hooks_the_policy_forbids() {
     }
     // Without the lock, or without build hooks, the entry stands.
     assert!(parse(&entry("other/baseline")).is_ok());
-    let plain = "[[sources.auto_meld]]\nrepo = \"other/baseline\"\n";
+    let plain = "[[sources.auto-meld]]\nrepo = \"other/baseline\"\n";
     assert!(parse(&format!("{locked}{plain}")).is_ok());
 }

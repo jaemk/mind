@@ -72,7 +72,7 @@ fn meld_new(
         // spec: STO-58
         if source
             .source()
-            .is_ok_and(|s| st.registry.find(&s.name).is_some())
+            .is_ok_and(|s| st.registry.find_same(&s).is_some())
         {
             continue;
         }

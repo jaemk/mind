@@ -95,7 +95,7 @@ every `mind sync` without anyone melding it, an administrator deploys a
 allow = ["github.com/acme/*", "github.com/anthropics/skills"]
 lock = true
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "acme/agent-setup"
 tag = "v1.4.0"
 install = true

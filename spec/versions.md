@@ -288,7 +288,7 @@ nudge is a hint only. Taking it still requires the consumer's consent.
   (`=X.Y.Z`) counts as pinned. A range counts as pinned only when the policy
   also sets `[sources].allow-version-ranges = true`. Otherwise it is refused
   with `UnpinnedSourceForbidden`.
-- `VER-101` A `[[sources.auto_meld]]` entry accepts `version = "<range>"` as its
+- `VER-101` A `[[sources.auto-meld]]` entry accepts `version = "<range>"` as its
   pin (POL-30). The value is validated as a range (VER-22) at policy parse time,
   and POL-21 accepts it under the same terms as VER-100. POL-55's drift check
   compares the range only, so the resolution recorded beside it is not drift.

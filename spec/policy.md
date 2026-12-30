@@ -21,7 +21,7 @@ Claude Code's managed settings are bypassable with local administrator rights.
 What it provides is: a policy the user cannot edit (enforced by file
 permissions), refusal of disallowed operations through `mind`, and auditability.
 
-The TOML shape (scalar `[sources]` keys precede the `[[sources.auto_meld]]`
+The TOML shape (scalar `[sources]` keys precede the `[[sources.auto-meld]]`
 tables, per TOML ordering):
 
 ```toml
@@ -30,11 +30,11 @@ allow  = ["github.com/acme/*", "github.example.com/platform/agents"]
 lock   = true
 pinned = true
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "acme/agent-baseline"
 tag  = "v1.4.0"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "acme/security-rules"
 ref  = "9f3a1c2e"
 
@@ -55,8 +55,8 @@ this document states the rules normatively. Source identity is
 ## The policy file
 
 - `POL-1` `mind` reads a managed policy file on every invocation from a fixed
-  per-OS system path: `/etc/mind/policy.toml` (Linux), `/Library/Application
-  Support/mind/policy.toml` (macOS), `%PROGRAMDATA%\mind\policy.toml` (Windows).
+  per-OS system path: `/etc/mind/policy.toml` (Linux, WSL included) or
+  `/Library/Application Support/mind/policy.toml` (macOS).
 - `POL-2` The policy path is not relocatable by `MIND_HOME` or other user
   environment. `$MIND_POLICY_FILE`, if set, is honored only when no file exists
   at the system path (for tests and non-managed use); when the system file
@@ -89,7 +89,8 @@ this document states the rules normatively. Source identity is
 
 - `POL-10` `[sources].allow` is a list of patterns matched against a source's
   `host/owner/repo` identity, where `*` matches within a path segment (e.g.
-  `github.com/acme/*` matches every repo under `acme`).
+  `github.com/acme/*` matches every repo under `acme`). The owner and repo are
+  compared with letter case, the host without it (STO-104).
 - `POL-11` With `[sources].lock = true`, `meld` refuses any repo whose identity
   does not match `allow` (`SourceNotAllowed`); nothing is cloned or registered.
   The check fires before any git network call: the source identity is derived
@@ -191,31 +192,34 @@ this document states the rules normatively. Source identity is
   to a tag or ref, see DSC-41); a floating branch (`--pin branch=<name>` or the
   default branch) is refused (`UnpinnedSourceForbidden`). A version pin counts
   as pinned under VER-100.
-- `POL-21` With `pinned = true`, every `[sources].auto_meld` entry must declare a
+- `POL-21` With `pinned = true`, every `[sources].auto-meld` entry must declare a
   `tag` or `ref`, or a `version` accepted under VER-101. A policy whose
-  `auto_meld` contains an entry with no pin or with `follow_branch` is invalid
+  `auto-meld` contains an entry with no pin or with `follow-branch` is invalid
   (POL-5) and is reported by `mind review --policy`.
 
 ## Auto-meld (org provisioning)
 
-- `POL-30` `[sources].auto_meld` is a list of tables, each with `repo` (a repo
+- `POL-30` `[sources].auto-meld` is a list of tables, each with `repo` (a repo
   spec as `meld` accepts: `owner/repo`, a URL, `git@...`, or a path) and an
-  optional pin: `tag`, `ref`, `follow_branch`, or `version` (VER-101).
+  optional pin: `tag`, `ref`, `follow-branch`, or `version` (VER-101).
   `mind` provisions these by melding any that are not already melded. It is a base
   set, not an exclusive one: when `[sources].lock` is off the user may meld
   additional sources beyond it (POL-13); when locked, only `allow`-matching
   sources are permitted (POL-11).
-- `POL-31` Every `auto_meld` entry must satisfy `allow` when `lock` is true,
+- `POL-81` `auto-meld` and an entry's `follow-branch` are also accepted as
+  `auto_meld` and `follow_branch`, the spellings before 1.0. Giving one key both
+  ways in the same table is an invalid policy (POL-5).
+- `POL-31` Every `auto-meld` entry must satisfy `allow` when `lock` is true,
   matched on the `host/owner/repo` identity derived from its `repo` spec (the
   same form POL-11 enforces at meld time, so a shorthand spec validates against a
   host-qualified pattern). An entry whose identity is outside the allowlist, or
   whose `repo` does not parse, is an invalid policy (POL-5).
 - `POL-32` Auto-meld provisioning runs during `sync`, using each entry's declared
   pin. It is idempotent: an entry already melded at the declared pin is left
-  unchanged. `auto_meld` may point at a curated super-source, which then discovers
+  unchanged. `auto-meld` may point at a curated super-source, which then discovers
   its nested sources (DSC-38). (Superseded for failure mode by POL-34.)
-- `POL-33` The `tag`, `ref`, and `follow_branch` values in each
-  `[[sources.auto_meld]]` entry are validated by the same `validate_ref_value`
+- `POL-33` The `tag`, `ref`, and `follow-branch` values in each
+  `[[sources.auto-meld]]` entry are validated by the same `validate_ref_value`
   rule as `[source]` pin values declared in `mind.toml` (DSC-66). A value that
   begins with `-`, contains ASCII whitespace or control characters, or uses `..`
   is rejected as an invalid policy (POL-5). This prevents a hostile value such as
@@ -223,17 +227,20 @@ this document states the rules normatively. Source identity is
 - `POL-34` Auto-meld provisioning failures during `sync` are soft: a failure to
   provision an entry (e.g. the host is unreachable) is warned about on stderr
   naming the entry and the error, recorded, and the provisioning loop continues to
-  the next entry. Sources already melded before the provisioning pass still sync
-  normally. If any provisioning entry failed, `sync` exits non-zero after all
-  sources have been synced, reporting the combined count of provisioning and
-  per-source sync failures.
+  the next entry. An entry whose repo is melded in another letter case (STO-105),
+  under a name that `allow` does not match while `lock` is set, fails this way
+  too, with its pin left alone: nothing would be fetched or installed for it.
+  Sources already melded before the provisioning pass still sync normally. If any
+  provisioning entry failed, `sync` exits non-zero after all sources have been
+  synced, reporting the combined count of provisioning and per-source sync
+  failures.
 - `POL-35` When an auto-meld provisioning entry fails after `meld_recursive` has
   already pushed sources into the in-memory registry, the registry is rolled back
   to its pre-entry state before the soft-fail handler records the error. This
   prevents a subsequent `registry.save` from persisting a partial or failed entry
   alongside successfully provisioned ones.
 - `POL-55` When an already-registered source's recorded pin differs from the
-  `auto_meld` entry's declared pin, `sync` treats the discrepancy as pin drift
+  `auto-meld` entry's declared pin, `sync` treats the discrepancy as pin drift
   and updates the recorded pin to the declared value; the subsequent per-source
   sync fetch for that source lands the new ref. The re-pin is reported in the
   sync output as `re-pinned <name> <old> -> <new>`. The declared pin was already
@@ -244,7 +251,7 @@ this document states the rules normatively. Source identity is
   unchanged. This supersedes the unconditional idempotency of POL-32: that rule's
   "already melded at the declared pin is left unchanged" wording now applies only
   when the recorded and declared pins match.
-- `POL-58` An `[[sources.auto_meld]]` entry may declare `install = true` (boolean,
+- `POL-58` An `[[sources.auto-meld]]` entry may declare `install = true` (boolean,
   default `false`). When `true`, after the source ends the sync registered -- by
   fresh provisioning, same-pin idempotent confirmation (POL-32), or pin-drift
   reconciliation (POL-55) -- `sync` installs every item the source offers headlessly
@@ -254,7 +261,7 @@ this document states the rules normatively. Source identity is
   preserves the existing behavior.
 - `POL-59` Build hooks for items installed via the POL-58 pass are skipped by
   default, following the standard non-TTY skip path (HOOK-72). Setting
-  `run-build-hooks = true` on the auto_meld entry enables them, equivalent to
+  `run-build-hooks = true` on the auto-meld entry enables them, equivalent to
   `--accept-hooks=build`. Install hooks follow the same non-TTY
   path: they are not prompted and are skipped in a non-interactive context.
   `[hooks]` settles both first: an entry whose source `accept` matches runs
@@ -288,7 +295,7 @@ this document states the rules normatively. Source identity is
 
 ## Policy file security
 
-- `POL-64` On unix, when loading the SYSTEM policy file, `mind` checks the file
+- `POL-64` When loading the SYSTEM policy file, `mind` checks the file
   and its parent directory for unsafe ownership or permissions. If either the policy
   file or its parent dir is group/world-writable (mode bits 0o022) or owned by a
   non-root uid (uid != 0), `mind` emits a warning to stderr naming the path and the
@@ -300,8 +307,7 @@ this document states the rules normatively. Source identity is
   policy. The `probe` TUI reads the policy before it takes the terminal, so a
   warning prints on the normal screen, and none print while it runs.
 - `POL-65` The permission check (POL-64) is skipped when the policy was located
-  via `$MIND_POLICY_FILE` (that path is user-trust by definition) and is a no-op
-  on non-unix platforms.
+  via `$MIND_POLICY_FILE` (that path is user-trust by definition).
 
 ## Lobe lock
 
@@ -313,7 +319,7 @@ this document states the rules normatively. Source identity is
 - `POL-41` With `[lobes].lock` absent or false, `[lobes].targets` is a base set
   the user extends: the effective agent homes are `targets` unioned with the
   user's configured `lobes` (the policy's targets are always present, and the user
-  may add more). This mirrors `auto_meld` (POL-30): a policy-provided base that
+  may add more). This mirrors `auto-meld` (POL-30): a policy-provided base that
   the user can add to when the corresponding lock is off.
 - `POL-74` `config lobes list` and `config show` print the policy's lobes, each
   marked `(managed policy)`, before the configured ones (CLI-110, CLI-111). A
@@ -335,7 +341,7 @@ are optional, and an absent one leaves the default as it is.
   terminal or without, as if `--accept-hooks` accepted its event (HOOK-150).
   This covers every event of the source and of its items: `install`, `update`,
   `uninstall`, `build`, and `items`. It holds wherever a hook would be asked
-  about, `auto_meld` installs (POL-58), `hooks run`, and `auto-update run`
+  about, `auto-meld` installs (POL-58), `hooks run`, and `auto-update run`
   (AUP-17) included. The plan (HOOK-180) lists the hook as `(accepted by the
   managed policy)`. A hook that a curator declares for a nested source (DSC-61)
   is accepted only when `accept` matches both the nested source and its
@@ -355,7 +361,7 @@ are optional, and an absent one leaves the default as it is.
   allows it. `hooks run` on a source or item whose hooks are forbidden is refused
   before any hook runs (`HooksForbidden`, with the POL-37 hint), whatever the
   event, and so is a run in which only a forbidden curator's hooks are left. An
-  `auto_meld` entry with `run-build-hooks = true` whose source `accept` does not
+  `auto-meld` entry with `run-build-hooks = true` whose source `accept` does not
   match is an invalid policy.
 - `POL-79` With `[hooks].allow-accept-hooks = false` (default `true`), a command
   given `--accept-hooks`, for any event and with `--dry-run` too, is refused
@@ -405,11 +411,11 @@ are optional, and an absent one leaves the default as it is.
   file without cloning: it parses the TOML and rejects unknown keys (a parse
   failure is a hard error), then emits advisories for a policy that would block
   every meld (`lock = true` with an empty `allow`) or let org-provisioned sources
-  float (`auto_meld` entries present with `pinned = false` and `lock = false`). It
+  float (`auto-meld` entries present with `pinned = false` and `lock = false`). It
   reports hard errors and advisories and exits 4 on a hard error, mirroring
   source review (CLI-130..133, CLI-308). The pinned-when-`pinned` (POL-21) and
   satisfies-`allow`-when-locked (POL-31) constraints are checked here too, against
-  the policy's own declared `auto_meld` entries (a violation is a hard finding);
+  the policy's own declared `auto-meld` entries (a violation is a hard finding);
   the same constraints are also enforced live at meld time against whatever
   source is actually being melded.
 - `POL-80` `mind review --policy` also reports the advisory

@@ -712,7 +712,7 @@ fn auto_meld_install_records_a_source_it_cannot_scan_at_all() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let policy = sb.write_policy(&format!(
-        "[[sources.auto_meld]]\nrepo = \"{}\"\ninstall = true\n",
+        "[[sources.auto-meld]]\nrepo = \"{}\"\ninstall = true\n",
         spec.replace('\\', "\\\\")
     ));
 
@@ -734,7 +734,7 @@ fn auto_meld_install_records_a_source_it_cannot_scan_at_all() {
 
     let second = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
     assert!(
-        second.stderr.contains("auto_meld item install failed"),
+        second.stderr.contains("auto-meld item install failed"),
         "the install pass must record the unscannable source as a failure, not \
          return an empty item list: {} {}",
         second.stdout,
@@ -778,13 +778,13 @@ fn auto_meld_install_records_one_bad_item_and_still_installs_the_rest() {
     );
     let spec = sb.source_spec();
     let policy = sb.write_policy(&format!(
-        "[[sources.auto_meld]]\nrepo = \"{}\"\ninstall = true\n",
+        "[[sources.auto-meld]]\nrepo = \"{}\"\ninstall = true\n",
         spec.replace('\\', "\\\\")
     ));
 
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
     assert!(
-        r.stderr.contains("auto_meld item install failed"),
+        r.stderr.contains("auto-meld item install failed"),
         "the failing item must be recorded through the POL-60 accounting: {} {}",
         r.stdout,
         r.stderr
@@ -844,7 +844,7 @@ fn auto_meld_install_under_json_emits_one_document() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let policy = sb.write_policy(&format!(
-        "[[sources.auto_meld]]\nrepo = \"{}\"\ninstall = true\n",
+        "[[sources.auto-meld]]\nrepo = \"{}\"\ninstall = true\n",
         spec.replace('\\', "\\\\")
     ));
 
@@ -888,7 +888,7 @@ fn auto_meld_install_takes_an_item_name_literally() {
             "---\ndescription: Glob characters in its name\n---\n# pdf[x]\n",
         );
         let policy = sb.write_policy(&format!(
-            "[[sources.auto_meld]]\nrepo = {:?}\ninstall = true\n",
+            "[[sources.auto-meld]]\nrepo = {:?}\ninstall = true\n",
             sb.source_spec()
         ));
         let r = sb.mind_env(json, &[("MIND_POLICY_FILE", policy.as_str())]);
@@ -913,7 +913,7 @@ fn auto_meld_install_in_text_mode_still_narrates_each_item() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let policy = sb.write_policy(&format!(
-        "[[sources.auto_meld]]\nrepo = \"{}\"\ninstall = true\n",
+        "[[sources.auto-meld]]\nrepo = \"{}\"\ninstall = true\n",
         spec.replace('\\', "\\\\")
     ));
 
@@ -947,7 +947,7 @@ fn auto_meld_install_under_json_records_one_bad_item_and_still_installs_the_rest
     );
     let spec = sb.source_spec();
     let policy = sb.write_policy(&format!(
-        "[[sources.auto_meld]]\nrepo = \"{}\"\ninstall = true\n",
+        "[[sources.auto-meld]]\nrepo = \"{}\"\ninstall = true\n",
         spec.replace('\\', "\\\\")
     ));
 
@@ -976,7 +976,7 @@ fn auto_meld_install_under_json_records_one_bad_item_and_still_installs_the_rest
     // The envelope only counts the failures ("see the messages above"), so the
     // line naming the item and the reason is on stderr (CLI-217).
     assert!(
-        r.stderr.contains("auto_meld item install failed")
+        r.stderr.contains("auto-meld item install failed")
             && r.stderr.contains("skill:aaa-broken")
             && r.stderr.contains("no-such-sibling"),
         "stderr must name the item that failed and why: {}",

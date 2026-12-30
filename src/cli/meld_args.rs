@@ -46,9 +46,9 @@ pub struct MeldArgs {
     /// freezes it (a snapshot, not a track). `branch=<name>` follows that
     /// branch (floating; `sync` advances it); `tag=<name>` follows that tag
     /// (re-points on `sync` if it moves). `version=<range>` follows the
-    /// source's semver release tags within a caret range (`^1.2`, `1.2`) or
-    /// holds an exact one (`=1.2.3`); `sync` moves to the highest release in
-    /// range. With no `--pin`, the repo's
+    /// source's semver release tags; `sync` moves to the highest release in
+    /// range. A range is any cargo version requirement: `^1.2`, `<2.0`, `*`,
+    /// or `=1.2.3` to hold one release. With no `--pin`, the repo's
     /// `[source]` pin directive (else the remote default branch) applies.
     /// Unlike the discovery flags below, this ALSO takes effect against an
     /// already-melded source: a re-meld with `--pin` re-pins it, re-checking

@@ -119,6 +119,21 @@ The on-disk layout and the two persisted JSON files.
   clone path under `sources/`, absent an alias or item-link suffix; see STO-58).
   Repos that share a basename, or even an `owner/repo` across different hosts,
   are distinct sources and coexist in one registry.
+- `STO-104` The host of a remote source's identity is lowercase, however the spec
+  writes it: `https://GitHub.com/acme/lib` is `github.com/acme/lib`. The recorded
+  `url` keeps the host as written. The host segment of a policy pattern (POL-10)
+  is compared without letter case.
+- `STO-105` A remote repo whose `host/owner/repo` differs from that of a
+  registered source only in letter case, with the same item-link `#<path>` and
+  `@<alias>`, is that source. Forges read those parts without regard to case, and
+  on a file system that does too the two would share one clone. `meld` of the
+  repo, or `meld` or `learn` of an item link into it, in another case is a re-meld
+  (CLI-12). A curator's entry (in `meld`, `sync`, `curate`, and the `probe`
+  suggestions), a marketplace's, and a policy's `auto-meld` entry apply to the
+  registered source. The name keeps the spelling it was registered with, a host
+  with uppercase letters from before STO-104 included; it is the one a source
+  selector matches, and the one a policy's patterns are compared with. Local
+  paths are compared as written.
 - `STO-58` The *identity alias* is part of a source's identity. It is the
   namespace declared BEFORE the clone: the consumer `--namespace <alias>` (STO-10), a
   curated `[discover].sources` entry's `namespace` (DSC-78), or a marketplace
@@ -399,8 +414,8 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   `introspect --fix`, `hooks run`, `link-project`, `config lobes add` / `remove`
   / `detect`, `config auto-update`) and shared by read-only commands (`recall`,
   `probe`, `review`, `introspect`, `dump`, `hooks list` / `history`, `config
-  show`, `config lobes list`, and `upgrade`, `unmeld`, `forget`, or `prune` with
-  `--dry-run`). `init-source`, `completions`, and `man` read no state and take
+  show`, `config lobes list`, and `learn`, `upgrade`, `unmeld`, `forget`, or
+  `prune` with `--dry-run`). `init-source`, `completions`, and `man` read no state and take
   no lock; `evolve` (STO-48), `auto-update run` (AUP-18), and the `probe` TUI
   (TUI-25) take it themselves. An exclusive holder excludes all others; multiple
   shared readers proceed concurrently but never observe a writer mid-update, so
@@ -809,6 +824,10 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   optional fields. An older `mind` ignores a field it does not know and drops
   it on its next save of that entry, so a field whose loss would change what an
   older `mind` does to the user's files raises the version instead.
+- `STO-106` A home written by mind 0.60 or a later release keeps working: its
+  sources, items, and lobes load as they were recorded, and an item whose
+  content did not change is not reported as outdated, so the content hash
+  (LIFE-15, LIFE-35, LIFE-66) of a file tree stays the same.
 - `STO-95` `config.toml` has no version. An unknown key is refused (a typo would
   otherwise be silently ignored), and that error also says to run `mind evolve`
   if a newer `mind` wrote the key.

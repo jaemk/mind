@@ -111,6 +111,34 @@ fn recall_json_emits_items_and_sources() {
 }
 
 #[test]
+fn recall_json_has_the_namespace_under_its_own_name() {
+    // spec: CLI-312
+    let sb = Sandbox::new();
+    let spec = sb.source_spec();
+    for args in [&["--namespace", "jk"][..], &[]] {
+        let r = sb.mind(&[&["meld", &spec, "--register-only"], args].concat());
+        assert!(r.success, "{}", r.stderr);
+    }
+    for args in [
+        &["recall", "--json"][..],
+        &["recall", "--sources", "--json"],
+    ] {
+        let doc = parse_json(&sb.mind(args).stdout);
+        let entries = doc["items"].as_array().unwrap();
+        let namespaces: Vec<_> = entries.iter().map(|e| e.get("namespace")).collect();
+        let jk = serde_json::json!("jk");
+        assert_eq!(
+            namespaces,
+            [Some(&jk), Some(&serde_json::Value::Null)],
+            "{doc:#}"
+        );
+        for old in ["alias", "as_alias"] {
+            assert!(entries.iter().all(|e| e.get(old).is_none()), "{doc:#}");
+        }
+    }
+}
+
+#[test]
 fn example_drift_upgrade() {
     // spec: CLI-75, CLI-155, CLI-90, LIFE-11, LIFE-13, LIFE-15, LIFE-33
     // The drift example installs skill:audit, edits the source body and syncs so
@@ -1009,6 +1037,7 @@ fn recall_lists_the_items_of_an_unmelded_source() {
         let doc = &docs[sources_before];
         assert_eq!(doc["melded"], false, "{doc:#}");
         assert!(doc["url"].is_null(), "{doc:#}");
+        assert_eq!(doc.get("namespace"), Some(&serde_json::Value::Null));
         assert_eq!(doc["items"].as_array().unwrap().len(), 2, "{doc:#}");
         assert_eq!(doc["items"][0]["key"], "agent:dev", "{doc:#}");
         assert_eq!(doc["items"][0]["installed"], true, "{doc:#}");

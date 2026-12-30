@@ -506,7 +506,7 @@ fn an_auto_meld_install_follows_the_hooks_table() {
     // spec: POL-77 POL-78 POL-59
     let entry = |sb: &Sandbox| {
         format!(
-            "[[sources.auto_meld]]\nrepo = \"{}\"\ninstall = true\n",
+            "[[sources.auto-meld]]\nrepo = \"{}\"\ninstall = true\n",
             sb.source_spec()
         )
     };

@@ -381,10 +381,12 @@ impl<'a, 'p> MeldRequest<'a, 'p> {
     }
 }
 
-pub(crate) fn curated_identity(repo: &str, alias: Option<String>) -> Option<String> {
+/// The source a curator's entry for `repo` under `alias` registers. `None` when
+/// it does not parse.
+pub(crate) fn curated_source(repo: &str, alias: Option<String>) -> Option<crate::source::Source> {
     let mut source = parse_spec_quiet(repo).ok()?;
     source.apply_alias(alias);
-    Some(source.name)
+    Some(source)
 }
 
 /// Meld one source and then its nested sources. Returns how many sources were
@@ -473,8 +475,9 @@ fn meld_with_direct_sources(
 /// `is_melded`/`remeld` look up, so `--namespace <prefix>` selects (or creates) the
 /// `host/owner/repo@<prefix>` instance rather than the bare repo. `Some("")`
 /// (the `--namespace ''` no-prefix override) resolves to the bare identity, so it names
-/// the same instance as `None`.
-pub fn instance_name(repo: &str, alias: Option<&str>) -> Result<String> {
+/// the same instance as `None`. A registered instance is named as it is registered,
+/// whatever the letter case of `repo` (STO-105).
+pub fn instance_name(registry: &Registry, repo: &str, alias: Option<&str>) -> Result<String> {
     // spec: CLI-216 -- naming an instance answers a question ("which instance
     // does this spec select?"); it never clones. `meld_recursive`'s parse is the
     // one that decides a reading, and it carries the CLI-215 note. Without this,
@@ -482,14 +485,15 @@ pub fn instance_name(repo: &str, alias: Option<&str>) -> Result<String> {
     // steps and `is_melded` for the routing) printed the note twice more.
     let mut source = parse_spec_quiet(repo)?;
     source.apply_alias(alias.map(str::to_string));
-    Ok(source.name)
+    Ok(registry.as_registered(source).name)
 }
 
 /// True when the repo spec, under the given consumer alias, resolves to an
 /// already-registered source instance (STO-58).
 pub fn is_melded(paths: &Paths, repo: &str, alias: Option<&str>) -> Result<bool> {
-    let name = instance_name(repo, alias)?;
-    Ok(Registry::load(paths)?.find(&name).is_some())
+    let registry = Registry::load(paths)?;
+    let name = instance_name(&registry, repo, alias)?;
+    Ok(registry.find(&name).is_some())
 }
 
 /// The DSC-121 note for `--full-history` on a linked local source.

@@ -170,6 +170,10 @@ pub(super) fn parse_spec_inner(spec: &str, note: bool) -> Result<Source> {
         return parse_spec_inner(&format!("https://{spec}"), note);
     }
     let (owner, repo) = split_owner_repo(bare).ok_or_else(invalid)?;
+    // spec: CLI-310 -- `gh:owner/repo` names no GitHub owner.
+    if owner.contains(':') {
+        return Err(invalid());
+    }
     // spec: CLI-215 -- warn BEFORE any clone when this owner/repo-shaped spec
     // also names an existing directory relative to the cwd. A two-segment
     // relative path like `skills/greet` is easy to type meaning "the directory
@@ -230,7 +234,7 @@ fn is_schemeless_url(spec: &str) -> bool {
 /// repo on disk, so a remote one would be taken for it.
 // spec: CLI-298
 fn refuse_local_host(spec: &str, host: &str) -> Result<()> {
-    if host != "local" {
+    if !host.eq_ignore_ascii_case("local") {
         return Ok(());
     }
     Err(MindError::UnsafeRepoSpec {
@@ -646,6 +650,10 @@ pub(super) fn make_source(
     repo: &str,
     url: String,
 ) -> Result<Source> {
+    // spec: STO-104 -- a hostname has no case, so one host is one identity. The
+    // url keeps it as written.
+    let host = host.to_ascii_lowercase();
+    let host = host.as_str();
     // spec: CLI-204 STO-64 -- validate before constructing, so no Source with
     // an unsafe identity part is ever built, persisted, or used as a clone
     // path.

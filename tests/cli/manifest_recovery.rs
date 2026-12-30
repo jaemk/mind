@@ -190,17 +190,24 @@ fn dry_run_refuses_pending_recovery_without_modifying_state() {
     let document = serde_json::json!({"version": 1, "decision": "Commit", "intents": [intent(&destination, payload)]});
     let bytes = serde_json::to_vec(&document).unwrap();
     fs::write(&journal, &bytes).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_mind"))
-        .args(["--json", "upgrade", "--dry-run"])
-        .env("MIND_HOME", base.join("default"))
-        .env("MIND_HOMES", base.join("extra"))
-        .env("CLAUDE_HOME", base.join("claude"))
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("\"recovery-pending\""));
-    assert_eq!(fs::read(&journal).unwrap(), bytes);
-    assert!(!destination.exists());
+    for verb in ["upgrade", "learn", "forget", "prune", "unmeld"] {
+        let mut args = vec!["--json", verb, "--dry-run"];
+        if !matches!(verb, "upgrade" | "prune") {
+            args.push("anything");
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_mind"))
+            .args(&args)
+            .env("MIND_HOME", base.join("default"))
+            .env("MIND_HOMES", base.join("extra"))
+            .env("CLAUDE_HOME", base.join("claude"))
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{verb}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("\"recovery-pending\""), "{verb}: {stdout}");
+        assert_eq!(fs::read(&journal).unwrap(), bytes, "{verb}");
+        assert!(!destination.exists(), "{verb}");
+    }
     fs::remove_dir_all(base).unwrap();
 }
 

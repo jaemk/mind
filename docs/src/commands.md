@@ -62,11 +62,11 @@ Quote globs so the shell does not expand them. A glob matches the installed
 (effective) name.
 
 - **Refs** error rather than guess: `unmeld <name>` must match one source, and a
-  bare item name given to `learn`, `forget`, or `upgrade` that exists in two
-  kinds (`skill:greet` and `agent:greet`) must be qualified.
+  bare item name given to `learn` or `forget` that exists in two kinds
+  (`skill:greet` and `agent:greet`) must be qualified.
 - **Filters** act on every match: `sync [source]`, `--source <filter>` on
-  `upgrade`, `recall`, and `probe`, `hooks run <target>`, any glob, and the
-  `owner/repo#` part of an `upgrade` argument.
+  `upgrade`, `recall`, and `probe`, `hooks run <target>`, any glob, and an
+  `upgrade` argument (`greet` is both kinds).
 - A source filter is an exact name, a trailing part (`repo`, `owner/repo`), or a
   glob over the full `host/owner/repo` identity.
 
@@ -80,10 +80,11 @@ mind meld [REPO] [OPTIONS]
 ```
 
 Register a source and offer to install its items. `REPO` defaults to `.` and may
-be `owner/repo`, an `https://` (which may be left out) or `git@` URL, a local path, a `file://` URL, or
-an [item link](item-links.md). Melding a source you already have installs any
-missing items, or shows each item's state; `REPO` may then also be its name, as
-`recall --sources` shows it. Alias `add`.
+be `owner/repo`, an `https://` (which may be left out) or `git@` URL, a local
+path, a `file://` URL, or an [item link](item-links.md). Melding a source you
+already have, in any letter case, installs any missing items, or shows each
+item's state; `REPO` may then also be its name, as `recall --sources` shows it.
+Alias `add`.
 
 | flag | effect |
 |------|--------|
@@ -241,6 +242,11 @@ source was unmelded with `--keep-items`. `SOURCE` is the filter `sync` takes
 removal to items from matching sources, including an unmelded one. To narrow
 by item, use `mind forget --dropped <item>`.
 
+| flag | effect |
+|------|--------|
+| `-n`, `--dry-run` | show selected items, paths, dependents, and hooks without removing them |
+| `--accept-hooks[=EVENTS]` | run uninstall hooks without asking |
+
 It also removes profile leftovers: items installed only for a source's
 profiles that its enabled profiles no longer include. An item you installed by
 name, and one another installed item depends on, is kept.
@@ -249,8 +255,6 @@ More than one item asks once; `--yes` skips that. A dropped item's uninstall
 hooks went with it, so none run; an installed item that still requires a
 dropped one is left installed. A leftover's uninstall hooks run after a
 prompt, or without one under `--accept-hooks`.
-`--dry-run` previews the removals, paths, dependents, and known hooks without
-removing items or running hooks.
 
 ```
 mind prune
@@ -418,7 +422,7 @@ recent hook results. `TARGET` is a source filter or a `source#item` ref.
 | flag (`run`) | effect |
 |--------------|--------|
 | `--event <install\|update\|uninstall\|build\|items>` | which hooks (default `install`; `build` is for an item, `items` for a source) |
-| `--force`, `--rerun` | re-run hooks already recorded at the current commit |
+| `-f`, `--force`, `--rerun` | re-run hooks already recorded at the current commit |
 | `--accept-hooks[=EVENTS]` | run hooks without asking: all, or only the listed events |
 
 | flag (`history`) | effect |
@@ -506,13 +510,13 @@ mind review --policy <PATH>
 
 Validate a source (a path, a melded source, or a repo to shallow-clone; default
 `.`) or a managed policy file. `-N`, `--namespace` checks the source as if melded
-under that prefix. Exits 1 on a hard finding. See
+under that prefix. Exits 4 on a hard finding. See
 [Validate before publishing](validate.md).
 
 ## init-source
 
 ```
-mind init-source [PATH] [--template] [--marketplace] [--flat-skills] [--namespace NAME]
+mind init-source [PATH] [--template] [--marketplace] [--flat-skills] [--namespace PREFIX]
 ```
 
 Scaffold a `mind.toml` and report the references between items. `-N`,

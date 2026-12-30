@@ -20,7 +20,7 @@ fn sync_provisions_auto_meld_under_lock_and_is_idempotent() {
     // identity. Both use a single-segment `*`, never crossing a `/`.
     let raw_pat = sb.base.join("*").to_string_lossy().replace('\\', "\\\\");
     let body = format!(
-        "[sources]\nlock = true\npinned = true\nallow = [\"{raw_pat}\", \"local/*/automeld-locked\"]\n\n[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v1.0\"\n"
+        "[sources]\nlock = true\npinned = true\nallow = [\"{raw_pat}\", \"local/*/automeld-locked\"]\n\n[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v1.0\"\n"
     );
     let policy = write_policy(&sb, &body);
 
@@ -80,7 +80,7 @@ fn auto_meld_entry_already_melded_is_not_remelded() {
 
     // A policy whose auto_meld declares the same pin: idempotent, no action.
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v1.0\"\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v1.0\"\n");
     let policy = write_policy(&sb, &body);
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
     assert!(r.success, "sync failed: {} {}", r.stdout, r.stderr);
@@ -131,7 +131,7 @@ fn auto_meld_pin_bump_reconciles_on_sync() {
 
     // IT bumps the policy pin to v2.0.
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\n");
     let policy = write_policy(&sb, &body);
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
     assert!(
@@ -181,7 +181,7 @@ fn an_auto_meld_ref_that_names_a_branch_is_resolved_once() {
     assert_eq!(read_source_commit(&sb), sha_v1);
 
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\nref = \"main\"\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\nref = \"main\"\n");
     let policy = write_policy(&sb, &body);
     let sync = || {
         let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
@@ -227,7 +227,7 @@ fn auto_meld_repin_default_branch_to_follow_branch_reconciles() {
 
     // Policy declares follow_branch = stable (which points at sha_v1).
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\nfollow_branch = \"stable\"\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\nfollow-branch = \"stable\"\n");
     let policy = write_policy(&sb, &body);
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
     assert!(r.success, "re-pin sync failed: {} {}", r.stdout, r.stderr);
@@ -279,7 +279,7 @@ fn auto_meld_repin_lands_new_ref_and_second_sync_is_idempotent() {
 
     // Bump the policy pin to v2.0 and sync.
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\n");
     let policy = write_policy(&sb, &body);
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
     assert!(r.success, "re-pin sync failed: {} {}", r.stdout, r.stderr);
@@ -336,7 +336,7 @@ fn auto_meld_repin_message_suppressed_under_json() {
     assert!(pre.success, "pre-meld at v1.0 failed: {}", pre.stderr);
 
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\n");
     let policy = write_policy(&sb, &body);
     let r = sb.mind_env(
         &["sync", "--json"],
@@ -407,7 +407,7 @@ fn auto_meld_repin_touches_only_the_drifting_source() {
     let esc_a = spec_a.replace('\\', "\\\\");
     let esc_b = spec_b.replace('\\', "\\\\");
     let body = format!(
-        "[[sources.auto_meld]]\nrepo = \"{esc_a}\"\ntag = \"v2.0\"\n\n[[sources.auto_meld]]\nrepo = \"{esc_b}\"\ntag = \"v1.0\"\n"
+        "[[sources.auto-meld]]\nrepo = \"{esc_a}\"\ntag = \"v2.0\"\n\n[[sources.auto-meld]]\nrepo = \"{esc_b}\"\ntag = \"v1.0\"\n"
     );
     let policy = write_policy(&sb, &body);
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
@@ -472,7 +472,7 @@ fn sync_auto_meld_provisioning_soft_fails_on_unreachable_entry() {
     let bad_repo = "/nonexistent/path/that/cannot/be/cloned";
     let escaped_good = good_spec.replace('\\', "\\\\");
     let body = format!(
-        "[[sources.auto_meld]]\nrepo = \"{escaped_good}\"\n\n[[sources.auto_meld]]\nrepo = \"{bad_repo}\"\n"
+        "[[sources.auto-meld]]\nrepo = \"{escaped_good}\"\n\n[[sources.auto-meld]]\nrepo = \"{bad_repo}\"\n"
     );
     let policy = write_policy(&sb, &body);
 
@@ -570,7 +570,7 @@ fn auto_meld_install_true_installs_items_after_provisioning() {
     let sb = Sandbox::named("am-install-src");
     let spec = sb.source_spec();
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
     let policy = write_policy(&sb, &body);
 
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
@@ -612,7 +612,7 @@ fn auto_meld_install_absent_registers_only() {
     let spec = sb.source_spec();
     let escaped = spec.replace('\\', "\\\\");
     // No `install` field: default is false, same as `install = false`.
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\n");
     let policy = write_policy(&sb, &body);
 
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
@@ -666,7 +666,7 @@ fn auto_meld_install_true_build_hook_skipped_by_default() {
     let spec = sb.source_spec();
     let escaped = spec.replace('\\', "\\\\");
     // install = true, run-build-hooks absent (default false).
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
     let policy = write_policy(&sb, &body);
 
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
@@ -721,7 +721,7 @@ fn auto_meld_install_true_build_hook_runs_when_enabled() {
     let escaped = spec.replace('\\', "\\\\");
     // install = true AND run-build-hooks = true.
     let body = format!(
-        "[[sources.auto_meld]]\nrepo = \"{escaped}\"\ninstall = true\nrun-build-hooks = true\n"
+        "[[sources.auto-meld]]\nrepo = \"{escaped}\"\ninstall = true\nrun-build-hooks = true\n"
     );
     let policy = write_policy(&sb, &body);
 
@@ -780,7 +780,7 @@ fn auto_meld_install_item_failure_soft_fails_and_continues() {
     let escaped = spec.replace('\\', "\\\\");
     // install = true + run-build-hooks = true so the failing build hook fires.
     let body = format!(
-        "[[sources.auto_meld]]\nrepo = \"{escaped}\"\ninstall = true\nrun-build-hooks = true\n"
+        "[[sources.auto-meld]]\nrepo = \"{escaped}\"\ninstall = true\nrun-build-hooks = true\n"
     );
     let policy = write_policy(&sb, &body);
 
@@ -826,7 +826,7 @@ fn auto_meld_install_true_second_sync_is_idempotent() {
     let sb = Sandbox::named("am-install-idem");
     let spec = sb.source_spec();
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
     let policy = write_policy(&sb, &body);
 
     // First sync: provisions the source AND installs its items.
@@ -894,7 +894,7 @@ fn auto_meld_register_only_then_install_true_converges() {
     let escaped = spec.replace('\\', "\\\\");
 
     // First sync: register only (install absent -> default false).
-    let body_reg = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\n");
+    let body_reg = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\n");
     let policy_reg = write_policy(&sb, &body_reg);
     let r1 = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy_reg.as_str())]);
     assert!(
@@ -920,7 +920,7 @@ fn auto_meld_register_only_then_install_true_converges() {
     );
 
     // Second sync: flip to install = true at the SAME pin (POL-32 same-pin path).
-    let body_ins = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
+    let body_ins = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
     let policy_ins = write_policy(&sb, &body_ins);
     let r2 = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy_ins.as_str())]);
     assert!(
@@ -962,7 +962,7 @@ fn auto_meld_repin_with_install_true_installs_at_new_ref() {
 
     // First: register at v1.0 with no install.
     let escaped = spec.replace('\\', "\\\\");
-    let body_v1 = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v1.0\"\n");
+    let body_v1 = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v1.0\"\n");
     let policy_v1 = write_policy(&sb, &body_v1);
     let r1 = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy_v1.as_str())]);
     assert!(
@@ -984,7 +984,7 @@ fn auto_meld_repin_with_install_true_installs_at_new_ref() {
 
     // Second sync: bump to v2.0 AND enable install=true.
     let body_v2 =
-        format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\ninstall = true\n");
+        format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\ninstall = true\n");
     let policy_v2 = write_policy(&sb, &body_v2);
     let r2 = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy_v2.as_str())]);
     assert!(
@@ -1047,7 +1047,7 @@ fn auto_meld_repin_install_persists_new_pin_and_lands_ref_durably() {
     let escaped = spec.replace('\\', "\\\\");
 
     // First sync: register at v1.0, install = false.
-    let body_v1 = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v1.0\"\n");
+    let body_v1 = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v1.0\"\n");
     let policy_v1 = write_policy(&sb, &body_v1);
     let r1 = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy_v1.as_str())]);
     assert!(
@@ -1063,7 +1063,7 @@ fn auto_meld_repin_install_persists_new_pin_and_lands_ref_durably() {
 
     // Second sync: re-pin to v2.0 AND install = true (POL-55 + POL-58).
     let body_v2 =
-        format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\ninstall = true\n");
+        format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ntag = \"v2.0\"\ninstall = true\n");
     let policy_v2 = write_policy(&sb, &body_v2);
     let r2 = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy_v2.as_str())]);
     assert!(
@@ -1168,7 +1168,7 @@ fn auto_meld_install_true_with_zero_items_succeeds() {
     let sb = Sandbox::bare("am-install-empty");
     let spec = sb.source_spec();
     let escaped = spec.replace('\\', "\\\\");
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\ninstall = true\n");
     let policy = write_policy(&sb, &body);
 
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);
@@ -1227,7 +1227,7 @@ fn auto_meld_mixed_install_flags_install_only_the_opted_in_source() {
     let esc_a = spec_a.replace('\\', "\\\\");
     let esc_b = spec_b.replace('\\', "\\\\");
     let body = format!(
-        "[[sources.auto_meld]]\nrepo = \"{esc_a}\"\ninstall = true\n\n[[sources.auto_meld]]\nrepo = \"{esc_b}\"\n"
+        "[[sources.auto-meld]]\nrepo = \"{esc_a}\"\ninstall = true\n\n[[sources.auto-meld]]\nrepo = \"{esc_b}\"\n"
     );
     let policy = write_policy(&sb, &body);
 
@@ -1268,7 +1268,7 @@ fn auto_meld_run_build_hooks_without_install_is_inert() {
     let spec = sb.source_spec();
     let escaped = spec.replace('\\', "\\\\");
     // run-build-hooks set, install absent (default false).
-    let body = format!("[[sources.auto_meld]]\nrepo = \"{escaped}\"\nrun-build-hooks = true\n");
+    let body = format!("[[sources.auto-meld]]\nrepo = \"{escaped}\"\nrun-build-hooks = true\n");
     let policy = write_policy(&sb, &body);
 
     let r = sb.mind_env(&["sync"], &[("MIND_POLICY_FILE", policy.as_str())]);

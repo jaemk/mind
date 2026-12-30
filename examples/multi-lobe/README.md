@@ -26,12 +26,11 @@ cd /tmp/multi-lobe && git init -q && git add -A && git commit -qm init
 # Point the default lobe at /tmp/lobe-a, then add /tmp/lobe-b as a second home.
 mkdir -p /tmp/lobe-a /tmp/lobe-b
 export CLAUDE_HOME=/tmp/lobe-a
-mind config show                      # lobes = ["/tmp/lobe-a"]
+mind config show                      # lobes = /tmp/lobe-a
 mind config lobes add /tmp/lobe-b
 mind config lobes list                # /tmp/lobe-a and /tmp/lobe-b
 
-mind meld /tmp/multi-lobe
-mind learn recap                      # links skills/recap into both lobes
+mind meld /tmp/multi-lobe             # installs recap: links skills/recap into both lobes
 ```
 
 Confirm the skill is symlinked into both homes, each pointing at the one store
@@ -67,8 +66,8 @@ to add a non-Claude harness home that receives only the item kinds it understand
 ```
 mind config lobes add --preset gemini
 mind config lobes list
-# ~/.claude          (kinds: all)
-# ~/.gemini/config   (kinds: skill)
+# /home/you/.claude
+# /home/you/.gemini/config [skill]
 ```
 
 After adding the preset, `learn` links a skill into both `~/.claude/skills/` and

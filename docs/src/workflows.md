@@ -48,7 +48,7 @@ export const meta = {
 
 ```text
 $ mind probe --no-tui review
-  workflow:review-changes   agents  ab12cd3  Review changed files across dimensions - before opening a PR
+  workflow:review-changes  github.com/acme/agents  ab12cd34  Review changed files across dimensions - before opening a PR
 ```
 
 A `mind.toml` `[[items]].description` still overrides the description, and leaves
@@ -167,7 +167,7 @@ in-repo entry of a marketplace catalog:
 
 ```text
 $ mind probe --no-tui deploy
-  workflow:acme-tools:deploy   acme-tools  ab12cd3  Stage, verify, and cut a release - when a release is ready to go out
+  workflow:acme-tools:deploy  github.com/acme/marketplace  ab12cd34  Stage, verify, and cut a release - when a release is ready to go out
 ```
 
 The harness names a plugin's workflow `<plugin>:<meta.name>`, and a plugin's

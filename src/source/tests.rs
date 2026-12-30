@@ -465,6 +465,7 @@ fn a_remote_host_named_local_is_refused() {
         "ssh://git@local/o/r",
         "git@local:o/r",
         "https://local/o/r/tree/main/skills/x",
+        "https://Local/o/r",
     ] {
         match parse_spec(spec) {
             Err(MindError::UnsafeRepoSpec { part: "host", .. }) => {}
@@ -472,6 +473,65 @@ fn a_remote_host_named_local_is_refused() {
         }
     }
     assert!(parse_spec("https://local.example/o/r").is_ok());
+}
+
+// spec: STO-104
+#[test]
+fn the_host_of_an_identity_is_lowercase() {
+    for spec in [
+        "https://GitHub.com/Acme/Lib",
+        "GitHub.com/Acme/Lib",
+        "git@GITHUB.com:Acme/Lib.git",
+        "ssh://git@GitHub.com/Acme/Lib",
+    ] {
+        let s = parse_spec(spec).unwrap();
+        assert_eq!(s.name, "github.com/Acme/Lib", "{spec}");
+        assert_eq!(s.host, "github.com", "{spec}");
+    }
+    let s = parse_spec("https://GitHub.com/acme/lib/tree/main/skills/Foo").unwrap();
+    assert_eq!(s.name, "github.com/acme/lib#skills/Foo");
+    assert_eq!(s.url, "https://GitHub.com/acme/lib");
+}
+
+// spec: STO-105
+#[test]
+fn a_source_is_the_same_in_another_letter_case() {
+    let source = |spec: &str| parse_spec(spec).unwrap();
+    let aliased = |spec: &str, alias: &str| {
+        let mut s = source(spec);
+        s.apply_alias(Some(alias.to_string()));
+        s
+    };
+    let lib = source("acme/lib");
+    assert!(lib.is_same_source(&source("Acme/LIB")));
+    assert!(!lib.is_same_source(&source("acme/lib2")));
+    assert!(!lib.is_same_source(&source("https://git.corp/acme/lib")));
+    assert!(!lib.is_same_source(&aliased("Acme/lib", "jk")));
+    assert!(aliased("acme/lib", "jk").is_same_source(&aliased("Acme/lib", "jk")));
+    // The path of an item link, and a local path, are names on a file system.
+    let link = |path: &str| source(&format!("https://github.com/acme/lib/tree/main/{path}"));
+    assert!(!link("skills/a").is_same_source(&link("skills/A")));
+    assert!(!source("/src/acme/lib").is_same_source(&source("/src/Acme/lib")));
+
+    let registry = Registry {
+        sources: vec![source("Acme/Lib"), source("acme/lib")],
+    };
+    assert_eq!(registry.as_registered(lib).name, "github.com/acme/lib");
+    let other = registry.as_registered(source("ACME/lib"));
+    assert_eq!(other.name, "github.com/Acme/Lib");
+    assert_eq!(other.base_identity(), other.name);
+}
+
+// spec: CLI-310
+#[test]
+fn a_shorthand_prefix_mind_does_not_know_is_refused() {
+    for spec in ["gh:acme/lib", "gitlab:acme/lib", "github:gh:acme/lib"] {
+        assert!(
+            matches!(parse_spec(spec), Err(MindError::InvalidRepoSpec { .. })),
+            "{spec}"
+        );
+    }
+    assert_eq!(parse_spec("github:acme/lib").unwrap().owner, "acme");
 }
 
 // spec: CLI-19
