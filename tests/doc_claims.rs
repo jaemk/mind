@@ -36,6 +36,7 @@
 //!   - docs/src/mind-toml.md: a `[discover]` skill glob ends at `SKILL.md`
 //!     (DSC-33).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -220,10 +221,11 @@ fn review_relative_path_to_a_clean_local_source_exits_zero_without_cloning() {
          cleanly: {}\n{}",
         r.stdout, r.stderr
     );
+    // The submodule check lists the index (CLI-316), which is local.
+    let calls = std::fs::read_to_string(&git_log).unwrap_or_default();
     assert!(
-        !git_log.exists(),
-        "no clone may be attempted: {:?}",
-        std::fs::read_to_string(&git_log).unwrap_or_default()
+        calls.lines().all(|call| call.starts_with("ls-files ")),
+        "no clone may be attempted: {calls:?}"
     );
 }
 
@@ -771,6 +773,43 @@ fn every_skill_glob_in_the_docs_ends_at_the_skill_file() {
         }
     }
     assert!(checked > 2, "found only {checked} skill globs");
+}
+
+/// The rows of the `action`/`outcomes` table in `text`: each action with its
+/// outcomes, without the other code spans of the row (flags, field names).
+fn outcome_table(text: &str) -> BTreeMap<String, BTreeSet<String>> {
+    let table = text
+        .split_once("| action | outcomes |")
+        .expect("an outcome table")
+        .1;
+    table
+        .lines()
+        .skip(2)
+        .map(str::trim)
+        .take_while(|line| line.starts_with('|'))
+        .map(|line| {
+            let mut spans = line
+                .split('`')
+                .skip(1)
+                .step_by(2)
+                .filter(|span| !span.starts_with("--") && *span != "count")
+                .map(str::to_string);
+            (spans.next().unwrap(), spans.collect())
+        })
+        .collect()
+}
+
+#[test]
+fn the_guide_lists_the_outcomes_the_spec_does() {
+    // spec: CLI-153
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+    let guide = outcome_table(&read("docs/src/scripting.md"));
+    let spec = outcome_table(&read("spec/cli.md"));
+    assert!(spec.len() > 8, "{spec:?}");
+    for (action, outcomes) in &spec {
+        assert_eq!(guide.get(action), Some(outcomes), "{action}");
+    }
 }
 
 /// The markdown files that point readers at the test verifying a claim.

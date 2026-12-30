@@ -219,7 +219,10 @@ fn skip_failed(st: &mut MeldState<'_>, listed: &ListedSource, e: MindError) -> R
     // registered.
     // spec: DSC-70 DSC-79 -- an entry already in the registry cloned fine, so
     // the failure came from a descendant and is not misattributed to it.
-    if e.is_hook_stop() || st.registry.find(&name).is_some() {
+    let registered = listed
+        .source()
+        .is_ok_and(|s| st.registry.find_same(&s).is_some());
+    if e.is_hook_stop() || registered {
         return Err(e);
     }
     if !git::is_auth_failure(&e) {
@@ -258,7 +261,7 @@ fn check_install_items(st: &MeldState<'_>, listed: &ListedSource, curator: &str)
         return Ok(());
     };
     let nested = listed.source().ok();
-    let Some(nested_src) = nested.and_then(|s| st.registry.find_same(&s)) else {
+    let Some(nested_src) = nested.and_then(|s| st.registry.listed_by(curator, &s)) else {
         return Ok(());
     };
     match unoffered_install_items(st.paths, nested_src, refs, curator)?

@@ -19,8 +19,7 @@ use super::learn::uninstall_item;
 use super::missing_deps::missing_dependencies;
 use super::profiles::{manifest_graph, profile_leftovers};
 use super::shared::{
-    MutationResult, confirm, item_uninstall_plan, json_confirmation_action, print_json,
-    warn_manifest_save_also_failed,
+    MutationResult, confirm, item_uninstall_plan, print_json, warn_manifest_save_also_failed,
 };
 
 /// What a removal reports under and how it was confirmed: the verb that
@@ -634,12 +633,8 @@ fn forget_keys(
         }
         // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
         if !crate::hook::is_tty() || out.json {
-            // spec: CLI-232
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!("removing {} items", keys.len()),
-                    out.json,
-                ),
+                action: format!("removing {} items", keys.len()),
             });
         }
         // `out.json` already returned above; this branch is TTY-only.
@@ -685,14 +680,10 @@ fn forget_keys(
             // for this destructive confirmation. A missing --yes/--force refuses
             // with ConfirmationRequired regardless of whether a real TTY is attached.
             if !crate::hook::is_tty() || out.json {
-                // spec: CLI-232
                 return Err(MindError::ConfirmationRequired {
-                    action: json_confirmation_action(
-                        format!(
-                            "removing {removed_display} (has {} dependent(s))",
-                            dependents.len()
-                        ),
-                        out.json,
+                    action: format!(
+                        "removing {removed_display} (has {} dependent(s))",
+                        dependents.len()
                     ),
                 });
             }
@@ -819,10 +810,7 @@ fn forget_unmanaged_single(
         if !crate::hook::is_tty() || out.json {
             // spec: DSC-95
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!("removing unmanaged {}", item.display_key()),
-                    out.json,
-                ),
+                action: format!("removing unmanaged {}", item.display_key()),
             });
         }
         if !confirm("remove this unmanaged item?")? {
@@ -887,12 +875,8 @@ fn forget_unmanaged_bulk(paths: &Paths, item_ref: Option<&str>, yes: bool) -> Re
     if !yes {
         // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
         if !crate::hook::is_tty() || out.json {
-            // spec: CLI-232
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!("removing {} unmanaged items", matched.len()),
-                    out.json,
-                ),
+                action: format!("removing {} unmanaged items", matched.len()),
             });
         }
         if !confirm("remove these unmanaged items?")? {

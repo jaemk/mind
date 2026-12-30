@@ -248,8 +248,12 @@ curated super-source, so it reuses that machinery.
 
 - `MKT-8` A marketplace entry's per-plugin `name` namespaces that plugin's items
   per MKT-5. A name that is empty, a kind word (NS-25), or not a safe path
-  component (NS-28) gives no namespace. The entry's `name` is the namespace also
-  of a plugin whose `plugin.json` has another one, which Claude uses instead.
+  component (NS-28) gives no namespace. For an external entry neither does a
+  word NS-29 reserves, since the namespace is part of its sub-source's identity;
+  the sub-source is then registered as one listed without a namespace, so the
+  `name` in its own `plugin.json` applies (MKT-12). The entry's `name` is the
+  namespace also of a plugin whose `plugin.json` has another one, which Claude
+  uses instead.
   The `description` of an external entry is that of its sub-source (MKT-6), over
   the one the plugin's repo declares. The sub-source's `version` is that of the
   plugin's `plugin.json`, else the entry's. Both are as in Claude. The plugins
@@ -331,7 +335,9 @@ curated super-source, so it reuses that machinery.
 - `MKT-29` Each entry of a `marketplace.json` is read on its own, as in Claude.
   One that is invalid (it has no `name`, its `source` is missing, unsafe, or does
   not parse, its pin is refused, or a key has the wrong type) is not used, and
-  the other entries stand. `meld` skips it with a warning that names it and says
+  the other entries stand. Neither is an external entry with the repo and the
+  namespace of an earlier one: the two would be one source (STO-58).
+  `meld` skips it with a warning that names it and says
   why, and reports it in the `--json` `skipped[]` with `reason =
   "entry-invalid"`; each `sync` does too (DSC-57), and `review` has a finding
   (CLI-295). To `curate`, a marketplace with such an entry is a list not read in
@@ -348,10 +354,15 @@ curated super-source, so it reuses that machinery.
   with its origin, version, and description (MKT-8, MKT-10). The directory,
   version, and description of a sub-source the marketplace registered (STO-82)
   follow its entry at every `sync`, `upgrade` pre-sync, and re-pin. A new
-  directory applies once the sub-source's checkout has it.
+  directory applies once the sub-source's checkout has it, and once the
+  sub-source is at the pin the entry declares: a `sync` that finds a new pin
+  leaves the directory of the old one until `curate` applies it (CUR-5). Under an
+  entry with no pin, a sub-source held at a commit or a tag keeps its directory
+  until it is re-pinned.
 
 - `MKT-27` The component paths (MKT-26) of an external entry are those of the
-  plugin its sub-source is, recorded with it (STO-103) and followed as in MKT-22.
+  plugin its sub-source is, recorded with it (STO-103) and followed as the
+  directory is in MKT-22.
   With them, a repo without a `plugin.json` is a plugin, and offers the
   components of MKT-3 and MKT-26 in place of a convention scan. A repo whose
   `mind.toml` declares its items (MKT-2, MKT-15) offers those.

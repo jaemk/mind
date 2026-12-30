@@ -1008,6 +1008,7 @@ fn an_external_entry_is_the_nested_source_it_registers() {
         assert_eq!(nested.namespace.as_deref(), Some("kit"));
         assert_eq!(nested.pin_directive(Path::new("m")).unwrap(), pin, "{keys}");
         assert!(!nested.install && nested.install_items.is_none() && nested.profiles.is_none());
+        assert!(nested.validate(Path::new("m")).is_ok(), "{keys}");
         let policy = nested.on_auth_failure.expect("a policy");
         assert_eq!(policy.action, AuthFailureAction::Skip);
     }

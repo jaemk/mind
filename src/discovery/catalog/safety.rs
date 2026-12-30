@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// What [`is_safe_item_name`] asks of a name, for the message that refuses one.
+pub(super) const ITEM_NAME_RULE: &str = "it must be a single path component (no '/', '\\', '.', \
+     '..', NUL, a control character, or a bidi/zero-width Unicode code point)";
+
 /// True when `name` is a single safe path component (DSC-71): non-empty, not `.`
 /// or `..`, and free of a path separator or NUL. The name keys the store and the
 /// per-home symlink, so anything else could steer those paths out of the kind

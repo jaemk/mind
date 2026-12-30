@@ -89,6 +89,42 @@ fn meld_nested_clone_failure_json_skipped() {
 }
 
 #[test]
+fn a_nested_source_that_was_not_a_failed_clone_says_why_it_was_skipped() {
+    // spec: DSC-79 CLI-182
+    let (refused, broken) = (Sandbox::named("refused"), Sandbox::named("broken"));
+    broken.write_and_commit("mind.toml", "[source\n");
+    let super_src = Sandbox::named("super");
+    let entries: String = [&refused, &broken]
+        .iter()
+        .map(|s| format!("[[discover.sources]]\nsource = \"{}\"\n", s.source_spec()))
+        .collect();
+    super_src.write_and_commit("mind.toml", &entries);
+    let policy = write_policy(
+        &super_src,
+        &format!(
+            "[sources]\nlock = true\nallow-local = true\nallow = [\"local/{}/*\", \"local/{}/*\"]\n",
+            super_src.base_name(),
+            broken.base_name()
+        ),
+    );
+    let env = [("MIND_POLICY_FILE", policy.as_str())];
+    let spec = super_src.source_spec();
+    let reasons = |r: &Run| -> Vec<String> {
+        assert!(r.success, "{} {}", r.stdout, r.stderr);
+        let doc = parse_json(&r.stdout);
+        let skipped = doc["skipped"].as_array().unwrap().iter();
+        skipped
+            .map(|s| s["reason"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let r = super_src.mind_env(&["meld", &spec, "--json", "--register-only"], &env);
+    assert_eq!(reasons(&r), ["source-not-allowed", "toml"]);
+    assert!(!r.stderr.contains("clone failed"), "{}", r.stderr);
+    let r = super_src.mind_env(&["sync", "--json"], &env);
+    assert_eq!(reasons(&r), ["source-not-allowed", "toml"]);
+}
+
+#[test]
 fn meld_curator_all_nested_fail_hard_fails() {
     // spec: DSC-80
     // A curator-only super-source (no items of its own) whose every nested entry

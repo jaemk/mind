@@ -98,7 +98,7 @@ use std::sync::atomic::Ordering;
 
 #[path = "../common/mod.rs"]
 mod common;
-use common::{COUNTER, git, write};
+use common::{COUNTER, git, git_out, write};
 
 /// A throwaway environment: a source git repo plus isolated MIND_HOME/CLAUDE_HOME.
 struct Sandbox {

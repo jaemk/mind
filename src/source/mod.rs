@@ -272,8 +272,8 @@ impl RecordedSourceHook {
 
     /// Whether the hook is pending at `current` (HOOK-55): never run (or
     /// skipped), or last run at a different commit than the source is on now.
-    pub fn pending(&self, current: Option<&str>) -> bool {
-        self.ran_at.is_none() || self.ran_at.as_deref() != current
+    pub fn pending(&self, current: &str) -> bool {
+        self.ran_at.as_deref() != Some(current)
     }
 
     /// The label a disclosure shows: the recorded `name` when it carries one,
@@ -574,6 +574,36 @@ impl Source {
         self.name == other.name || self.identity_key() == other.identity_key()
     }
 
+    /// Whether `name`, an identity some record keeps, is this source's, in the
+    /// same letter case or another.
+    // spec: STO-105
+    pub fn is_named(&self, name: &str) -> bool {
+        let key = self.identity_key();
+        let repo = self.base_identity().len();
+        name == self.name
+            || (!self.is_local()
+                && name.split_at_checked(repo).is_some_and(|(named, tail)| {
+                    format!("{}{tail}", named.to_ascii_lowercase()) == key
+                }))
+    }
+
+    /// Take the letter case of `host/owner/repo` from `name`, which is this
+    /// source's ([`Self::is_named`]).
+    // spec: STO-105
+    pub fn respell(&mut self, name: &str) {
+        let owner = self.host.len() + 1;
+        let repo = owner + self.owner.len() + 1;
+        let (Some(host), Some(owner), Some(repo)) = (
+            name.get(..owner - 1),
+            name.get(owner..repo - 1),
+            name.get(repo..repo + self.repo.len()),
+        ) else {
+            return;
+        };
+        (self.host, self.owner, self.repo) = (host.into(), owner.into(), repo.into());
+        self.refresh_name();
+    }
+
     /// Recompute `name` from the source's parts (`host/owner/repo`, item_path,
     /// identity alias). Idempotent.
     pub fn refresh_name(&mut self) {
@@ -703,6 +733,20 @@ impl Source {
         }
     }
 
+    /// The commit a hook of this source runs at, as its record keeps it: empty
+    /// for a linked directory that has none. A null record means it never ran.
+    // spec: HOOK-208
+    pub fn run_commit(&self) -> &str {
+        self.commit.as_deref().unwrap_or_default()
+    }
+
+    /// Read the empty commit a `sync` of an older `mind` recorded for a linked
+    /// directory with none as the null it is.
+    // spec: STO-107
+    pub fn migrate_empty_commit(&mut self) {
+        self.commit.take_if(|c| c.is_empty());
+    }
+
     /// Fold a legacy `install_hook`/`install_hook_commit` pair (from an older
     /// sources.json) into `install_hooks`, then clear the legacy fields so they
     /// are not re-emitted. A no-op when there is no legacy hook or it is already
@@ -724,10 +768,10 @@ impl Source {
     }
 
     /// The recorded INSTALL hooks `upgrade` should re-offer (HOOK-55): those
-    /// whose last-run commit is absent or differs from `current` AND that the
-    /// source still stands behind.
+    /// whose last-run commit is absent or differs from the source's current one
+    /// AND that the source still stands behind.
     ///
-    /// `current` is the source's current commit. `declared` is the set of
+    /// `declared` is the set of
     /// install-hook commands the clone CURRENTLY declares; a record outside it
     /// is not re-offered, so a command the source has stopped declaring (or one
     /// left behind by a manifest that no longer parses) is never replayed from
@@ -741,7 +785,6 @@ impl Source {
     // spec: HOOK-55 HOOK-127
     pub fn pending_install_hooks(
         &self,
-        current: Option<&str>,
         declared: &[String],
         keep_curated: bool,
     ) -> Vec<&RecordedSourceHook> {
@@ -753,8 +796,36 @@ impl Source {
                 Some(HookOrigin::Curated) => keep_curated,
                 None => declared.iter().any(|d| d == &h.command),
             })
-            .filter(|h| h.pending(current))
+            .filter(|h| h.pending(self.run_commit()))
             .collect()
+    }
+
+    /// Drop the records of the curated hooks (HOOK-127, HOOK-190) that `declared`
+    /// does not hold for, and return their commands.
+    // spec: CUR-16
+    pub fn keep_curated_hooks(
+        &mut self,
+        declared: impl Fn(&str, crate::discovery::mindfile::HookEvent) -> bool,
+    ) -> Vec<String> {
+        use crate::discovery::mindfile::HookEvent;
+        let mut dropped = Vec::new();
+        let mut keep = |origin: Option<HookOrigin>, command: &str, event: HookEvent| {
+            let keep = origin != Some(HookOrigin::Curated) || declared(command, event);
+            if !keep && !dropped.iter().any(|d| d == command) {
+                dropped.push(command.to_string());
+            }
+            keep
+        };
+        self.install_hooks.retain(|r| {
+            let event = match r.event() {
+                RecordedEvent::Install => HookEvent::Install,
+                RecordedEvent::Update => HookEvent::Update,
+            };
+            keep(r.origin, &r.command, event)
+        });
+        self.items_hooks
+            .retain(|r| keep(r.origin, &r.command, HookEvent::Items));
+        dropped
     }
 
     /// The consumer `meld --install-hook` command recorded on this source

@@ -6,13 +6,16 @@ use std::path::Path;
 
 use crate::discovery::catalog;
 use crate::discovery::mindfile::MindToml;
-use crate::discovery::plugin_manifest::{self, ComponentPaths, MarketplaceEntry, PluginSource};
+use crate::discovery::plugin_manifest::{
+    self, ComponentPaths, MarketplaceEntry, PluginPin, PluginSource,
+};
 use crate::error::Result;
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
-use crate::source::{ManifestOrigin, Registry, Source};
+use crate::source::{ManifestOrigin, Pin, Registry, Source};
 
 use super::meld::marketplace_sources;
+use super::pin::{same_declared_pin, same_link_ref};
 
 /// The marketplace entry each registered source was melded for, as the
 /// marketplace lists it now.
@@ -40,7 +43,7 @@ impl Listings {
                 // spec: STO-82 -- a source another list registered, or the
                 // user melded, is not this marketplace's to describe.
                 if let Some(registered) = registry
-                    .find_same(&sub)
+                    .listed_by(&curator.name, &sub)
                     .filter(|s| s.curated_by.as_deref() == Some(&curator.name))
                 {
                     listed.insert(registered.name.clone(), entry);
@@ -74,11 +77,15 @@ impl SourceMeta {
     /// whose version wins over the entry's, as in Claude (MKT-8). The repo's
     /// `mind.toml` wins over a `plugin.json` that describes the same repo, not
     /// over one in a directory of it (MKT-19). Every string is stripped.
+    ///
+    /// `settled` says that `source.pin` was just chosen, at a meld or a re-pin,
+    /// so the entry describes the checkout whatever pin it declares.
     // spec: MKT-6 MKT-8 MKT-10 MKT-19 MKT-27
     pub(super) fn read(
         source: &Source,
         dir: &Path,
         entry: Option<&MarketplaceEntry>,
+        settled: bool,
     ) -> Result<SourceMeta> {
         let mindfile = MindToml::load(dir)?;
         let is_authoritative = mindfile.as_ref().is_some_and(|m| m.is_authoritative());
@@ -90,7 +97,7 @@ impl SourceMeta {
                 ..SourceMeta::default()
             });
         }
-        let plugin_path = plugin_path_in(source, dir, entry);
+        let (plugin_path, plugin_components) = plugin_in(source, dir, entry, settled);
         let plugin_root = match &plugin_path {
             Some(path) => dir.join(path),
             None => dir.to_path_buf(),
@@ -127,10 +134,7 @@ impl SourceMeta {
             plugin_version: own_version.or(entry_version).map(|v| strip_ansi(&v)),
             origin,
             plugin_path,
-            plugin_components: match entry {
-                Some(entry) => entry.components().declared(),
-                None => source.plugin_components.clone(),
-            },
+            plugin_components,
         })
     }
 
@@ -144,19 +148,38 @@ impl SourceMeta {
     }
 }
 
-/// The directory of the plugin `source` is, in the checkout at `dir`: the one
-/// its marketplace entry names, once the checkout has it, else the recorded
-/// one. `None` when the plugin is the whole repo.
-// spec: MKT-22 -- a pin can hold the checkout at a commit from before a move.
-fn plugin_path_in(source: &Source, dir: &Path, entry: Option<&MarketplaceEntry>) -> Option<String> {
-    match entry.map(|e| &e.source) {
-        Some(PluginSource::External { subdir, .. })
-            if subdir
-                .as_ref()
-                .is_none_or(|path| catalog::has_directory(dir, path)) =>
-        {
-            subdir.clone()
-        }
-        _ => source.plugin_path.clone(),
+/// The directory of the plugin `source` is, in the checkout at `dir`, and its
+/// components: those of its marketplace entry, once that describes the checkout,
+/// else the recorded ones. The directory is `None` when the plugin is the whole
+/// repo.
+// spec: MKT-22 MKT-27
+fn plugin_in(
+    source: &Source,
+    dir: &Path,
+    entry: Option<&MarketplaceEntry>,
+    settled: bool,
+) -> (Option<String>, Option<ComponentPaths>) {
+    if let Some(entry) = entry
+        && let PluginSource::External { subdir, pin, .. } = &entry.source
+        && (settled || is_at(&source.pin, pin.as_ref()))
+        // The marketplace can be ahead of the repo.
+        && subdir
+            .as_ref()
+            .is_none_or(|path| catalog::has_directory(dir, path))
+    {
+        return (subdir.clone(), entry.components().declared());
+    }
+    (source.plugin_path.clone(), source.plugin_components.clone())
+}
+
+/// Whether a source at `recorded` is where an entry that declares `pin` lists
+/// it. Until `curate` applies a new pin the checkout is what an earlier entry
+/// described, and so is one the user holds at a commit or a tag.
+// spec: MKT-22
+fn is_at(recorded: &Pin, pin: Option<&PluginPin>) -> bool {
+    match pin {
+        Some(PluginPin::Exact(pin)) => same_declared_pin(recorded, pin),
+        Some(PluginPin::Named(name)) => same_link_ref(recorded, &Pin::FollowBranch(name.clone())),
+        None => !matches!(recorded, Pin::Ref(_) | Pin::Tag(_)),
     }
 }

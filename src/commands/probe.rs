@@ -161,7 +161,7 @@ impl<'a> Listing<'a> {
                 installed: self.installed(it).is_some(),
                 kind: it.kind.as_str(),
                 name: it.display_effective_name(),
-                source: strip_ansi(&it.source),
+                source: Some(strip_ansi(&it.source)),
                 hash: it.content_hash().ok(),
                 // spec: WF-62 -- the JSON carries the pair separately; the
                 // `<description> - <whenToUse>` join (WF-51) is human output
@@ -184,7 +184,7 @@ impl<'a> Listing<'a> {
             installed: false,
             kind: u.kind.as_str(),
             name: strip_ansi(&u.name),
-            source: String::new(),
+            source: None,
             hash: None,
             description: None,
             when_to_use: None,
@@ -299,8 +299,8 @@ impl<'a> Listing<'a> {
 }
 
 /// One `probe --json` row. `unmanaged` is omitted for managed (catalog) rows, so
-/// the existing schema is unchanged; an unmanaged row sets it true with no
-/// `hash` and an empty `source`. `dependencies` lists the direct dependency keys
+/// the existing schema is unchanged; an unmanaged row sets it true, with a null
+/// `source` and `hash` (UNM-3). `dependencies` lists the direct dependency keys
 /// for catalog (managed) rows (DEP-62); empty for unmanaged rows.
 #[derive(Serialize)]
 struct ProbeRow<'a> {
@@ -310,7 +310,7 @@ struct ProbeRow<'a> {
     // spec: DSC-95 -- owned and sanitized (not `&'a str` borrowed
     // straight from the catalog item): the source name and description are
     // both source-controlled text.
-    pub(super) source: String,
+    pub(super) source: Option<String>,
     pub(super) hash: Option<String>,
     /// The item's own description, never joined with `whenToUse` (WF-62).
     pub(super) description: Option<String>,

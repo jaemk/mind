@@ -59,15 +59,20 @@ pub(super) fn fetch_sources(
             let _ = std::io::stdout().flush();
         }
         let refreshed = fetched.and_then(|(new_commit, pin)| {
-            let changed = source.commit.as_deref() != Some(new_commit.as_str());
+            let changed = source.commit != new_commit;
             // spec: DSC-94 MKT-6 -- B4: sanitize at the sync-time re-read too.
-            let meta = SourceMeta::read(source, &source.clone_dir(paths), listings.entry(source))?;
+            let meta = SourceMeta::read(
+                source,
+                &source.clone_dir(paths),
+                listings.entry(source),
+                false,
+            )?;
             Ok((new_commit, changed, meta, pin))
         });
         match refreshed {
             Ok((new_commit, changed, meta, pin)) => {
                 source.pin = pin;
-                source.commit = Some(new_commit.clone());
+                source.commit = new_commit;
                 meta.apply(source);
                 synced += 1;
                 if !out.json {
@@ -76,7 +81,7 @@ pub(super) fn fetch_sources(
                     } else {
                         out.dim("up to date")
                     };
-                    println!("{} ({})", label, short(&new_commit));
+                    println!("{} ({})", label, short(source.run_commit()));
                 }
             }
             Err(e) => {

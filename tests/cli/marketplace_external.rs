@@ -411,6 +411,185 @@ fn an_entrys_component_paths_are_recorded_and_followed() {
     assert_eq!(recorded(&catalog), serde_json::Value::Null);
 }
 
+// spec: MKT-22 MKT-27 CUR-5
+// What an entry says of a new pin is not true of the checkout at the old one.
+#[test]
+fn an_entry_with_a_new_pin_describes_the_plugin_once_it_is_re_pinned() {
+    let head = |sb: &Sandbox| git_out(&sb.source, &["rev-parse", "HEAD"]);
+    let ext = Sandbox::bare("repinned-ext");
+    ext.write_and_commit("mind.toml", "[source]\nprune = true\n");
+    ext.write_and_commit("old/pack/one/SKILL.md", &skill("one"));
+    ext.write_and_commit("new/README.md", "to come\n");
+    let before = head(&ext);
+    ext.write_and_commit("new/packs/one/SKILL.md", &skill("one"));
+    ext.remove_and_commit("old/pack/one/SKILL.md");
+    let after = head(&ext);
+
+    let catalog = Sandbox::bare("repinned-catalog");
+    let entry = |dir: &str, sha: Option<&str>, skills: &str| {
+        let sha = sha.map_or(String::new(), |s| format!(r#","sha":"{s}""#));
+        format!(
+            r#""source":{{"source":"git-subdir","url":"file://{}","path":"{dir}"{sha}}},"skills":"{skills}""#,
+            ext.source_spec()
+        )
+    };
+    list_ext(&catalog, &entry("old", Some(&before), "./pack"));
+    ok(catalog.mind(&["meld", &catalog.source_spec(), "--recursive", "--yes"]));
+    assert_eq!(installed_keys(&catalog), ["skill:ext:one"]);
+    let plugin = || {
+        let sub = source_named(&catalog, "@ext");
+        let skills = sub["plugin_components"]["skills"][0]["path"].clone();
+        (sub["plugin_path"].clone(), skills)
+    };
+
+    list_ext(&catalog, &entry("new", Some(&after), "./packs"));
+    for args in [&["sync"][..], &["upgrade", "--yes"]] {
+        ok(catalog.mind(args));
+        assert_eq!(plugin(), ("old".into(), "./pack".into()), "{args:?}");
+        assert_eq!(installed_keys(&catalog), ["skill:ext:one"], "{args:?}");
+    }
+    ok(catalog.mind(&["curate", "--yes"]));
+    assert_eq!(plugin(), ("new".into(), "./packs".into()));
+    assert_eq!(installed_keys(&catalog), ["skill:ext:one"]);
+
+    // An entry that has no pin any more leaves the source at its commit.
+    ext.write_and_commit("new/more/two/SKILL.md", &skill("two"));
+    list_ext(&catalog, &entry("new", None, "./more"));
+    ok(catalog.mind(&["upgrade", "--yes"]));
+    assert_eq!(plugin(), ("new".into(), "./packs".into()));
+    assert_eq!(installed_keys(&catalog), ["skill:ext:one"]);
+}
+
+// spec: MKT-8 MKT-12 NS-29
+#[test]
+fn an_external_plugin_whose_name_is_reserved_has_no_namespace() {
+    let plain = Sandbox::bare("reserved-ext");
+    plain.write_and_commit("skills/inside/SKILL.md", &skill("inside"));
+    let described = described_plugin("reserved-described");
+    let catalog = Sandbox::bare("reserved-catalog");
+    let list = |plugins: &[(&str, &Sandbox)]| {
+        let plugins: Vec<String> = plugins
+            .iter()
+            .map(|(name, repo)| format!(r#"{{"name":"{name}",{}}}"#, repo_source(repo)))
+            .collect();
+        catalog.write_and_commit(
+            ".claude-plugin/marketplace.json",
+            &format!(r#"{{"name":"m","plugins":[{}]}}"#, plugins.join(",")),
+        );
+    };
+    list(&[("prompt", &plain), ("x/y", &described)]);
+    ok(catalog.mind(&["meld", &catalog.source_spec(), "--recursive", "--yes"]));
+    // The second one's `plugin.json` has a name that can be a namespace.
+    assert_eq!(
+        installed_keys(&catalog),
+        ["skill:inside", "skill:own:inside"]
+    );
+    let curate = parse_json(&ok(catalog.mind(&["curate", "--check", "--json"])).stdout);
+    assert_eq!(curate["changes"], serde_json::json!([]), "{curate}");
+
+    // Two of them would be one source.
+    list(&[("prompt", &plain), ("hook", &plain), ("x/y", &described)]);
+    let sync = parse_json(&ok(catalog.mind(&["sync", "--json"])).stdout);
+    assert_eq!(
+        sync["skipped"],
+        serde_json::json!([{"source": "hook", "reason": "entry-invalid"}])
+    );
+    let review = catalog.mind(&["review", &catalog.source_spec()]);
+    assert!(
+        review
+            .stderr
+            .contains("neither 'prompt' nor 'hook' can be a namespace"),
+        "{}",
+        review.stderr
+    );
+    list(&[("kit", &plain), ("kit", &plain)]);
+    let review = catalog.mind(&["review", &catalog.source_spec()]);
+    assert!(
+        review.stderr.contains("'kit' is listed twice"),
+        "{}",
+        review.stderr
+    );
+}
+
+// spec: MKT-28 HOOK-131
+// The `mind.toml` beside a plugin's own `SKILL.md` is that skill's, unless it is
+// the one of the repo.
+#[test]
+fn a_plugin_that_is_a_skill_has_the_hooks_of_its_directory() {
+    let hook = |word: &str| format!("[[hooks]]\nrun = \"echo {word}\"\n");
+    let ext = Sandbox::bare("hooked-ext");
+    ext.write_and_commit("solo/SKILL.md", &skill("solo"));
+    ext.write_and_commit("solo/mind.toml", &hook("from-solo"));
+    ext.write_and_commit("mind.toml", &hook("from-the-repo"));
+    let catalog = Sandbox::bare("hooked-catalog");
+    catalog.write_and_commit("own/SKILL.md", &skill("own"));
+    catalog.write_and_commit("own/mind.toml", &hook("from-own"));
+    catalog.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        &format!(
+            r#"{{"name":"m","plugins":[{{"name":"a","source":"./own"}},{{"name":"ext",{}}}]}}"#,
+            subdir_source(&ext, "solo")
+        ),
+    );
+    ok(catalog.mind(&[
+        "meld",
+        &catalog.source_spec(),
+        "--recursive",
+        "--yes",
+        "--accept-hooks",
+    ]));
+    let history = parse_json(&ok(catalog.mind(&["--json", "hooks", "history"])).stdout);
+    let mut ran: Vec<(String, String)> = history["records"]
+        .as_array()
+        .expect("records")
+        .iter()
+        .map(|r| {
+            let text = |key: &str| r[key].as_str().unwrap_or_default().to_string();
+            (text("item"), text("command"))
+        })
+        .collect();
+    ran.sort();
+    let row = |item: &str, run: &str| (item.to_string(), format!("echo {run}"));
+    assert_eq!(
+        ran,
+        [
+            row("", "from-the-repo"),
+            row("skill:a:own", "from-own"),
+            row("skill:ext:solo", "from-solo")
+        ],
+        "{history}"
+    );
+    let review = ok(catalog.mind(&["review", &catalog.source_spec()]));
+    assert!(review.stdout.contains("echo from-own"), "{}", review.stdout);
+}
+
+// spec: CLI-130 MKT-19 MKT-27
+// The selector of a melded source names what is melded, not the repo around it.
+#[test]
+fn a_review_of_a_melded_plugin_is_of_that_plugin() {
+    let ext = monorepo("reviewed-ext");
+    ext.write_and_commit("skills/elsewhere/SKILL.md", "no description\n");
+    ext.write_and_commit("tools/plug/more/extra/SKILL.md", "none here either\n");
+    let catalog = Sandbox::bare("reviewed-catalog");
+    let source = subdir_source(&ext, "tools/plug");
+    list_ext(&catalog, &format!(r#"{source},"skills":"./more""#));
+    ok(catalog.mind(&["meld", &catalog.source_spec(), "--recursive", "--yes"]));
+    let name = source_named(&catalog, "@ext")["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let review = ok(catalog.mind(&["review", &name]));
+    assert!(
+        review.stdout.contains("extra: no description"),
+        "{}",
+        review.stdout
+    );
+    assert!(!review.stdout.contains("elsewhere"), "{}", review.stdout);
+    let whole = catalog.mind(&["review", &ext.source_spec()]);
+    let all = format!("{}{}", whole.stdout, whole.stderr);
+    assert!(all.contains("elsewhere"), "{all}");
+}
+
 // spec: MKT-7 DSC-68 DSC-57
 // A marketplace has no way to say what happens when a plugin's repo asks for
 // credentials, so one private plugin does not keep the others out.

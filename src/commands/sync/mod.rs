@@ -318,11 +318,11 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
         match refreshed {
             Ok((new_commit, pin)) => {
                 source.pin = pin;
-                source.commit = Some(new_commit);
+                source.commit = new_commit;
                 // spec: DSC-94 MKT-6 -- as `sync` does. A `mind.toml` that no
                 // longer parses fails the upgrade's own scan of the source.
                 let entry = listings.entry(source);
-                if let Ok(meta) = SourceMeta::read(source, &source.clone_dir(paths), entry) {
+                if let Ok(meta) = SourceMeta::read(source, &source.clone_dir(paths), entry, false) {
                     meta.apply(source);
                 }
             }

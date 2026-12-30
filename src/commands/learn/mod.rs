@@ -21,7 +21,7 @@ use super::link::{link_reconciled, siblings_of};
 use super::pin::release_version;
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, item_install_plan,
-    json_confirmation_action, json_mode, print_json, scan_one, short, single,
+    json_mode, print_json, scan_one, short, single,
 };
 use super::tracking::record_whole_sources;
 use super::upgrade::{SourceScope, UpgradeOpts, policy_identity, upgrade_pass};

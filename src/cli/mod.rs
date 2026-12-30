@@ -28,8 +28,9 @@ pub enum HookEventArg {
     /// Run install hooks (default). Valid for source and item targets.
     Install,
     /// Run update hooks: what runs at `upgrade` in place of the install hooks.
-    /// Valid for source and item targets.
-    /// Not `mind update`, which is the alias of `sync` and runs no hooks.
+    ///
+    /// Valid for source and item targets. Not `mind update`, which is the alias of `sync` and runs
+    /// no hooks.
     Update,
     /// Run uninstall hooks. Valid for source and item targets.
     Uninstall,
@@ -56,10 +57,11 @@ pub enum AcceptEventArg {
 // spec: CLI-250
 #[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]
 pub struct AcceptHooksArgs {
-    /// Run hooks without the safety prompt: every hook, or only those for the
-    /// listed events (`--accept-hooks=install,update,uninstall,build,items`). This
-    /// executes arbitrary code from the source; only use it for a source you
-    /// trust. Without it, a non-TTY run skips each hook and prints a note.
+    /// Run hooks without the safety prompt, all or those for the listed events. This executes
+    /// arbitrary code from the source; only use it for a source you trust.
+    ///
+    /// The events are given as `--accept-hooks=install,update,uninstall,build,items`. Without the
+    /// flag, a non-TTY run skips each hook and prints a note.
     #[arg(
         long,
         value_name = "EVENTS",
@@ -171,9 +173,10 @@ impl LinkKindArg {
     arg_required_else_help = true
 )]
 pub struct Cli {
-    /// Emit machine-readable JSON instead of formatted text. `dump`,
-    /// `completions`, `man`, and `init-source` emit their own artifact
-    /// (a TOML/script/roff/manifest document) regardless of this flag.
+    /// Emit machine-readable JSON instead of formatted text.
+    ///
+    /// `dump`, `completions`, `man`, and `init-source` emit their own artifact (a
+    /// TOML/script/roff/manifest document) regardless of this flag.
     #[arg(long, global = true, help_heading = "Global options")]
     pub json: bool,
 
@@ -301,9 +304,10 @@ EXAMPLES:
         /// The source repo directory (default the current directory).
         path: Option<String>,
 
-        /// Rewrite bare sibling references into `{{ns:name}}` tokens. This edits
-        /// the repo's item files; it is heuristic, so review the result. Like
-        /// `review --fix`, it leaves `.js` files (workflows) alone.
+        /// Rewrite bare sibling references into `{{ns:name}}` tokens.
+        ///
+        /// This edits the repo's item files; it is heuristic, so review the result. Like `review
+        /// --fix`, it leaves `.js` files (workflows) alone.
         #[arg(long)]
         template: bool,
 
@@ -312,9 +316,10 @@ EXAMPLES:
         #[arg(long)]
         marketplace: bool,
 
-        /// Set `flat-skills = true` in `[source]` in `mind.toml` and use flat
-        /// skill layout for discovery. With `--marketplace`, populates the
-        /// `skills` array in the generated manifest.
+        /// Set `flat-skills = true` in `[source]` in `mind.toml` and use flat skill layout for
+        /// discovery.
+        ///
+        /// With `--marketplace`, populates the `skills` array in the generated manifest.
         #[arg(long)]
         flat_skills: bool,
 
@@ -363,9 +368,11 @@ EXAMPLES:
         #[arg(short = 'n', long)]
         dry_run: bool,
 
-        /// Supply or override the source's uninstall hook: a shell command run
-        /// in the clone before the source is removed. Replaces the source's
-        /// declared uninstall hook(s); the override is shown loudly in the prompt.
+        /// Supply or override the source's uninstall hook: a shell command run in the clone before
+        /// the source is removed.
+        ///
+        /// Replaces the source's declared uninstall hook(s); the override is shown loudly in the
+        /// prompt.
         #[arg(long, value_name = "CMD")]
         uninstall_hook: Option<String>,
 
@@ -393,11 +400,12 @@ EXAMPLES:
     mind learn owner/repo --all"
     )]
     Learn {
-        /// Item ref or glob: `name`, `skill:name`, `owner/repo#name`, `'review*'`, `'*'`.
-        /// Also accepts a deep tree/blob URL to one item
-        /// (`https://host/owner/repo/tree/<ref>/<path>` for a skill,
-        /// `.../blob/<ref>/<file>.md` for one agent, rule, or command): the repo
-        /// registers as a single-item source and the item installs in one step.
+        /// The item to install: `name`, `skill:name`, `owner/repo#name`, a glob (`'review*'`,
+        /// `'*'`), or a deep tree/blob URL to one item.
+        ///
+        /// With a URL (`https://host/owner/repo/tree/<ref>/<path>` for a skill,
+        /// `.../blob/<ref>/<file>.md` for one agent, rule, or command) the repo registers as a
+        /// single-item source and the item installs in one step.
         item: String,
 
         /// Install every item of the source named by the ref. Shorthand for the
@@ -405,13 +413,14 @@ EXAMPLES:
         #[arg(long, conflicts_with_all = ["profiles", "all_profiles"])]
         all: bool,
 
-        /// Install this profile of the source named by the ref (an
-        /// already-melded source, selected as for `--all`) and add it to the
-        /// source's enabled profiles (repeatable; a comma-separated list is
-        /// accepted). Only the named profiles are installed; `default` is not
-        /// added. The dependency-closure prompt and `--dry-run` apply as for
-        /// any `learn`. With no NAME, lists the source's profiles instead of
-        /// installing anything.
+        /// Install this profile of the source named by the ref and enable it (repeatable; a
+        /// comma-separated list is accepted).
+        ///
+        /// The source is an already-melded one, selected as for `--all`.
+        ///
+        /// Only the named profiles are installed; `default` is not added. The dependency-closure
+        /// prompt and `--dry-run` apply as for any `learn`. With no NAME, lists the source's
+        /// profiles instead of installing anything.
         // spec: PROF-17 PROF-33
         #[arg(
             long = "profile",
@@ -434,13 +443,13 @@ EXAMPLES:
         #[arg(long)]
         all_profiles: bool,
 
-        /// For a deep tree/blob URL, freeze the link's branch ref to its current
-        /// commit when registering the single-item source, so the instance is an
-        /// immutable snapshot instead of tracking the branch. This is a bare flag
-        /// that takes NO value (unlike `meld --pin <REF>`, which takes one): the
-        /// ref to freeze comes from the URL itself, so there is nothing to
-        /// supply. Ignored (with a note) for a non-URL item ref, which names an
-        /// already-melded source.
+        /// For a deep tree/blob URL, freeze the link's branch ref to its current commit.
+        ///
+        /// The single-item source is then an immutable snapshot instead of tracking the branch.
+        ///
+        /// This is a bare flag that takes NO value (unlike `meld --pin <REF>`, which takes one):
+        /// the ref to freeze comes from the URL itself, so there is nothing to supply. Ignored
+        /// (with a note) for a non-URL item ref, which names an already-melded source.
         // spec: CLI-200 - learn's --pin is intentionally bare (arity 0), NOT
         // symmetric with meld's `--pin <value>`: learn resolves items from an
         // already-melded source or a URL whose ref is in the URL, so there is no
@@ -455,9 +464,10 @@ EXAMPLES:
         #[arg(long, value_name = "DIR")]
         home: Option<String>,
 
-        /// For a deep tree/blob URL, the lobe to link the single-item source's
-        /// item into in place of the default lobe, as `meld --lobe`. Ignored
-        /// (with a note) for a non-URL item ref.
+        /// For a deep tree/blob URL, the lobe to link the single-item source's item into in place
+        /// of the default lobe, as `meld --lobe`.
+        ///
+        /// Ignored (with a note) for a non-URL item ref.
         // spec: LOBE-7
         #[arg(long, value_name = "DIR")]
         lobe: Option<String>,
@@ -472,10 +482,11 @@ EXAMPLES:
         #[arg(short = 'n', long = "dry-run")]
         dry_run: bool,
 
-        /// Overwrite a link target that already exists and is not managed by
-        /// mind (a user's file/dir/foreign link). Without it, a conflict prompts
-        /// on a TTY (answer `a` to overwrite the rest without asking) and
-        /// otherwise refuses.
+        /// Overwrite a link target that already exists and is not managed by mind (a user's
+        /// file/dir/foreign link).
+        ///
+        /// Without it, a conflict prompts on a TTY (answer `a` to overwrite the rest without
+        /// asking) and otherwise refuses.
         #[arg(short = 'f', long)]
         force: bool,
 
@@ -490,11 +501,12 @@ EXAMPLES:
         #[command(flatten)]
         accept: AcceptHooksArgs,
 
-        /// Install the item(s) into ONLY the current project's lobe -- a
-        /// registered lobe whose directory lives under the current working
-        /// directory -- instead of fanning them into every configured agent home
-        /// (the default). Errors when the current directory is not inside any
-        /// registered project lobe.
+        /// Install the item(s) into ONLY the current project's lobe, not every configured agent
+        /// home.
+        ///
+        /// That is a registered lobe whose directory lives under the current working directory.
+        ///
+        /// Errors when the current directory is not inside any registered project lobe.
         // spec: HARN-20 HARN-21
         #[arg(long)]
         local: bool,
@@ -528,43 +540,48 @@ EXAMPLES:
     does not expand it. To drop the source too, use `mind unmeld`."
     )]
     Forget {
-        /// The installed item ref or glob: `name`, `skill:name`, `'review*'`, `'*'`,
-        /// or source-qualified `owner/repo#name`, `'owner/repo#*'`.
-        /// With `--unmanaged`: the ref or glob scopes removal to unmanaged items only;
-        /// omit to remove every unmanaged item across all lobes.
-        /// With `--profile`: the melded source whose profile to disable.
-        /// With `--dropped`: narrows the dropped items to this ref or glob.
+        /// The installed item ref or glob: `name`, `skill:name`, `'review*'`, `'*'`, or
+        /// source-qualified `owner/repo#name`, `'owner/repo#*'`.
+        ///
+        /// With `--unmanaged`: the ref or glob scopes removal to unmanaged items only; omit to
+        /// remove every unmanaged item across all lobes. With `--profile`: the melded source whose
+        /// profile to disable. With `--dropped`: narrows the dropped items to this ref or glob.
         #[arg(required_unless_present_any = ["unmanaged", "dropped"])]
         item: Option<String>,
 
-        /// Remove every installed item its source no longer offers (marked
-        /// "removed upstream" by `recall`), or whose source is no longer
-        /// melded. With `<item>`, only the dropped items it matches.
+        /// Remove every installed item its source no longer offers (marked "removed upstream" by
+        /// `recall`), or whose source is no longer melded.
+        ///
+        /// With `<item>`, only the dropped items it matches.
         // spec: CLI-245
         #[arg(long, conflicts_with_all = ["unmanaged", "profile"])]
         dropped: bool,
 
-        /// Disable this install profile of the source named by `<item>`: drop
-        /// it from the source's enabled profiles and forget each item that was
-        /// installed only for disabled profiles (an item you learned by name,
-        /// or one another installed item depends on, is kept). `--profile
-        /// default` disables the default profile.
+        /// Disable this install profile of the source named by `<item>` and forget the items only
+        /// it wanted.
+        ///
+        /// An item that was installed only for disabled profiles is forgotten; one you learned by
+        /// name, or one another installed item depends on, is kept.
+        ///
+        /// `--profile default` disables the default profile.
         // spec: PROF-25
         #[arg(long, value_name = "NAME", conflicts_with = "unmanaged")]
         profile: Option<String>,
 
-        /// Scope removal to unmanaged lobe items only (the deliberate inverse of the
-        /// default, which matches managed items only). With no ref it removes every
-        /// unmanaged item across all configured lobes.
+        /// Scope removal to unmanaged lobe items only (the deliberate inverse of the default, which
+        /// matches managed items only).
+        ///
+        /// With no ref it removes every unmanaged item across all configured lobes.
         #[arg(long)]
         unmanaged: bool,
 
-        /// Skip the dependents confirmation when removing a single item that
-        /// other installed items depend on. Without this flag, `forget` warns
-        /// and prompts; with it, removal proceeds immediately. The global
-        /// `--yes` also skips this same prompt, but additionally skips the
-        /// separate confirmation shown when a glob would remove more than one
-        /// item; `--force` alone skips only the dependents prompt.
+        /// Skip the dependents confirmation when removing a single item that other installed items
+        /// depend on.
+        ///
+        /// Without this flag, `forget` warns and prompts; with it, removal proceeds immediately.
+        /// The global `--yes` also skips this same prompt, but additionally skips the separate
+        /// confirmation shown when a glob would remove more than one item; `--force` alone skips
+        /// only the dependents prompt.
         // spec: DEP-60 CLI-42
         #[arg(short = 'f', long)]
         force: bool,
@@ -604,11 +621,11 @@ EXAMPLES:
     remove the items a new commit no longer offers, and its profile
     leftovers.")]
     Prune {
-        /// Only prune items from the source(s) matching this filter: an exact
-        /// name, a trailing suffix like `repo` or `owner/repo`, or a glob, the
-        /// filter `sync [source]` takes. It matches the source an item was
-        /// installed from, so a source unmelded with `--keep-items` still
-        /// matches.
+        /// Only prune items from the source(s) matching this filter: an exact name, a trailing
+        /// suffix like `repo` or `owner/repo`, or a glob.
+        ///
+        /// It matches the source an item was installed from, so a source unmelded with
+        /// `--keep-items` still matches.
         source: Option<String>,
 
         /// Preview the selected removals without changing files or running hooks.
@@ -633,27 +650,28 @@ EXAMPLES:
         mut_arg("accept_hooks", |a| a.requires("upgrade"))
     )]
     Sync {
-        /// Only sync the source(s) matching this filter: an exact name, a
-        /// trailing suffix like `repo` or `owner/repo` (every source it
-        /// matches is synced -- unlike `unmeld`'s ref-style source
-        /// selection, a filter is never ambiguous: more than one match is
-        /// normal, not an error), or a glob. With no filter, every melded
-        /// source is synced. A filter also skips the whole-set-only steps:
-        /// managed-policy auto-meld provisioning and the nested-source
-        /// re-walk run only on an unscoped `sync`.
+        /// Only sync the source(s) matching this filter: an exact name, a trailing suffix like
+        /// `repo` or `owner/repo`, or a glob.
+        ///
+        /// Every source it matches is synced: unlike `unmeld`'s ref-style source selection, a
+        /// filter is never ambiguous, so more than one match is not an error.
+        ///
+        /// With no filter, every melded source is synced. A filter also skips the whole-set-only
+        /// steps: managed-policy auto-meld provisioning and the nested-source re-walk run only on
+        /// an unscoped `sync`.
         // spec: CLI-231 CLI-50
         source: Option<String>,
 
-        /// After refreshing, run an `upgrade` pass (report + prompt) to apply
-        /// upgrades, scoped to the source(s) the filter matched (every
-        /// installed item when no filter is given). When the scope spans more
-        /// than one source, a disclosure names every matched source before
-        /// the install-hook re-run pass -- even when nothing is pending --
-        /// since a filter's blast radius can exceed what the name alone
-        /// suggests; unlike the `[Y/n]` confirmation itself, this disclosure
-        /// is NOT suppressed by `--yes`. `mind upgrade` alone also fetches its
-        /// sources first (`mind upgrade --source <filter>` for a scoped sync
-        /// and upgrade).
+        /// After refreshing, run an `upgrade` pass (report + prompt) to apply upgrades.
+        ///
+        /// It is scoped to the source(s) the filter matched, or covers every installed item when no
+        /// filter is given.
+        ///
+        /// When the scope spans more than one source, a disclosure names every matched source
+        /// before the install-hook re-run pass -- even when nothing is pending -- since a filter's
+        /// blast radius can exceed what the name alone suggests; unlike the `[Y/n]` confirmation
+        /// itself, this disclosure is NOT suppressed by `--yes`. `mind upgrade` alone also fetches
+        /// its sources first (`mind upgrade --source <filter>` for a scoped sync and upgrade).
         // spec: CLI-169 CLI-232 CLI-233
         #[arg(long)]
         upgrade: bool,
@@ -684,32 +702,29 @@ EXAMPLES:
     /// skip the fetch and compute deltas from the current clone.
     // spec: CLI-169
     Upgrade {
-        /// Only upgrade this item; default is every installed item. This is a
-        /// filter over installed items: a glob may match several, and a bare
-        /// non-glob name multi-matches only across kinds (the manifest is
-        /// keyed `kind:name`, e.g. `upgrade greet` hitting both `skill:greet`
-        /// and `agent:greet`) -- item names themselves are never
-        /// suffix-matched. An embedded `owner/repo#` source qualifier is a
-        /// filter too, not a ref like `unmeld`'s source name: it is a
-        /// trailing-suffix match with no ambiguity check, so it can match
-        /// several sources at once, upgrading every matched source's items
-        /// and re-running each one's install hook. When the resolved scope
-        /// spans more than one source, a disclosure names every matched
-        /// source before the install-hook re-run pass -- even when nothing is
-        /// pending -- and this disclosure is NOT suppressed by `--yes`.
-        /// A value that matches no installed item but does match a melded
-        /// source (`mind upgrade owner/repo`) upgrades that source, the same
-        /// scope as the source filter below; when it matches both, the item
-        /// wins. One that matches neither is an error.
+        /// Only upgrade this item; default is every installed item.
+        ///
+        /// This is a filter over installed items: a glob may match several, and a bare non-glob
+        /// name multi-matches only across kinds (the manifest is keyed `kind:name`, e.g. `upgrade
+        /// greet` hitting both `skill:greet` and `agent:greet`) -- item names themselves are never
+        /// suffix-matched. An embedded `owner/repo#` source qualifier is a filter too, not a ref
+        /// like `unmeld`'s source name: it is a trailing-suffix match with no ambiguity check, so
+        /// it can match several sources at once, upgrading every matched source's items and
+        /// re-running each one's install hook. When the resolved scope spans more than one source,
+        /// a disclosure names every matched source before the install-hook re-run pass -- even when
+        /// nothing is pending -- and this disclosure is NOT suppressed by `--yes`. A value that
+        /// matches no installed item but does match a melded source (`mind upgrade owner/repo`)
+        /// upgrades that source, the same scope as the source filter below; when it matches both,
+        /// the item wins. One that matches neither is an error.
         // spec: CLI-63 CLI-262 CLI-305
         #[arg(value_name = "ITEM|SOURCE")]
         item: Option<String>,
 
-        /// Only sync and upgrade sources matching this filter: an exact name,
-        /// a trailing suffix (e.g. `owner/repo`), or a glob, the same filter
-        /// `sync <source>` takes. Every other source is neither fetched nor
-        /// upgraded, and its hooks do not run. Combines with `[item]` to
-        /// narrow further.
+        /// Only sync and upgrade sources matching this filter: an exact name, a trailing suffix
+        /// (e.g. `owner/repo`), or a glob.
+        ///
+        /// Every other source is neither fetched nor upgraded, and its hooks do not run. Combines
+        /// with `[item]` to narrow further.
         // spec: CLI-244
         #[arg(long, value_name = "SOURCE")]
         source: Option<String>,
@@ -724,12 +739,13 @@ EXAMPLES:
         #[arg(short = 'n', long, conflicts_with = "allow_breaking")]
         dry_run: bool,
 
-        /// Take every breaking release a version-pinned source has (a release
-        /// outside its range, such as 2.0.0 under `^1.4`) without prompting:
-        /// the range moves to the new major and the source's items upgrade.
-        /// `--yes` alone never takes one; without this flag, and without a
-        /// terminal or under `--json`, breaking releases are listed and
-        /// skipped.
+        /// Take every breaking release a version-pinned source has without prompting.
+        ///
+        /// A breaking release is one outside the source's range, such as 2.0.0 under `^1.4`: the
+        /// range moves to the new major and the source's items upgrade.
+        ///
+        /// `--yes` alone never takes one; without this flag, and without a terminal or under
+        /// `--json`, breaking releases are listed and skipped.
         // spec: VER-63
         #[arg(long)]
         allow_breaking: bool,
@@ -741,9 +757,10 @@ EXAMPLES:
         #[arg(long, conflicts_with = "ignore_new")]
         skip_new: bool,
 
-        /// Record items new to a source installed whole, or newly in an
-        /// enabled profile, as seen without installing them, so later upgrades
-        /// do not offer them. `mind learn <item>` still installs one.
+        /// Record items new to a source installed whole, or newly in an enabled profile, as seen
+        /// without installing them, so later upgrades do not offer them.
+        ///
+        /// `mind learn <item>` still installs one.
         // spec: LIFE-55
         #[arg(long)]
         ignore_new: bool,
@@ -753,9 +770,9 @@ EXAMPLES:
         accept: AcceptHooksArgs,
     },
 
-    /// Upgrade the `mind` binary itself to the latest release (or a version
-    /// pinned with `--to`). Distinct from `sync`'s `update` alias, which
-    /// refreshes melded sources, not the binary.
+    /// Upgrade the `mind` binary itself to the latest release (or a version pinned with `--to`).
+    ///
+    /// Distinct from `sync`'s `update` alias, which refreshes melded sources, not the binary.
     ///
     /// Downloads the release binary for this platform and replaces the running
     /// executable in place. `--check` reports whether a newer release is
@@ -772,10 +789,11 @@ EXAMPLES:
         /// changing anything.
         #[arg(long)]
         check: bool,
-        /// Upgrade to this exact version instead of the latest release. This
-        /// is the only way to reach a prerelease (e.g. `--to 1.2.3-rc1`),
-        /// since the latest-release lookup never surfaces one. A single
-        /// leading `v` is accepted and stripped (`--to v1.2.3` works).
+        /// Upgrade to this exact version instead of the latest release.
+        ///
+        /// This is the only way to reach a prerelease (e.g. `--to 1.2.3-rc1`), since the
+        /// latest-release lookup never surfaces one. A single leading `v` is accepted and stripped
+        /// (`--to v1.2.3` works).
         // spec: CLI-229
         #[arg(long = "to", value_name = "VERSION")]
         version: Option<String>,
@@ -810,10 +828,10 @@ EXAMPLES:
         #[arg(long)]
         tree: bool,
 
-        /// List the install profiles of every melded source that declares
-        /// them, or of SOURCE: each profile's members, whether it is enabled,
-        /// how many of its items are installed, and the `mind learn <source>
-        /// --profile <name>` command that enables it.
+        /// List the install profiles of every melded source that declares them, or of SOURCE.
+        ///
+        /// Each is shown with its members, whether it is enabled, how many of its items are
+        /// installed, and the `mind learn <source> --profile <name>` command that enables it.
         // spec: PROF-31
         #[arg(
             long,
@@ -891,9 +909,11 @@ EXAMPLES:
         #[arg(long, value_name = "PATH", conflicts_with = "target")]
         policy: Option<std::path::PathBuf>,
 
-        /// Rewrite the source in place: hardcoded install paths become tokens and
-        /// bare sibling names become `{{ns:}}`. Local-path target only; the sole
-        /// `review` mode that writes to disk. Cannot be used with `--policy`.
+        /// Rewrite the source in place: hardcoded install paths become tokens and bare sibling
+        /// names become `{{ns:}}`.
+        ///
+        /// Local-path target only; the sole `review` mode that writes to disk. Cannot be used with
+        /// `--policy`.
         #[arg(long, conflicts_with = "policy")]
         fix: bool,
     },
@@ -1017,16 +1037,18 @@ EXAMPLES:
         #[arg(long)]
         check: bool,
 
-        /// Also apply `unlist` changes, which uninstall a source's items and
-        /// drop the source. Without it they are reported and left alone, so an
-        /// unattended `curate --yes` never uninstalls anything.
+        /// Also apply `unlist` changes, which uninstall a source's items and drop the source.
+        ///
+        /// Without it they are reported and left alone, so an unattended `curate --yes` never
+        /// uninstalls anything.
         #[arg(long)]
         prune: bool,
 
         /// Plan against the clones already on disk instead of fetching first.
-        /// Without it, `curate` (even under `--check`) still fetches every
-        /// curator and every source it owns, so a --check run is read-only
-        /// with respect to the plan but not with respect to those clones.
+        ///
+        /// Without it, `curate` (even under `--check`) still fetches every curator and every source
+        /// it owns, so a --check run is read-only with respect to the plan but not with respect to
+        /// those clones.
         #[arg(long)]
         no_sync: bool,
 
@@ -1087,9 +1109,11 @@ EXAMPLES:
     /// `~/.mind/personal` without prompting. A run without a terminal, or with
     /// `--json`, refuses when no destination is configured, `--yes` or not.
     Absorb {
-        /// The unmanaged item ref: `name`, `skill:name`, `agent:name`,
-        /// `rule:name`, `command:name`, or `workflow:name`. A kind prefix disambiguates when the same name exists
-        /// across kinds. Glob refs are rejected (absorb claims exactly one item).
+        /// The unmanaged item ref: `name`, `skill:name`, `agent:name`, `rule:name`, `command:name`,
+        /// or `workflow:name`.
+        ///
+        /// A kind prefix disambiguates when the same name exists across kinds. Glob refs are
+        /// rejected (absorb claims exactly one item).
         item_ref: String,
 
         /// Destination source directory. Takes precedence over `MIND_ABSORB_TO`

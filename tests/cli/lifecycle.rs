@@ -888,6 +888,34 @@ fn evolve_json_on_tty_without_yes_is_confirmation_required() {
     assert_eq!(v["error"]["kind"], "confirmation-required", "{}", r.stdout);
 }
 
+/// A `--json` refusal does not send the caller to a terminal, where it would
+/// refuse again. The text one does.
+#[test]
+fn a_json_refusal_names_yes_and_no_terminal() {
+    // spec: LIFE-45 CLI-306
+    let sb = melded();
+    assert!(sb.mind(&["learn", "*"]).success);
+    let other = Sandbox::bare("other");
+    other.write_and_commit("agents/x.md", "---\ndescription: x\n---\n# x\n");
+    let spec = other.source_spec();
+    for args in [&["forget", "*"][..], &["unmeld", "*"], &["meld", &spec]] {
+        let text = sb.mind(args);
+        assert!(!text.success, "{args:?}: {}", text.stdout);
+        assert!(
+            text.stderr.contains("--yes") && text.stderr.contains("interactive terminal"),
+            "{args:?}: {}",
+            text.stderr
+        );
+        let json = sb.mind_env(&[args, &["--json"]].concat(), &[("MIND_TTY", "1")]);
+        assert!(!json.success, "{args:?}: {}", json.stdout);
+        let doc: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
+        assert_eq!(doc["error"]["kind"], "confirmation-required", "{doc}");
+        let message = doc["error"]["message"].as_str().unwrap();
+        assert!(message.contains("--yes"), "{args:?}: {message}");
+        assert!(!message.contains("terminal"), "{args:?}: {message}");
+    }
+}
+
 // ---- M1/LIFE-49: `sync --upgrade` honors the global `--yes` -----------------
 
 /// `sync --upgrade --yes` must actually skip the confirmation and apply the

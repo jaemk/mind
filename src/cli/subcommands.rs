@@ -14,12 +14,14 @@ pub enum ConfigCmd {
         action: LobesCmd,
     },
 
-    /// Install (`on`) or remove (`off`) the auto-update trigger: a Claude
-    /// Code `SessionStart` hook, in each Claude lobe's `settings.json`, that
-    /// runs `mind auto-update run` in the background.
+    /// Install (`on`) or remove (`off`) the auto-update trigger.
+    ///
+    /// The trigger is a Claude Code `SessionStart` hook, in each Claude lobe's
+    /// `settings.json`, that runs `mind auto-update run` in the background.
     // spec: AUP-20
     #[command(name = "auto-update")]
     AutoUpdate {
+        /// Whether to install the trigger or remove it.
         #[arg(value_enum)]
         state: OnOff,
 
@@ -41,21 +43,21 @@ pub enum LobesCmd {
     /// `[base]/<REL>` with a skill-only kinds filter; base defaults to cwd.
     // spec: HARN-10 CLI-199
     Add {
-        /// Base directory for the lobe. With `--preset`, the lobe is the
-        /// preset's directory under `base`; with `--subdir`, `base/<REL>`; as a bare
-        /// argument, the lobe IS the directory (all kinds, no filter). A leading
-        /// `~` is expanded. Omitting this for a project preset defaults to cwd;
-        /// omitting it with no preset and no `--subdir` is an error: `add` needs
-        /// a path or `--preset <name>`.
+        /// Base directory for the lobe.
+        ///
+        /// With `--preset`, the lobe is the preset's directory under `base`; with `--subdir`,
+        /// `base/<REL>`; as a bare argument, the lobe IS the directory (all kinds, no filter). A
+        /// leading `~` is expanded. Omitting this for a project preset defaults to cwd; omitting it
+        /// with no preset and no `--subdir` is an error: `add` needs a path or `--preset <name>`.
         // spec: CLI-311
         #[arg(value_parser = NonEmptyStringValueParser::new())]
         path: Option<String>,
 
-        /// Add a known harness preset (gemini, codex, universal, devin,
-        /// devin-cli, windsurf; windsurf is the legacy name for devin's
-        /// project lobe).
-        /// Resolves the lobe path and kinds filter from the preset definition.
-        /// May be combined with a positional base directory.
+        /// Add a known harness preset (gemini, codex, universal, devin, devin-cli, windsurf;
+        /// windsurf is the legacy name for devin's project lobe).
+        ///
+        /// Resolves the lobe path and kinds filter from the preset definition. May be combined with
+        /// a positional base directory.
         #[arg(long, value_name = "NAME")]
         preset: Option<String>,
 
@@ -65,9 +67,10 @@ pub enum LobesCmd {
         #[arg(long, value_name = "REL", conflicts_with = "preset")]
         subdir: Option<String>,
 
-        /// Write frozen real-file copies of installed items instead of
-        /// registering a managed lobe. No config entry is created. A colliding
-        /// target blocks the copy unless `--force` is also given.
+        /// Write frozen real-file copies of installed items instead of registering a managed lobe.
+        ///
+        /// No config entry is created. A colliding target blocks the copy unless `--force` is also
+        /// given.
         #[arg(long)]
         snapshot: bool,
 
@@ -92,11 +95,11 @@ pub enum LobesCmd {
         #[arg(value_parser = NonEmptyStringValueParser::new())]
         path: String,
 
-        /// Before removing the config entry, convert symlinks confined under
-        /// this lobe to frozen real-file copies of the store content (detach
-        /// mode). The links are stripped from the manifest and the entry is
-        /// dropped from config. Without this flag or `--unlink`, symlinks are
-        /// left in place and the lobe is simply unregistered.
+        /// Before removing the config entry, convert symlinks confined under this lobe to frozen
+        /// real-file copies of the store content (detach mode).
+        ///
+        /// The links are stripped from the manifest and the entry is dropped from config. Without
+        /// this flag or `--unlink`, symlinks are left in place and the lobe is simply unregistered.
         // spec: HARN-12 CLI-199
         #[arg(long)]
         snapshot: bool,
@@ -154,13 +157,15 @@ EXAMPLES:
         #[arg(long, value_enum, default_value = "install")]
         event: HookEventArg,
 
-        /// Re-run every install or update hook (source OR item target) even if
-        /// it was already recorded at the current commit (for lost outputs or
-        /// transient failures), mirroring `meld --force`. No effect on
-        /// `--event uninstall` or `--event build`, neither of which filters by
-        /// a recorded commit.
-        /// `--rerun` is a visible alias that names this flag's actual meaning
-        /// here more directly than the borrowed `--force`.
+        /// Re-run every install or update hook even if it was already recorded at the current
+        /// commit, mirroring `meld --force`.
+        ///
+        /// It is for lost outputs or transient failures, and applies to a source and an item
+        /// target.
+        ///
+        /// No effect on `--event uninstall` or `--event build`, neither of which filters by a
+        /// recorded commit. `--rerun` is a visible alias that names this flag's actual meaning here
+        /// more directly than the borrowed `--force`.
         // spec: CLI-228
         #[arg(short = 'f', long, visible_alias = "rerun")]
         force: bool,

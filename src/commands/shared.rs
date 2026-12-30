@@ -191,6 +191,10 @@ pub(super) struct MutationResult {
     pub(super) removed: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) skipped: Vec<SkippedEntry>,
+    /// The curated sources a `meld` could not install, each with its error
+    /// (DSC-131). Only in the `details` of a failed one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(super) failed: Vec<serde_json::Value>,
     /// The managed `kind:name` key after a successful absorb (ABS-11).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) key: Option<String>,
@@ -242,6 +246,7 @@ impl MutationResult {
             installed: Vec::new(),
             removed: Vec::new(),
             skipped: Vec::new(),
+            failed: Vec::new(),
             key: None,
             profiles: None,
             profile_additions: Vec::new(),
@@ -253,6 +258,12 @@ impl MutationResult {
             sources: Vec::new(),
             breaking: Vec::new(),
         }
+    }
+
+    /// Add the installed `keys`, which carry a source's text.
+    // spec: DSC-95
+    pub(super) fn add_installed(&mut self, keys: &[String]) {
+        self.installed.extend(keys.iter().map(|k| strip_ansi(k)));
     }
 }
 
@@ -314,12 +325,17 @@ pub(super) fn print_json_envelope_with<T: Serialize>(
 /// The `errors` array of a document that leaves out the sources in `unread`.
 // spec: CLI-284
 pub(super) fn unread_json(unread: &[catalog::Unread]) -> Vec<serde_json::Value> {
-    let row = |(name, e): &catalog::Unread| {
-        let mut row = error_json(e);
-        row["source"] = strip_ansi(name).into();
-        row
-    };
-    unread.iter().map(row).collect()
+    unread
+        .iter()
+        .map(|(name, e)| source_error_json(name, e))
+        .collect()
+}
+
+/// The [`error_json`] of a source, with its name.
+pub(super) fn source_error_json(name: &str, e: &MindError) -> serde_json::Value {
+    let mut row = error_json(e);
+    row["source"] = strip_ansi(name).into();
+    row
 }
 
 /// An error as the `{"kind", "message"}` object of the CLI-181 envelope, for a
@@ -410,22 +426,6 @@ pub(super) fn warn_manifest_save_also_failed(se: &MindError) {
          manifest.json -- run `mind introspect --fix` to reconcile",
         strip_ansi(&se.to_string())
     ));
-}
-
-/// Build the `action` text for a `ConfirmationRequired` raised because
-/// `--json` is non-interactive (LIFE-45), as opposed to stdin merely not
-/// being a TTY. The variant's fixed suffix ("re-run with --yes (or in an
-/// interactive terminal)") is misleading for a `--json` caller: retrying in
-/// a real terminal changes nothing, because `--json` disables interactive
-/// confirmation unconditionally regardless of the TTY. Route through this so
-/// the action text names the only remedy that actually applies.
-// spec: CLI-232
-pub(super) fn json_confirmation_action(base: impl std::fmt::Display, json: bool) -> String {
-    if json {
-        format!("{base} (--json is always non-interactive; --yes is the only way to proceed)")
-    } else {
-        base.to_string()
-    }
 }
 
 /// Build the note naming an upgrade pass's matched sources when the scope

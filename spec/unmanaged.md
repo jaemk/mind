@@ -74,7 +74,7 @@ manifest and its per-item `links` are defined in [storage.md](storage.md).
 - `UNM-3` `probe` includes unmanaged items in its listing and its substring
   search (CLI-85 matches their name), in a synthetic group distinct from any
   source. The human listing marks each unmanaged row, and `--json` carries it with
-  `unmanaged: true` and no `source`/`hash`. `--kind` filters; `--source` excludes
+  `unmanaged: true` and a null `source` and `hash`. `--kind` filters; `--source` excludes
   them. This is the non-interactive listing; the interactive TUI node is UNM-6.
 - `UNM-6` The interactive TUI (tui.md) shows unmanaged items under an "unmanaged"
   group node that is browsable, searchable, and selectable like a source's items,

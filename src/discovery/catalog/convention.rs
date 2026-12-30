@@ -279,15 +279,15 @@ pub(super) fn make_named_item(
         warn_dropped(
             source,
             &format!("{} '{}'", kind.as_str(), crate::sanitize::strip_ansi(&bare)),
-            "unsafe item name (a control character or a bidi/zero-width Unicode code point)",
+            &format!("unsafe item name: {ITEM_NAME_RULE}"),
         );
         return Ok(None);
     }
     // Convention discovery carries no overrides, but for a plugin manifest's
     // description: every field falls back to the item's own declaration sites
     // (HOOK-131/132: its directory manifest, else its frontmatter). `root` is
-    // the scan root this item was found under, which is the one directory whose
-    // `mind.toml` could be the source's own.
+    // the scan root this item was found under, or for a plugin's component the
+    // clone root: the one directory whose `mind.toml` could be the source's own.
     build_item(
         source,
         prefix,

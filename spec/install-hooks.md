@@ -453,9 +453,8 @@ skip that step.
   loaded. `upgrade` re-offers each install hook that is pending: a hook is pending
   when its recorded run-commit is null (never ran or was skipped), or when it
   differs from the source's current commit (the source advanced). A null run-commit
-  is always treated as pending regardless of whether the source's commit is also
-  null (a commitless linked source). Uninstall hooks are not recorded, since they
-  only fire at `unmeld`.
+  is always pending, also for a source without a commit (HOOK-208). Uninstall
+  hooks are not recorded, since they only fire at `unmeld`.
   The record says a command ran, never that it is still wanted: `upgrade`
   re-offers a pending record only while the source's clone STILL declares that
   command as an install hook. A record whose declaration is gone (the source
@@ -465,6 +464,12 @@ skip that step.
   records that have no declaration to match are exempt, since the clone is not
   where they come from: a consumer override (HOOK-56) and a curated hook
   (HOOK-127).
+- `HOOK-208` A linked source may have no commit: a directory that is not a git
+  repository, or a repository without one. An install or update hook that runs
+  there is recorded with an empty run-commit, and is not pending until it is run
+  with `--force` or the source has a commit. `hooks list` shows it as `ran`, and
+  an update hook recorded at the meld (HOOK-121) as `not pending (recorded at
+  meld)`.
 - `HOOK-56` `meld --install-hook <cmd>` (HOOK-2) replaces all of a source's
   declared install hooks with one required install hook running `<cmd>`; the loud
   override disclosure (HOOK-2) shows the declared command(s) it replaced. Declared
@@ -1183,7 +1188,8 @@ its own hooks instead, next to the item.
   walk (see [discovery.md](discovery.md)). An item manifest is read only from an
   item's own directory and never from the source root, and the source's root
   `mind.toml` is never read as an item manifest, even for a source root that is
-  also an item path.
+  also an item path. The directory of a plugin that is one skill (MKT-28) is an
+  item's, unless it is the source root.
 - `HOOK-132` The three declaration sites do not merge; exactly one supplies an
   item's hooks, in this precedence: (1) a root `mind.toml` `[[items]]`
   declaration for that item that declares any hook (a scalar `install`/`update`/

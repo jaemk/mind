@@ -171,17 +171,6 @@ fn a_renamed_default_remote_does_not_break_meld_or_sync() {
     }
 }
 
-/// `git <args>` in `repo`, returning its trimmed stdout.
-fn git_out(repo: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
-        .args(args)
-        .current_dir(repo)
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "git {args:?}: {out:?}");
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
-}
-
 #[test]
 fn a_command_run_from_a_git_hook_leaves_the_users_repo_alone() {
     // spec: CLI-282 -- git exports GIT_DIR and GIT_INDEX_FILE to its hooks, and

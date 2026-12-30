@@ -32,6 +32,18 @@ fn write_file(path: &Path, contents: &str) {
     std::fs::write(path, contents).unwrap();
 }
 
+/// The findings for a directory that is not melded.
+fn run_checks(
+    _: &Paths,
+    dir: &Path,
+    alias: Option<String>,
+    fix: bool,
+    is_local: bool,
+) -> Result<ReviewResult> {
+    let url = dir.display().to_string();
+    checks::run_checks(&Target::new(dir.to_path_buf(), url, is_local), alias, fix)
+}
+
 fn paths_for(base: &Path) -> Paths {
     Paths::new(base.to_path_buf(), base.join("claude"))
 }
@@ -484,7 +496,7 @@ fn resolve_target_refuses_a_missing_local_path() {
     let tmp = TmpDir::new();
     let paths = paths_for(tmp.path());
     let missing = tmp.path().join("nope").join("nothing");
-    let err = resolve_target(&paths, &missing.to_string_lossy(), &None)
+    let err = resolve_target(&paths, &missing.to_string_lossy())
         .err()
         .expect("a missing directory must be refused");
     assert!(
@@ -524,7 +536,7 @@ fn registry_match_beats_spec_for_ambiguous_target() {
         result.is_some(),
         "suffix match in registry must return the clone dir"
     );
-    let (dir, _url) = result.unwrap();
+    let dir = result.unwrap().clone_dir(&paths);
     assert!(
         dir.ends_with("agents"),
         "should resolve to the registered clone dir: {dir:?}"
@@ -561,12 +573,14 @@ fn resolve_target_prefers_an_existing_absolute_directory() {
     std::fs::create_dir_all(&dir).unwrap();
     let paths = paths_for(base);
 
-    let (resolved, guard, is_local, _tags_url) =
-        resolve_target(&paths, &dir.to_string_lossy(), &None).unwrap();
-    assert_eq!(resolved, dir);
-    assert!(is_local, "an existing directory must resolve as local");
+    let target = resolve_target(&paths, &dir.to_string_lossy()).unwrap();
+    assert_eq!(target.dir, dir);
     assert!(
-        guard.is_none(),
+        target.is_local,
+        "an existing directory must resolve as local"
+    );
+    assert!(
+        target._clone.is_none(),
         "a local directory carries no temp-dir guard"
     );
 }
@@ -2352,6 +2366,75 @@ fn unshipped_tooling_flags_gitignored_self_resource() {
             .any(|f| f.kind == "unshipped-tooling"),
         "tracked resource must not be flagged: {:?}",
         result2.advisory
+    );
+}
+
+/// An item in a submodule, and one that holds a submodule, are reported with
+/// the submodule's path, whichever layer offers them. An item with neither, one
+/// that ignores the submodule, and a target that is not a working tree are not.
+/// spec: CLI-316 IGN-11
+#[test]
+fn an_item_in_or_around_a_submodule_is_reported() {
+    let tmp = TmpDir::new();
+    let source_dir = tmp.path().join("src");
+    let skill = |rel: &str| {
+        write_file(
+            &source_dir.join(rel).join("SKILL.md"),
+            "---\ndescription: x\n---\n# x\n",
+        );
+    };
+    skill("skills/plain");
+    skill("skills/holds");
+    skill("skills/ignores");
+    let ignore = "[source]\nignore = [\"scratch/\"]\n";
+    write_file(&source_dir.join("mind.toml"), ignore);
+    // A repository added inside another is a gitlink, as a submodule is.
+    skill("skills/solo");
+    git_commit_all(&source_dir.join("skills/solo"));
+    skill("vendor/packs/deep");
+    git_commit_all(&source_dir.join("vendor"));
+    for inner in ["skills/holds/lib", "skills/ignores/scratch"] {
+        let inner = source_dir.join(inner);
+        write_file(&inner.join("run.sh"), "#!/bin/sh\n");
+        git_commit_all(&inner);
+    }
+    git_commit_all(&source_dir);
+
+    let reported = |is_local: bool| -> Vec<String> {
+        let paths = paths_for(tmp.path());
+        let mut found: Vec<String> = run_checks(&paths, &source_dir, None, false, is_local)
+            .unwrap()
+            .advisory
+            .into_iter()
+            .filter(|f| f.kind == "submodule")
+            .map(|f| f.message)
+            .collect();
+        found.sort();
+        found
+    };
+    let by_convention = reported(true);
+    assert_eq!(by_convention.len(), 2, "{by_convention:?}");
+    assert!(
+        by_convention[0].starts_with("skill:holds: 'skills/holds/lib' ")
+            && by_convention[0].contains("without the files in it"),
+        "{by_convention:?}"
+    );
+    assert!(
+        by_convention[1].starts_with("skill:solo: 'skills/solo' ")
+            && by_convention[1].contains("is not offered from a clone"),
+        "{by_convention:?}"
+    );
+    assert_eq!(reported(false), Vec::<String>::new());
+
+    write_file(
+        &source_dir.join("mind.toml"),
+        "[discover]\nskills = { include = [\"vendor/packs/*/SKILL.md\"] }\n",
+    );
+    let by_glob = reported(true);
+    assert_eq!(by_glob.len(), 1, "{by_glob:?}");
+    assert!(
+        by_glob[0].starts_with("skill:deep: 'vendor' "),
+        "{by_glob:?}"
     );
 }
 

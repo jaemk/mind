@@ -14,8 +14,7 @@ use super::homes::clone_dir_checked;
 use super::hooks::{run_uninstall_hooks, source_uninstall_plan};
 use super::learn::uninstall_item;
 use super::shared::{
-    MutationResult, PlanItems, PlanOutcome, ask_plan, item_uninstall_plan,
-    json_confirmation_action, print_json,
+    MutationResult, PlanItems, PlanOutcome, ask_plan, item_uninstall_plan, print_json,
 };
 
 /// Every hook unmelding `source_name` would offer, in teardown order
@@ -355,12 +354,8 @@ fn remove_matched(
         }
         // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
         if !crate::hook::is_tty() || out.json {
-            // spec: CLI-232
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!("unmelding {} sources", matched.len()),
-                    out.json,
-                ),
+                action: format!("unmelding {} sources", matched.len()),
             });
         }
     }
@@ -577,7 +572,6 @@ fn confirm_one(
     }
     // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
     if !crate::hook::is_tty() || out.json {
-        // spec: CLI-232
         let action = if removing {
             format!(
                 "unmelding {source_name} (removing {} items)",
@@ -586,9 +580,7 @@ fn confirm_one(
         } else {
             format!("unmelding {source_name}")
         };
-        return Err(MindError::ConfirmationRequired {
-            action: json_confirmation_action(action, out.json),
-        });
+        return Err(MindError::ConfirmationRequired { action });
     }
     let question = if removing {
         "remove these item(s) and unmeld the source?"

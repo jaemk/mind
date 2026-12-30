@@ -378,10 +378,7 @@ pub(super) fn from_decl(
     if !is_safe_item_name(&decl.name) {
         return Err(MindError::MindToml {
             path: root.join("mind.toml"),
-            msg: format!(
-                "item name '{safe_name}' is unsafe: it must be a single path component (no '/', \
-                 '\\', '.', '..', NUL, a control character, or a bidi/zero-width Unicode code point)"
-            ),
+            msg: format!("item name '{safe_name}' is unsafe: {ITEM_NAME_RULE}"),
         });
     }
     // spec: RES-5 RES-6 -- a resource is store-only with no exception: it is

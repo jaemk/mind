@@ -24,8 +24,8 @@ path it occupies. Tools and resources live only in the store, so they are never 
   by mind", with each item's `kind:name` and lobe paths. `--kind` filters them;
   `--source` hides them, since they have no source.
 - `mind probe` includes them in its listing and search. In `--json` each
-  carries `"unmanaged": true` and no `source` or `hash`. `recall --json` covers
-  managed items only.
+  carries `"unmanaged": true`, with a null `source` and `hash`. `recall --json`
+  covers managed items only.
 - The terminal UI shows an **Unmanaged** group.
 
 ## Move one into a source you own

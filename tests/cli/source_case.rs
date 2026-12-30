@@ -69,6 +69,147 @@ fn curator(sb: &Sandbox, keys: &str) -> String {
     local_repo(sb, "curator", "mind.toml", &toml)
 }
 
+/// What mind 0.60 registered `LIB_HOST_CASE` as.
+const OLD_ID: &str = "Git.Example.TEST/acme/agents";
+
+/// Turn what is melded from the remote into what mind 0.60 would have recorded
+/// for it under the host `Git.Example.TEST`.
+fn keep_host_case(sb: &Sandbox) {
+    for file in ["sources.json", "manifest.json"] {
+        let file = sb.mind_home.join(file);
+        if let Ok(text) = std::fs::read_to_string(&file) {
+            let text = text.replace("git.example.test", "Git.Example.TEST");
+            std::fs::write(&file, text).unwrap();
+        }
+    }
+    let clones = sb.mind_home.join("sources");
+    std::fs::rename(
+        clones.join("git.example.test"),
+        clones.join("Git.Example.TEST"),
+    )
+    .unwrap();
+}
+
+/// A home from mind 0.60 with the lib in two spellings: melded by hand as
+/// `LIB_ID`, and installed as `OLD_ID` by a curator. Returns the curator's path.
+fn melded_in_both_cases(sb: &Sandbox) -> String {
+    let toml = format!("[[discover.sources]]\nsource = \"{LIB_HOST_CASE}\"\ninstall = true\n");
+    let curator = local_repo(sb, "curator", "mind.toml", &toml);
+    ok(remote_mind(sb, &["meld", &curator, "--yes"], &[]));
+    keep_host_case(sb);
+
+    let state = sb.mind_home.join("sources.json");
+    let mut doc = parse_json(&read_sources_json(sb));
+    let mut direct = source(sb, OLD_ID);
+    direct["name"] = LIB_ID.into();
+    direct["host"] = "git.example.test".into();
+    direct["url"] = LIB.into();
+    direct.as_object_mut().unwrap().remove("curated_by");
+    doc["sources"].as_array_mut().unwrap().insert(0, direct);
+    std::fs::write(&state, doc.to_string()).unwrap();
+    let owner = sb.mind_home.join("sources/git.example.test/acme");
+    std::fs::create_dir_all(&owner).unwrap();
+    git(
+        &owner,
+        &["clone", "-q", &sb.source.to_string_lossy(), "agents"],
+    );
+    curator
+}
+
+// spec: STO-105 CUR-7 CUR-16
+#[test]
+fn a_curator_manages_the_spelling_it_registered() {
+    let sb = Sandbox::new();
+    let curator = melded_in_both_cases(&sb);
+    let before = source_names(&sb);
+    assert_eq!(before.len(), 3, "{before:?}");
+
+    let r = ok(remote_mind(&sb, &["curate", "--check", "--json"], &[]));
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["changes"], serde_json::json!([]), "{doc}");
+    ok(remote_mind(&sb, &["curate", "--prune", "--yes"], &[]));
+    assert_eq!(source_names(&sb), before);
+    assert!(sb.claude_home.join("skills/review").exists());
+
+    let r = remote_mind(&sb, &["curate", "--adopt", LIB_ID], &[]);
+    assert!(!r.success, "the entry is the other one's: {}", r.stdout);
+
+    ok(remote_mind(&sb, &["forget", "review", "--yes"], &[]));
+    ok(remote_mind(&sb, &["meld", &curator, "--yes"], &[]));
+    let manifest = std::fs::read_to_string(sb.mind_home.join("manifest.json")).unwrap();
+    let manifest = parse_json(&manifest);
+    assert_eq!(manifest["items"]["skill:review"]["source"], OLD_ID);
+}
+
+// spec: STO-105 CLI-289
+#[test]
+fn the_name_of_a_melded_source_is_that_one_of_two_spellings() {
+    let sb = Sandbox::new();
+    git(&sb.source, &["tag", "v1"]);
+    melded_in_both_cases(&sb);
+    let pin = |id: &str| source(&sb, id)["pin"].clone();
+    let unpinned = pin(LIB_ID);
+    let re_pin = |id: &str| {
+        let args = ["meld", id, "--pin", "tag=v1", "--register-only"];
+        ok(remote_mind(&sb, &args, &[]));
+    };
+    re_pin(OLD_ID);
+    assert_eq!(pin(OLD_ID)["value"], "v1");
+    assert_eq!(pin(LIB_ID), unpinned);
+    re_pin(LIB_ID);
+    assert_eq!(pin(LIB_ID)["value"], "v1");
+    assert_eq!(source_names(&sb).len(), 3);
+}
+
+// spec: STO-105 CLI-12
+#[test]
+fn kept_items_give_a_repo_the_spelling_it_had() {
+    let link = |repo: &str| format!("{repo}/tree/main/skills/review");
+    let link_id = format!("{LIB_ID}#skills/review");
+    for (verb, spec, other, id) in [
+        ("meld", LIB.to_string(), LIB_OWNER_CASE.to_string(), LIB_ID),
+        ("learn", link(LIB), link(LIB_OWNER_CASE), &link_id),
+    ] {
+        let sb = Sandbox::new();
+        ok(remote_mind(&sb, &[verb, &spec, "--yes"], &[]));
+        ok(remote_mind(
+            &sb,
+            &["unmeld", id, "--keep-items", "--yes"],
+            &[],
+        ));
+        ok(remote_mind(&sb, &[verb, &other, "--yes"], &[]));
+        assert_eq!(source_names(&sb), [id], "{verb}");
+        let r = ok(remote_mind(&sb, &["recall", "review", "--json"], &[]));
+        assert_eq!(parse_json(&r.stdout)["source"], id, "{verb}: {}", r.stdout);
+    }
+
+    let sb = Sandbox::new();
+    ok(remote_mind(&sb, &["meld", LIB, "--yes"], &[]));
+    keep_host_case(&sb);
+    let unmeld = ["unmeld", OLD_ID, "--keep-items", "--yes"];
+    ok(remote_mind(&sb, &unmeld, &[]));
+    let meld = ["meld", LIB_HOST_CASE, "--yes", "--json"];
+    let r = ok(remote_mind(&sb, &meld, &[]));
+    assert_eq!(parse_json(&r.stdout)["target"], OLD_ID, "{}", r.stdout);
+    assert_eq!(source_names(&sb), [OLD_ID]);
+}
+
+// spec: STO-105 CUR-23
+#[test]
+fn a_curator_melded_again_in_another_case_still_manages_its_sources() {
+    let sb = Sandbox::new();
+    curator(&sb, "install = true");
+    let spec = |owner: &str| format!("https://git.example.test/{owner}/curator");
+    ok(remote_mind(&sb, &["meld", &spec("acme"), "--yes"], &[]));
+    let id = "git.example.test/acme/curator";
+    ok(remote_mind(&sb, &["unmeld", id, "--yes"], &[]));
+    ok(remote_mind(&sb, &["meld", &spec("Acme"), "--yes"], &[]));
+    assert!(source_names(&sb).iter().any(|n| n == id));
+    let r = ok(remote_mind(&sb, &["curate", "--check", "--json"], &[]));
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["changes"], serde_json::json!([]), "{doc}");
+}
+
 // spec: STO-104 STO-105 CLI-12
 #[test]
 fn a_repo_spelled_in_another_case_is_a_re_meld() {
@@ -113,21 +254,12 @@ fn an_item_link_in_another_case_names_the_one_that_is_melded() {
 fn a_host_recorded_with_uppercase_letters_is_still_the_same_source() {
     let sb = Sandbox::new();
     ok(remote_mind(&sb, &["meld", LIB, "--register-only"], &[]));
-    let old_id = "Git.Example.TEST/acme/agents";
-    let state = sb.mind_home.join("sources.json");
-    let text = read_sources_json(&sb).replace("git.example.test", "Git.Example.TEST");
-    std::fs::write(&state, text).unwrap();
-    let clones = sb.mind_home.join("sources");
-    std::fs::rename(
-        clones.join("git.example.test"),
-        clones.join("Git.Example.TEST"),
-    )
-    .unwrap();
+    keep_host_case(&sb);
 
-    for spec in [LIB_HOST_CASE, LIB, old_id] {
+    for spec in [LIB_HOST_CASE, LIB, OLD_ID] {
         let r = ok(remote_mind(&sb, &["meld", spec, "--yes"], &[]));
-        assert!(r.stdout.contains(old_id), "{spec}: {}", r.stdout);
-        assert_eq!(source_names(&sb), [old_id], "{spec}");
+        assert!(r.stdout.contains(OLD_ID), "{spec}: {}", r.stdout);
+        assert_eq!(source_names(&sb), [OLD_ID], "{spec}");
     }
     assert!(sb.claude_home.join("skills/review").exists());
     sb.edit_source();
@@ -288,6 +420,91 @@ fn a_policy_that_does_not_allow_the_melded_spelling_says_so() {
     ok(remote_mind(&sb, &["sync"], &env));
     assert_eq!(source_names(&sb), [LIB_ID]);
     assert!(sb.claude_home.join("skills/review").exists());
+}
+
+// spec: STO-105 POL-10 POL-34
+#[test]
+fn a_policy_decides_which_recorded_spelling_a_repo_takes() {
+    // The sources a curator listed still name it as it was melded.
+    let sb = Sandbox::new();
+    let toml = format!("[[discover.sources]]\nsource = \"{LIB}\"\n");
+    local_repo(&sb, "curator", "mind.toml", &toml);
+    let curator = "https://git.example.test/Acme/curator";
+    ok(remote_mind(&sb, &["meld", curator, "--register-only"], &[]));
+    let policy = write_policy(
+        &sb,
+        "[sources]\nlock = true\nallow = [\"git.example.test/acme/*\"]\n\n\
+         [[sources.auto-meld]]\nrepo = \"https://git.example.test/acme/curator\"\n",
+    );
+    let env = [("MIND_POLICY_FILE", policy.as_str())];
+    let melded = "git.example.test/Acme/curator";
+    let r = remote_mind(&sb, &["sync"], &env);
+    assert!(
+        r.stderr.contains(&format!("run `mind unmeld '{melded}'`")),
+        "{}",
+        r.stderr
+    );
+    ok(remote_mind(&sb, &["unmeld", melded, "--yes"], &env));
+    ok(remote_mind(&sb, &["sync"], &env));
+    let mut names = source_names(&sb);
+    names.sort();
+    assert_eq!(names, [LIB_ID, "git.example.test/acme/curator"]);
+
+    // So do the items kept from a repo.
+    let sb = Sandbox::new();
+    ok(remote_mind(&sb, &["meld", LIB_OWNER_CASE, "--yes"], &[]));
+    let id = "git.example.test/Acme/agents";
+    ok(remote_mind(
+        &sb,
+        &["unmeld", id, "--keep-items", "--yes"],
+        &[],
+    ));
+    let policy = write_policy(
+        &sb,
+        "[sources]\nlock = true\nallow = [\"git.example.test/acme/*\"]\n",
+    );
+    let env = [("MIND_POLICY_FILE", policy.as_str())];
+    let r = remote_mind(&sb, &["meld", LIB, "--yes"], &env);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(
+        r.stderr.contains(&format!("already installed from '{id}'")),
+        "refused for the kept items, not by the policy: {}",
+        r.stderr
+    );
+    ok(remote_mind(&sb, &["prune", "--yes"], &env));
+    ok(remote_mind(&sb, &["meld", LIB, "--yes"], &env));
+    assert_eq!(source_names(&sb), [LIB_ID]);
+}
+
+// spec: STO-105 CUR-3
+#[test]
+fn curate_installs_an_entry_that_takes_a_recorded_spelling() {
+    let sb = Sandbox::new();
+    ok(remote_mind(&sb, &["meld", LIB, "--yes"], &[]));
+    ok(remote_mind(
+        &sb,
+        &["unmeld", LIB_ID, "--keep-items", "--yes"],
+        &[],
+    ));
+    ok(remote_mind(&sb, &["forget", "review", "--yes"], &[]));
+    let curator = local_repo(&sb, "curator", "README.md", "# c\n");
+    ok(remote_mind(
+        &sb,
+        &["meld", &curator, "--register-only"],
+        &[],
+    ));
+    write(
+        &Path::new(&curator).join("mind.toml"),
+        &format!("[[discover.sources]]\nsource = \"{LIB_OWNER_CASE}\"\ninstall = true\n"),
+    );
+    let r = ok(remote_mind(&sb, &["curate", "--yes", "--json"], &[]));
+    let doc = parse_json(&r.stdout);
+    assert_eq!(
+        doc["applied"],
+        serde_json::json!([format!("register:{LIB_ID}")]),
+        "{doc}"
+    );
+    assert!(sb.claude_home.join("skills/review").exists(), "{doc}");
 }
 
 // spec: STO-105 POL-32

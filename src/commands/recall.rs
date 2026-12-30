@@ -245,11 +245,11 @@ fn recall_sources(paths: &Paths, filters: &[&str], json: bool) -> Result<()> {
 /// The bracketed state of one source: commit, pin, auto-update level,
 /// namespace, hooks, manifest origin, and plugin version.
 fn source_tokens(s: &Source, cap: Option<crate::auto_update::Level>) -> String {
-    let commit = s
-        .commit
-        .as_deref()
-        .map(short)
-        .unwrap_or_else(|| "unsynced".into());
+    // spec: CLI-27 -- a linked directory may have no commit.
+    let commit = match s.commit.as_deref() {
+        None if !s.is_linked() => "unsynced".to_string(),
+        commit => short(commit.unwrap_or_default()),
+    };
     let ns = match &s.alias {
         Some(a) => format!(" namespace:{a}"),
         None => String::new(),
@@ -376,6 +376,13 @@ pub(in crate::commands) fn lags(
     hash_lag || cat.effective_name() != installed.name || paths.store_copy_missing(installed)
 }
 
+/// An installed item's commit for `--json`: null when it was installed from a
+/// linked directory that has none, which the manifest records as empty.
+// spec: CLI-314
+fn item_commit(m: &InstalledItem) -> Option<&str> {
+    Some(m.commit.as_str()).filter(|c| !c.is_empty())
+}
+
 /// The `recall <item> --json` document.
 fn item_doc(
     paths: &Paths,
@@ -394,6 +401,12 @@ fn item_doc(
             .map_err(|e| MindError::json("recall item", e))?,
     ) {
         obj.extend(item);
+        // spec: CLI-313 -- the manifest's is relative for the default home.
+        obj.insert(
+            "store".into(),
+            crate::sanitize::display_path(&paths.mind_home.join(&found.store)).into(),
+        );
+        obj.insert("commit".into(), item_commit(found).into());
     }
     // spec: WF-60 -- a workflow answers to its `meta.name`, which the manifest
     // does not record, so a `--json` consumer had no way to learn of a WF-24
@@ -464,7 +477,7 @@ fn print_item(paths: &Paths, manifest: &Manifest, found: &InstalledItem) {
     println!(
         "  {}{}",
         out.dim("store   "),
-        crate::sanitize::strip_ansi(&paths.mind_home.join(&found.store).display().to_string())
+        crate::sanitize::display_path(&paths.mind_home.join(&found.store))
     );
     for link in &found.links {
         println!(
@@ -586,7 +599,7 @@ impl<'a> Status<'a> {
                 let mut row = serde_json::json!({
                     "key": m.display_key(),
                     "installed": true,
-                    "commit": m.commit.clone(),
+                    "commit": item_commit(m),
                     "orphaned": true,
                 });
                 insert_when_to_use(&mut row, installed_when_to_use(self.paths, m));
@@ -643,7 +656,7 @@ impl<'a> Status<'a> {
                     // DSC-95: the key embeds a source-controlled name.
                     "key": it.display_key(),
                     "installed": inst.is_some(),
-                    "commit": inst.map(|m| m.commit.clone()),
+                    "commit": inst.and_then(item_commit),
                 });
                 // spec: WF-62 -- an installed workflow's `whenToUse` comes from
                 // the store copy (what the harness reads); an available one's
@@ -664,7 +677,7 @@ impl<'a> Status<'a> {
             let mut row = serde_json::json!({
                 "key": m.display_key(),
                 "installed": true,
-                "commit": m.commit.clone(),
+                "commit": item_commit(m),
             });
             // spec: CLI-284 -- an unread source may still offer it.
             if scan_error.is_none() {

@@ -86,7 +86,10 @@ and verified.
 | `sync` / `upgrade` fetch sources in parallel (up to 8), reporting in registry order; prompt-requiring failures retried serially with prompts; `MIND_MAX_PARALLEL_FETCHES` sets the limit | done | CLI-248, CLI-249 |
 | `--json` output (recall, probe, introspect) | done | CLI-73, CLI-84, CLI-92, CLI-189 |
 | `recall --json` has a source's namespace under `namespace` | done | CLI-312 |
+| `recall <item> --json` has the store copy's absolute path | done | CLI-313 |
+| A linked directory without a commit has a null commit, and its hooks are settled once they ran | done | CLI-314, HOOK-208, STO-107 |
 | Shell completions + man page | done | CLI-120, CLI-121 |
+| `-h` prints a one-line summary of each option; `--help` has the full text | done | CLI-315 |
 | Scan roots: `[source].roots` + `meld --root` (monorepo/subtree sources) | done | DSC-50, DSC-51, DSC-52, DSC-53, STO-17, CLI-16 |
 | Flat skill layout: `[source].flat-skills` + `meld --flat-skills` + per-entry `[[discover.sources]]` flag (skill dirs at a root, no `skills/` container); `dump` propagates it | done | DSC-74, DSC-75, DSC-76, DSC-77, STO-44, CLI-158, DUMP-10 |
 | Shallow clones: depth-1 clones for every pin kind (a `ref` pin fetches just its commit), fetches that keep a complete clone complete, `[source] history = "full"` and `meld --full-history` opt-ins | done | DSC-118, DSC-119, DSC-120, DSC-121 |
@@ -136,6 +139,7 @@ and verified.
 | `review` `missing-file`: a `{{self}}/`, `{{path:}}/`, or `{{resources:}}/` path, or a tool's `bin`, that the item does not have | done | CLI-304 |
 | `review` `ns-tool-reference`: a `{{ns:name}}` naming a store-only tool by its bare (non-runnable) name | done | CLI-192 |
 | `review` `unshipped-tooling`: an authoritative `mind.toml` git does not track (applies locally, absent from a clone) | done | CLI-193 |
+| `review` `submodule`: an item in a git submodule, or with one in it, which a clone does not have | done | CLI-316 |
 | Item build hooks: per-item `build`, staging-time, transactional | done | [install-hooks.md](install-hooks.md) (HOOK-70..73) |
 | Per-item install/uninstall hooks: host side effects at install/removal, re-run on upgrade | done | [install-hooks.md](install-hooks.md) (HOOK-80..85) |
 | Polished output: global `--json`/`--yes`/`--ascii`, color+Unicode gate, structured JSON results | done | CLI-150, CLI-151, CLI-152, CLI-153, CLI-154 |

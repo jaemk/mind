@@ -383,6 +383,44 @@ fn hooks_run_names_the_curator_whose_hook_is_forbidden() {
 }
 
 #[test]
+fn adopting_a_source_does_not_accept_its_former_curators_hooks() {
+    // spec: CUR-16 POL-78 HOOK-127 HOOK-190
+    let (sb, nested) = curated();
+    let good = Sandbox::bare("good");
+    let kept = log(&sb, "cur-items");
+    good.write_and_commit(
+        "mind.toml",
+        &format!(
+            "[[discover.sources]]\nsource = \"{}\"\n\
+             [[discover.sources.hooks]]\nrun = \"{kept}\"\nevent = \"items\"\n",
+            nested.source_spec()
+        ),
+    );
+    let body = "[hooks]\nlock = true\naccept = [\"local/*/widgets\", \"local/*/good\"]\n";
+    ok(&under(&sb, body, &["--yes", "meld", &sb.source_spec()]));
+    ok(&under(&sb, body, &["--yes", "meld", &good.source_spec()]));
+    assert!(
+        ran(&sb).is_empty(),
+        "the policy forbids the first curator's"
+    );
+
+    sb.write_and_commit("mind.toml", "[source]\ndescription = \"no list\"\n");
+    ok(&under(&sb, body, &["sync"]));
+    let widgets = format!("local/{}/widgets", nested.base_name());
+    let all = ok(&under(&sb, body, &["curate", "--adopt", &widgets]));
+    assert!(all.contains("dropped the hook 'echo cur-install"), "{all}");
+    assert!(!all.contains("dropped the hook 'echo cur-items"), "{all}");
+
+    // The new curator declares the same items hook, so that one is its own.
+    ok(&under(&sb, body, &["--yes", "upgrade"]));
+    assert_eq!(ran(&sb), ["cur-items"]);
+    let listed = parse_json(&sb.mind(&["--json", "hooks", "list", "widgets"]).stdout);
+    let hooks = listed["sources"][0]["hooks"].as_array().unwrap();
+    assert_eq!(hooks.len(), 1, "{listed}");
+    assert_eq!(hooks[0]["event"], "items", "{listed}");
+}
+
+#[test]
 fn hooks_list_shows_what_the_policy_settles() {
     // spec: POL-77 POL-78 CLI-220
     let sb = hooked();

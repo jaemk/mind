@@ -189,6 +189,11 @@ fn probe_lists_and_searches_unmanaged_items() {
         "json must flag the unmanaged row: {}",
         j.stdout
     );
+    let doc: serde_json::Value = serde_json::from_str(&j.stdout).unwrap();
+    let row = doc["items"][0].as_object().unwrap();
+    for key in ["source", "hash"] {
+        assert_eq!(row.get(key), Some(&serde_json::Value::Null), "{key}: {doc}");
+    }
 }
 
 #[test]

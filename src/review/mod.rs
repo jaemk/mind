@@ -93,12 +93,12 @@ pub fn review(
     alias: Option<String>,
     fix: bool,
 ) -> Result<ReviewResult> {
-    let (source_dir, _temp_guard, is_local, tags_url) = resolve_target(paths, target, &alias)?;
-    let mut result = run_checks(paths, &source_dir, alias.clone(), fix, is_local)?;
+    let target = resolve_target(paths, target)?;
+    let mut result = run_checks(&target, alias.clone(), fix)?;
     // spec: VER-130 -- only a tree whose mind.toml parsed reaches this; a
     // parse error is already the run's hard finding.
     if !result.hard.iter().any(|f| f.kind == "toml-parse-error") {
-        release_tag_checks(paths, &source_dir, &tags_url, alias, &mut result)?;
+        release_tag_checks(paths, &target, alias, &mut result)?;
     }
     Ok(result)
 }
@@ -108,15 +108,19 @@ pub fn review(
 /// template's prefix and suffix whose remainder is not semver (VER-10), are
 /// advisories. The VER-65 checks then run from the highest release to the
 /// reviewed tree, so an apparent break shows before a compatible tag. Tags are
-/// listed from `tags_url`: the local repo for a local target, the remote for a
-/// remote or melded one.
+/// listed from the target's `url`: the local repo for a local target, the remote
+/// for a remote or melded one.
 fn release_tag_checks(
     paths: &Paths,
-    source_dir: &Path,
-    tags_url: &str,
+    target: &Target,
     alias: Option<String>,
     result: &mut ReviewResult,
 ) -> Result<()> {
+    let Target {
+        dir: source_dir,
+        url: tags_url,
+        ..
+    } = target;
     let Ok(Some(mindfile)) = MindToml::load(source_dir) else {
         return Ok(());
     };
@@ -190,13 +194,13 @@ fn release_tag_checks(
     let mut current: Vec<CatalogItem> = Vec::new();
     let scanned = scan_source_reporting(
         &tmp,
-        &build_source(&tmp, &released_mindfile, alias.clone()),
+        &target.source(&tmp, &released_mindfile, alias.clone()),
         &mut released,
     )
     .and_then(|_| {
         scan_source_reporting(
             source_dir,
-            &build_source(source_dir, &Some(mindfile), alias),
+            &target.source(source_dir, &Some(mindfile), alias),
             &mut current,
         )
     });
@@ -319,27 +323,69 @@ pub fn dispatch_policy(path: &Path) -> crate::error::Result<()> {
     }
 }
 
-/// Resolve `target` to a source directory. Returns the path and an optional
-/// temp-dir guard that removes the cloned directory when dropped. The guard is
-/// `Some` only for remote-spec targets.
+/// What a review reads.
+struct Target {
+    /// The source's directory.
+    dir: PathBuf,
+    /// Where its release tags are listed from.
+    url: String,
+    /// Whether it is a local working tree: the one kind of target `--fix`
+    /// (CLI-138) may rewrite. A registry selector resolves to mind's managed
+    /// clone and a repo spec to a discarded temp clone.
+    is_local: bool,
+    /// The melded source, for a registry selector.
+    melded: Option<Source>,
+    /// Removes the clone of a repo spec when dropped.
+    _clone: Option<paths::ScratchTree>,
+}
+
+impl Target {
+    /// A target that is not melded.
+    fn new(dir: PathBuf, url: String, is_local: bool) -> Target {
+        Target {
+            dir,
+            url,
+            is_local,
+            melded: None,
+            _clone: None,
+        }
+    }
+
+    /// The source to scan at `dir`, the target's directory or a release of it.
+    /// A melded one is what it is registered as: it can be one item or plugin of
+    /// its repo, or have scan roots of its own.
+    // spec: CLI-130
+    fn source(&self, dir: &Path, mindfile: &Option<MindToml>, alias: Option<String>) -> Source {
+        match &self.melded {
+            Some(melded) => Source {
+                as_alias: alias.clone(),
+                alias,
+                ..melded.clone()
+            },
+            None => build_source(dir, mindfile, alias),
+        }
+    }
+
+    /// Whether the source is its whole repo, so that what the `mind.toml` and
+    /// the marketplace there say of its items is checked too.
+    fn is_whole_repo(&self) -> bool {
+        self.melded.as_ref().is_none_or(Source::is_whole_repo)
+    }
+}
+
+/// Resolve `target` to a source directory.
 ///
 /// Precedence: exact/suffix registry match > existing local directory > remote
 /// spec.
 /// spec: CLI-130 CLI-214
-///
-/// The trailing `bool` is `true` only for a local working-tree path: the one
-/// target kind `--fix` (CLI-138) may rewrite. A registry selector resolves to
-/// mind's managed clone and a repo spec to a discarded temp clone, so both are
-/// `false`.
-fn resolve_target(
-    paths: &Paths,
-    target: &str,
-    alias: &Option<String>,
-) -> Result<(PathBuf, Option<paths::ScratchTree>, bool, String)> {
+fn resolve_target(paths: &Paths, target: &str) -> Result<Target> {
     // Try registry match first (exact or suffix).
     // This covers both the melded-selector case and the "owner/repo" ambiguity.
-    if let Some((dir, url)) = try_registry_match(paths, target)? {
-        return Ok((dir, None, false, url));
+    if let Some(melded) = try_registry_match(paths, target)? {
+        return Ok(Target {
+            melded: Some(melded.clone()),
+            ..Target::new(melded.clone_dir(paths), melded.url, false)
+        });
     }
 
     // spec: CLI-214 -- a target naming an EXISTING directory is reviewed as
@@ -359,9 +405,8 @@ fn resolve_target(
         if let Some(note) = shadow_note(target) {
             eprintln!("{note}");
         }
-        let _ = alias; // alias is applied at check time, not here
         let url = dir.to_string_lossy().into_owned();
-        return Ok((dir, None, true, url));
+        return Ok(Target::new(dir, url, true));
     }
 
     // Parse as a spec (local path or remote).
@@ -375,8 +420,7 @@ fn resolve_target(
                 path: crate::sanitize::display_path(&dir),
             });
         }
-        let _ = alias; // alias is applied at check time, not here
-        return Ok((dir, None, true, source.url));
+        return Ok(Target::new(dir, source.url, true));
     }
 
     // Remote spec: shallow-clone to a temp dir, register a drop guard.
@@ -384,7 +428,9 @@ fn resolve_target(
 
     // spec: DSC-120 -- a throwaway clone stays shallow regardless of history.
     git::clone_shallow_at(&source.url, &tmp, &crate::source::Pin::DefaultBranch)?;
-    Ok((tmp.to_path_buf(), Some(tmp), false, source.url))
+    let mut target = Target::new(tmp.to_path_buf(), source.url, false);
+    target._clone = Some(tmp);
+    Ok(target)
 }
 
 /// The advisory note printed when `target` is read as a local directory
@@ -422,9 +468,8 @@ fn shadow_note(target: &str) -> Option<String> {
     ))
 }
 
-/// Look up `target` as a registry selector. Returns the clone dir and the
-/// source's url if found.
-fn try_registry_match(paths: &Paths, target: &str) -> Result<Option<(PathBuf, String)>> {
+/// Look up `target` as a registry selector.
+fn try_registry_match(paths: &Paths, target: &str) -> Result<Option<Source>> {
     let registry = Registry::load(paths)?;
     let matches: Vec<&Source> = registry
         .sources
@@ -434,10 +479,7 @@ fn try_registry_match(paths: &Paths, target: &str) -> Result<Option<(PathBuf, St
 
     match matches.as_slice() {
         [] => Ok(None),
-        [only] => {
-            let dir = only.clone_dir(paths);
-            Ok(Some((dir, only.url.clone())))
-        }
+        [only] => Ok(Some((*only).clone())),
         many => Err(MindError::AmbiguousSource {
             query: target.to_string(),
             candidates: many.iter().map(|s| s.name.clone()).collect(),

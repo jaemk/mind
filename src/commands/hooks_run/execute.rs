@@ -166,8 +166,8 @@ struct SourceCtx<'a> {
     idx: usize,
     source_name: String,
     pin_desc: String,
+    /// Empty for a linked directory that has none (HOOK-208).
     commit: String,
-    current: Option<String>,
     clone_dir: std::path::PathBuf,
     clone_path: String,
     browse_url: Option<String>,
@@ -247,7 +247,6 @@ fn offer_source_hook(
 ) -> Result<()> {
     let paths = ctx.paths;
     let source_name = &ctx.source_name;
-    let current = &ctx.current;
     let event_name = ctx.event_name;
     let hook_event = ctx.hook_event;
 
@@ -271,7 +270,7 @@ fn offer_source_hook(
 
     let site = crate::hook::log::Site {
         item: None,
-        commit: current.as_deref(),
+        commit: Some(&ctx.commit),
         replaced: replaced_here,
     };
     // `hooks run` is outside the unified plan (HOOK-180): no plan ever
@@ -320,7 +319,7 @@ fn offer_source_hook(
                     &mut registry.sources[ctx.idx],
                     &h.run,
                     rec_event,
-                    current.clone(),
+                    Some(ctx.commit.clone()),
                 );
                 progress.dirty = true;
             }
@@ -420,7 +419,7 @@ fn run_one_source_hooks(
         return Ok(());
     }
 
-    let commit = source.commit.clone().unwrap_or_default();
+    let commit = source.run_commit().to_string();
     let curated = crate::commands::hooks::curated_source_hooks(source, &clone_dir)
         .into_iter()
         .filter(|h| h.event == hook_event)
@@ -431,7 +430,6 @@ fn run_one_source_hooks(
         idx,
         source_name: source.name.clone(),
         pin_desc: pin_description(&source.pin),
-        current: source.commit.clone(),
         clone_path: clone_dir.display().to_string(),
         browse_url: source.browse_url(&commit),
         commit,
@@ -456,12 +454,7 @@ fn run_one_source_hooks(
         // hooks already run at the current commit unless --force overrides.
         if let Some(rec_event) = recorded_event(hook_event)
             && !force
-            && hook_already_ran(
-                &registry.sources[idx],
-                &h.run,
-                rec_event,
-                ctx.current.as_deref(),
-            )
+            && hook_already_ran(&registry.sources[idx], &h.run, rec_event)
         {
             settled.push(strip_ansi(h.label()));
             continue;
@@ -482,7 +475,7 @@ fn run_one_source_hooks(
             event_name,
             &settled,
             &ctx.source_name,
-            ctx.current.as_deref(),
+            &ctx.commit,
         ));
     }
     Ok(())
@@ -912,11 +905,10 @@ pub(super) fn run_item_lifecycle_hooks(
             // `HooksNotRun`. `--force` skips this filter entirely (offering every declared install hook regardless
             // of its recorded commit), mirroring `run_source_hooks`'s
             // `!force && hook_already_ran(...)` guard on the source side.
-            let current = Some(commit.as_str());
             let settled: Vec<String> = all_hooks.iter().map(|h| strip_ansi(h.label())).collect();
             let hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = all_hooks
                 .into_iter()
-                .filter(|h| force || !item_hook_already_ran(installed, &h.run, current))
+                .filter(|h| force || !item_hook_already_ran(installed, &h.run))
                 .collect();
             if hooks.is_empty() {
                 // spec: HOOK-126
@@ -924,7 +916,7 @@ pub(super) fn run_item_lifecycle_hooks(
                     event_name,
                     &settled,
                     &item_hook_target(installed),
-                    current,
+                    commit,
                 ));
                 return Ok(());
             }

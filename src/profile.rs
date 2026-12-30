@@ -323,6 +323,12 @@ impl Selection {
             all: false,
         }
     }
+
+    /// Whether it enables no profile, whatever the source declares.
+    // spec: PROF-10
+    pub fn is_nothing(&self) -> bool {
+        !self.include_default && self.named.is_empty() && !self.all
+    }
 }
 
 /// The profile flags set on a `meld`/`learn`, spelled as typed, in a fixed

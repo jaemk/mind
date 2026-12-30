@@ -94,6 +94,7 @@ impl Registry {
                     .map_err(|e| MindError::json(file.display().to_string(), e))?;
                 for src in &mut reg.sources {
                     src.migrate_legacy_hook();
+                    src.migrate_empty_commit();
                 }
                 // spec: STO-68 DSC-102 -- drop (not hard-error) any entry that
                 // fails revalidation, warning on stderr. `Registry::load` runs
@@ -198,6 +199,24 @@ impl Registry {
     pub fn find_same(&self, source: &Source) -> Option<&Source> {
         self.find(&source.name)
             .or_else(|| self.sources.iter().find(|s| s.is_same_source(source)))
+    }
+
+    /// The registered source that `source`, an entry in the list of `curator`,
+    /// names. A state from before STO-105 can hold two spellings of one repo:
+    /// the one this curator manages is then its entry's.
+    // spec: STO-105
+    pub fn listed_by(&self, curator: &str, source: &Source) -> Option<&Source> {
+        let mut managed = self
+            .sources
+            .iter()
+            .filter(|s| s.curated_by.as_deref() == Some(curator) && s.is_same_source(source));
+        let first = managed.next();
+        first
+            .into_iter()
+            .chain(managed)
+            .find(|s| s.name == source.name)
+            .or(first)
+            .or_else(|| self.find_same(source))
     }
 
     /// `source` under the identity it is registered with, so a later lookup by

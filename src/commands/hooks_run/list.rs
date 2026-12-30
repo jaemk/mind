@@ -183,7 +183,6 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
 
     for (source, catalog_items) in matching {
         let gate = gates.source(source);
-        let current = source.commit.as_deref();
 
         let mut hooks_json: Vec<SourceHookJson> = Vec::new();
         for row in source_rows(paths, source)? {
@@ -205,7 +204,7 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
                 Some(crate::hook::items::status(paths, &manifest, source, &h.run))
             } else {
                 recorded_event(h.event)
-                    .map(|rec_event| install_hook_status(source, &h.run, rec_event, current))
+                    .map(|rec_event| install_hook_status(source, &h.run, rec_event))
             };
             let event = h.event.as_str();
             // spec: HOOK-168

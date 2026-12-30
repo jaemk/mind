@@ -17,9 +17,7 @@ use super::learn::{
     Clobber, InstallFlow, LearnTarget, Selection, learn_collecting, learn_selected,
 };
 use super::meld::{check_policy, is_melded, meld};
-use super::shared::{
-    MutationResult, confirm, json_confirmation_action, out_ctx, print_json, refuse_not_allowed,
-};
+use super::shared::{MutationResult, confirm, out_ctx, print_json, refuse_not_allowed};
 use super::unmeld::unmeld_one;
 
 /// The catalog item `item` is an install of, used to read its live uninstall
@@ -567,9 +565,8 @@ fn confirm_absorb(
     // the destructive confirmation. A missing --yes refuses with
     // ConfirmationRequired regardless of whether a real TTY is attached.
     if !crate::hook::is_tty() || out.json {
-        // spec: CLI-232
         return Err(MindError::ConfirmationRequired {
-            action: json_confirmation_action(format!("absorbing {}", item.display_key()), out.json),
+            action: format!("absorbing {}", item.display_key()),
         });
     }
     if !confirm("proceed with absorb?")? {

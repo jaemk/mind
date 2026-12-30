@@ -291,7 +291,9 @@ See [Auto-update](updating.md#auto-update).
 With `[lobes].lock = true`, the effective agent homes are exactly
 `[lobes].targets`; `config lobes add` / `config lobes remove` are refused and the
 user's `lobes` (from `~/.mind/config.toml`) and `MIND_AGENT_HOMES` are ignored.
-With `targets` absent under a lock, the lock pins the default `~/.claude`.
+With `targets` absent under a lock, the lock pins `~/.claude`, also when
+`MIND_DEFAULT_LOBE`, `CLAUDE_HOME`, or `CLAUDE_CONFIG_DIR` names another
+directory.
 
 With `[lobes].lock` absent or false, `[lobes].targets` is a base set the user
 extends: the effective agent homes are `targets` unioned with the user's

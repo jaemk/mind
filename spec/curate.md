@@ -199,8 +199,11 @@ An *entry* below is either: an external plugin stands for the
   absent, STO-82, or CUR-23) and that a curator's entry or marketplace
   membership currently names. It is reported like any other change but is
   **never** applied by `curate` itself, `--yes` included: only `mind curate
-  --adopt <identity>` claims it, by stamping `curated_by` on that one source and
-  changing nothing else. A later `curate` run then plans
+  --adopt <identity>` claims it, by stamping `curated_by` on that one source. It
+  also drops the source's recorded curated hooks (HOOK-127, HOOK-190) that the
+  new curator does not declare for it, with a note for each: they are another
+  curator's commands, and the managed policy judges a curated hook by the
+  curator on record (POL-77). It changes nothing else. A later `curate` run then plans
   `install`/`repin`/`upgrade` for it normally, through the ordinary confirmation
   gate. This is the one way a source curated before this consumer's binary
   recorded provenance -- which is to say every source a curator's list currently

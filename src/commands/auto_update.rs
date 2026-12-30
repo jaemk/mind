@@ -100,74 +100,91 @@ pub(super) fn parse_auto_update_grant(value: &str) -> Result<AutoUpdateGrant> {
         })
 }
 
-/// Record the consumer's auto-update grant for `source_name` (AUP-8), or,
-/// on the meld that registers a source declaring a level, ask for one
-/// (AUP-9). A grant on anything but a version range pin records nothing and
-/// says so (AUP-2), except `off`, which always revokes.
-// spec: AUP-2 AUP-6 AUP-8 AUP-9
-pub(super) fn apply_auto_update_grant(
+/// The level `pin` declares, and whether a source pinned so can auto-update at
+/// all: only a version range can (AUP-2).
+// spec: AUP-2
+fn declared_level(pin: &Pin) -> (Option<crate::auto_update::Level>, bool) {
+    let Pin::Version(vp) = pin else {
+        return (None, false);
+    };
+    let ranged = !matches!(
+        vp.parsed_range(),
+        None | Some(crate::version::Range::Exact(_))
+    );
+    (vp.auto_update, ranged)
+}
+
+/// Record the consumer's auto-update grant for `source_name` (AUP-8). A grant
+/// on anything but a version range pin records nothing and says so (AUP-2),
+/// except `off`, which always revokes.
+// spec: AUP-2 AUP-6 AUP-8
+pub(super) fn grant_auto_update(
     paths: &Paths,
     source_name: &str,
-    grant: Option<AutoUpdateGrant>,
-    newly_melded: bool,
-    yes: bool,
-    json: bool,
+    grant: AutoUpdateGrant,
 ) -> Result<()> {
     use crate::auto_update::Level;
     let mut registry = Registry::load(paths)?;
     let Some(source) = registry.sources.iter_mut().find(|s| s.name == source_name) else {
         return Ok(());
     };
-    let shown = strip_ansi(&source.name);
-    let (declared, ranged) = match &source.pin {
-        Pin::Version(vp) => (
-            vp.auto_update,
-            !matches!(
-                vp.parsed_range(),
-                None | Some(crate::version::Range::Exact(_))
-            ),
-        ),
-        _ => (None, false),
-    };
+    let (declared, ranged) = declared_level(&source.pin);
     let level = match grant {
-        Some(AutoUpdateGrant::Declared) => declared.unwrap_or(Level::Compatible),
-        Some(AutoUpdateGrant::Level(level)) => level,
-        None => {
-            let Some(declared) = declared else {
-                return Ok(());
-            };
-            if !newly_melded || !ranged || yes || json || !crate::hook::is_tty() {
-                return Ok(());
-            }
-            let compatible = format!("{shown} asks to update automatically (compatible releases)");
-            let asked = if declared == Level::Breaking
-                && confirm(&format!(
-                    "{shown} asks to update automatically, including breaking releases"
-                ))? {
-                Some(Level::Breaking)
-            } else if confirm_default_yes(&compatible)? {
-                Some(Level::Compatible)
-            } else {
-                None
-            };
-            let Some(level) = asked else {
-                return Ok(());
-            };
-            level
-        }
+        AutoUpdateGrant::Declared => declared.unwrap_or(Level::Compatible),
+        AutoUpdateGrant::Level(level) => level,
     };
     if level != Level::Off && !ranged {
-        if !json {
+        if !crate::render::ctx().json {
             println!(
-                "note: auto-update applies only to a version range pin; {shown} has none, so nothing was granted"
+                "note: auto-update applies only to a version range pin; {} has none, so nothing was granted",
+                strip_ansi(source_name)
             );
         }
         return Ok(());
     }
     source.auto_update = Some(level);
+    save_level(paths, &registry, source_name, level)
+}
+
+/// Ask for the auto-update level a source newly melded at a version range
+/// declares, if it declares one.
+// spec: AUP-9
+pub(super) fn ask_auto_update(paths: &Paths, source_name: &str) -> Result<()> {
+    use crate::auto_update::Level;
+    let mut registry = Registry::load(paths)?;
+    let Some(source) = registry.sources.iter_mut().find(|s| s.name == source_name) else {
+        return Ok(());
+    };
+    let (Some(declared), true) = declared_level(&source.pin) else {
+        return Ok(());
+    };
+    let shown = strip_ansi(source_name);
+    let level = if declared == Level::Breaking
+        && confirm(&format!(
+            "{shown} asks to update automatically, including breaking releases"
+        ))? {
+        Level::Breaking
+    } else if confirm_default_yes(&format!(
+        "{shown} asks to update automatically (compatible releases)"
+    ))? {
+        Level::Compatible
+    } else {
+        return Ok(());
+    };
+    source.auto_update = Some(level);
+    save_level(paths, &registry, source_name, level)
+}
+
+/// Save a registry with a new level for `source_name`, and say so.
+fn save_level(
+    paths: &Paths,
+    registry: &Registry,
+    source_name: &str,
+    level: crate::auto_update::Level,
+) -> Result<()> {
     registry.save(paths)?;
-    if !json {
-        println!("auto-update: {shown} {level}");
+    if !crate::render::ctx().json {
+        println!("auto-update: {} {level}", strip_ansi(source_name));
     }
     Ok(())
 }

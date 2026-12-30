@@ -13,25 +13,23 @@ use crate::source::{HookOrigin, RecordedEvent, Registry};
 use super::meld::stamp_origin;
 use super::pin::pin_description;
 
-/// Whether a recorded hook has already run at `current` (a real commit) FOR
+/// Whether a recorded hook has already run at the source's current commit FOR
 /// THIS EVENT.
 ///
 /// The event is part of the key (HOOK-124): a source that declares the same
 /// command for both `install` and `update` records two independent runs, so
 /// running the install hook must not make the update hook look already-run
 /// (and vice versa).
-// spec: HOOK-124
-pub(super) fn hook_ran_at(
+// spec: HOOK-124 HOOK-208
+pub(super) fn hook_ran(
     source: &crate::source::Source,
     command: &str,
     event: RecordedEvent,
-    current: Option<&str>,
 ) -> bool {
-    current.is_some()
-        && source
-            .install_hooks
-            .iter()
-            .any(|r| r.is(command, event) && r.ran_at.as_deref() == current)
+    source
+        .install_hooks
+        .iter()
+        .any(|r| r.is(command, event) && !r.pending(source.run_commit()))
 }
 
 /// Record (upsert) a hook's run state on the source, keyed by `(command,
@@ -226,8 +224,7 @@ pub(super) fn run_install_hooks(
     };
 
     let pin_desc = pin_description(&source.pin);
-    let commit = source.commit.clone().unwrap_or_default();
-    let current = source.commit.clone();
+    let commit = source.run_commit().to_string();
     let clone_path = clone_dir.display().to_string();
     let name = source.name.clone();
 
@@ -237,7 +234,7 @@ pub(super) fn run_install_hooks(
     {
         // HOOK-60: by default re-offer only hooks not yet run at this commit;
         // `--force` (force_rerun) re-offers every install hook.
-        if !force_rerun && hook_ran_at(source, &h.run, RecordedEvent::Install, current.as_deref()) {
+        if !force_rerun && hook_ran(source, &h.run, RecordedEvent::Install) {
             continue;
         }
 
@@ -273,7 +270,7 @@ pub(super) fn run_install_hooks(
         };
         let site = crate::hook::log::Site {
             item: None,
-            commit: current.as_deref(),
+            commit: Some(&commit),
             replaced: replaced_here,
         };
         let key = crate::hook::consent::HookKey::source_hook(&name, h.event.as_str(), &h.run);
@@ -300,7 +297,8 @@ pub(super) fn run_install_hooks(
                     hook_env,
                     site,
                 )?;
-                record_install_hook(source, &h.run, RecordedEvent::Install, current.clone());
+                let ran_at = Some(commit.clone());
+                record_install_hook(source, &h.run, RecordedEvent::Install, ran_at);
                 stamp_origin(source, h, RecordedEvent::Install, origin_of(h));
             }
             crate::hook::HookAct::Skip => {
@@ -361,7 +359,7 @@ pub(super) fn run_install_hooks(
             source,
             h,
             RecordedEvent::Update,
-            current.clone(),
+            Some(commit.clone()),
             origin,
             true,
         );
@@ -519,15 +517,7 @@ pub(super) fn deferred_meld_plan(paths: &Paths) -> Result<Vec<crate::hook::conse
         .iter()
         .filter(|h| h.event == HookEvent::Install)
         .filter(|h| consent(h) != crate::hook::Consent::Forbidden)
-        .filter(|h| {
-            force_rerun
-                || !hook_ran_at(
-                    source,
-                    &h.run,
-                    RecordedEvent::Install,
-                    source.commit.as_deref(),
-                )
-        })
+        .filter(|h| force_rerun || !hook_ran(source, &h.run, RecordedEvent::Install))
         .map(|h| crate::hook::consent::PlannedHook {
             key: crate::hook::consent::HookKey::source_hook(&name, h.event.as_str(), &h.run),
             label: h.label().to_string(),

@@ -361,6 +361,29 @@ fn an_entry_the_curator_got_wrong_costs_only_itself() {
     assert!(source(&env, &env.ident("kit")).is_none());
 }
 
+// spec: CUR-15 NS-28 NS-29
+#[test]
+fn an_entry_with_a_namespace_that_is_refused_is_not_proposed() {
+    let env = Env::new();
+    let (kit, _) = moved_repo(&env, "kit");
+    let (_lib, curator) = lib_and_curator(&env, "");
+    ok(env.mind(&["meld", &curator.spec(), "--yes"]));
+    for (namespace, reason) in [("prompt", "reserved-prefix"), ("a/b", "unsafe-prefix")] {
+        curator.curate_list(&[format!(
+            "{{ source = \"{}\", namespace = \"{namespace}\" }}",
+            kit.spec()
+        )]);
+        let doc = curate_json(&env, &["--check"], &[]);
+        let skipped = doc["skipped"].as_array().expect("skipped");
+        assert_eq!(skipped.len(), 1, "{doc}");
+        assert_eq!(skipped[0]["reason"], reason, "{doc}");
+        assert!(
+            !changes(&doc).iter().any(|c| c.starts_with("register:")),
+            "{doc}"
+        );
+    }
+}
+
 // spec: CUR-15 CUR-23 MKT-29
 // The entry may still be that of a source it registered, so nothing is dropped.
 #[test]

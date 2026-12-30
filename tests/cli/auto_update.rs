@@ -258,6 +258,38 @@ fn meld_records_a_grant_and_an_off_revokes_it() {
     assert_eq!(sb.entry()["auto_update"], "compatible");
 }
 
+/// The level given to a `meld` whose items then fail to install, or that has
+/// nobody to ask about them, is recorded all the same.
+#[test]
+fn a_grant_is_kept_when_the_items_do_not_install() {
+    // spec: AUP-8 CLI-306
+    let sb = Sandbox::new("auto-grant-failed");
+    sb.commit(&agent("one-zero"), &toml(""), Some("v1.0.0"));
+    // A file `mind` does not manage is where the agent would be linked.
+    write_file(&sb.claude_home.join("agents/dev.md"), "mine\n");
+    let meld = |args: &[&str], error: &str| {
+        let spec = sb.spec();
+        let mut all = vec!["meld", spec.as_str()];
+        all.extend_from_slice(args);
+        let r = sb.mind(&all);
+        assert!(!r.success, "{args:?}: {}", r.stdout);
+        assert!(r.stderr.contains(error), "{args:?}: {}", r.stderr);
+        sb.entry()["auto_update"].clone()
+    };
+    let conflict = "not managed by mind";
+    let pinned = ["--pin", "version=^1", "--yes", "--auto-update"];
+    assert_eq!(meld(&pinned, conflict), "compatible", "a new source");
+    assert_eq!(meld(&["--yes", "--auto-update=off"], conflict), "off");
+    assert_eq!(
+        meld(&["--auto-update=breaking"], "needs confirmation"),
+        "breaking"
+    );
+
+    // A pin that cannot be met is refused before the level is recorded.
+    let unmet = ["--pin", "version=^9", "--yes", "--auto-update=compatible"];
+    assert_eq!(meld(&unmet, "^9"), "breaking");
+}
+
 #[test]
 fn the_consumer_grant_wins_over_the_declaration() {
     // spec: AUP-6 AUP-10

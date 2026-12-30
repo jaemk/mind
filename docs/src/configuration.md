@@ -135,7 +135,9 @@ Override the roots with `MIND_HOME` (the `~/.mind` tree) and `MIND_DEFAULT_LOBE`
 
 With neither set, a first run takes the default lobe from `CLAUDE_CONFIG_DIR`
 and writes it to `config.toml`. A config that already names `~/.claude` is left
-as it is. Add the other directory to link items into both:
+as it is. One without `lobes` follows the variable in each session, so name a
+lobe if only some sessions set it. Add the other directory to link items into
+both:
 
 ```bash
 mind config lobes add ~/.claude-work

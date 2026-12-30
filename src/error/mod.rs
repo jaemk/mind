@@ -978,7 +978,7 @@ pub enum MindError {
     )]
     NotARepoRoot { path: String },
 
-    #[error("{action} needs confirmation; re-run with --yes (or in an interactive terminal)")]
+    #[error("{}", confirmation_required_message(action))]
     ConfirmationRequired { action: String },
 
     /// `meld` with nobody to ask whether to install: a new source, refused

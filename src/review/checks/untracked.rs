@@ -189,6 +189,44 @@ pub(super) fn missing_file_findings(scan: &Scan, f: &mut Findings) {
     }
 }
 
+/// An item whose files, or some of them, are in a git submodule, which a clone
+/// does not have (advisory). Local working-tree targets only.
+// spec: CLI-316
+pub(super) fn submodule_findings(scan: &Scan, f: &mut Findings) {
+    let links = crate::git::gitlinks(scan.source_dir);
+    if links.is_empty() {
+        return;
+    }
+    for item in scan.items {
+        let ignore = item
+            .ignore_set()
+            .unwrap_or_else(|_| crate::ignore::IgnoreSet::builtin());
+        for link in &links {
+            let lost = if item.path.starts_with(link) {
+                "is not offered from a clone"
+            } else if let Ok(rel) = link.strip_prefix(&item.path)
+                // spec: IGN-11 -- an ignored file is not part of the install.
+                && !ignore.is_ignored(rel, true)
+                && !ignore.is_under_ignored(rel)
+            {
+                "installs from a clone without the files in it"
+            } else {
+                continue;
+            };
+            let shown = link.strip_prefix(scan.source_dir).unwrap_or(link);
+            f.advisory(
+                "submodule",
+                format!(
+                    "{}: '{}' is a git submodule or a nested repository, which mind does not fetch, so the item {lost}. Commit the files to this repository, or have consumers meld the other one.",
+                    item.key().as_str(),
+                    // spec: CLI-224 -- the path is source-derived.
+                    strip_ansi(&shown.to_string_lossy()),
+                ),
+            );
+        }
+    }
+}
+
 /// Check 15: a `{{ns:name}}` whose only matching siblings are store-only: a tool
 /// or a resource (advisory, CLI-192). The harness finds neither by name, so this
 /// is almost always a mistyped `{{tools:}}` or `{{resources:}}`.

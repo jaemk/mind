@@ -494,9 +494,10 @@ pub(super) static WARNED_UNREACHABLE_LOBES: OnceLock<Mutex<HashSet<PathBuf>>> = 
 /// install time because its parent directory does not exist (STO-56/HARN-16).
 /// Names both remedies: create the missing directory (making the lobe
 /// reachable), or drop the lobe from config with `mind config lobes remove
-/// <path>`. Deduplicated by lobe path so a multi-item `learn`/`meld` prints it
-/// once, not once per affected item.
-pub(super) fn note_unreachable_lobe_once(path: &Path) {
+/// <path>`. A lobe that command would not remove (the environment or the
+/// managed policy names it) has only the first. Deduplicated by lobe path so a
+/// multi-item `learn`/`meld` prints it once, not once per affected item.
+pub(super) fn note_unreachable_lobe_once(paths: &Paths, path: &Path) {
     let seen = WARNED_UNREACHABLE_LOBES.get_or_init(|| Mutex::new(HashSet::new()));
     let mut seen = seen
         .lock()
@@ -509,16 +510,39 @@ pub(super) fn note_unreachable_lobe_once(path: &Path) {
         // `mind config lobes remove <path>` remedy, so it is shell-quoted first.
         // The path may also come from a source's `[source] lobe` (LOBE-1), so a
         // control byte in it is shown as a visible escape, not printed raw.
-        let quoted_path = crate::sanitize::show_command(
-            &crate::sanitize::shell_quote(&path.display().to_string()),
-            "\\n",
-        );
+        let drop_it = if config_decides_lobe(paths, path) {
+            let quoted_path = crate::sanitize::show_command(
+                &crate::sanitize::shell_quote(&path.display().to_string()),
+                "\\n",
+            );
+            format!(", or run `mind config lobes remove {quoted_path}` to drop it")
+        } else {
+            String::new()
+        };
         crate::render::note(format!(
             "note: lobe '{}' is unreachable (its parent directory does not exist); \
-             create the missing directory, or run `mind config lobes remove {quoted_path}` to drop it",
+             create the missing directory{drop_it}",
             crate::sanitize::show_command(&path.display().to_string(), "\\n")
         ));
     }
+}
+
+/// Whether `config lobes remove` would take `path` out of the lobes: the config
+/// names it, and neither `$MIND_AGENT_HOMES` nor the managed policy does.
+// spec: HARN-16 POL-40 POL-41
+fn config_decides_lobe(paths: &Paths, path: &Path) -> bool {
+    let by_policy = matches!(
+        paths.policy_lobes(),
+        Ok(Some(policy)) if policy.locked || policy.homes.iter().any(|lobe| lobe.path == path)
+    );
+    !by_policy
+        && paths.settings().env().agent_homes().is_none()
+        && paths.settings().config().is_ok_and(|config| {
+            config
+                .lobes
+                .iter()
+                .any(|e| crate::paths::absolute_home(e.path()).is_ok_and(|p| p == path))
+        })
 }
 
 /// Lobe paths already reported unwritable this process (LOBE-6).

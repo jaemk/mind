@@ -35,6 +35,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   a required subcommand with no arguments is a clap usage error: 0 bytes on
   stdout, a usage string on stderr, exit 2, which is a poor first command for a
   new install to type.
+- `CLI-315` `-h` describes each command, argument, and option in one line of at
+  most 170 characters, which is also what a shell completion shows. `--help` and
+  the man page have the full text.
 
 ## Item refs
 
@@ -308,7 +311,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   once (the matches of a `--learn`, a profile's members, and what they depend
   on); a `--pin`, `--home`, `--lobe`, or `--auto-update` given with it has been
   applied by then. `--no-default-profile` alone offers nothing to install
-  (PROF-10), so it asks nothing.
+  (PROF-10), so it asks nothing: the items a curator's list would install
+  (DSC-54) are left with a note that counts them. With `--recursive` it is
+  refused like any other.
 - `CLI-236` `meld <repo> --learn <NAME|GLOB>` replaces the CLI-23 install-all
   offer with a subset install: only the source's items matching the patterns are
   installed. The flag is repeatable, and each value may be an exact name
@@ -1233,6 +1238,12 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   has the source's namespace under `namespace`, null when it has none.
   `sources.json` keeps it under `alias` (STO-106), and its `as_alias` is not
   shown: `name` has it as the `@<alias>` suffix (STO-58).
+- `CLI-313` `recall <item> --json` has the item's store copy under `store` as an
+  absolute path, in whichever home it is, as `forget --dry-run` and `unmeld
+  --dry-run` do. `manifest.json` keeps it relative for the default home.
+- `CLI-314` The `commit` of a source without one (HOOK-208), and of an item
+  installed from it, is null in `recall --json`, in all three forms. The text
+  output shows `-`; `unsynced` is for a source that has a commit to fetch.
 - `CLI-74` In the default status view, each item line marks its install state
   inline: an installed item shows that it is installed and its short commit; a
   not-installed item is marked available. Items are grouped under their source, so
@@ -1316,7 +1327,8 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-130` `review <target>` validates a source for publishing. `<target>` is a
   local path, a repo spec (the forms accepted by `meld`, CLI-11; cloned to a temp
   area for the check), or the selector of an already-melded source (matched like
-  `unmeld`, CLI-20).
+  `unmeld`, CLI-20). A melded source is reviewed as it is registered: with its
+  scan roots, and only the item (LNK-7) or the plugin (MKT-19, MKT-27) it is.
 - `CLI-214` Between the registry-selector match and repo-spec parsing, `review`
   checks whether `<target>` names an EXISTING directory (resolved against the
   cwd) and, if so, reviews it as that local path regardless of what the string
@@ -1616,6 +1628,13 @@ only appear at meld or install time. It is read-only and installs nothing.
   `build` (HOOK-70) or install hook (HOOK-81), or the source has an install hook
   (HOOK-50), nor for a path the item ignores (IGN-11). It applies to every
   target, local or not.
+- `CLI-316` `mind` does not fetch submodules: a clone it makes has an empty
+  directory for each, so an item in one is not offered, and an item that holds
+  one installs without its files. `review` reports each such item as an advisory
+  `submodule` finding that names the submodule. A nested repository added to the
+  index without a `.gitmodules` entry is the same to a clone, and is reported the
+  same. A submodule the item ignores (IGN-11) is not. Local working-tree git
+  target only, as CLI-190.
 - `CLI-268` Every `git` child `mind` runs has `core.fsmonitor` turned off, so a
   local working tree given to `review` (or any repo `mind` runs git in) cannot
   make a read-only call such as `ls-files` run a command named in that repo's
@@ -2242,7 +2261,9 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   then the one written into a fresh config, STO-15), or names that directory and
   not `~/.claude`. Any other config keeps `~/.claude` as the default, so setting
   the variable for some sessions does not move an existing setup's items;
-  `introspect` notes the difference (HARN-35).
+  `introspect` notes the difference (HARN-35). A config that names no lobe
+  (`mind` writes none) has nothing to keep it by: its default is the one of each
+  session.
 
 - `CLI-171` The `absorb-to` config key in `~/.mind/config.toml` is the canonical
   (kebab-case) spelling. The underscore form `absorb_to` is accepted as a

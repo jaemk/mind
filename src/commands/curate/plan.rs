@@ -13,12 +13,12 @@ pub(super) struct Curator {
 }
 
 impl Curator {
-    /// The identities this curator lists. `None` when an entry's `source` does
+    /// The identity keys this curator lists. `None` when an entry's `source` does
     /// not parse: the list is then read only in part (CUR-15).
-    fn identities(&self, registry: &Registry) -> Option<HashSet<String>> {
+    fn identities(&self) -> Option<HashSet<String>> {
         self.listed
             .iter()
-            .map(|l| Some(registry.as_registered(l.source().ok()?).name))
+            .map(|l| Some(l.source().ok()?.identity_key()))
             .collect()
     }
 }
@@ -36,13 +36,13 @@ pub(super) fn given_up(
 ) -> HashSet<String> {
     let lists: HashMap<&str, Option<HashSet<String>>> = curators
         .iter()
-        .map(|c| (c.source.name.as_str(), c.identities(registry)))
+        .map(|c| (c.source.name.as_str(), c.identities()))
         .chain(unreadable.iter().map(|(name, _)| (name.as_str(), None)))
         .collect();
-    let gave_up = |curator: &str, source: &str| {
+    let gave_up = |curator: &str, source: &Source| {
         registry.find(curator).is_none()
             || match lists.get(curator) {
-                Some(Some(listed)) => !listed.contains(source),
+                Some(Some(listed)) => !listed.contains(&source.identity_key()),
                 Some(None) => false,
                 // Registered, and curates nothing any more.
                 None => true,
@@ -51,7 +51,7 @@ pub(super) fn given_up(
     registry
         .sources
         .iter()
-        .filter(|s| s.curated_by.as_deref().is_some_and(|c| gave_up(c, &s.name)))
+        .filter(|s| s.curated_by.as_deref().is_some_and(|c| gave_up(c, s)))
         .map(|s| s.name.clone())
         .collect()
 }
@@ -155,7 +155,8 @@ struct Planner<'a> {
     manifest: Manifest,
     plan: Vec<Change>,
     skipped: Vec<SkippedEntry>,
-    /// Every identity any curator lists, for the CUR-7 unlist pass.
+    /// The identity key of everything any curator lists, for the CUR-7 unlist
+    /// pass.
     listed: HashSet<String>,
     /// Curated sources reached this run, for the CUR-6 upgrade pass.
     curated: Vec<String>,
@@ -186,7 +187,7 @@ impl Planner<'_> {
         } = curator;
         let identities: HashSet<String> = listed
             .iter()
-            .filter_map(|l| Some(self.registry.as_registered(l.source().ok()?).name))
+            .filter_map(|l| Some(l.source().ok()?.identity_key()))
             .collect();
         for entry in listed {
             self.plan_entry(&curator, entry, &identities);
@@ -194,13 +195,12 @@ impl Planner<'_> {
     }
 
     /// Plan one listed source: register it when new, otherwise propose its
-    /// installs and re-pin. `identities` are those of everything the curator
+    /// installs and re-pin. `identities` are the keys of everything the curator
     /// lists.
     fn plan_entry(&mut self, curator: &Source, listed: ListedSource, identities: &HashSet<String>) {
-        let registry = self.registry;
         let entry = &listed.entry;
         let spec = match listed.source() {
-            Ok(spec) => registry.as_registered(spec),
+            Ok(spec) => spec,
             // spec: CUR-15 -- an entry that stopped parsing (edited into a
             // malformed URL upstream) is a per-entry failure: report it.
             // Dropping it silently would also drop the identity it used to
@@ -229,12 +229,12 @@ impl Planner<'_> {
         // contributes nothing, not even to `listed`: otherwise a source
         // could list itself and stay immune to CUR-7 unlisting forever,
         // even after its actual curator drops it.
-        if spec.name == curator.name {
+        if spec.is_same_source(curator) {
             return;
         }
-        self.listed.insert(spec.name.clone());
+        self.listed.insert(spec.identity_key());
 
-        let Some(registered) = registry.find(&spec.name) else {
+        let Some(registered) = self.registry.listed_by(&curator.name, &spec) else {
             self.plan_unregistered(curator, listed, spec, identities);
             return;
         };
@@ -265,10 +265,19 @@ impl Planner<'_> {
         &mut self,
         curator: &Source,
         listed: ListedSource,
-        spec: Source,
+        mut spec: Source,
         identities: &HashSet<String>,
     ) {
         let entry = &listed.entry;
+        // spec: STO-105 -- the name the entry will be registered under, which
+        // the apply side installs from.
+        if let Err(e) = commands::meld::take_recorded_spelling(self.paths, self.registry, &mut spec)
+        {
+            warn_skip(&spec.name, "could not use the entry", &e);
+            self.skipped
+                .push(SkippedEntry::new(spec.name.clone(), e.kind()));
+            return;
+        }
         // spec: CUR-8 -- an entry whose identity is not registered but
         // whose REPO is, under this same curator with a different
         // alias, is a namespace change rather than a new entry. The
@@ -277,8 +286,8 @@ impl Planner<'_> {
         // item beside the first; report it and let the user decide. When
         // the other alias is still listed too, this entry IS a new one.
         if let Some(existing) = self.registry.sources.iter().find(|s| {
-            !identities.contains(&s.name)
-                && !self.listed.contains(&s.name)
+            !identities.contains(&s.identity_key())
+                && !self.listed.contains(&s.identity_key())
                 && s.repo_key() == spec.repo_key()
                 && s.item_path == spec.item_path
                 // spec: MKT-19 -- another plugin of the repo is another source.
@@ -286,7 +295,7 @@ impl Planner<'_> {
                 && s.curated_by.as_deref() == Some(curator.name.as_str())
         }) {
             // Still listed, just under a different alias: not an unlist.
-            self.listed.insert(existing.name.clone());
+            self.listed.insert(existing.identity_key());
             self.curated.push(existing.name.clone());
             self.plan.push(Change::new(
                         "namespace",
@@ -347,6 +356,17 @@ impl Planner<'_> {
                 ));
                 return;
             }
+        }
+        // spec: CUR-15 NS-28 -- nor one whose namespace the meld would refuse.
+        if let Some(Err(e)) = entry
+            .namespace
+            .as_deref()
+            .map(crate::namespace::validate_prefix)
+        {
+            warn_skip(&spec.name, "could not use the entry", &e);
+            self.skipped
+                .push(SkippedEntry::new(spec.name.clone(), e.kind()));
+            return;
         }
         // spec: CUR-15 -- an entry a meld of the curator would refuse.
         if let Err(e) = listed.check() {
@@ -670,7 +690,7 @@ impl Planner<'_> {
             let Some(curator) = source.curated_by.as_deref() else {
                 continue; // no provenance: never proposed for unlisting
             };
-            if self.listed.contains(&source.name) {
+            if self.listed.contains(&source.identity_key()) {
                 continue;
             }
             // spec: CUR-15 -- a curator this run could not read IN FULL contributes

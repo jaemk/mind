@@ -314,8 +314,8 @@ this document states the rules normatively. Source identity is
 - `POL-40` With `[lobes].lock = true`, the effective agent homes are exactly
   `[lobes].targets`; `config lobes add` / `config lobes remove` are refused and
   the user's `lobes` (from `~/.mind/config.toml`) and `$MIND_AGENT_HOMES` are
-  ignored. With `targets` absent under a lock, the lock pins the default
-  (`~/.claude`).
+  ignored. With `targets` absent under a lock, the lock pins `~/.claude`,
+  whatever default lobe a variable names (CLI-170, CLI-307).
 - `POL-41` With `[lobes].lock` absent or false, `[lobes].targets` is a base set
   the user extends: the effective agent homes are `targets` unioned with the
   user's configured `lobes` (the policy's targets are always present, and the user

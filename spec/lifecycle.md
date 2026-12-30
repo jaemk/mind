@@ -259,7 +259,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   not a mind-owned symlink -- `upgrade`'s apply confirmation (LIFE-14),
   `learn`'s dependency-closure confirmation (DEP-31: a `learn` whose closure
   pulls in dependencies beyond the explicit selection), and `evolve`'s
-  binary-swap confirmation. A text-mode run without a TTY refuses the same way
+  binary-swap confirmation. The message names `--yes` and no terminal, which
+  would not help. A text-mode run without a TTY refuses the same way
   (CLI-259), so neither `upgrade`'s nor `learn`'s confirmation is answered by
   EOF from a pipe.
 

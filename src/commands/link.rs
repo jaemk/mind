@@ -11,7 +11,7 @@ use crate::source::{Pin, Registry, Source, parse_spec, parse_spec_quiet};
 
 use super::homes::move_to_home;
 use super::learn::{InstallFlow, learn, learn_unmelded_preview, set_lobe};
-use super::meld::{check_policy, meld};
+use super::meld::{check_policy, meld, take_recorded_spelling};
 use super::pin::{PinRequest, pin_description, resolve_link_ref, same_link_ref};
 
 /// Every catalog item belonging to `source`, used to validate and expand an
@@ -465,7 +465,9 @@ pub fn learn_link(
         });
     }
     let registry = Registry::load(paths)?;
-    let spec = registry.as_registered(spec); // spec: STO-105
+    // spec: STO-105
+    let mut spec = registry.as_registered(spec);
+    take_recorded_spelling(paths, &registry, &mut spec)?;
     // spec: HOME-12 -- `--home` places the link instance as `meld --home`
     // does: an allowed home, checked before the clone, and moving an
     // instance already melded in another home (HOME-8).

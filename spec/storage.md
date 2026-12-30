@@ -132,8 +132,14 @@ The on-disk layout and the two persisted JSON files.
   suggestions), a marketplace's, and a policy's `auto-meld` entry apply to the
   registered source. The name keeps the spelling it was registered with, a host
   with uppercase letters from before STO-104 included; it is the one a source
-  selector matches, and the one a policy's patterns are compared with. Local
-  paths are compared as written.
+  selector matches, and the one a policy's patterns are compared with. A repo
+  that is not registered takes the spelling its records have: the items kept when
+  it was unmelded, and the sources it curated. It keeps its own when the managed
+  policy allows that one and not the recorded one. Local paths are compared as
+  written. A state from before this rule can hold one repo in two spellings as
+  two sources, and both stay. An entry of a curator is then the one that curator
+  manages (STO-82), if any, and an exact name is the source with that name
+  (CLI-289).
 - `STO-58` The *identity alias* is part of a source's identity. It is the
   namespace declared BEFORE the clone: the consumer `--namespace <alias>` (STO-10), a
   curated `[discover].sources` entry's `namespace` (DSC-78), or a marketplace
@@ -828,6 +834,8 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
   sources, items, and lobes load as they were recorded, and an item whose
   content did not change is not reported as outdated, so the content hash
   (LIFE-15, LIFE-35, LIFE-66) of a file tree stays the same.
+- `STO-107` The `commit` of a linked source without one (HOOK-208) is null in
+  `sources.json`, also after a `sync`, and an empty `commit` is read as null.
 - `STO-95` `config.toml` has no version. An unknown key is refused (a typo would
   otherwise be silently ignored), and that error also says to run `mind evolve`
   if a newer `mind` wrote the key.

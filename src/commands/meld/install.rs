@@ -85,6 +85,6 @@ pub(super) fn run_hooks_and_describe(
     }
 
     // spec: DSC-94 MKT-6 MKT-8 MKT-10
-    SourceMeta::read(source, dir, plugin)?.apply(source);
+    SourceMeta::read(source, dir, plugin, true)?.apply(source);
     Ok(true)
 }

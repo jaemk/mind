@@ -1,6 +1,7 @@
 //! Adopting a source a curator claims.
 
 use super::*;
+use crate::discovery::mindfile::ResolvedHook;
 
 /// `mind curate --adopt <identity>` (CUR-16): stamp `curated_by` on a source
 /// that is registered, unowned (or given up by the curator recorded for it,
@@ -102,10 +103,27 @@ pub(super) fn run_adopt(paths: &Paths, identity: &str, check: bool) -> Result<()
         );
         return Ok(());
     }
+    let mut dropped = Vec::new();
     if let Some(source) = registry.sources.iter_mut().find(|s| s.name == identity) {
         source.curated_by = Some(curator_name.clone());
+        // spec: CUR-16 -- a recorded curated hook is judged by the curator on
+        // record (POL-77), so none that this one does not declare may stay.
+        dropped = source.keep_curated_hooks(|command, event| {
+            claims
+                .iter()
+                .flat_map(|c| &c.hooks)
+                .any(|h| h.run == command && h.event == event)
+        });
     }
     registry.save(paths)?;
+    for command in &dropped {
+        crate::render::note(format!(
+            "note: dropped the hook '{}' of {}: {} does not declare it",
+            strip_ansi(command),
+            strip_ansi(identity),
+            strip_ansi(&curator_name)
+        ));
+    }
     if out.json {
         return commands::print_json(&serde_json::json!({
             "schema": 1,
@@ -135,6 +153,8 @@ pub(super) struct Claim {
     pub(super) via: &'static str,
     /// What the claim resolves to (its URL/path is the CUR-20 comparison).
     pub(super) source: Source,
+    /// The hooks the claim declares for the source (DSC-61).
+    pub(super) hooks: Vec<ResolvedHook>,
 }
 
 /// Every claim a curator's entries or marketplace catalog make on `target`
@@ -147,14 +167,20 @@ pub(super) fn entry_claims<'a>(
     target: &'a str,
 ) -> impl Iterator<Item = Claim> + 'a {
     curator.listed.iter().filter_map(move |listed| {
-        let source = registry.as_registered(listed.source().ok()?);
-        (source.name == target && source.name != curator.source.name).then(|| Claim {
+        let source = listed.source().ok()?;
+        let named = registry.listed_by(&curator.source.name, &source)?;
+        (named.name == target && !source.is_same_source(&curator.source)).then(|| Claim {
             curator: curator.source.name.clone(),
             via: match listed.plugin {
                 None => "a [discover].sources entry",
                 Some(_) => "its marketplace catalog",
             },
             source,
+            // Hooks that do not parse are declared by nobody.
+            hooks: listed
+                .entry
+                .resolved_hooks(&listed.manifest)
+                .unwrap_or_default(),
         })
     })
 }
@@ -187,7 +213,7 @@ fn upstream(source: &Source) -> String {
 /// repos. There the absolute path is compared too (trailing slash and a `.git`
 /// suffix normalized away, as identity derivation already does).
 pub(super) fn same_upstream(claim: &Source, registered: &Source) -> bool {
-    if claim.base_identity() != registered.base_identity()
+    if claim.repo_key() != registered.repo_key()
         || claim.item_path != registered.item_path
         || claim.plugin_path != registered.plugin_path
     {

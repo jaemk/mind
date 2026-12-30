@@ -48,8 +48,10 @@ mind auto-update run                    # what the trigger runs; also usable fro
 - `AUP-8` The consumer's grant is recorded per source. `meld --auto-update`
   grants the declared level (or `compatible` when nothing is declared), and
   `--auto-update=<level>` grants an explicit one. On a melded source the flag
-  replaces the grant, and `--auto-update=off` revokes it. A value that is not a
-  level is an error before anything is cloned.
+  replaces the grant, and `--auto-update=off` revokes it. The grant is recorded
+  after a `--pin` given with it and before any item installs, so it stays when
+  the install fails. A value that is not a level is an error before anything is
+  cloned.
 - `AUP-9` When the meld that registers a source with a range version pin runs
   on a TTY, without `--yes`, finds a declared level, and the consumer passed no
   `--auto-update`, it asks once:

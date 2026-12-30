@@ -112,14 +112,14 @@ Shapes:
   an object with `"schema": 1` and at least `action`, `target`, and `outcome`.
   (`link-project` has action `lobe-add` or `lobe-remove`.) `target` is the ref,
   filter, or path given, or `*` for a run over everything (`mind sync`,
-  `mind upgrade`). `--dry-run` has outcome `dry-run`. `forget`,
+  `mind upgrade`). `meld`, `unmeld` of one source, and `learn --profile` have the
+  source's full name instead, e.g. `github.com/owner/repo`. See
+  [Outcomes](#outcomes) for the values of `outcome`. `forget`,
   `prune`, `upgrade`, and `sync --upgrade` list the keys they removed in
-  `removed` (absent when none); an `upgrade` that only pruned (a source declaring `prune = true`)
-  has outcome `pruned`. `learn`, `sync`, and `upgrade` list the sources they
+  `removed` (absent when none). `learn`, `sync`, and `upgrade` list the sources they
   left alone in `skipped`, as `{"source": "...", "reason": "<slug>"}`, with an
   `item` when it is one item and not the whole source, e.g.
-  `source-not-allowed` for one the managed policy does not allow. `learn` has
-  outcome `no-op` when that is all it was asked for. `unmeld` with a glob that
+  `source-not-allowed` for one the managed policy does not allow. `unmeld` with a glob that
   matched several sources has the glob as its `target`, and a `sources` array of
   `{"source": "...", "outcome": "...", "count": N}`.
 - `review`: `{"schema": 1, "action": "review", "outcome": "clean|advisory|failed",
@@ -147,6 +147,28 @@ changed.
 adds items you did not name, unless `--yes` is given, since there is no prompt
 to answer.
 
+### Outcomes
+
+`outcome` by `action`. With `--dry-run`, `learn`, `forget`, `prune`, `unmeld`,
+and `upgrade` have `dry-run` instead.
+
+| action | outcomes |
+|--------|----------|
+| `meld` | `melded`, `already-melded`, `aborted` (at a hook prompt, nothing registered) |
+| `learn` | `installed`, `up-to-date`, `no-op` (the managed policy allows none of the items) |
+| `forget` | `removed`, `no-op`, `disabled` (`--profile`) |
+| `prune` | `removed`, `no-op` |
+| `unmeld` | `removed`, `unlinked` (`--keep-items`), `aborted` (at a hook prompt, source kept) |
+| `sync` | `synced`, `no-op` (nothing melded) |
+| `upgrade` | `upgraded`, `renamed`, `pruned` (it only removed items), `up-to-date`, `incomplete` (nothing to upgrade, but a source could not be checked) |
+| `absorb` | `absorbed` |
+| `lobe-add` | `added`, `snapshot` (`--snapshot`), `no-op` |
+| `lobe-remove` | `removed`, `detached` (`--snapshot`), `unlinked` (`--unlink`) |
+| `evolve` | `updated`, `up-to-date`, `available` (`--check`), `not-downgrading` |
+| `curate` | `clean`, `pending`, `applied` |
+| `auto-update-run` | `ok`, `partial`, `skipped` |
+| `config-auto-update` | `ok`, `no-op` |
+
 ### Errors
 
 Under `--json`, an error is a JSON envelope on stdout instead of text on
@@ -158,7 +180,10 @@ stderr:
 
 `kind` is a stable kebab-case slug (`item-not-found`, `source-not-found`, `git`,
 `digest-mismatch`, ...) a script can branch on. An optional `details` member
-carries more; a failed `review --json` puts its findings document there.
+carries more. A failed `review --json` puts its findings document there. A
+`meld --json` that could not install some of the sources a curator lists puts its
+result there, with the `outcome` `failed`, what it did install in `installed`, and
+the others in `failed`, as `{"source": "...", "kind": "...", "message": "..."}`.
 Command-line usage errors (exit 2) stay plain text.
 
 ## Exit status

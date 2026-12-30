@@ -1,5 +1,7 @@
 //! Remote queries and local repo helpers.
 
+use std::path::PathBuf;
+
 use super::*;
 
 /// List the remote's tags as `(tag, commit)` pairs (VER-40). The shallow
@@ -255,6 +257,25 @@ pub fn is_tracked(repo: &Path, file: &Path) -> bool {
         &["ls-files", "--error-unmatch", "--", &rel.to_string_lossy()],
     )
     .is_ok()
+}
+
+/// The directories of the working tree at `repo` that git holds only a link to:
+/// submodules, and nested repositories added as if they were files. Their
+/// content is not in a clone. Empty when `repo` is not a git repository.
+// spec: CLI-316
+pub fn gitlinks(repo: &Path) -> Vec<PathBuf> {
+    let listed = run(
+        &repo.to_string_lossy(),
+        Some(repo),
+        &["ls-files", "--stage", "-z"],
+    )
+    .unwrap_or_default();
+    // Each entry is `<mode> <object> <stage>\t<path>`.
+    listed
+        .split('\0')
+        .filter_map(|entry| entry.strip_prefix("160000 ")?.split_once('\t'))
+        .map(|(_, path)| repo.join(path))
+        .collect()
 }
 
 /// Stage and commit only `path` (relative to `dir`) with `message`, leaving any

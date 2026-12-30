@@ -86,12 +86,8 @@ pub(in crate::commands) fn learn_selected(
         // spec: LIFE-45 CLI-259 -- `--json`, and a run without a TTY, are
         // non-interactive: refuse rather than install a whole dependency
         // closure unprompted.
-        // spec: CLI-232
         return Err(MindError::ConfirmationRequired {
-            action: json_confirmation_action(
-                format!("installing the dependency closure of '{item_ref}'"),
-                out.json,
-            ),
+            action: format!("installing the dependency closure of '{item_ref}'"),
         });
     }
     if asks_closure {

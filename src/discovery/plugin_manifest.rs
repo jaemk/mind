@@ -9,6 +9,7 @@
 //! (catalog/commands) applies `strip_ansi` at display time (MKT-9). This module
 //! does not depend on `commands::strip_ansi`.
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
@@ -396,6 +397,13 @@ impl MarketplaceEntry {
         ComponentPaths::from_keys(&self.declared)
     }
 
+    /// The namespace an external plugin is registered under: its name, or none
+    /// when that cannot be one.
+    // spec: MKT-8
+    fn namespace(&self) -> Option<&str> {
+        Some(self.name.as_str()).filter(|name| crate::namespace::validate_prefix(name).is_ok())
+    }
+
     /// The `[discover].sources` entry that registers the same source as an
     /// external plugin: its repo at its pin, under its name, and skipped when
     /// the consumer's credentials do not reach it. `None` for any other plugin.
@@ -407,7 +415,7 @@ impl MarketplaceEntry {
         };
         let mut nested = NestedSource {
             source: spec.clone(),
-            namespace: Some(self.name.clone()),
+            namespace: self.namespace().map(str::to_string),
             on_auth_failure: Some(OnAuthFailure {
                 action: AuthFailureAction::Skip,
                 message: None,
@@ -531,7 +539,7 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
     };
 
     // spec: MKT-29 -- an invalid entry costs only itself.
-    let entries = raw
+    let mut entries: Vec<MarketplaceEntry> = raw
         .plugins
         .into_iter()
         .enumerate()
@@ -549,11 +557,41 @@ pub fn load_marketplace_manifest(path: &Path) -> Result<MarketplaceManifest> {
             })
         })
         .collect();
+    refuse_repeated(&mut entries);
 
     Ok(MarketplaceManifest {
         name: raw.name,
         entries,
     })
+}
+
+/// Make every external entry invalid that an earlier one leaves no identity: one
+/// source has one repo and namespace (STO-58), so only one of them can be it.
+// spec: MKT-29
+fn refuse_repeated(entries: &mut [MarketplaceEntry]) {
+    let mut listed: HashMap<(String, Option<String>), String> = HashMap::new();
+    for entry in entries {
+        let PluginSource::External { spec, .. } = &entry.source else {
+            continue;
+        };
+        let Ok(repo) = crate::source::parse_spec_quiet(spec) else {
+            continue;
+        };
+        let identity = (repo.repo_key(), entry.namespace().map(str::to_string));
+        if let Some(first) = listed.get(&identity) {
+            let why = match &identity.1 {
+                Some(_) => format!("'{first}' is listed twice for the same repo"),
+                None => format!(
+                    "neither '{first}' nor '{}' can be a namespace, so the two would be one \
+                     source of the same repo",
+                    entry.name
+                ),
+            };
+            *entry = MarketplaceEntry::invalid(entry.name.clone(), why);
+        } else {
+            listed.insert(identity, entry.name.clone());
+        }
+    }
 }
 
 /// Read and validate one entry:
