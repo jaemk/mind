@@ -653,7 +653,6 @@ fn dsc110_every_zero_spelling_of_the_cap_means_unlimited() {
 /// point of DSC-105, and silently applying the default under a cap the
 /// operator did set is undetectable from the outside.
 // spec: DSC-111
-#[cfg(unix)]
 #[test]
 fn dsc111_a_non_unicode_env_cap_is_reported_rather_than_read_as_unset() {
     use std::os::unix::ffi::OsStringExt;
@@ -695,7 +694,6 @@ fn dsc111_a_non_unicode_env_cap_is_reported_rather_than_read_as_unset() {
 /// precedence rule holds or fails depending on the bytes in a variable the
 /// flag was supposed to override.
 // spec: DSC-104 DSC-111
-#[cfg(unix)]
 #[test]
 fn dsc111_an_explicit_flag_outranks_a_non_unicode_env_cap() {
     use std::os::unix::ffi::OsStringExt;
@@ -757,7 +755,6 @@ fn dsc111_an_explicit_flag_outranks_a_non_unicode_env_cap() {
 /// exactly where a `--json` caller is most likely to get a bare text line on
 /// stdout instead of the one document CLI-217 promises.
 // spec: DSC-111 CLI-181 CLI-217
-#[cfg(unix)]
 #[test]
 fn dsc111_the_non_unicode_env_refusal_is_a_json_error_envelope_under_json() {
     use std::os::unix::ffi::OsStringExt;
@@ -925,8 +922,8 @@ fn dsc110_a_value_that_only_begins_with_zero_is_not_unlimited() {
 // ----- DSC-95: BadReference / uninstall-warning field sanitization -----
 //
 // `MindError::BadReference`'s Display interpolates `item`, `referent`, and
-// `in_source` verbatim (error.rs owns that print format, not install.rs), so
-// install.rs must sanitize each field at its construction site before a
+// `in_source` verbatim (error/ owns that print format, not install/), so
+// install/ must sanitize each field at its construction site before a
 // hostile source's raw bytes ever reach it. And the uninstall confinement
 // warnings print a manifest-recorded path directly, which for an item
 // installed by a pre-DSC-96 binary can carry the same kind of payload. Each

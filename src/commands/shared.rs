@@ -64,14 +64,6 @@ pub fn man() -> Result<()> {
 
 // --- helpers ---------------------------------------------------------------
 
-/// Whether the managed policy lets a verb touch `source` (POL-12).
-pub(super) fn policy_admits(
-    policy: Option<&crate::policy::Policy>,
-    source: &crate::source::Source,
-) -> bool {
-    policy.is_none_or(|p| p.admits(&source.base_identity()))
-}
-
 /// The refusal of a source a locked policy does not allow, with the policy file
 /// named on stderr.
 // spec: POL-37
@@ -150,7 +142,7 @@ impl SkippedEntry {
     }
 
     /// A one-line, ANSI-stripped `source: reason` rendering for text-mode
-    /// output (curate.rs's `--json`-free skipped report). The fields are
+    /// output (curate/'s `--json`-free skipped report). The fields are
     /// already sanitized at construction; re-running `strip_ansi` here is
     /// idempotent, not a second pass.
     pub(crate) fn describe(&self) -> String {
@@ -389,22 +381,6 @@ pub(crate) fn unresolvable_managed_local_entry(
     .then_some(path)
 }
 
-/// Scan exactly ONE source, hard-failing on any scan error.
-///
-/// The counterpart to `catalog::scan(paths, &single(src))`, which routes through
-/// the whole-registry walk and therefore inherits its CLI-213 degradation: a
-/// `LinkedSourceGone` source is skipped with a stderr warning and the call
-/// returns `Ok(vec![])`. That degradation exists so one dead source does not take
-/// down a LISTING of every source; it is wrong for a caller that named a single
-/// source and needs to know whether THAT source could be read, because an empty
-/// result is indistinguishable from a healthy source with no items.
-// spec: CLI-212 CLI-213
-pub(super) fn scan_one(paths: &Paths, source: &crate::source::Source) -> Result<Vec<CatalogItem>> {
-    let mut items = Vec::new();
-    catalog::scan_source(paths, source, &mut items)?;
-    Ok(items)
-}
-
 /// Report a manifest-save failure that occurred while already unwinding from
 /// another error (LIFE-48's double-failure outcome, CLI-232): the root cause
 /// `e` is about to propagate, and persisting the manifest to record what
@@ -488,7 +464,7 @@ pub(super) fn multi_source_upgrade_note(names: &[String], filters: &[&str]) -> O
 }
 
 /// First 8 chars of a hash/commit, for compact display.
-pub(super) fn short(s: &str) -> String {
+pub(crate) fn short(s: &str) -> String {
     if s.is_empty() {
         "-".to_string()
     } else {

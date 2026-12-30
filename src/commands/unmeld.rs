@@ -9,7 +9,6 @@ use crate::resolve::is_glob;
 use crate::sanitize::{display_path, strip_ansi};
 use crate::source::Registry;
 
-use super::absorb::item_catalog_match;
 use super::homes::clone_dir_checked;
 use super::hooks::{run_uninstall_hooks, source_uninstall_plan};
 use super::learn::uninstall_item;
@@ -35,18 +34,17 @@ fn unmeld_plan(
     let mut plan = Vec::new();
     if !keep_items {
         let manifest = Manifest::load(paths)?;
-        let mut item_catalog: Vec<CatalogItem> = Vec::new();
-        let _ = catalog::scan_source(paths, source, &mut item_catalog);
+        let item_catalog = readable_items(paths, source);
         let commit = source.commit.clone().unwrap_or_default();
         for item in manifest
             .items
             .values()
             .filter(|it| it.source == source_name)
         {
-            let hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
-                item_catalog_match(&item_catalog, item)
-                    .map(|c| c.uninstall_hooks())
-                    .unwrap_or_default();
+            let hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = item
+                .in_catalog(&item_catalog)
+                .map(|c| c.uninstall_hooks())
+                .unwrap_or_default();
             plan.extend(item_uninstall_plan(
                 paths, &gates, item, &hooks, &commit, accept,
             ));
@@ -71,6 +69,13 @@ fn unmeld_plan(
     Ok(plan)
 }
 
+/// The items `source` offers, for their uninstall hooks. None when it cannot be
+/// scanned: [`warn_unread_hooks`] has said that no hook of theirs runs.
+// spec: HOOK-202
+fn readable_items(paths: &Paths, source: &crate::source::Source) -> Vec<CatalogItem> {
+    catalog::scan_one_strict(paths, source).unwrap_or_default()
+}
+
 /// Warn when `source`'s uninstall hooks, or its items', cannot be read, so the
 /// unmeld runs without them. A directory that is gone has nothing to run them
 /// in and gets no warning.
@@ -86,11 +91,8 @@ fn warn_unread_hooks(paths: &Paths, source: &crate::source::Source, keep_items: 
         None if keep_items => return,
         None => {
             // The plan and the removal scan again and print any warnings.
-            let was_quiet = crate::render::scan_quiet();
-            crate::render::set_scan_quiet(true);
-            let scanned = catalog::scan_source(paths, source, &mut Vec::new());
-            crate::render::set_scan_quiet(was_quiet);
-            match scanned {
+            let _quiet = crate::render::ScanQuiet::set(true);
+            match catalog::scan_one_strict(paths, source) {
                 Ok(_) => return,
                 Err(e) => ("'s items", e),
             }
@@ -710,16 +712,15 @@ impl Teardown<'_> {
     // supplies the commands.
     fn uninstall_items(&self, mut manifest: Manifest, item_keys: &[String]) -> Result<usize> {
         let source = &self.registry.sources[self.idx];
-        let mut item_catalog: Vec<CatalogItem> = Vec::new();
-        let _ = catalog::scan_source(self.paths, source, &mut item_catalog);
+        let item_catalog = readable_items(self.paths, source);
         let commit = source.commit.clone().unwrap_or_default();
         let mut forgotten = 0;
         for key in item_keys {
             if let Some(item) = manifest.items.remove(key) {
-                let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
-                    item_catalog_match(&item_catalog, &item)
-                        .map(|c| c.uninstall_hooks())
-                        .unwrap_or_default();
+                let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = item
+                    .in_catalog(&item_catalog)
+                    .map(|c| c.uninstall_hooks())
+                    .unwrap_or_default();
                 if let Err(e) = uninstall_item(
                     self.paths,
                     &item,

@@ -171,7 +171,7 @@ fn curate_does_not_stall_on_a_pathological_workflow_meta() {
 // than a real 8 MiB file: the relaxation keys on the item's KIND, not on how
 // many bytes tripped it, so the behavior is the same and the fixture costs a
 // few hundred bytes instead of eight megabytes. The default cap against a real
-// over-sized file is covered in workflows_upgrade.rs. Every run is bounded,
+// over-sized file is covered in workflows_upgrade/. Every run is bounded,
 // since these also walk the `meta` reader.
 
 /// A workflow small enough to sit under the lowered cap, so a test can tell an

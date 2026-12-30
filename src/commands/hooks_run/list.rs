@@ -2,16 +2,13 @@
 
 use super::*;
 use crate::commands::shared::unread_json;
-use crate::discovery::catalog;
 
 /// An item's hooks as `hooks list` shows them, `(event, optional, command)`:
 /// its lifecycle hooks, then a tool's build hook (HOOK-70), which `hooks run
 /// --event build` runs and a failed run of fails the install, so it is listed
 /// as required.
 // spec: HOOK-104
-fn item_hook_rows(
-    item: &crate::discovery::catalog::CatalogItem,
-) -> Vec<(&'static str, bool, String)> {
+fn item_hook_rows(item: &CatalogItem) -> Vec<(&'static str, bool, String)> {
     let mut rows: Vec<(&'static str, bool, String)> = item
         .hooks
         .iter()
@@ -38,15 +35,15 @@ fn read_sources<'a>(
     let mut read = Vec::new();
     let mut unread = Vec::new();
     for source in matching {
-        let mut items = Vec::new();
-        let result = catalog::check_mindfile(paths, source).and_then(|()| {
+        let items = catalog::check_mindfile(paths, source).and_then(|()| {
             if scan(source) {
-                catalog::scan_source(paths, source, &mut items)?;
+                catalog::scan_one_strict(paths, source)
+            } else {
+                Ok(Vec::new())
             }
-            Ok(())
         });
-        match result {
-            Ok(()) => read.push((source, items)),
+        match items {
+            Ok(items) => read.push((source, items)),
             Err(e) => unread.push((source.name.clone(), e)),
         }
     }

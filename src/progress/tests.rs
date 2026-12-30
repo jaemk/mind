@@ -336,7 +336,6 @@ fn frames_follow_the_unicode_capability() {
 }
 
 // spec: PRG-7
-#[cfg(unix)]
 #[test]
 fn the_width_is_read_from_the_terminal_the_fd_is_on() {
     use std::os::fd::FromRawFd;

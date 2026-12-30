@@ -184,7 +184,7 @@ fn skip_if_not_allowed(paths: &Paths, source_name: &str) -> Result<Option<Skippe
     let registry = Registry::load(paths)?;
     if registry
         .find(source_name)
-        .is_none_or(|s| policy_admits(policy.as_ref(), s))
+        .is_none_or(|s| crate::policy::admits(policy.as_ref(), s))
     {
         return Ok(None);
     }
@@ -397,8 +397,23 @@ pub fn mark_learned_explicit(paths: &Paths, item_ref: &str) -> Result<()> {
     let Ok(item) = resolve(&items, &parsed, registry.sources.len()) else {
         return Ok(());
     };
+    mark_item_explicit(
+        paths,
+        &LearnTarget {
+            source: item.source.clone(),
+            key: item.key().into(),
+        },
+    )
+}
+
+/// [`mark_learned_explicit`] for an item already resolved. An item of another
+/// source that is installed under its name stays as it is.
+// spec: PROF-20
+pub(crate) fn mark_item_explicit(paths: &Paths, item: &LearnTarget) -> Result<()> {
     let mut manifest = Manifest::load(paths)?;
-    if let Some(entry) = manifest.items.get_mut(item.key().as_str()) {
+    if let Some(entry) = manifest.items.get_mut(&item.key)
+        && entry.source == item.source
+    {
         let was = entry.explicit;
         crate::profile::mark_explicit(entry);
         if entry.explicit != was {

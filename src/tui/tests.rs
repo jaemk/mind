@@ -6,6 +6,7 @@
 //! and confirm-modal-Esc bugs lived.
 use super::*;
 use crate::kind::ItemKind;
+use crate::test_dir::TmpDir;
 use crate::tui::app::{ActionKind, App, PendingAction};
 use crate::tui::data::{Snapshot, SnapshotAvailable, SnapshotInstalled};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -87,11 +88,17 @@ fn scan_quiet_guard_mutes_then_restores() {
         "the scan speaks by default, outside the TUI"
     );
     {
-        let _quiet = ScanQuiet::enter();
+        let _quiet = crate::render::ScanQuiet::set(true);
         assert!(
             crate::render::scan_quiet(),
             "the poll tick's warnings must be muted while the TUI holds the terminal"
         );
+        {
+            // An action on the suspended terminal speaks again.
+            let _loud = crate::render::ScanQuiet::set(false);
+            assert!(!crate::render::scan_quiet());
+        }
+        assert!(crate::render::scan_quiet(), "and the TUI is quiet after it");
     }
     assert!(
         !crate::render::scan_quiet(),
@@ -131,6 +138,7 @@ fn seeded_app() -> App {
             description: Some("Dev agent".to_string()),
             path: std::path::PathBuf::from("/fake/path"),
             deps: vec![],
+            held: None,
         }],
         unmanaged: vec![],
         source_names: vec!["local/agents".to_string()],
@@ -144,6 +152,7 @@ fn seeded_app() -> App {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     });
     app
 }
@@ -248,6 +257,17 @@ fn confirm_modal_owns_the_keyboard() {
 }
 
 #[test]
+fn y_without_a_confirm_does_nothing() {
+    // spec: TUI-24 - `y` answers a confirm; with none open it neither runs nor
+    // says anything.
+    let paths = temp_paths();
+    let mut app = seeded_app();
+    handle_key(&paths, &mut app, key(KeyCode::Char('y')));
+    assert!(!app.confirmed && !app.modal_visible);
+    assert!(app.status.is_none() && app.pending_action.is_none());
+}
+
+#[test]
 fn confirm_modal_esc_cancels_and_keeps_search_filter() {
     // spec: TUI-24 - with a confirm modal up, Esc must cancel the pending
     // action. It must NOT fall through to key_to_intent (which maps Esc to
@@ -338,8 +358,7 @@ fn a_text_field_takes_no_modified_key_as_text() {
 #[test]
 fn a_confirmed_action_runs_after_a_draw() {
     // spec: TUI-92 - `y` closes the confirm and says so; the loop then runs it.
-    let base = std::env::temp_dir().join(format!("mind-tui-deferred-{}", std::process::id()));
-    let _owned = OwnedTemp(base.clone());
+    let base = TmpDir::new();
     let paths = Paths::new(base.join("mind"), base.join("claude"));
     crate::paths::mkdir_p(&paths.mind_home).unwrap();
     let mut app = seeded_app();
@@ -378,14 +397,6 @@ fn a_key_between_ctrl_c_disarms_force_exit() {
     );
 }
 
-/// A self-cleaning temp base dir (removes itself on drop, even on panic).
-struct OwnedTemp(std::path::PathBuf);
-impl Drop for OwnedTemp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn run_learn_preview_lands_tree_in_pending_action() {
     // spec: DEP-40 - the I/O seam: given a real melded source whose skill
@@ -395,13 +406,7 @@ fn run_learn_preview_lands_tree_in_pending_action() {
     // actually reaches App state (not just that learn_preview exists).
     use std::process::Command;
 
-    let n = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let base = std::env::temp_dir().join(format!("mind-tui-mod-dep-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let _owned = OwnedTemp(base.clone());
+    let base = TmpDir::new();
     let paths = Paths::new(base.join("mind"), base.join("claude"));
     crate::paths::mkdir_p(&paths.mind_home).unwrap();
     // Pin the lobe to the isolated claude_home (hermeticity).
@@ -462,9 +467,8 @@ fn run_learn_preview_lands_tree_in_pending_action() {
         },
         "Install skill:review?".to_string(),
     ));
-    let item_ref = app::learn_ref("skill:review", &source_name);
 
-    run_learn_preview(&paths, &mut app, &item_ref);
+    run_learn_preview(&paths, &mut app);
 
     let tree = app
         .pending_action
@@ -496,14 +500,7 @@ fn run_learn_preview_keeps_ansi_out_of_the_dep_tree() {
     // removed without a display-side sanitizer taking over.
     use std::process::Command;
 
-    let n = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let base =
-        std::env::temp_dir().join(format!("mind-tui-mod-ansi-dep-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let _owned = OwnedTemp(base.clone());
+    let base = TmpDir::new();
     let paths = Paths::new(base.join("mind"), base.join("claude"));
     crate::paths::mkdir_p(&paths.mind_home).unwrap();
     crate::config::Config {
@@ -570,9 +567,8 @@ fn run_learn_preview_keeps_ansi_out_of_the_dep_tree() {
         },
         "Install skill:review?".to_string(),
     ));
-    let item_ref = app::learn_ref("skill:review", &source_name);
 
-    run_learn_preview(&paths, &mut app, &item_ref);
+    run_learn_preview(&paths, &mut app);
 
     let tree = app
         .pending_action
@@ -606,13 +602,7 @@ fn run_learn_preview_no_deps_leaves_tree_none() {
     // the confirm modal would then show a stray closure for a plain install.
     use std::process::Command;
 
-    let n = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let base = std::env::temp_dir().join(format!("mind-tui-mod-nodep-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let _owned = OwnedTemp(base.clone());
+    let base = TmpDir::new();
     let paths = Paths::new(base.join("mind"), base.join("claude"));
     crate::paths::mkdir_p(&paths.mind_home).unwrap();
     crate::config::Config {
@@ -669,8 +659,7 @@ fn run_learn_preview_no_deps_leaves_tree_none() {
     // no-deps path (set_learn_dep_tree(None)), rather than just leaving it alone.
     app.set_learn_dep_tree(Some("stale tree".to_string()));
 
-    let item_ref = app::learn_ref("skill:solo", &source_name);
-    run_learn_preview(&paths, &mut app, &item_ref);
+    run_learn_preview(&paths, &mut app);
 
     let pending = app
         .pending_action
@@ -694,13 +683,7 @@ fn run_learn_preview_error_clears_pending_and_surfaces_error() {
     // clears the pending action + hides the modal, so the user never confirms an
     // install that could not even be planned. A regression that swallowed the
     // error and left the pending action would fail both assertions.
-    let n = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let base = std::env::temp_dir().join(format!("mind-tui-mod-err-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let _owned = OwnedTemp(base.clone());
+    let base = TmpDir::new();
     let paths = Paths::new(base.join("mind"), base.join("claude"));
     crate::paths::mkdir_p(&paths.mind_home).unwrap();
     crate::config::Config {
@@ -723,7 +706,7 @@ fn run_learn_preview_error_clears_pending_and_surfaces_error() {
     ));
     app.modal_visible = true;
 
-    run_learn_preview(&paths, &mut app, "no/such-source#skill:ghost");
+    run_learn_preview(&paths, &mut app);
 
     assert!(
         app.pending_action.is_none(),
@@ -823,13 +806,7 @@ fn run_set_namespace_persists_alias_when_no_items_installed() {
     // spec: TUI-53 NS-30 - the live TUI persist seam writes the new alias to
     // sources.json (via commands::set_source_namespace), reports success, and
     // surfaces no error when no items from the source are installed.
-    let n = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let base = std::env::temp_dir().join(format!("mind-tui-ns-ok-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let _owned = OwnedTemp(base.clone());
+    let base = TmpDir::new();
     let paths = Paths::new(base.join("mind"), base.join("claude"));
     let source_name = meld_plain_source(&paths, &base);
 
@@ -869,13 +846,7 @@ fn run_set_namespace_persists_alias_when_no_items_installed() {
 fn run_set_namespace_surfaces_lock_error_when_items_installed() {
     // spec: TUI-53 NS-30 - when items are installed the seam surfaces the
     // NamespaceLocked error inline (TUI-24) and does NOT change sources.json.
-    let n = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let base = std::env::temp_dir().join(format!("mind-tui-ns-lock-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    let _owned = OwnedTemp(base.clone());
+    let base = TmpDir::new();
     let paths = Paths::new(base.join("mind"), base.join("claude"));
     let source_name = meld_plain_source(&paths, &base);
 
@@ -936,7 +907,14 @@ fn non_suspending_actions_do_not_need_suspension() {
             item_key: "skill:review".to_string(),
             source: "src".to_string(),
         },
+        ActionKind::LearnMany { targets: vec![] },
         ActionKind::Forget {
+            item_key: "skill:review".to_string(),
+        },
+        ActionKind::ForgetSource {
+            source: "src".to_string(),
+        },
+        ActionKind::ForgetUnmanaged {
             item_key: "skill:review".to_string(),
         },
         ActionKind::Sync,

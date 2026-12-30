@@ -30,7 +30,7 @@ fn meld_json_stdout_is_only_the_result_object_when_a_hook_is_skipped() {
 fn learn_json_stdout_is_only_the_result_object_when_an_item_hook_is_skipped() {
     // spec: CLI-217 HOOK-81
     // The same shape one level down: a per-item install hook's non-TTY skip note
-    // is printed by `install.rs` in the middle of `learn`, ahead of learn's own
+    // is printed by `install/` in the middle of `learn`, ahead of learn's own
     // JSON result.
     let sb = Sandbox::named("agents");
     sb.write_and_commit(
@@ -238,7 +238,7 @@ fn hook_skip_notes_stay_on_stdout_in_text_mode() {
 #[test]
 fn item_hook_skip_note_stays_on_stdout_in_text_mode() {
     // spec: CLI-217 HOOK-81
-    // The `install.rs` half of the same rule: the per-item install-hook skip
+    // The `install/` half of the same rule: the per-item install-hook skip
     // note. Same reason as above -- the `--json` test for this site asserts
     // stderr, so nothing pinned the text-mode stream.
     let sb = Sandbox::named("agents");

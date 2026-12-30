@@ -38,6 +38,8 @@ mod settings;
 mod source;
 mod state_version;
 #[cfg(test)]
+mod test_dir;
+#[cfg(test)]
 mod test_gen;
 mod transaction;
 mod tui;
@@ -567,13 +569,11 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
         }
         Command::Forget {
             item,
-            unmanaged,
-            force: _,
-            dry_run,
-            dropped: _,
+            dry_run: true,
             profile: Some(profile),
             accept,
-        } if !unmanaged && dry_run => commands::forget_source_profile_preview(
+            ..
+        } => commands::forget_source_profile_preview(
             paths,
             item.as_deref().unwrap_or_default(),
             &profile,
@@ -581,7 +581,6 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
         ),
         Command::Forget {
             item,
-            unmanaged: false,
             profile: Some(profile),
             accept,
             ..
@@ -598,7 +597,7 @@ fn dispatch_verb(cli: Cli, paths: &Paths) -> Result<()> {
             force,
             dry_run,
             dropped,
-            profile: _,
+            profile: None,
             accept,
         } => {
             if dry_run {

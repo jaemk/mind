@@ -337,7 +337,6 @@ fn a_forget_killed_at_any_step_keeps_or_removes_the_whole_item() {
 }
 
 // spec: LIFE-61 LIFE-63 LIFE-69
-#[cfg(unix)]
 #[test]
 fn a_forget_over_a_repointed_link_recovers_instead_of_failing_closed() {
     for target_exists in [true, false] {
@@ -345,7 +344,6 @@ fn a_forget_over_a_repointed_link_recovers_instead_of_failing_closed() {
     }
 }
 
-#[cfg(unix)]
 fn forget_over_a_repointed_link(target_exists: bool) {
     let mut n = 1;
     loop {

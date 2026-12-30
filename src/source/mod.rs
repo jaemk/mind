@@ -214,8 +214,8 @@ pub struct RecordedSourceHook {
     pub baseline: bool,
 }
 
-/// `skip_serializing_if` helper: omit a `false` flag from `sources.json`.
-fn is_false(b: &bool) -> bool {
+/// `skip_serializing_if` helper: omit a `false` flag.
+pub(crate) fn is_false(b: &bool) -> bool {
     !*b
 }
 
@@ -331,14 +331,14 @@ pub struct Source {
     #[serde(default)]
     pub description: Option<String>,
     /// The effective consumer namespace prefix (the display prefix applied to
-    /// item names). Set from `meld --namespace`, a curated entry's `as`/`namespace`, a
+    /// item names). Set from `meld --namespace`, a curated entry's `namespace`, a
     /// marketplace entry name, an accepted `[source].namespace`, or a collision
     /// prompt. Overrides the repo's own `[source].namespace`. Persisted (never
     /// changed by `sync`). This is NOT the source's identity; see `as_alias`.
     #[serde(default)]
     pub alias: Option<String>,
     /// The identity alias (STO-58): the namespace declared BEFORE the clone -
-    /// the consumer `--namespace`, a curated `[discover].sources` `as`/`namespace`, or a
+    /// the consumer `--namespace`, a curated `[discover].sources` `namespace`, or a
     /// marketplace entry name. It is the part of the alias that discriminates one
     /// source instance of a repo from another, so it (not the display `alias`)
     /// feeds the `@<alias>` identity suffix (STO-58) and the per-instance clone
@@ -610,8 +610,8 @@ impl Source {
         self.name = self.compute_name();
     }
 
-    /// Set the identity alias (STO-58) - the pre-clone `--namespace`/curated-`as`/
-    /// marketplace-entry namespace - and update the identity `name`. The same
+    /// Set the identity alias (STO-58) - the pre-clone `--namespace`,
+    /// curated `namespace`, or marketplace-entry namespace - and update the identity `name`. The same
     /// value seeds the effective display prefix (`alias`); a later post-clone
     /// override (an accepted `[source].namespace` or a collision prompt) may change
     /// `alias` without touching identity. `Some("")` is the explicit no-prefix
@@ -654,54 +654,29 @@ impl Source {
             .join(leaf)
     }
 
+    /// The repository's web page, when its host is one whose URLs have the shape
+    /// of GitHub's: `None` for an SSH remote or a local path, which names no web
+    /// host, and for a host whose name contains "gitlab" or "bitbucket", whose
+    /// URLs differ. GitHub Enterprise Server, Gitea, and Forgejo share the shape.
+    // spec: CLI-176 CLI-188
+    fn github_shaped_url(&self) -> Option<String> {
+        let host = self.host.to_ascii_lowercase();
+        let other_shape = host.contains("gitlab") || host.contains("bitbucket");
+        (self.url.starts_with("https://") && !other_shape)
+            .then(|| format!("https://{}/{}/{}", self.host, self.owner, self.repo))
+    }
+
     /// A browser URL to compare two commits, for `mind upgrade` output.
-    ///
-    /// Emitted for https remotes that use the GitHub `/compare/<old>...<new>`
-    /// URL shape (spec: CLI-176, CLI-188). This covers GitHub.com, GitHub
-    /// Enterprise Server, and Gitea/Forgejo instances. SSH remotes and local
-    /// paths return `None` because there is no web host to link to.
-    ///
-    /// Hosts whose hostname contains "gitlab" or "bitbucket" (case-insensitive)
-    /// use a different compare URL shape and therefore also return `None`; those
-    /// hosts previously received a GitHub-shaped link that would 404 (CLI-188).
     pub fn compare_url(&self, from: &str, to: &str) -> Option<String> {
-        if !self.url.starts_with("https://") {
-            return None;
-        }
-        // spec: CLI-188 - suppress for known non-GitHub URL shapes
-        let host_lower = self.host.to_ascii_lowercase();
-        if host_lower.contains("gitlab") || host_lower.contains("bitbucket") {
-            return None;
-        }
-        Some(format!(
-            "https://{}/{}/{}/compare/{from}...{to}",
-            self.host, self.owner, self.repo
-        ))
+        let repo = self.github_shaped_url()?;
+        Some(format!("{repo}/compare/{from}...{to}"))
     }
 
     /// A browser URL to view the tree at a specific commit, for the hook
     /// consent disclosure (HOOK-24).
-    ///
-    /// Uses the same host guard as `compare_url` (spec: CLI-176, CLI-188):
-    /// https remotes on GitHub-shaped hosts (not gitlab/bitbucket) return
-    /// `https://<host>/<owner>/<repo>/tree/<commit>`. SSH remotes and local
-    /// paths return `None` because there is no web host to link to.
-    ///
-    /// Hosts whose name contains "gitlab" or "bitbucket" (case-insensitive)
-    /// also return `None` (CLI-188); those use a different URL shape.
     pub fn browse_url(&self, commit: &str) -> Option<String> {
-        // spec: HOOK-24 - same host guard as compare_url (CLI-176, CLI-188)
-        if !self.url.starts_with("https://") {
-            return None;
-        }
-        let host_lower = self.host.to_ascii_lowercase();
-        if host_lower.contains("gitlab") || host_lower.contains("bitbucket") {
-            return None;
-        }
-        Some(format!(
-            "https://{}/{}/{}/tree/{commit}",
-            self.host, self.owner, self.repo
-        ))
+        let repo = self.github_shaped_url()?;
+        Some(format!("{repo}/tree/{commit}"))
     }
 
     /// The SSH clone URL (`git@host:owner/repo`) for this source's identity.

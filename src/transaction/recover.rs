@@ -52,30 +52,34 @@ pub(crate) fn commit_manifests(writes: &[(PathBuf, Vec<u8>)]) -> Result<bool> {
 // Recovery (LIFE-61)
 // ---------------------------------------------------------------------------
 
-/// Whether any journal awaits recovery: the command transaction's, or a
+/// The first journal that awaits recovery: a command transaction's, or a
 /// per-home manifest journal (STO-87).
-pub(crate) fn pending(paths: &Paths) -> Result<bool> {
-    for file in journal_files(paths) {
+fn pending_journal(paths: &Paths) -> Result<Option<PathBuf>> {
+    let files = journal_files(paths)
+        .into_iter()
+        .chain(crate::manifest::manifest_journal_files(paths));
+    for file in files {
         match fs::symlink_metadata(&file) {
-            Ok(_) => return Ok(true),
+            Ok(_) => return Ok(Some(file)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(MindError::io(&file, e)),
         }
     }
-    crate::manifest::manifest_journal_pending(paths)
+    Ok(None)
+}
+
+/// Whether any journal awaits recovery.
+pub(crate) fn pending(paths: &Paths) -> Result<bool> {
+    Ok(pending_journal(paths)?.is_some())
 }
 
 /// Refuse to go on while recovery is pending: a dry run must not write
 /// state, and recovery does (STO-87, LIFE-61).
 pub(crate) fn refuse_pending(paths: &Paths) -> Result<()> {
-    for file in journal_files(paths) {
-        match fs::symlink_metadata(&file) {
-            Ok(_) => return Err(MindError::RecoveryPending { path: file }),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(MindError::io(&file, e)),
-        }
+    match pending_journal(paths)? {
+        Some(path) => Err(MindError::RecoveryPending { path }),
+        None => Ok(()),
     }
-    crate::manifest::refuse_pending_recovery(paths)
 }
 
 /// Recover every unfinished journal, then delete the copies an interrupted
@@ -83,9 +87,17 @@ pub(crate) fn refuse_pending(paths: &Paths) -> Result<()> {
 /// lock. Per-home manifest journals go first, so the manifests the command
 /// journal's validation reads are whole.
 pub(crate) fn recover(paths: &Paths) -> Result<()> {
+    let mut notes = Vec::new();
+    let result = recover_noting(paths, &mut notes);
+    notes.iter().for_each(crate::render::warn);
+    result
+}
+
+/// [`recover`], adding what it rolled back to `notes` in place of printing it.
+pub(crate) fn recover_noting(paths: &Paths, notes: &mut Vec<String>) -> Result<()> {
     crate::manifest::recover_manifest_journal(paths)?;
     for file in journal_files(paths) {
-        recover_command_journal(paths, &file)?;
+        recover_command_journal(paths, &file, notes)?;
     }
     // spec: LIFE-76 -- the process can end before a journal names its staged
     // copy. A copy that cannot be deleted is left for the next install.
@@ -105,50 +117,69 @@ pub(super) fn invalid(file: &Path, reason: impl ToString) -> MindError {
     }
 }
 
-pub(super) fn journal_error(file: &Path, error: io::Error) -> MindError {
+/// How a kind of journal reports one that fails validation. The file is kept.
+pub(crate) type Invalid = fn(&Path, String) -> MindError;
+
+/// Map a journal I/O failure: malformed content is an invalid journal, any
+/// other failure (permissions, a full disk) stays an I/O error.
+pub(crate) fn journal_error(file: &Path, error: io::Error, invalid: Invalid) -> MindError {
     if error.kind() == io::ErrorKind::InvalidData {
-        invalid(file, error)
+        invalid(file, error.to_string())
     } else {
         MindError::io(file, error)
     }
 }
 
-pub(super) fn recover_command_journal(paths: &Paths, file: &Path) -> Result<()> {
-    let file = file.to_path_buf();
-    match fs::symlink_metadata(&file) {
+/// Read the journal at `file`, `None` when there is none.
+pub(crate) fn open_journal(file: &Path, invalid: Invalid) -> Result<Option<Journal>> {
+    match fs::symlink_metadata(file) {
         Ok(meta) if meta.file_type().is_symlink() => {
-            return Err(invalid(&file, "the journal must not be a symlink"));
+            return Err(invalid(file, "the journal must not be a symlink".into()));
         }
         Ok(_) => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(MindError::io(&file, e)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(MindError::io(file, e)),
     }
-    let mut journal = match Journal::load(&file) {
-        Ok(journal) => journal,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::symlink_metadata(&file) {
-            Err(missing) if missing.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Ok(_) => return Err(invalid(&file, "the journal is a dangling symlink")),
-            Err(other) => return Err(MindError::io(&file, other)),
+    match Journal::load(file) {
+        Ok(journal) => Ok(Some(journal)),
+        // Replaced by a dangling symlink between the check above and the open
+        // (O_NOFOLLOW): fail closed rather than treating it as absent.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::symlink_metadata(file) {
+            Err(missing) if missing.kind() == io::ErrorKind::NotFound => Ok(None),
+            Ok(_) => Err(invalid(file, "the journal is a dangling symlink".into())),
+            Err(other) => Err(MindError::io(file, other)),
         },
-        Err(e) => return Err(journal_error(&file, e)),
+        Err(e) => Err(journal_error(file, e, invalid)),
+    }
+}
+
+pub(super) fn recover_command_journal(
+    paths: &Paths,
+    file: &Path,
+    notes: &mut Vec<String>,
+) -> Result<()> {
+    let Some(mut journal) = open_journal(file, invalid)? else {
+        return Ok(());
     };
     let roots = Roots::of(paths);
     for intent in &journal.intents {
         roots
             .check(intent)
-            .map_err(|reason| invalid(&file, reason))?;
+            .map_err(|reason| invalid(file, reason))?;
     }
     match journal.decision {
         Decision::Commit => {
             journal
                 .finish_prevalidated_manifests()
-                .map_err(|e| journal_error(&file, e))?;
+                .map_err(|e| journal_error(file, e, invalid))?;
             empty_trash(&journal.intents);
             crash_point();
         }
         Decision::Preparing => {
             let hooks = journal.interrupted_hooks();
-            journal.undo_to(0).map_err(|e| journal_error(&file, e))?;
+            journal
+                .undo_to(0)
+                .map_err(|e| journal_error(file, e, invalid))?;
             // spec: LIFE-62 -- a hook's own effects are not undone; say so.
             let note = match hooks.as_slice() {
                 [] => String::new(),
@@ -162,12 +193,12 @@ pub(super) fn recover_command_journal(paths: &Paths, file: &Path) -> Result<()> 
                         .join("; ")
                 ),
             };
-            crate::render::warn(format!(
+            notes.push(format!(
                 "rolled back an interrupted change to installed items{note}"
             ));
         }
     }
-    journal.remove().map_err(|e| MindError::io(&file, e))
+    journal.remove().map_err(|e| MindError::io(file, e))
 }
 
 /// The lobes a recovered journal may act in (LIFE-61), as a check: whether

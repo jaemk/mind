@@ -1,10 +1,7 @@
 #![cfg(test)]
 
 use super::*;
-use std::fs;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-static COUNTER: AtomicU32 = AtomicU32::new(0);
+use crate::test_dir::TmpDir;
 
 /// `decide` runs unattended under `--accept-hooks` (HOOK-23) or a managed
 /// policy that accepts the hook (POL-77), never runs one the policy forbids
@@ -79,31 +76,6 @@ fn tty_override_reads_a_boolean() {
             tty_override(OsStr::new(truthy)),
             "{truthy:?} must read as a terminal"
         );
-    }
-}
-
-/// RAII guard that removes a temp directory when dropped.
-/// Uses process id + atomic counter to avoid collisions between parallel or
-/// stale runs.
-struct TempDir(std::path::PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let path =
-            std::env::temp_dir().join(format!("mind-hook-test-{}-{}-{n}", std::process::id(), tag));
-        fs::create_dir_all(&path).expect("create temp dir");
-        TempDir(path)
-    }
-
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -917,7 +889,7 @@ fn apply_hook_override_uninstall_replaces_uninstall_and_keeps_install() {
 // the sanitized string content, not the terminal).
 #[test]
 fn run_hook_sanitizes_ansi_in_label_and_command_for_the_error() {
-    let dir = TempDir::new("ansi-label");
+    let dir = TmpDir::new();
     let evil_label = "\x1b[2K\x1b[1A\x1b[2Kbuild";
     // '#' starts a comment in `sh`, so the trailing escape bytes are
     // inert: this always exits 9, while `command` (as text) still carries
@@ -978,15 +950,8 @@ fn run_hook_sanitizes_ansi_in_label_and_command_for_the_error() {
 // returns an `Err` rather than the process running and exiting non-zero).
 #[test]
 fn run_hook_spawn_failure_produces_unstreamed_hook_failed() {
-    let missing_dir = std::env::temp_dir().join(format!(
-        "mind-hook-test-missing-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    assert!(
-        !missing_dir.exists(),
-        "the dir must not exist for this test to force a spawn failure"
-    );
+    let dir = TmpDir::new();
+    let missing_dir = dir.join("missing");
 
     let result = run_hook(
         "true",
@@ -1023,7 +988,7 @@ fn run_hook_spawn_failure_produces_unstreamed_hook_failed() {
 // spec: HOOK-30
 #[test]
 fn run_hook_success_creates_marker_file() {
-    let dir = TempDir::new("success");
+    let dir = TmpDir::new();
     let marker = dir.path().join("marker.txt");
     let marker_str = marker.to_str().expect("marker path is utf8");
     let command = format!("touch {marker_str}");
@@ -1046,7 +1011,7 @@ fn run_hook_success_creates_marker_file() {
 // spec: HOOK-140 HOOK-193
 #[test]
 fn run_hook_sets_profile_vars_sorted_and_always_present() {
-    let dir = TempDir::new("env");
+    let dir = TmpDir::new();
     let out = dir.path().join("env.txt");
     let command = format!(
         "printf '%s|%s|%s|%s' \"$MIND_PROFILES\" \"$MIND_ITEM_PROFILES\" \
@@ -1105,7 +1070,7 @@ fn profile_scope_applies_to_its_source_and_restores_on_drop() {
 // spec: HOOK-30
 #[test]
 fn run_hook_nonzero_exit_returns_hook_failed() {
-    let dir = TempDir::new("fail");
+    let dir = TmpDir::new();
     let result = run_hook(
         "exit 3",
         dir.path(),
@@ -1172,7 +1137,7 @@ fn run_hook_nonzero_exit_returns_hook_failed() {
 // the contradictory "(no output)".
 #[test]
 fn run_hook_with_output_before_failure_points_at_the_frame() {
-    let dir = TempDir::new("output-fail");
+    let dir = TmpDir::new();
     // Print to stdout, then exit non-zero.
     let result = run_hook(
         "echo 'hook output'; exit 2",
@@ -1215,7 +1180,7 @@ fn run_hook_with_output_before_failure_points_at_the_frame() {
 // uses `printed_any` which covers either stream.
 #[test]
 fn run_hook_with_stderr_output_before_failure_points_at_the_frame() {
-    let dir = TempDir::new("stderr-fail");
+    let dir = TmpDir::new();
     let result = run_hook(
         "echo 'hook stderr' >&2; exit 1",
         dir.path(),
@@ -1260,7 +1225,7 @@ fn log_lines_split_on_newlines_and_at_the_length_cap() {
 // spec: HOOK-30
 #[test]
 fn run_hook_identity_and_command_propagate_to_error() {
-    let dir = TempDir::new("propagate");
+    let dir = TmpDir::new();
     let result = run_hook(
         "false",
         dir.path(),

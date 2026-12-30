@@ -339,7 +339,6 @@ fn fix_carries_on_past_a_link_it_cannot_make() {
     assert!(doc.get("repaired").is_none(), "{doc}");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_item_whose_source_files_cannot_be_read_is_an_issue() {
     // spec: CLI-301

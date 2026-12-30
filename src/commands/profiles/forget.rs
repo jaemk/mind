@@ -104,10 +104,10 @@ pub fn forget_source_profile(
         let Some(item) = manifest.items.remove(key) else {
             continue;
         };
-        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
-            item_catalog_match(&catalog, &item)
-                .map(|c| c.uninstall_hooks())
-                .unwrap_or_default();
+        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = item
+            .in_catalog(&catalog)
+            .map(|c| c.uninstall_hooks())
+            .unwrap_or_default();
         let commit = source.commit.clone().unwrap_or_default();
         if let Err(e) = uninstall_item(paths, &item, &uninstall_hooks, &commit, accept) {
             manifest.items.insert(key.clone(), item);
@@ -266,7 +266,7 @@ pub(super) fn resolve_profile_disable(
         .filter(|p| *p != name)
         .cloned()
         .collect();
-    let items = scan_one(paths, source)?;
+    let items = catalog::scan_one_strict(paths, source)?;
     let (expansion, expand_failed) =
         match crate::profile::expand(&table, &remaining, &items, source_name) {
             Ok(e) => (e, false),
@@ -307,7 +307,7 @@ pub(super) fn resolve_profile_disable(
                 .get(it.key().as_str())
                 .is_some_and(|m| m.source == it.source)
         },
-        read_item_text,
+        catalog::read_item_text,
     );
     let (remove, kept) = keep_needed(&graph, plan.removable.clone());
     Ok(ProfileDisable {
@@ -361,7 +361,7 @@ pub(in crate::commands) fn manifest_graph(
                 .get(it.key().as_str())
                 .is_some_and(|m| m.source == it.source)
         },
-        read_item_text,
+        catalog::read_item_text,
     )
 }
 
@@ -422,12 +422,13 @@ pub(in crate::commands) fn profile_leftovers(
         })
         .map(|(i, _)| i)
         .collect();
-    let required: BTreeSet<String> = crate::deps::reachable(catalog, &roots, read_item_text)
-        .into_iter()
-        .map(|i| &catalog[i])
-        .filter(|c| c.source == source.name)
-        .map(|c| format!("{}:{}", c.kind.as_str(), c.name))
-        .collect();
+    let required: BTreeSet<String> =
+        crate::deps::reachable(catalog, &roots, catalog::read_item_text)
+            .into_iter()
+            .map(|i| &catalog[i])
+            .filter(|c| c.source == source.name)
+            .map(|c| format!("{}:{}", c.kind.as_str(), c.name))
+            .collect();
     candidates.retain(|k| {
         manifest
             .items

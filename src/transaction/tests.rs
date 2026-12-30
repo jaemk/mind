@@ -460,7 +460,6 @@ fn a_manifest_changed_since_the_commit_is_not_overwritten() {
 }
 
 // spec: LIFE-64
-#[cfg(unix)]
 #[test]
 fn a_rollback_stops_before_moving_an_entry_it_did_not_put_there() {
     let dir = dir();
@@ -536,7 +535,6 @@ fn lexical_guard_rejects_escape_and_root_itself() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_symlinked_ancestor_escapes_its_root() {
     let dir = dir();
@@ -650,7 +648,6 @@ fn the_journal_size_limit_is_exact() {
 }
 
 // spec: LIFE-64
-#[cfg(unix)]
 #[test]
 fn load_refuses_a_symlinked_or_non_regular_journal() {
     let dir = dir();
@@ -718,7 +715,6 @@ fn a_rollback_checks_every_link_before_changing_any() {
     assert_eq!(fs::read_link(&foreign).unwrap(), other);
     assert_eq!(fs::read(&file).unwrap(), b"user");
     // An unreadable path is an error too, not an absent one.
-    #[cfg(unix)]
     for (i, bad) in [create(&below_file), remove(&below_file)]
         .into_iter()
         .enumerate()
@@ -824,7 +820,6 @@ fn undo_leaves_an_entry_that_is_not_its_own() {
     })
     .unwrap();
     assert_eq!(fs::read_link(&ours).unwrap(), target, "already restored");
-    #[cfg(unix)]
     for intent in [
         Intent::CreateLink {
             path: file.join("child"),
@@ -854,7 +849,6 @@ fn remove_any_removes_files_trees_and_links_only() {
     fs::write(tree.join("sub/f"), b"x").unwrap();
     remove_any(&tree).unwrap();
     assert!(!tree.exists());
-    #[cfg(unix)]
     {
         let real = dir.join("real");
         fs::create_dir(&real).unwrap();
@@ -964,7 +958,6 @@ fn pending_and_recovery_see_a_journal_and_report_unreadable_homes() {
     assert!(!file.exists(), "recovery settles and removes the journal");
     assert!(!pending(&paths).unwrap());
     // A journal that is a symlink is refused, not followed.
-    #[cfg(unix)]
     {
         let real = dir.join("real.json");
         Journal::begin(&real).unwrap();
@@ -1118,7 +1111,6 @@ fn path_checks_distinguish_absent_from_unreadable() {
         Prior::of(&file).unwrap(),
         Prior::Contents(crate::hash::fingerprint_bytes(b"x"))
     );
-    #[cfg(unix)]
     {
         let dangling = dir.join("dangling");
         make_symlink(&dir.join("nowhere"), &dangling).unwrap();
@@ -1133,7 +1125,6 @@ fn path_checks_distinguish_absent_from_unreadable() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn publish_does_not_rewrite_identical_contents() {
     use std::os::unix::fs::MetadataExt;
@@ -1213,7 +1204,6 @@ fn a_commit_syncs_the_contents_of_what_it_moved_into_place() {
 /// An item that is one file is synced itself. A file or directory this user
 /// cannot read (a hook can leave one) does not stop the commit.
 // spec: LIFE-72
-#[cfg(unix)]
 #[test]
 fn a_commit_syncs_a_single_file_and_passes_over_what_it_cannot_read() {
     use std::os::unix::fs::PermissionsExt;
@@ -1257,7 +1247,6 @@ fn a_commit_syncs_a_single_file_and_passes_over_what_it_cannot_read() {
 
 /// One failed sync among many is the result, whichever thread it is on.
 // spec: LIFE-72
-#[cfg(unix)]
 #[test]
 fn a_failed_sync_is_reported() {
     let dir = dir();

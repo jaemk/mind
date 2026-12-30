@@ -187,7 +187,7 @@ fn invisible_unicode_in_curator_and_source_identities_is_stripped_from_json() {
     // Unlike a curator-controlled *value* embedded in `detail` (an
     // install-items ref, a pin directive), `curator` and `source` are
     // identity strings assembled from directory names. The identity
-    // validator (`validate_identity_part` in source.rs) only rejects Rust's
+    // validator (`validate_identity_part` in source/) only rejects Rust's
     // narrow `char::is_control()` set, which blocks a raw ANSI escape (ESC is
     // a C0 control) but NOT the wider "blocked Unicode" set `strip_ansi` also
     // removes (a bidi override, a zero-width character). So a curator or

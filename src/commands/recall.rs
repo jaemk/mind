@@ -16,7 +16,6 @@ use super::auto_update::{
     auto_update_cap, auto_update_json, auto_update_token, policy_for_display,
 };
 use super::hooks::hook_token;
-use super::init_source::read_item_text;
 use super::pin::{pin_token, version_json, version_marks, version_pin_hint};
 use super::profiles::{insert_profile_json, print_profile_block};
 use super::shared::{
@@ -93,7 +92,7 @@ fn recall_tree(paths: &Paths, item: Option<&str>, json: bool) -> Result<()> {
                 .get(it.key().as_str())
                 .is_some_and(|m| m.source == it.source)
         },
-        read_item_text,
+        catalog::read_item_text,
     );
     // The manifest still knows what is installed when an item is absent from its
     // source's current catalog.

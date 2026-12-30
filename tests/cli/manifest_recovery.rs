@@ -211,7 +211,6 @@ fn dry_run_refuses_pending_recovery_without_modifying_state() {
     fs::remove_dir_all(base).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn dangling_journal_symlink_fails_instead_of_retrying_forever() {
     use std::os::unix::fs::symlink;
@@ -249,7 +248,6 @@ fn dangling_journal_symlink_fails_instead_of_retrying_forever() {
     fs::remove_dir_all(base).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn fifo_journal_is_rejected_without_blocking() {
     use std::ffi::CString;
@@ -283,7 +281,6 @@ fn fifo_journal_is_rejected_without_blocking() {
     fs::remove_dir_all(base).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn recovery_publishes_manifest_with_normal_creation_permissions() {
     use std::os::unix::fs::PermissionsExt;

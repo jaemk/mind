@@ -182,7 +182,9 @@ pub(super) fn empty_trash(intents: &[Intent]) {
     }
 }
 
-pub(super) fn remove_any(path: &Path) -> io::Result<()> {
+/// Remove a file, a symlink itself, or a directory tree; one that is not there
+/// is success.
+pub(crate) fn remove_any(path: &Path) -> io::Result<()> {
     let result = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),

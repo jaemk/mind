@@ -46,17 +46,24 @@ pub fn run(
     seed_kind: Option<ItemKind>,
     seed_source: Option<&str>,
 ) -> Result<()> {
+    // spec: TUI-96
+    seed_source.map_or(Ok(()), crate::resolve::validate_source_selector)?;
+
+    // Load initial data under a shared lock, while the terminal is still the
+    // normal one: a wait for the lock (TUI-95), a recovery, and the warnings of
+    // the first scan show there.
+    // spec: POL-64 -- also a permission warning of the policy, which is muted
+    // while the TUI runs and printed once per process.
+    let _ = paths.settings().policy();
+    let snapshot = data::load(paths)?;
+
     // Install terminal restore + panic hook before entering raw mode so a
     // crash or early return always leaves the terminal usable (TUI-40).
-    // spec: POL-64 -- read the policy before taking the terminal, so a
-    // permission warning prints on the normal screen; it is muted while the
-    // TUI runs and printed once per process.
-    let _ = paths.settings().policy();
     let _guard = term::TermGuard::enter()?;
     // spec: DSC-102 -- the scan and the registry load run again on every poll
     // tick, so their degraded-state warnings would be written into the
     // alternate screen once a second for as long as the condition holds.
-    let _quiet = ScanQuiet::enter();
+    let _quiet = crate::render::ScanQuiet::set(true);
 
     // Build initial App state seeded with any CLI args.
     // spec: TUI-2
@@ -66,8 +73,6 @@ pub fn run(
         seed_source.map(|s| s.to_string()),
     );
 
-    // Load initial data under a shared lock.
-    let snapshot = data::load(paths)?;
     app.apply_snapshot(snapshot);
 
     // Main event loop.
@@ -76,25 +81,10 @@ pub fn run(
     Ok(())
 }
 
-/// Mutes the catalog scan's degraded-state warnings for as long as the TUI owns
-/// the terminal, restoring them on drop (including on a panic unwind, so the
-/// next CLI verb in the same process is not left silenced).
-///
-/// spec: DSC-102
-struct ScanQuiet;
-
-impl ScanQuiet {
-    fn enter() -> Self {
-        crate::render::set_scan_quiet(true);
-        Self
-    }
-}
-
-impl Drop for ScanQuiet {
-    fn drop(&mut self) {
-        crate::render::set_scan_quiet(false);
-    }
-}
+/// How long something the TUI runs waits for another `mind` that holds the lock,
+/// since the TUI reads no key while it waits.
+// spec: TUI-95
+const LOCK_PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
 
 fn event_loop(paths: &Paths, app: &mut app::App) -> Result<()> {
     // Input is read here; the refresh poll runs on its own thread (TUI-86) and
@@ -147,10 +137,11 @@ fn event_loop(paths: &Paths, app: &mut app::App) -> Result<()> {
             && !app.is_mutating()
         {
             app.apply_snapshot_if_changed(snapshot);
+            app.refresh_worked();
             dirty = true;
         }
         if let Some(error) = poller.latest_error() {
-            app.set_error(format!("Refresh failed: {error}"));
+            app.refresh_failed(format!("Refresh failed: {error}"));
             dirty = true;
         }
     }
@@ -248,15 +239,16 @@ fn handle_normal_key(paths: &Paths, app: &mut app::App, k: crossterm::event::Key
         crate::tui::event::Intent::ConfirmAction if app.pending_action.is_some() => {
             app.confirm_pending();
         }
-        crate::tui::event::Intent::ConfirmAction => app.confirm_selected(),
+        // `y` answers a confirm, and there is none.
+        crate::tui::event::Intent::ConfirmAction => {}
         other => {
             app.apply_intent(other);
-            // After intent: if a Learn was initiated, compute its dependency tree
-            // (I/O: reads files + manifest) and stash it onto the pending action so
-            // the confirm modal shows what the closure will pull in (DEP-40).
+            // After intent: if an install was initiated, compute its dependency
+            // tree (I/O: reads files + manifest) and stash it onto the pending
+            // action so the confirm modal shows what the closure will pull in.
             // spec: DEP-40
-            if let Some(item_ref) = app.pending_learn_ref.take() {
-                run_learn_preview(paths, app, &item_ref);
+            if std::mem::take(&mut app.pending_learn_preview) {
+                run_learn_preview(paths, app);
             }
         }
     }
@@ -427,8 +419,8 @@ fn handle_dialog_key(paths: &Paths, app: &mut app::App, k: crossterm::event::Key
             // An Install action arms a dependency-closure preview (DEP-40),
             // computed here (I/O) before the confirm modal is drawn, exactly
             // as the direct `i` action does in normal mode.
-            if let Some(item_ref) = app.pending_learn_ref.take() {
-                run_learn_preview(paths, app, &item_ref);
+            if std::mem::take(&mut app.pending_learn_preview) {
+                run_learn_preview(paths, app);
             }
             // A profile change lists what it installs or forgets (TUI-78).
             if let Some(req) = app.pending_profile_preview.take() {
@@ -545,22 +537,23 @@ pub(crate) fn action_needs_suspension(kind: &crate::tui::app::ActionKind) -> boo
 /// error inline (TUI-24): a `NamespaceLocked` error means items are installed.
 // spec: TUI-53 NS-30
 fn run_set_namespace(paths: &Paths, app: &mut app::App, source: String, new_alias: Option<String>) {
+    let mut notes = Vec::new();
     let result = (|| {
         let mut lock = crate::lock::open(paths)?;
-        let _guard = lock.write()?;
-        crate::transaction::recover(paths)?;
+        let _guard = lock.write_within(LOCK_PATIENCE)?;
+        crate::transaction::recover_noting(paths, &mut notes)?;
         let tx = crate::transaction::begin(paths);
         let result = crate::commands::set_source_namespace(paths, &source, new_alias);
         tx.settle(&result)?;
-        result
+        result?;
+        // Reload so the tree + dialog show the updated effective prefix.
+        data::load_locked(paths)
     })();
     match result {
-        Ok(()) => {
-            app.set_status("Namespace updated.".to_string());
-            // Reload so the tree + dialog show the updated effective prefix.
-            if let Some(snapshot) = data::try_poll(paths) {
-                app.apply_snapshot(snapshot);
-            }
+        Ok(snapshot) => {
+            app.apply_snapshot(snapshot);
+            notes.push("Namespace updated.".to_string());
+            app.set_status(notes.join("\n"));
         }
         Err(e) => {
             app.set_error(format!("{e}"));
@@ -573,7 +566,7 @@ fn run_set_namespace(paths: &Paths, app: &mut app::App, source: String, new_alia
 // spec: TUI-78 TUI-25
 fn run_profile_preview(paths: &Paths, app: &mut app::App, req: &app::ProfilePreviewRequest) {
     let preview = crate::lock::open(paths).and_then(|lock| {
-        let _guard = lock.read()?;
+        let _guard = lock.read_within(LOCK_PATIENCE)?;
         crate::transaction::refuse_pending(paths)?;
         match (req.enable, req.profiles.as_slice()) {
             (true, profiles) => {
@@ -652,22 +645,29 @@ fn run_preview(paths: &Paths, app: &mut app::App, meld: crate::cli::MeldArgs) {
     });
 }
 
-/// Compute the dependency tree for a Learn selection and stash it onto the
+/// Compute the dependency tree of the pending install and stash it onto the
 /// pending action so the confirm modal can render it (DEP-40). The actual file
 /// and manifest reads live here in the I/O layer, not in the pure App model.
 ///
 /// The tree is only attached when the closure adds dependencies beyond the
 /// explicit selection; when it adds nothing, the confirm stays as before (just
-/// the description). A `learn_preview` error is surfaced inline (TUI-24) and the
-/// pending action is cleared so we never confirm an install we could not plan.
+/// the description). An error is surfaced inline (TUI-24) and the pending action
+/// is cleared so we never confirm an install we could not plan.
 // spec: DEP-40
-fn run_learn_preview(paths: &Paths, app: &mut app::App, item_ref: &str) {
-    // spec: TUI-25
+fn run_learn_preview(paths: &Paths, app: &mut app::App) {
+    let Some(kind) = app.pending_action.as_ref().map(|a| a.kind.clone()) else {
+        return;
+    };
+    // spec: TUI-25 TUI-95
     let plan = crate::lock::open(paths).and_then(|lock| {
-        let _guard = lock.read()?;
+        let _guard = lock.read_within(LOCK_PATIENCE)?;
         crate::transaction::refuse_pending(paths)?;
-        crate::commands::learn_preview(paths, item_ref)
+        action::with_selection(&kind, |items| crate::commands::learn_plan(paths, items))
     });
+    // No install of items: nothing to show.
+    let Some(plan) = plan.transpose() else {
+        return;
+    };
     match plan {
         Ok(plan) => {
             if plan.adds_dependencies {

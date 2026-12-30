@@ -7,7 +7,7 @@
 //! local/file paths return no URL). That case is verified here end-to-end via
 //! the non-TTY skip path, which prints the "skipped install hook" note without
 //! prompting. The URL-present case (GitHub-shaped https remote) is covered by
-//! the unit tests in src/hook/mod.rs and src/source.rs, which together prove the
+//! the unit tests in src/hook/mod.rs and src/source/, which together prove the
 //! full derivation and sanitization logic without requiring network access.
 
 use std::io::Write as _;
@@ -191,7 +191,7 @@ fn local_path_meld_hook_disclosure_has_no_browse_url_line() {
 // ---------------------------------------------------------------------------
 // HOOK-24 unit-level: Source::browse_url derives the correct tree URL for a
 // GitHub-shaped https host and None for local/SSH/gitlab/bitbucket. This
-// bridges the unit tests in src/source.rs (which test the method directly) to
+// bridges the unit tests in src/source/ (which test the method directly) to
 // this integration suite's coverage citation.
 // ---------------------------------------------------------------------------
 
@@ -199,7 +199,7 @@ fn local_path_meld_hook_disclosure_has_no_browse_url_line() {
 #[test]
 fn a_local_source_hook_disclosure_has_no_browse_url() {
     // The GitHub tree-URL derivation is covered by the unit tests in
-    // src/source.rs. Through the real binary, a local-path source has nothing
+    // src/source/. Through the real binary, a local-path source has nothing
     // to browse, so its hook disclosure carries no URL.
     let sb = Sandbox::new("smoke");
     init_source(&sb.source);

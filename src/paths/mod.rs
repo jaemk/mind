@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! ~/.mind/
-//!   sources.json                 registry of melded sources (see source.rs)
+//!   sources.json                 registry of melded sources (see source/)
 //!   manifest.json                installed-item manifest (see manifest.rs)
 //!   sources/<host>/<owner>/<repo> bare-ish clones of each melded repo
 //!   store/<kind>/<name>/          the installed copy of each item
@@ -553,7 +553,7 @@ fn absolute_root(path: PathBuf) -> Result<PathBuf> {
 /// to the parent of the directory the link names; other symlinks stay as they
 /// are spelled.
 // spec: STO-98
-fn resolve_parents(path: &Path) -> PathBuf {
+pub(crate) fn resolve_parents(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
         if c == std::path::Component::ParentDir {
@@ -607,7 +607,7 @@ fn make_absolute(path: PathBuf) -> Result<PathBuf> {
 /// remaining components, so containment checks compare like-for-like even for a
 /// path that has not been created yet (a registered project lobe dir before its
 /// first link). Falls back to the lexical path when nothing resolves.
-fn canonicalize_existing(path: &Path) -> PathBuf {
+pub(crate) fn canonicalize_existing(path: &Path) -> PathBuf {
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     let mut cur: &Path = path;
     loop {
@@ -854,7 +854,7 @@ fn resolve_broken_link_display(
 /// `MIND_HOME`, `CLAUDE_HOME`, `GITHUB_TOKEN`, `GH_TOKEN`, `PATH`, ...).
 ///
 /// `std::env::set_var`/`remove_var` soundness is process-wide, not
-/// module-wide: this crate's test binary runs `src/paths.rs`, `src/commands/`,
+/// module-wide: this crate's test binary runs `src/paths/`, `src/commands/`,
 /// and `src/commands/evolve.rs` tests concurrently on multiple threads, and several
 /// of them spawn a real `git`/`curl` child process, which snapshots `environ` at
 /// spawn time. A per-module lock only protects a module's tests against

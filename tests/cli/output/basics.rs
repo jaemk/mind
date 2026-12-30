@@ -46,7 +46,7 @@ fn review_json_answers_with_a_document_not_the_text_output() {
 }
 
 /// The `init-source` twin of the test above (CLI-217's fourth "no --json
-/// output" verb along with `hooks list`, covered in tests/cli/hooks_run.rs).
+/// output" verb along with `hooks list`, covered in tests/cli/hooks_run/).
 #[test]
 fn init_source_json_flag_is_ignored_and_still_prints_plain_text() {
     // spec: CLI-217

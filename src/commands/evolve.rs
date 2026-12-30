@@ -12,9 +12,10 @@
 //! so it is unit-testable with no network access. Only `run`'s tail, and the
 //! updater it builds, touch the network.
 
+use std::cmp::Ordering;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 
 use self_update::backends::github;
 
@@ -76,169 +77,39 @@ pub fn target_triple(os: &str, arch: &str) -> Result<&'static str> {
     }
 }
 
-/// Decide whether the running binary needs replacing.
-///
-/// - `explicit` is true when the caller supplied an explicit `--to` flag
-///   (rather than resolving the latest release from the network).
-///
-/// When `explicit` is true and the pinned `target` is STRICTLY below `current`,
-/// returns `PinnedBelowCurrent` instead of `UpToDate` so the caller can emit a
-/// clear "not downgrading" message (CLI-147) rather than a misleading "up to date".
-/// When the target equals the running version, `UpToDate` is always returned,
-/// regardless of `explicit`. When the target is above `current`, `Update` is
-/// returned regardless of `explicit`. When `current` and `target` share the
-/// same NUMERIC base version (a "tie") but differ in their prerelease suffix
-/// (or exactly one of them carries one), the tie is broken by prerelease
-/// precedence -- see [`tie_break`] -- rather than assumed `UpToDate` (STO-77).
+/// Decide whether the running binary needs replacing. A target above `current`
+/// is an update. One below it is [`Decision::PinnedBelowCurrent`] when
+/// `explicit` (the caller passed `--to`), so that the caller says it does not
+/// downgrade (CLI-147), and up to date when it is the latest release.
 // spec: CLI-140 STO-77
 pub fn decision(current: &str, target: &str, explicit: bool) -> Decision {
-    if version_at_least(current, target) {
-        if version_at_least(target, current) {
-            // Both directions hold: current and target share the same
-            // numeric base version. A byte-identical match aside, this is
-            // NOT necessarily "up to date" -- a prerelease predates its base
-            // release, and two prereleases of the same base order against
-            // each other by semver precedence, so hand off to `tie_break`
-            // rather than assuming `UpToDate` outright.
-            return tie_break(current, target, explicit);
-        }
-        // current is STRICTLY above target numerically.
-        if explicit {
-            // target < current: explicit downgrade request we refuse.
-            Decision::PinnedBelowCurrent
-        } else {
-            Decision::UpToDate
-        }
-    } else {
-        Decision::Update
+    match precedence(current, target) {
+        Ordering::Less => Decision::Update,
+        Ordering::Greater if explicit => Decision::PinnedBelowCurrent,
+        Ordering::Greater | Ordering::Equal => Decision::UpToDate,
     }
 }
 
-/// Resolve a NUMERIC TIE between `current` and `target` (the same dotted base
-/// version, as already established by the caller via `version_at_least` in
-/// both directions) into a `Decision`, breaking the tie by prerelease
-/// precedence instead of assuming `UpToDate` outright (STO-77).
-///
-/// Before this existed, `decision` only ever moved off a numeric tie in ONE
-/// direction: a prerelease `current` onto its own (non-prerelease) base
-/// `target`. Two other same-base pairings silently fell through to
-/// `UpToDate`/no-op even under an explicit `--to`: two prereleases of the
-/// same base ordered against each other (e.g. running `0.24.0-rc1`, pinning
-/// `--to 0.24.0-rc2` -- the main reason to pin an rc at all), and a release
-/// `current` explicitly pinned onto a same-base prerelease `target` (e.g.
-/// running the released `0.24.0`, `--to 0.24.0-rc1`). Both are handled here.
-///
-/// - Byte-identical `current`/`target` strings are always `UpToDate`.
-/// - A prerelease `current` vs. a plain-release `target` of the same base:
-///   the prerelease predates the release, so `Update` (unconditional on
-///   `explicit`, matching the pre-existing behavior this generalizes).
-/// - A plain-release `current` vs. a same-base prerelease `target`: the
-///   prerelease predates `current`, so an EXPLICIT pin here is a downgrade
-///   request (`PinnedBelowCurrent`); a non-explicit target never reaches this
-///   arm in practice (`releases/latest` never returns a prerelease), so it
-///   degrades to `UpToDate` rather than a spurious refusal if it ever did.
-/// - Two prereleases of the same base: compared via [`prerelease_cmp`]
-///   (semver precedence). `target` ordering ABOVE `current` is `Update`;
-///   BELOW is an explicit downgrade (`PinnedBelowCurrent`) or a non-explicit
-///   `UpToDate`; equal precedence (but non-identical strings, e.g. differing
-///   only in build metadata) is `UpToDate`.
-fn tie_break(current: &str, target: &str, explicit: bool) -> Decision {
-    if current == target {
-        return Decision::UpToDate;
-    }
-    match (is_prerelease(current), is_prerelease(target)) {
-        (false, false) => Decision::UpToDate,
-        (true, false) => Decision::Update,
-        (false, true) => {
-            if explicit {
-                Decision::PinnedBelowCurrent
-            } else {
-                Decision::UpToDate
-            }
-        }
-        (true, true) => {
-            let cp = prerelease_suffix(current).unwrap_or_default();
-            let tp = prerelease_suffix(target).unwrap_or_default();
-            match prerelease_cmp(cp, tp) {
-                std::cmp::Ordering::Less => Decision::Update,
-                std::cmp::Ordering::Equal => Decision::UpToDate,
-                std::cmp::Ordering::Greater => {
-                    if explicit {
-                        Decision::PinnedBelowCurrent
-                    } else {
-                        Decision::UpToDate
-                    }
-                }
-            }
-        }
+/// Semver precedence of two release versions, whose numeric part may have any
+/// number of components (`0.3` is `0.3.0`), unlike in a
+/// [`Version`](crate::version::Version). A prerelease comes before its release,
+/// and build metadata does not count.
+// spec: STO-77
+fn precedence(a: &str, b: &str) -> Ordering {
+    match (version_at_least(a, b), version_at_least(b, a)) {
+        (true, true) => crate::version::cmp_prerelease(&prerelease(a), &prerelease(b)),
+        (true, false) => Ordering::Greater,
+        (false, _) => Ordering::Less,
     }
 }
 
-/// Whether `v` carries a prerelease suffix (a `-` segment, e.g. `-dev` or
-/// `-rc.2`, such as a fork or packager might append). Build metadata (`+...`)
-/// is not a prerelease. Used by [`tie_break`] to classify a numeric-tie pair
-/// before ordering it.
-fn is_prerelease(v: &str) -> bool {
-    v.split_once('+').map_or(v, |(base, _)| base).contains('-')
-}
-
-/// The prerelease suffix of `v` (the text after its first `-`, before any
-/// `+build` segment), if any. `None` when `v` carries no prerelease.
-///
-/// Whole-string build-metadata stripping happens first (mirroring
-/// `version_at_least`'s rationale): a `+` inside a dotted build-metadata
-/// segment must never be mistaken for part of the prerelease suffix.
-fn prerelease_suffix(v: &str) -> Option<&str> {
-    let base_and_pre = v.split_once('+').map_or(v, |(base, _)| base);
-    base_and_pre.split_once('-').map(|(_, pre)| pre)
-}
-
-/// Compare two semver-shaped dot-identifiers by semver precedence (informally
-/// mirroring semver.org's precedence rule #11): a purely-numeric identifier
-/// (all ASCII digits) compares numerically; anything else compares as ASCII
-/// bytes; a numeric identifier ALWAYS has lower precedence than a
-/// non-numeric one when the two are compared against each other (so `"9"` <
-/// `"rc"`, not just `"9"` < `"9a"`).
-fn semver_identifier_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    let a_numeric = !a.is_empty() && a.bytes().all(|c| c.is_ascii_digit());
-    let b_numeric = !b.is_empty() && b.bytes().all(|c| c.is_ascii_digit());
-    match (a_numeric, b_numeric) {
-        (true, true) => {
-            // Values reaching here are already validated by
-            // `is_plausible_release_tag`, but parse defensively (u128, with a
-            // MAX fallback) rather than panicking on an implausibly long
-            // numeric identifier.
-            let an: u128 = a.parse().unwrap_or(u128::MAX);
-            let bn: u128 = b.parse().unwrap_or(u128::MAX);
-            an.cmp(&bn)
-        }
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        (false, false) => a.cmp(b),
-    }
-}
-
-/// Compare two prerelease suffixes (the text after `-`, before any `+build`)
-/// by semver precedence: dot-separated identifiers compared pairwise via
-/// [`semver_identifier_cmp`]; when one is a strict prefix of the other in
-/// dot-identifiers (fewer fields), the SHORTER one has lower precedence
-/// (`rc.1` < `rc.1.2`), matching semver.org's precedence rule #11.
-fn prerelease_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    let mut ai = a.split('.');
-    let mut bi = b.split('.');
-    loop {
-        match (ai.next(), bi.next()) {
-            (None, None) => return std::cmp::Ordering::Equal,
-            (None, Some(_)) => return std::cmp::Ordering::Less,
-            (Some(_), None) => return std::cmp::Ordering::Greater,
-            (Some(x), Some(y)) => {
-                let c = semver_identifier_cmp(x, y);
-                if c != std::cmp::Ordering::Equal {
-                    return c;
-                }
-            }
-        }
-    }
+/// The prerelease identifiers of `v` (`1.0.0-rc.2+b` has `rc` and `2`), none for
+/// a release.
+fn prerelease(v: &str) -> Vec<&str> {
+    let v = v.split_once('+').map_or(v, |(v, _)| v);
+    v.split_once('-')
+        .map(|(_, pre)| pre.split('.').collect())
+        .unwrap_or_default()
 }
 
 /// The one-line status `--check` (and the run path) reports: the running version,
@@ -904,7 +775,7 @@ static MKTEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 // spec: TUI-61
 pub(crate) fn mktemp_dir_prefixed(prefix: &str) -> Result<std::path::PathBuf> {
     let pid = std::process::id();
-    let seq = MKTEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let seq = MKTEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()

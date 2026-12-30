@@ -3,33 +3,11 @@
 use super::*;
 use crate::paths::Paths;
 use crate::source::{Pin, Source};
+use crate::test_dir::TmpDir;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-static PLUGIN_COUNTER: AtomicU32 = AtomicU32::new(0);
 
 /// A minimal `plugin.json`.
 const ACME: &str = r#"{"name":"acme"}"#;
-
-struct TmpDir(PathBuf);
-impl TmpDir {
-    fn new() -> Self {
-        let n = PLUGIN_COUNTER.fetch_add(1, Ordering::SeqCst);
-        let p =
-            std::env::temp_dir().join(format!("mind-catalog-plugin-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        TmpDir(p)
-    }
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-impl Drop for TmpDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn write_file(path: &std::path::Path, contents: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -537,7 +515,6 @@ fn skipped_components_counts_what_the_plugin_manifest_declares() {
 }
 
 // The files Claude puts on its shell's PATH. One that cannot run is not one.
-#[cfg(unix)]
 #[test]
 fn skipped_components_counts_the_executables_of_a_plugin() {
     // spec: MKT-4
@@ -563,7 +540,6 @@ fn skipped_components_counts_the_executables_of_a_plugin() {
 }
 
 // What cannot be read is one component, and nothing outside the repo is read.
-#[cfg(unix)]
 #[test]
 fn skipped_components_counts_an_unreadable_declaration_once() {
     // spec: MKT-4 MKT-9
@@ -811,7 +787,6 @@ fn skipped_components_counts_nested_and_non_js_workflows() {
 // counted as an unmapped entry. Otherwise the one message whose job is to
 // say what was dropped calls it installed, and the entry vanishes in
 // silence -- the failure mode MKT-4 exists to prevent.
-#[cfg(unix)]
 #[test]
 fn skipped_components_counts_a_symlinked_workflow_as_unmapped() {
     // spec: MKT-4 DSC-108
@@ -853,7 +828,6 @@ fn skipped_components_counts_a_symlinked_workflow_as_unmapped() {
 // A plugin whose whole `workflows/` folder is a symlink is never scanned
 // (the container is refused), so the report counts the folder as ONE
 // unmapped entry rather than listing the outside directory it points at.
-#[cfg(unix)]
 #[test]
 fn skipped_components_counts_a_symlinked_workflows_dir_once() {
     // spec: MKT-4 DSC-108
@@ -890,7 +864,6 @@ fn skipped_components_counts_a_symlinked_workflows_dir_once() {
 // The plugin layout is not a second answer to "is a symlink an item": a
 // plugin's `skills/<name>/SKILL.md` and `agents/<name>.md` are classified
 // exactly as the convention scan's are.
-#[cfg(unix)]
 #[test]
 fn plugin_component_scan_classifies_symlinks_no_follow() {
     // spec: DSC-108 MKT-3
@@ -957,7 +930,6 @@ fn plugin_component_scan_classifies_symlinks_no_follow() {
 // The marketplace in-repo route reaches the same shapes through a third
 // scan function, including the `skills` array that names leaf dirs
 // directly rather than reading a directory.
-#[cfg(unix)]
 #[test]
 fn marketplace_in_repo_scan_classifies_symlinks_no_follow() {
     // spec: DSC-108 MKT-14
@@ -1275,7 +1247,6 @@ fn marketplace_skills_entry_outside_clone_is_skipped() {
         "---\ndescription: ok\n---\n",
     );
     std::fs::create_dir_all(clone.join("linked")).unwrap();
-    #[cfg(unix)]
     std::os::unix::fs::symlink(outside.join("skills"), clone.join("linked/skills")).unwrap();
     write_file(
         &clone.join(".claude-plugin/marketplace.json"),
@@ -1897,7 +1868,6 @@ fn a_map_of_another_kind_offers_nothing_and_is_named() {
 }
 
 // A declared path that has nothing to offer costs only itself.
-#[cfg(unix)]
 #[test]
 fn a_declared_path_with_no_component_is_named() {
     // spec: MKT-26 MKT-9 DSC-108

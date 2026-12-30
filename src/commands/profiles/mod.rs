@@ -14,18 +14,16 @@ use crate::resolve::{is_glob, parse_item_ref, resolve, select_by_bare_refs};
 use crate::sanitize::strip_ansi;
 use crate::source::Registry;
 
-use super::absorb::item_catalog_match;
 use super::forget::{KeptRow, ProfilePreview, preview_removals};
 use super::hooks::meld_hook_env;
-use super::init_source::read_item_text;
 use super::learn::{
     InstallFlow, LearnTarget, Selection, learn_collecting, learn_plans, learn_selected,
     learn_targets, meld_can_ask, uninstall_item,
 };
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, confirm,
-    item_install_plan, json_mode, policy_admits, print_json, print_json_envelope, prompt_line,
-    scan_one, single, warn_manifest_save_also_failed,
+    item_install_plan, json_mode, print_json, print_json_envelope, prompt_line, single,
+    warn_manifest_save_also_failed,
 };
 use super::upgrade::declares_prune;
 

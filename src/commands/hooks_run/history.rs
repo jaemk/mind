@@ -197,7 +197,7 @@ pub(super) fn print_log(file: std::fs::File) {
 pub(super) fn since_cutoff(value: &str) -> Result<String> {
     let v = value.trim();
     if let Ok(secs) = crate::auto_update::parse_duration(v) {
-        let now = crate::auto_update::now();
+        let now = crate::lock::now_secs();
         return Ok(crate::hook::log::rfc3339(now.saturating_sub(secs)));
     }
     let bad = || MindError::BadHistorySince {

@@ -68,7 +68,6 @@ fn lobe_reachable_gate_covers_planned_links_and_relink() {
 /// `relink` must skip a link that belongs to a configured but unreachable lobe
 /// (its parent directory has been deleted). The link stays unrepaired and no
 /// error is returned. The reachable lobe's link IS repaired.
-#[cfg(unix)]
 #[test]
 fn relink_skips_link_in_unreachable_lobe() {
     // spec: STO-56
@@ -152,7 +151,6 @@ fn relink_skips_link_in_unreachable_lobe() {
 
 /// A recorded link outside every trusted lobe is not recreated: a doctored
 /// manifest must not have `introspect --fix` plant a link at an arbitrary path.
-#[cfg(unix)]
 #[test]
 fn relink_skips_a_link_outside_every_known_lobe() {
     // spec: CLI-91
@@ -510,7 +508,7 @@ fn requires_self_reference_resolves_and_is_accepted() {
     // is a sibling of itself in the passed list) and must NOT error: the
     // validation only rejects zero matches or an ambiguous bare name, and a
     // self-reference is a single, unambiguous match. (The pure resolver in
-    // deps.rs separately drops the trivial self-edge.)
+    // deps/ separately drops the trivial self-edge.)
     let n = N.fetch_add(1, Ordering::SeqCst);
     let staging = std::env::temp_dir().join(format!("mind-req-self-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
@@ -627,7 +625,6 @@ fn expand_listed_non_markdown_file_expands_with_absolute_path() {
     let _ = std::fs::remove_dir_all(&staging);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_read_only_file_expands_and_keeps_its_mode() {
     // spec: LIFE-75
@@ -769,12 +766,12 @@ fn unresolved_token_in_listed_file_is_a_hard_failure() {
 // ---- DSC-95: BadReference field sanitization -----------------------------
 //
 // `MindError::BadReference`'s Display interpolates `item`, `referent`, and
-// `in_source` verbatim (error.rs owns that -- it does no sanitizing of its
+// `in_source` verbatim (error/ owns that -- it does no sanitizing of its
 // own by design). `item` is always safe (it comes from `CatalogItem::key()`,
 // already validated by `is_safe_item_name`, DSC-96), but `referent` and
 // `in_source` are NOT pre-validated: `referent` is built from a `{{ns:}}`
 // token's raw inner text or a raw `requires`/`expand` mind.toml entry, and
-// `in_source` is the raw source name. These tests pin that `install.rs`
+// `in_source` is the raw source name. These tests pin that `install/`
 // sanitizes each at its construction site, before composing a wrapper
 // string, so a hostile source cannot smuggle an ANSI/OSC payload into the
 // error text `main.rs` prints with a bare `eprintln!`.
@@ -951,7 +948,6 @@ fn hostile_source_name_is_sanitized_as_in_source_in_bad_reference() {
 /// Two lobes are wired via config.toml: the first is a valid directory
 /// containing a pre-existing foreign file; the second has a regular file as
 /// its parent component, so `mkdir_p` inside `ensure_link` fails with ENOTDIR.
-#[cfg(unix)]
 #[test]
 fn force_install_rollback_restores_stashed_foreign_target() {
     // spec: LIFE-43
@@ -1097,7 +1093,6 @@ fn install_refuses_unsafe_effective_names() {
 
 /// A lobe whose `agents` directory denies all access (mode 0), with the
 /// store copy and an `InstalledItem` recording a link inside it.
-#[cfg(unix)]
 struct DeniedLobe {
     base: std::path::PathBuf,
     paths: Paths,
@@ -1106,7 +1101,6 @@ struct DeniedLobe {
     agents: std::path::PathBuf,
 }
 
-#[cfg(unix)]
 impl DeniedLobe {
     fn new(tag: &str) -> Self {
         use std::os::unix::fs::PermissionsExt;
@@ -1140,7 +1134,6 @@ impl DeniedLobe {
     }
 }
 
-#[cfg(unix)]
 impl Drop for DeniedLobe {
     fn drop(&mut self) {
         self.allow();
@@ -1148,13 +1141,11 @@ impl Drop for DeniedLobe {
     }
 }
 
-#[cfg(unix)]
 fn running_as_root() -> bool {
     // SAFETY: geteuid has no preconditions and cannot fail.
     unsafe { libc::geteuid() == 0 }
 }
 
-#[cfg(unix)]
 fn installed_for(d: &DeniedLobe, links: Vec<String>) -> InstalledItem {
     InstalledItem {
         kind: ItemKind::Agent,
@@ -1176,7 +1167,6 @@ fn installed_for(d: &DeniedLobe, links: Vec<String>) -> InstalledItem {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn install_skips_a_lobe_it_cannot_read_and_still_installs() {
     // spec: LOBE-6
@@ -1218,7 +1208,6 @@ fn install_skips_a_lobe_it_cannot_read_and_still_installs() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn relink_skips_a_link_it_cannot_check() {
     // spec: LOBE-6
@@ -1234,7 +1223,6 @@ fn relink_skips_a_link_it_cannot_check() {
     assert_eq!(fixed, 0, "nothing could be repaired in the denied lobe");
 }
 
-#[cfg(unix)]
 #[test]
 fn uninstall_leaves_a_link_it_cannot_reach_and_removes_the_store() {
     // spec: LOBE-6
@@ -1261,7 +1249,6 @@ fn uninstall_leaves_a_link_it_cannot_reach_and_removes_the_store() {
 /// false for any link that still exists on disk. Canonicalizing only the
 /// link's PARENT directory (this crate's `canonicalize_link_parent`) keeps
 /// the comparison anchored at the lobe location instead.
-#[cfg(unix)]
 #[test]
 fn canonicalize_link_parent_resolves_the_parent_not_the_symlink_target() {
     // spec: LIFE-44
@@ -1307,7 +1294,6 @@ fn canonicalize_link_parent_resolves_the_parent_not_the_symlink_target() {
 /// A manifest entry's own `lobe` does not make a directory a lobe (LIFE-44):
 /// only a lobe recovery trusts does (LIFE-61), so a doctored entry naming any
 /// directory as its lobe cannot have `forget` remove a real file there.
-#[cfg(unix)]
 #[test]
 fn uninstall_leaves_a_file_under_an_untrusted_recorded_lobe() {
     // spec: LIFE-44
@@ -1406,7 +1392,6 @@ fn is_confined_under_rejects_sibling_paths() {
 /// the tree) must be rejected by `copy_recursive` with a clear error that
 /// names the offending path (LIFE-42). The caller (`install`) discards the
 /// staging directory on any error, so the partial copy is cleaned up there.
-#[cfg(unix)]
 #[test]
 fn copy_recursive_rejects_symlink_in_source_tree() {
     // spec: LIFE-42
@@ -1467,7 +1452,6 @@ fn copy_recursive_depth_caps_a_pathological_tree() {
     let _ = std::fs::remove_dir_all(&dst);
 }
 
-#[cfg(unix)]
 #[test]
 fn collect_files_does_not_follow_symlinks() {
     // spec: DSC-124
@@ -1496,7 +1480,6 @@ fn collect_files_does_not_follow_symlinks() {
 /// ignore matcher. A no-slash pattern matches an entry regardless of
 /// `is_dir`, so it excludes the symlink from both the copy and the hash
 /// identically, and the excluded entry contributes nothing to either.
-#[cfg(unix)]
 #[test]
 fn symlink_to_dir_ignored_by_no_slash_pattern_is_skipped_by_copy_and_hash() {
     // spec: IGN-10 LIFE-42
@@ -1581,7 +1564,6 @@ fn bounded_clone_copy(src: &Path, dst: &Path) -> Result<Vec<std::path::PathBuf>>
 /// A clone copy recreates a FIFO with its permission bits, never opening
 /// it, and skips a socket, returning its path for the caller to report.
 /// Regular files, symlinks, and nested directories copy as before.
-#[cfg(unix)]
 #[test]
 fn clone_copy_recreates_a_fifo_and_skips_a_socket() {
     // spec: HOME-18
@@ -1663,7 +1645,6 @@ fn clone_copy_depth_cap_admits_real_repos_and_stops_pathological_ones() {
 /// The file copy both tree copies use checks the handle it opened, so an
 /// entry swapped for a FIFO after the walk's type check is refused rather
 /// than blocking the open; a regular file keeps its permission bits.
-#[cfg(unix)]
 #[test]
 fn copy_regular_file_refuses_a_swapped_in_fifo_and_keeps_modes() {
     // spec: LIFE-65 HOME-18
@@ -1701,7 +1682,6 @@ fn copy_regular_file_refuses_a_swapped_in_fifo_and_keeps_modes() {
 /// alone. `fs::copy` opens its source before checking the type, and opening
 /// a FIFO for reading blocks until a writer appears, so without the check
 /// the copy never returns.
-#[cfg(unix)]
 #[test]
 fn copy_refuses_a_fifo_without_opening_it() {
     // spec: LIFE-65
@@ -1734,7 +1714,6 @@ fn copy_refuses_a_fifo_without_opening_it() {
 /// `name/` rule (nor by any of the four built-ins) and instead reaches
 /// LIFE-42's symlink rejection, hard-failing the install exactly as it
 /// would without any ignore rule in play.
-#[cfg(unix)]
 #[test]
 fn symlink_to_dir_not_matched_by_dir_only_pattern_hard_fails_life42() {
     // spec: IGN-10 LIFE-42
@@ -1777,7 +1756,6 @@ fn symlink_to_dir_not_matched_by_dir_only_pattern_hard_fails_life42() {
 /// exactly which entries survive: hashing the copied output (no further
 /// ignores needed, since the excluded entry was never copied) must equal
 /// hashing the source tree through the real ignore set.
-#[cfg(unix)]
 #[test]
 fn copy_and_hash_agree_on_file_set_for_mixed_tree() {
     // spec: IGN-10

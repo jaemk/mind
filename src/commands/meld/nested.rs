@@ -317,7 +317,7 @@ fn reject_empty_curator(st: &MeldState<'_>, walk: &Walk) -> Result<()> {
         // `LinkedSourceGone` primary would scan as empty here and be reported as
         // "every nested source failed and the curator has nothing of its own",
         // which names the wrong cause.
-        && scan_one(st.paths, primary)?.is_empty()
+        && catalog::scan_one_strict(st.paths, primary)?.is_empty()
     {
         return Err(MindError::CuratorAllNestedFailed {
             super_source: walk.super_source.clone(),

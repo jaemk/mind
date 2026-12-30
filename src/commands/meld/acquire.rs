@@ -65,7 +65,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
         plugin.apply_to(&mut source);
     }
     // NS-25: reject a reserved-kind-word prefix at the chokepoint where any alias
-    // (top-level `--namespace`, or a nested source's `as =`) is applied. An empty alias
+    // (top-level `--namespace`, or a nested source's `namespace =`) is applied. An empty alias
     // ("no prefix") is accepted by validate_prefix.
     if let Some(a) = &alias {
         crate::namespace::validate_prefix(a)?;
@@ -727,7 +727,7 @@ fn load_tip(dir: &Path) -> Result<(Option<MindToml>, Option<MindError>)> {
 /// suppresses values the curator set.
 // DSC-60: the curator-supplied roots, add-roots, flat-skills, and hooks apply
 // only while the nested source's own mind.toml (if any) declares none of its own
-// discovery or hooks. A mind.toml that does suppresses all four. `as` (DSC-39)
+// discovery or hooks. A mind.toml that does suppresses all four. `namespace` (DSC-39)
 // and `install` (DSC-58) are not gated. DSC-65: the curator's pin directive is
 // NOT gated -- it is authoritative regardless of the nested mind.toml.
 fn gate_curated(source: &Source, mindfile: Option<&MindToml>, curated: &CuratedConfig) -> bool {

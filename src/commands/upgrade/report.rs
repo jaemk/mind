@@ -340,7 +340,7 @@ pub(crate) fn apparent_break_cases<'a>(
             }
             continue;
         };
-        for name in crate::namespace::referenced_names(&read_item_text(cat)) {
+        for name in crate::namespace::referenced_names(&catalog::read_item_text(cat)) {
             if names.scope(old.plugin).ns_name(&name).is_err() {
                 cases.push(format!(
                     "removes {} referenced by {key}",

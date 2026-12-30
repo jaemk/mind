@@ -8,7 +8,8 @@ pub fn learn(paths: &Paths, item_ref: &str, dry_run: bool, flow: InstallFlow) ->
     learn_selected(paths, Selection::Ref(item_ref), dry_run, flow)
 }
 
-pub(in crate::commands) fn learn_selected(
+/// [`learn`] for any selection form.
+pub(crate) fn learn_selected(
     paths: &Paths,
     selection: Selection<'_>,
     dry_run: bool,
@@ -261,7 +262,7 @@ pub(in crate::commands) fn learn_unmelded_preview(
     let manifest = Manifest::load(paths)?;
     let installed: HashSet<String> = manifest.items.keys().cloned().collect();
     let all: Vec<usize> = (0..items.len()).collect();
-    let resolution = crate::deps::resolve(items, &all, &installed, read_item_text);
+    let resolution = crate::deps::resolve(items, &all, &installed, catalog::read_item_text);
     let closure: Vec<&CatalogItem> = resolution
         .install_order()
         .iter()
@@ -325,20 +326,7 @@ fn confirm_plan(
     if crate::render::ctx().json {
         return Ok(PlanOutcome::Proceed);
     }
-    let gates = crate::hook::Gates::load(paths, registry)?;
-    let mut hooks: Vec<crate::hook::consent::PlannedHook> = closure
-        .iter()
-        .flat_map(|t| item_install_plan(paths, &gates, t, false, accept))
-        .collect();
-    // spec: HOOK-198 -- then the items hooks of the sources it installs into.
-    let sources: Vec<&str> = closure.iter().map(|t| t.source.as_str()).collect();
-    hooks.extend(crate::hook::items::planned(
-        paths,
-        registry,
-        &sources,
-        crate::hook::items::PlanWhen::Touched,
-        accept,
-    ));
+    let hooks = closure_hooks(paths, registry, closure, accept)?;
     let question = if asks_closure {
         "install this dependency closure?".to_string()
     } else {

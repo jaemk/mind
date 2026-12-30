@@ -256,7 +256,7 @@ fn file_link_bad_tail_with_no_repo_ahead_of_marker_is_still_bad_item_link() {
     // the marker is checked BEFORE the tail (LNK-2's "regardless of the
     // marker" carve-out), so it stays InvalidRepoSpec even when the tail
     // is also broken (see `github_malformed_owner_repo_wins_over_bad_tail`
-    // below). The local file:// branch parses the tail FIRST (source.rs
+    // below). The local file:// branch parses the tail FIRST (source/
     // parse_spec's local-link block calls parse_link_tail before slicing
     // owner/repo out of repo_part), so with NO repo path at all ahead of
     // the marker, a broken tail still reports BadItemLink rather than

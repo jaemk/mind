@@ -231,6 +231,7 @@ impl MindError {
             MindError::NoAbsorbDestination => "no-absorb-destination",
             MindError::DestinationNotRepo { .. } => "destination-not-repo",
             MindError::NestedInHook => "nested-in-hook",
+            MindError::LockBusy { .. } => "lock-busy",
             MindError::InvalidRef { .. } => "invalid-ref",
             MindError::AbsorbManaged { .. } => "absorb-managed",
             MindError::AbsorbNameTaken { .. } => "absorb-name-taken",

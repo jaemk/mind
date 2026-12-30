@@ -1004,6 +1004,37 @@ fn unmeld_warns_when_it_cannot_read_the_uninstall_hooks() {
 }
 
 #[test]
+fn unmeld_runs_no_item_hook_of_a_source_whose_scan_fails_at_its_end() {
+    // spec: HOOK-202
+    // A bad `[source].ignore` fails the scan after it has found the items.
+    let sb = Sandbox::bare("uninstall-late");
+    let marker = sb.base.join("uninstall-late-ran");
+    let skill = format!(
+        "---\nname: review\ndescription: r\nuninstall: touch {}\n---\n",
+        marker.display()
+    );
+    sb.write_and_commit("skills/review/SKILL.md", &skill);
+    let meld = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(meld.success, "{} {}", meld.stdout, meld.stderr);
+
+    sb.write_and_commit("mind.toml", "[source]\nignore = [\"/absolute\"]\n");
+    for args in [
+        &["unmeld", "uninstall-late", "--dry-run"][..],
+        &["unmeld", "uninstall-late", "--yes", "--accept-hooks"][..],
+    ] {
+        let r = sb.mind(args);
+        let all = format!("{}{}", r.stdout, r.stderr);
+        assert!(r.success, "{args:?}: {all}");
+        assert!(
+            all.contains("uninstall-late's items, so any it declares do not run: "),
+            "{args:?}: {all}"
+        );
+        assert!(!all.contains("touch "), "{args:?}: {all}");
+    }
+    assert!(!marker.exists());
+}
+
+#[test]
 fn upgrade_keeps_the_lines_of_a_manifest_error_it_reports() {
     // spec: CLI-279
     let sb = melded();

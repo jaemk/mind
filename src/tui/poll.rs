@@ -131,8 +131,15 @@ impl Poller {
             .map(|p| p.snapshot)
     }
 
+    /// What the newest load failed with, or that there will be no more of them:
+    /// the thread ends by itself only when a load panics.
+    // spec: TUI-97
     pub fn latest_error(&self) -> Option<String> {
-        self.errors.try_iter().last()
+        let ended = self.handle.as_ref().is_some_and(JoinHandle::is_finished);
+        self.errors
+            .try_iter()
+            .last()
+            .or_else(|| ended.then(|| "it stopped; start `mind probe` again".to_string()))
     }
 }
 

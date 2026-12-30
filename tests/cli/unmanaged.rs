@@ -657,9 +657,7 @@ fn forget_unmanaged_bulk_leaves_manifest_unchanged() {
 //   (b) `--no-tui` produces the same listing,
 //   (c) `--json` produces JSON (not raw-mode garbage),
 //   (d) query/--kind/--source args are honoured in fallback mode.
-// TUI-1 (interactive launch with a real TTY) is allowlisted; it cannot be
-// verified headlessly. These tests verify TUI-2 (fallback) and are sufficient
-// to prove the opt-out logic is correct.
+// The launch on a terminal (TUI-1) is covered in `tui.rs`.
 
 /// EDGE 4 (unmanaged accounting unaffected by the orphan rework): an agent-home
 /// item mind did not install still lists as unmanaged, AND a genuinely

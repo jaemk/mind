@@ -744,7 +744,6 @@ fn locate_existing_ignores_missing_files() {
 
 /// A policy that is there but cannot be reached is in effect, so loading it
 /// fails, rather than read as "no policy".
-#[cfg(unix)]
 #[test]
 fn a_policy_that_cannot_be_reached_is_in_effect() {
     // spec: POL-75
@@ -1039,7 +1038,7 @@ tag = "v2.0.0"
     assert_eq!(p.auto_meld(), expected.as_slice());
 }
 
-// error.rs: smoke-test the Display formatting of the policy error variants so
+// error/: smoke-test the Display formatting of the policy error variants so
 // a change to an `#[error(...)]` template is caught. InvalidPolicy is the
 // policy-core error (POL-5 fail-closed message); SourceNotAllowed and
 // UnpinnedSourceForbidden have no core POL ID in this shard (their enforcement
@@ -1418,7 +1417,6 @@ fn env_path_permissions_not_checked() {
     std::fs::write(&path, "").unwrap();
 
     // On unix, make the file world-writable so a permission check WOULD fire.
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let mut perms = std::fs::metadata(&path).unwrap().permissions();
@@ -1438,7 +1436,6 @@ fn env_path_permissions_not_checked() {
 // POL-64: the pure helper returns warnings for group/world-writable mode.
 // Tested against known (mode, uid) pairs without touching the filesystem.
 // spec: POL-64
-#[cfg(unix)]
 #[test]
 fn permission_warns_on_group_writable_mode() {
     // Group-writable (mode & 0o020 != 0).
@@ -1458,7 +1455,6 @@ fn permission_warns_on_group_writable_mode() {
 
 // POL-64: world-writable mode warns.
 // spec: POL-64
-#[cfg(unix)]
 #[test]
 fn permission_warns_on_world_writable_mode() {
     let w = policy_path_security_warnings("/etc/mind/policy.toml", 0o646, 0, false);
@@ -1468,7 +1464,6 @@ fn permission_warns_on_world_writable_mode() {
 
 // POL-64: mode 0o644 with uid 0 (root-owned, not group/world-writable) => no warning.
 // spec: POL-64
-#[cfg(unix)]
 #[test]
 fn permission_no_warn_on_secure_root_owned_file() {
     let w = policy_path_security_warnings("/etc/mind/policy.toml", 0o644, 0, false);
@@ -1477,7 +1472,6 @@ fn permission_no_warn_on_secure_root_owned_file() {
 
 // POL-64: non-root uid warns even when mode bits are fine.
 // spec: POL-64
-#[cfg(unix)]
 #[test]
 fn permission_warns_on_non_root_uid() {
     let w = policy_path_security_warnings("/etc/mind/policy.toml", 0o644, 1000, false);
@@ -1491,7 +1485,6 @@ fn permission_warns_on_non_root_uid() {
 
 // POL-64: parent-directory mode and uid are checked independently.
 // spec: POL-64
-#[cfg(unix)]
 #[test]
 fn permission_parent_dir_warnings_are_distinct() {
     // Parent dir group-writable + root-owned => one warning (mode only).
@@ -1516,7 +1509,6 @@ fn permission_parent_dir_warnings_are_distinct() {
 // POL-64: load_and_check with is_system_path=true on a real temp file that is
 // world-writable produces at least one mode warning on unix.
 // spec: POL-64
-#[cfg(unix)]
 #[test]
 fn load_and_check_system_path_world_writable_warns() {
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -1574,7 +1566,6 @@ fn a_policy_warning_waits_while_the_tui_owns_the_terminal() {
 // test environment, which is expected and correct behavior -- the file is not
 // root-owned; we only assert the mode-based warning is absent).
 // spec: POL-64
-#[cfg(unix)]
 #[test]
 fn load_and_check_system_path_mode_secure_no_mode_warn() {
     use std::sync::atomic::{AtomicU32, Ordering};

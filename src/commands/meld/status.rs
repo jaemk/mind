@@ -51,7 +51,7 @@ pub(in crate::commands) fn source_status(paths: &Paths, source_name: &str) -> Re
     // scan hard-fails on any scan error. `catalog::scan` would degrade a
     // `LinkedSourceGone` source into `Ok(vec![])` and print it as a healthy source
     // with "0 item(s)", contradicting the stderr warning next to it.
-    let items = scan_one(paths, source)?;
+    let items = catalog::scan_one_strict(paths, source)?;
     let manifest = Manifest::load(paths)?;
 
     // spec: CLI-314

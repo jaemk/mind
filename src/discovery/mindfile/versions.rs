@@ -1,6 +1,7 @@
 //! Version and release-tag validation.
 
 use super::*;
+use crate::version::valid_identifiers;
 
 /// Returns `true` if `s` is a dotted numeric version string acceptable as a
 /// version pin or `min-mind-version` value (e.g. "1", "0.7", "2.3.1").
@@ -47,7 +48,7 @@ pub fn is_plausible_version(s: &str) -> bool {
 /// entirely of dots (e.g. `..`, `-[dot][dot]`), since `.` is itself a member
 /// of the charset -- it says nothing about a component between two dots
 /// being non-empty. The identifier-list form is what the implementation
-/// above actually enforces (`is_valid_semver_identifiers` splits on `.` and
+/// above actually enforces (`version::valid_identifiers` splits on `.` and
 /// rejects any empty piece), and it is what excludes STO-76's traversal
 /// payload smuggled inside a suffix (e.g. `1.0.0-../..`).
 pub fn is_plausible_release_tag(s: &str) -> bool {
@@ -59,34 +60,10 @@ pub fn is_plausible_release_tag(s: &str) -> bool {
         Some((base, pre)) => (base, Some(pre)),
         None => (rest, None),
     };
-    if !is_plausible_version(base) {
-        return false;
-    }
-    if let Some(pre) = prerelease
-        && !is_valid_semver_identifiers(pre)
-    {
-        return false;
-    }
-    if let Some(build) = build
-        && !is_valid_semver_identifiers(build)
-    {
-        return false;
-    }
-    true
-}
-
-/// Whether `s` is a valid dot-separated run of semver identifiers: every
-/// component (as split by `.`) must be non-empty and consist solely of ASCII
-/// alphanumerics and `-`. An empty component (from a leading/trailing/doubled
-/// `.`, as in `..`) is rejected, and so is any other character -- in
-/// particular `/`, `\`, whitespace, and control characters -- wherever it
-/// appears, even inside a single dot-free component. Used by
-/// [`is_plausible_release_tag`] to validate the prerelease and build-metadata
-/// suffixes.
-pub(super) fn is_valid_semver_identifiers(s: &str) -> bool {
-    !s.is_empty()
-        && s.split('.')
-            .all(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    // A numeric prerelease identifier may have a leading zero here, which
+    // semver forbids: the question is only whether the tag is safe in a URL.
+    let safe = |suffix: Option<&str>| suffix.is_none_or(|s| valid_identifiers(s, false));
+    is_plausible_version(base) && safe(prerelease) && safe(build)
 }
 
 /// Validate that `val` is a well-formed dotted numeric version string, as
@@ -130,17 +107,8 @@ pub(super) fn validate_version_string(val: &str, field: &str, path: &Path) -> Re
 /// components (a missing component counts as 0, so `0.2` == `0.2.0`). A
 /// trailing prerelease (`-suffix`) or build (`+suffix`) tag is stripped from
 /// the WHOLE string, before splitting on `.`, so `0.22.1-dev` compares as
-/// `0.22.1`, not `0.22.0`; a component with no leading digits at all still
-/// compares as 0.
-///
-/// The strip happens once, on the whole string, rather than per dotted
-/// component: stripping per-component would mis-parse a dotted prerelease
-/// like `1.0.0-rc.2` as `[1, 0, 0, 2]` (the `.2` surviving as a spurious
-/// fourth component), which reads as numerically ABOVE the plain `1.0.0` it
-/// should tie with. Whole-string stripping instead parses `1.0.0-rc.2` as
-/// `[1, 0, 0]`, tying with `1.0.0` in both directions, which is what lets
-/// `commands::evolve::decision` treat a dotted prerelease as offering the same-numbered
-/// release rather than silently reporting up to date.
+/// `0.22.1` and `1.0.0-rc.2` as `1.0.0`; a component with no leading digits at
+/// all compares as 0.
 pub fn version_at_least(running: &str, required: &str) -> bool {
     let parse = |v: &str| -> Vec<u64> {
         let end = v.find(['-', '+']).unwrap_or(v.len());

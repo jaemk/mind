@@ -335,7 +335,7 @@ impl Planner<'_> {
         // Left unchecked here, a curator could point a brand-new
         // entry at `refs/pull/<n>/head` and have it happen to fail
         // only because `git clone --branch` cannot resolve it -- an
-        // accident of `git.rs`, not a policy decision. Same CUR-15
+        // accident of `git/`, not a policy decision. Same CUR-15
         // tolerance as the repin site: no `register` change, a
         // `skipped` entry and a warning, the run continues.
         match entry.pin_directive(&listed.manifest) {
@@ -734,7 +734,7 @@ fn adopt_detail(curator: &Source, registered: &Source) -> String {
 }
 
 /// Whether a CURATOR-declared pin (CUR-21) names something `curate` will
-/// re-pin to. `git.rs`'s `validate_ref_value` decides whether a ref value is
+/// re-pin to. `git/`'s `validate_ref_value` decides whether a ref value is
 /// *well formed*; this decides whether it is a ref a curator may point a
 /// consumer's clone at, which is a narrower question and only asked here.
 ///

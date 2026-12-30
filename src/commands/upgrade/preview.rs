@@ -37,38 +37,9 @@ pub(super) fn preview_upgrade(
     // spec: LIFE-68
     crate::install::refuse_item_symlinks(pending.iter().map(|up| &up.cat))?;
     let gates = crate::hook::Gates::load(paths, &registry)?;
-    let mut hooks = source_plan.clone();
-    for up in &pending {
-        let is_update = up.new_name == up.old.name;
-        hooks.extend(item_install_plan(paths, &gates, &up.cat, is_update, accept));
-        if !is_update {
-            hooks.extend(item_uninstall_plan(
-                paths,
-                &gates,
-                &up.old,
-                &up.cat.uninstall_hooks(),
-                &up.old.commit,
-                accept,
-            ));
-        }
-    }
-    for item in &left_prunes {
-        let item_hooks = item_catalog_match(&catalog, item)
-            .map(|c| c.uninstall_hooks())
-            .unwrap_or_default();
-        let commit = registry
-            .find(&item.source)
-            .and_then(|s| s.commit.clone())
-            .unwrap_or_default();
-        hooks.extend(item_uninstall_plan(
-            paths,
-            &gates,
-            item,
-            &item_hooks,
-            &commit,
-            accept,
-        ));
-    }
+    let mut hooks = source_plan;
+    let left = with_uninstall_hooks(&left_prunes, &catalog);
+    hooks.extend(item_hooks_plan(paths, &gates, &pending, &left, accept));
     // spec: CLI-263 -- the additions install through the learn path, so
     // their dependency closures and install hooks are predicted from it.
     let mut closure: Vec<CatalogItem> = Vec::new();
@@ -113,29 +84,17 @@ pub(super) fn preview_upgrade(
     for it in &closure {
         hooks.extend(item_install_plan(paths, &gates, it, false, accept));
     }
-    let touched: HashSet<&str> = pending
-        .iter()
-        .map(|u| u.cat.source.as_str())
-        .chain(prunes.iter().chain(&left_prunes).map(|i| i.source.as_str()))
-        .chain(closure.iter().map(|it| it.source.as_str()))
-        .collect();
-    let scoped = sources_in_scope(&registry, hook_scope.as_ref());
-    for source in &registry.sources {
-        let when = if touched.contains(source.name.as_str()) {
-            crate::hook::items::PlanWhen::Touched
-        } else if scoped.contains(&source.name) {
-            crate::hook::items::PlanWhen::Pending
-        } else {
-            continue;
-        };
-        hooks.extend(crate::hook::items::planned(
-            paths,
-            &registry,
-            [source.name.as_str()],
-            when,
-            accept,
-        ));
-    }
+    hooks.extend(items_hooks_plan(
+        paths,
+        &registry,
+        pending
+            .iter()
+            .map(|u| u.cat.source.as_str())
+            .chain(prunes.iter().chain(&left_prunes).map(|i| i.source.as_str()))
+            .chain(closure.iter().map(|it| it.source.as_str())),
+        hook_scope.as_ref(),
+        accept,
+    ));
     if out.json {
         let items: Vec<_> = pending.iter().map(|u| serde_json::json!({
             "key": u.old.display_key(), "source": strip_ansi(&u.old.source),

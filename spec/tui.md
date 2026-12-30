@@ -49,7 +49,10 @@ the lock it takes per action is defined in storage.md (STO-40, STO-41).
   source -> kind -> item, each showing effective name, source, and short commit,
   matching what `recall` reports (CLI-70).
 - `TUI-13` **Available** aggregates, de-duplicated: (a) catalog items of melded
-  sources that are not installed; (b) not-yet-melded sources suggested by the
+  sources that are not installed, by an item's identity (its source, kind, and
+  name in the source) and not by the name it installs under: an item installed
+  under an older namespace is not listed, and one that shares its name with an
+  installed item of another source is (TUI-94); (b) not-yet-melded sources suggested by the
   registry (TUI-31); and (c) ad-hoc sources the user enters (TUI-30). A melded
   source's items are known from its catalog; a not-yet-cloned Available source is
   shown as a collapsed node whose items are populated by a preview on expand
@@ -80,10 +83,15 @@ Each action invokes the same verb the CLI exposes, against the same registry,
 manifest, and store.
 
 - `TUI-20` Install the selected Available item (`learn`, CLI-30); uninstall the
-  selected Installed item (`forget`, CLI-40). Installing on a higher node selects
-  in bulk, so the user need not name each item: a Source installs every available
-  item from it (`learn '<source>#*'`), a kind bucket every item of that kind
-  (`<source>#<kind>:*`), and the Available group everything (`learn '*'`). The
+  selected Installed item (`forget`, CLI-40). Either acts on that item alone, by
+  its exact source and key, also when its name has a glob character. Installing on
+  a higher node selects in bulk, so the user need not name each item: a Source
+  installs every available item from it, a kind bucket every item of that kind, and
+  the Available group everything. A bulk install covers the items the search and
+  the filters (TUI-14, TUI-96) let show, and the confirm says how many of the
+  available ones those are when some are hidden. An item whose name is taken
+  (TUI-94) is not among them. A row with nothing to install says so in the status
+  line, and whether a search or a filter hides something, and asks nothing. The
   selection flows through the same closure/confirm path, and already-installed
   items are skipped (DEP-23).
 - `TUI-21` Meld the selected/entered source (`meld`, CLI-10); unmeld a melded
@@ -101,7 +109,7 @@ manifest, and store.
   adds or removes nothing.
 - `TUI-24` Every mutating action confirms before applying; destructive actions
   (`forget`, and an `unmeld` that forgets the source's items) require an
-  explicit confirmation. Results and
+  explicit confirmation. `y` with no confirm on screen does nothing. Results and
   errors are shown inline; a `MindError` is surfaced in the UI, not printed to a
   hidden stderr. The verb's own stdout is captured for the duration of the action
   so it cannot corrupt the alternate screen; a one-line summary of it is shown in
@@ -117,11 +125,13 @@ manifest, and store.
   For an item it shows its kind, source, the commit when installed, and the
   description, and offers Install when the item is not installed, else Forget (an
   unmanaged item offers Forget with the not-managed warning, UNM-5). For a source
-  it shows its name and installed/available item counts, and offers Install all
-  available items, Uninstall all installed items, and Unmeld (plus the profile
+  it shows its name and installed/available item counts, and offers `Install all
+  available (N)`, or `Install shown (n of N)` when a search or a filter hides some
+  of them (TUI-20), `Uninstall all installed (N)`, and Unmeld (plus the profile
   actions of TUI-78 and TUI-79); an action is omitted
-  when it would do nothing (no Install-all with nothing available, no Uninstall-all
-  with nothing installed). j/k move the highlight, Enter or y runs the highlighted
+  when it would do nothing (no install with nothing to install, no Uninstall-all
+  with nothing installed, no Unmeld of a source that is no longer melded and has a
+  row only for the items it left installed). j/k move the highlight, Enter or y runs the highlighted
   action, and Esc, q, or n dismisses without acting. An Install action arms the
   same dependency-closure preview as the direct `i` action (DEP-40). The dialog is
   an additional entry point and does not remove the direct action keys (TUI-20..22).
@@ -135,7 +145,9 @@ manifest, and store.
   shown as a marked back-edge and not expanded again (DEP-22). This extends the
   TUI-11 expansion (which toggled only source and kind buckets) to item nodes. The
   dependency children are a view of the graph, distinct from each item's own
-  canonical line under its source -> kind bucket.
+  canonical line under its source -> kind bucket. A dependency that shows in
+  several places is a row of its own in each: it is selected and expanded there
+  alone.
 - `TUI-51` Pressing Enter on a dependency child node (TUI-50) moves the cursor to
   that dependency's canonical item line (its node under its source -> kind bucket),
   expanding any collapsed ancestors needed to reveal it, rather than opening the
@@ -156,7 +168,9 @@ manifest, and store.
 - `TUI-77` The meld input (TUI-30) takes a repo spec followed by any `meld`
   flags (`--pin`, `--profile`, `--no-default-profile`, `--all-profiles`,
   `--namespace`, `--learn`, `--kind`, ...), parsed by the same argument
-  definition `mind meld` uses, split on whitespace. The global flags (`--yes`,
+  definition `mind meld` uses, split on whitespace. `--accept-hooks` also covers
+  the items hooks that run once the meld is done (HOOK-191), and is refused when
+  the managed policy turns it off (POL-79). The global flags (`--yes`,
   `--json`) are not accepted. A line clap rejects, or one with no repo spec, is
   shown as an inline error (TUI-24) and the input stays open with its text;
   nothing is cloned. An accepted line runs the same end-to-end `meld` the CLI
@@ -167,7 +181,9 @@ manifest, and store.
 - `TUI-31` The Available registry of suggested, not-yet-melded sources is the
   union of the `[discover].sources` entries declared by all melded sources
   (DSC-38), each identity (STO-58) once, without the sources already melded, the
-  relative entries DSC-93 skips, and an entry whose pin or kind `meld` refuses.
+  relative entries DSC-93 skips, and an entry whose pin or kind `meld` refuses. The
+  search and the source filter apply to a suggestion's name; the kind filter does
+  not, since only a preview says which kinds a source has.
   Expanding a registry entry reads it as LNK-25 reads a link: a throwaway clone at
   the entry's pin (the default branch for a version range), under the checks a
   meld makes before it clones, and nothing registered. A confirm then lists the
@@ -179,7 +195,11 @@ manifest, and store.
 
 - `TUI-40` The TUI enters and leaves the alternate screen / raw mode cleanly and
   restores the terminal on normal exit, on error, and on panic, so a crash never
-  leaves the terminal in a broken state.
+  leaves the terminal in a broken state. That holds for a panic while the screen is
+  drawn, and for one in an action whose output is captured (TUI-24): the panic's
+  message reaches the terminal. A panic of another thread, such as the poll's
+  (TUI-86), does not end the TUI, so it leaves the screen alone and its message is
+  printed when the TUI ends.
 - `TUI-41` Quitting leaves no partial state: every mutation was already committed
   per-action under the lock (TUI-25), so there is nothing to roll back on exit.
 - `TUI-42` Rendering is responsive to the terminal size: the status and key-hint
@@ -199,7 +219,8 @@ manifest, and store.
   suspended: `mind` leaves raw mode and the alternate screen, runs the verb on the
   normal terminal so its prompts read stdin and write stdout exactly as the CLI
   does (never captured, never blocked behind raw mode), then restores the alternate
-  screen and redraws. After the verb the user presses Enter to return, so the
+  screen and redraws all of it, also on a terminal that does not report where its
+  cursor is. After the verb the user presses Enter to return, so the
   verb's output is readable before the browser redraws. The verbs that suspend are
   `meld` (install-hook disclosure HOOK-20, install confirm CLI-23, SSH passphrase
   TUI-45) and `unmeld` (uninstall-hook prompt HOOK-54). Other mutations
@@ -255,14 +276,14 @@ manifest, and store.
   and a link conflict handled per TUI-80. The installed-item dialog names the
   profiles the item was installed for, noting an item also asked for by name.
   Installing a single item from the TUI marks it explicit (PROF-20), as `learn`
-  of an exact ref does; a bulk install (a glob) does not.
+  of an exact ref does; a bulk install does not.
 - `TUI-79` When a source has enabled profiles, the source details dialog
   (TUI-26) offers "Install enabled profiles (<names>)", placed first among the
-  install actions (ahead of Install all, else ahead of Unmeld). It runs `learn
+  install actions (ahead of TUI-26's, else ahead of Unmeld). It runs `learn
   <source> --profile <name>` for each enabled profile (PROF-17), installing the
   members not yet installed. Its confirm lists the keys it would install,
   computed read-only as TUI-78 does, or says nothing is left to install.
-- `TUI-80` When an install (a single item, Install all, a profile Enable, or
+- `TUI-80` When an install (a single item, a bulk install, a profile Enable, or
   TUI-79) stops on a link target mind did not create (`LinkOccupied`, LIFE-41),
   the TUI does not just show the error: it opens a fresh confirm naming the
   path and offering to run the same install again with `--force` (CLI-35),
@@ -284,8 +305,8 @@ manifest, and store.
   <event>[ '<label>'][ (<status>)] <at>`: a source's dialog for the source's
   own hooks (the label is the hook's name), an installed item's dialog for
   that item's hooks. Nothing is shown when the history holds no record for
-  it. The snapshot carries the history, so the line follows the poll
-  (TUI-15).
+  it. The snapshot (TUI-15) carries the history, and a dialog shows what it held
+  when the dialog opened.
 - `TUI-84` When an action stops on a hook failure or interruption (HOOK-30,
   HOOK-171), the status bar shows the error and, on the next line, a pointer
   to `mind hooks history --limit 1 --show` for the hook's result: the hook's
@@ -326,12 +347,32 @@ manifest, and store.
   the confirm's keys stay on its last row, above them a count of the lines that do
   not fit, and the details dialog and the lobes window scroll their list to the
   highlighted row. The dialog's detail text wraps, and gives way to the actions
-  down to a third of the dialog.
+  down to a third of the dialog. An input dialog (meld, lobe path, namespace) keeps
+  the row that is typed in, and cuts the text above it.
 - `TUI-92` A confirmed action and a suggested source's preview run after the
   screen is redrawn without the confirm and with a status line saying that work is
   under way, so a slow one does not leave the confirm on screen.
 - `TUI-93` In a text field (search, meld, lobe path, namespace), Ctrl-u empties
   the field and any other key with Ctrl or Alt is ignored, except Ctrl-C (TUI-43).
+  A search longer than its box shows its end, where the typing goes on.
+- `TUI-94` An available item whose name an item of another source is installed
+  under is listed as `[name taken by <source>]`. It cannot be installed next to that
+  one (LIFE-67), so its dialog names the source and offers no install, `i` says which
+  source's item to forget first, and a bulk install (TUI-20) leaves it out.
+- `TUI-95` The TUI reads no key while it waits for the lock (TUI-25), so what it
+  runs on its own screen waits at most 3 seconds for another `mind` that holds it.
+  The action or preview then stops with an error (kind `lock-busy`) that names that
+  command, as STO-85 does. A suspended action (TUI-44) and the first load, which runs
+  before the alternate screen is entered, wait as any other command does, and an
+  error of the first load is printed on the normal screen. What a recovery
+  (LIFE-61) rolled back shows in the status line, and not over the tree.
+- `TUI-96` While a `--kind` or `--source` filter is in effect, the search box's
+  title shows it as the flags that set it, and the row of a group that shows
+  nothing (TUI-68) names it. `--source` takes a source name or a glob, as in the
+  listing (CLI-86), and one that is not valid is an error before the TUI starts.
+- `TUI-97` When a poll (TUI-15) fails, the error line says so, and the line goes
+  away once a poll works again. A poll that goes on failing the same way takes the
+  place of no other message; its error shows again when there is none.
 - `TUI-54` `probe --no-tui` is long-only; its former short `-n` is removed (CLI-164,
   CLI-163). `mind probe --no-tui` is the only accepted form; `mind probe -n` is now
   a usage error.
@@ -339,14 +380,14 @@ manifest, and store.
   boundary (data.rs) the same way the CLI's CLI-75 outdated check is computed at
   its three call sites: the source content hash no longer matches the recorded
   manifest hash, the effective name has changed (a rename, e.g. a prefix
-  change), or the store copy is gone (CLI-271). A stale row shows a trailing drift marker (`\u{2191}`, ASCII `^` under
-  TUI-65) matching the CLI's CLI-155 glyph, and its details dialog (TUI-26) adds
+  change), or the store copy is gone (CLI-271). A stale row shows a drift marker (`\u{2191}`, ASCII `^` under
+  TUI-65) after the item's name and commit, ahead of its description, matching the CLI's CLI-155 glyph, and its details dialog (TUI-26) adds
   an `out of date` status line. The upgrade confirm (`u`, TUI-22) is no longer
   blind: instead of a bare "Upgrade all pending items?", it lists every stale
   item by key and source (mirroring the per-item delta the CLI's `upgrade`
   reports before applying, DEP-40), so the user always confirms a specific,
-  named set of changes rather than an opaque bulk action. What the confirm says
-  when the stale set is empty, and what applying it actually does, are TUI-73;
+  named set of changes rather than an opaque bulk action. What applying it does is
+  TUI-73, and what `u` does when nothing is stale is TUI-76;
   how the stale flag itself is kept cheap to recompute on every poll tick is
   TUI-72.
 - `TUI-72` Because the poll (TUI-15) recomputes the TUI-63 stale flag for every
@@ -400,13 +441,12 @@ manifest, and store.
   full re-read of every item tree every second, the cost this rule exists to
   avoid. A hash FAILURE is not cached, so it is retried on the next poll instead
   of being remembered.
-- `TUI-73` Applying the TUI-63 upgrade confirm (`u`, TUI-22) for a NON-EMPTY
-  confirmed key set runs the NO-SYNC, KEY-SCOPED upgrade
+- `TUI-73` Applying the TUI-63 upgrade confirm (`u`, TUI-22) runs the NO-SYNC,
+  KEY-SCOPED upgrade
   (`commands::UpgradeOpts::keys`, extending CLI-169's no-sync form with an
   exact-key restriction), never the plain sync-first `upgrade`: a sync-first
   apply could pull new upstream commits between the confirm and the apply and
-  act on an item the modal never named. (An EMPTY confirmed set takes a
-  different path; see TUI-76.) Refreshing drift is the job of the separate `s`
+  act on an item the modal never named. Refreshing drift is the job of the separate `s`
   (Sync) action plus the ~1s re-poll (TUI-15) or the `u` keypress's own
   recompute (TUI-74), not of the apply step. The applied set equals the
   confirmed set BY CONSTRUCTION, not by two independent computations happening
@@ -420,11 +460,7 @@ manifest, and store.
   "silent skip" the CLI already gives an out-of-scope item under a
   glob-filtered `upgrade <item>`); when every confirmed key has become
   inapplicable this reports the ordinary "everything is up to date", not an
-  error. Because upgrade itself never fetches, the confirm's empty-state
-  wording says so explicitly rather than implying full currency: "nothing is
-  out of date since the last sync" (naming `s` as the remedy), not a bare
-  "nothing is out of date" that a user who applies immediately after opening
-  the TUI could misread as "you are current" even when upstream has moved.
+  error.
 - `TUI-74` Pressing `u` (`initiate_upgrade`, TUI-22) does not read the TUI-63
   confirm list off the last poll snapshot's `stale` flags verbatim: it
   recomputes staleness for every installed item first, bypassing the TUI-72
@@ -453,26 +489,18 @@ manifest, and store.
   drift is invisible to the TUI until the next poll happens to catch it, so the
   confirm list can omit an item that IS actually out of date and the user has
   no way to upgrade it from the TUI in the meantime. The recomputed set is
-  exactly what TUI-63's confirm list names and, when non-empty, exactly what
-  TUI-73's apply is scoped to (an empty recomputed set instead takes the
-  TUI-76 path).
-- `TUI-76` When `initiate_upgrade`'s TUI-74 recompute finds nothing stale, it
-  still arms a confirm ("nothing is out of date since the last sync ... Proceed
-  with upgrade anyway?", TUI-73) with an EMPTY `upgrade_keys`. Applying that
-  confirm runs the UNSCOPED no-sync upgrade (`keys: None`), never the
-  KEY-SCOPED form (TUI-73): a key-scoped apply given an
-  empty key set builds `key_scope = Some(<empty set>)`, under which every
-  installed item is out of scope, so "anyway" would be a guaranteed no-op
-  regardless of what had actually drifted on disk. The unscoped call
-  re-derives staleness itself at apply time, so it can still catch and apply a
-  drift the last poll/sync missed -- restoring what "anyway" meant before
-  TUI-72/TUI-73 introduced the key-scoped path (the prior form was an
-  unscoped no-sync upgrade, unconditionally). A NON-empty
-  `upgrade_keys` always takes the TUI-73 key-scoped path instead.
+  exactly what TUI-63's confirm list names and exactly what TUI-73's apply is
+  scoped to. When it is empty there is no confirm (TUI-76).
+- `TUI-76` When the TUI-74 recompute finds nothing stale, `u` asks nothing and
+  changes nothing. The status line says that nothing is out of date since the last
+  sync, and names `s`: an upgrade never fetches here (TUI-73), so a bare "nothing is
+  out of date" would read as current when upstream has moved. An upgrade with
+  nothing to list could install a source's new items, prune, or rename without the
+  user having seen it, so there is none.
 - `TUI-64` Pressing `?` in normal mode opens a keymap help overlay listing every
-  binding grouped by category (navigation, actions, general); any key closes it,
+  binding grouped by category (navigation, actions, a confirm's keys, general); any key closes it,
   intercepted ahead of normal-mode routing so it never leaks into search or an
-  action. The bottom hint line (HINTS) additionally names `/` (search), `h/l`
+  action. The whole list fits a terminal of 80x24. The bottom hint line (HINTS) additionally names `/` (search), `h/l`
   (collapse/expand), paging, and `?` (help), which it previously omitted
   alongside the always-abbreviated action keys.
 - `TUI-65` The TUI honors the same output-capability signals the CLI's
@@ -505,8 +533,8 @@ manifest, and store.
   Installed group would misleadingly read as "nothing matched anywhere" while
   the search may still have matches sitting in Available (or vice versa). A
   group that is empty for a legitimate reason (sources are melded, nothing has
-  been installed yet, and no search is active) gets no synthetic row -- that
-  state needs no explanation.
+  been installed yet, and no search or filter (TUI-96) is active) gets no
+  synthetic row -- that state needs no explanation.
 - `TUI-69` Esc on a settled search filter (non-empty, not focused -- the user
   already submitted it with Tab/Enter, TUI-14) is a two-step clear: the first
   Esc in normal mode arms the clear and shows a status hint instead of wiping

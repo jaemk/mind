@@ -2,10 +2,8 @@
 
 use super::*;
 use crate::paths::Paths;
+use crate::test_dir::TmpDir;
 use crate::tui::app::{ActionKind, PendingAction};
-use std::sync::atomic::{AtomicU32, Ordering};
-
-static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 #[test]
 fn with_captured_stdout_cannot_observe_println_content_under_cargo_test() {
@@ -88,6 +86,31 @@ fn with_captured_stdout_also_captures_stderr() {
 }
 
 #[test]
+fn a_panic_inside_a_capture_gets_the_terminal_back() {
+    // spec: TUI-40 - the panic hook runs before the capture unwinds, so what it
+    // writes (leaving the alternate screen, the panic itself) would go to the
+    // capture file.
+    let file_of = |fd: i32| {
+        // SAFETY: `fstat` only fills the buffer it is given.
+        unsafe {
+            let mut stat: libc::stat = std::mem::zeroed();
+            assert_eq!(libc::fstat(fd, &mut stat), 0);
+            (stat.st_dev, stat.st_ino)
+        }
+    };
+    let ((captured, released, real), _) = with_captured_stdout(|| {
+        let real = REAL_FDS.each_ref().map(|fd| fd.load(Ordering::SeqCst));
+        let captured = [1, 2].map(file_of);
+        release_stdout();
+        (captured, [1, 2].map(file_of), real.map(file_of))
+    });
+    assert_eq!(released, real);
+    for (captured, real) in captured.iter().zip(real) {
+        assert_ne!(*captured, real);
+    }
+}
+
+#[test]
 // spec: TUI-24
 fn with_captured_stdout_keeps_the_summary_when_output_is_not_utf8() {
     // A hook can print bytes that are not UTF-8; the summary line after them
@@ -142,19 +165,13 @@ fn open_capture_file_refuses_a_preexisting_symlink() {
     // ANY pre-existing path (symlink or otherwise); the pre-fix code used
     // `create(true).truncate(true)` with no `create_new`, which WOULD have
     // followed the symlink and truncated the victim file this test plants.
-    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let base = std::env::temp_dir().join(format!(
-        "mind-tui-capture-symlink-test-{}-{n}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&base).expect("create scratch dir");
+    let base = TmpDir::new();
 
     let victim = base.join("victim-target");
     let victim_content = b"attacker must not see this truncated";
     std::fs::write(&victim, victim_content).expect("seed victim file");
 
     let capture_path = base.join("capture");
-    #[cfg(unix)]
     std::os::unix::fs::symlink(&victim, &capture_path).expect("plant symlink");
 
     let result = open_capture_file(&capture_path);
@@ -170,34 +187,12 @@ fn open_capture_file_refuses_a_preexisting_symlink() {
         "the symlink target must be untouched -- a create+truncate open would have \
              truncated it to empty"
     );
-
-    let _ = std::fs::remove_dir_all(&base);
 }
 
-/// A temp base dir that removes itself on drop, so each test self-cleans
-/// even when an assertion panics (Drop runs during unwinding). Derefs to the
-/// base `Path` so existing `&base` call sites coerce unchanged.
-struct TempDir(std::path::PathBuf);
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-impl std::ops::Deref for TempDir {
-    type Target = std::path::Path;
-    fn deref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-fn temp_paths() -> (Paths, TempDir) {
-    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let base = std::env::temp_dir().join(format!("mind-tui-action-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
+fn temp_paths() -> (Paths, TmpDir) {
+    let base = TmpDir::new();
     let paths = Paths::new(base.join("mind"), base.join("claude"));
-    (paths, TempDir(base))
+    (paths, base)
 }
 
 #[test]
@@ -405,115 +400,20 @@ fn execute_upgrade_with_no_pending_succeeds() {
 }
 
 #[test]
-fn action_upgrade_with_empty_keys_still_applies_real_drift_not_a_guaranteed_noop() {
-    // spec: TUI-76 - M2: `initiate_upgrade` arms `upgrade_keys: []` when its
-    // recompute found nothing stale, and the confirm text is "nothing is
-    // out of date since the last sync ... Proceed with upgrade anyway?".
-    // Before this fix, `dispatch` always routed ANY `ActionKind::Upgrade`
-    // through a KEY-SCOPED upgrade (`keys: Some(..)`), so an empty key set
-    // built `key_scope = Some(<empty set>)`: every item is `OutOfScope` by
-    // construction, and "anyway" provably applied nothing, no matter what
-    // had drifted on disk. This seeds a real, on-disk content edit AFTER
-    // the (empty-keys) pending action is built -- mirroring the confirm
-    // text's own scenario, drift the last poll/sync missed -- and applies
-    // it. The pre-fix behavior would leave the manifest hash unchanged;
-    // the fix (routing the empty case through the UNSCOPED
-    // no-sync `commands::upgrade` with `keys: None`, which re-derives staleness at apply
-    // time) must actually upgrade the item.
-    use std::process::Command;
-
+fn an_upgrade_applies_nothing_that_no_confirm_listed() {
+    // spec: TUI-73 TUI-76 - with no confirmed key, an item that drifted since
+    // stays as it is, and one new to the source is not installed.
     let (paths, base) = temp_paths();
-    crate::paths::mkdir_p(&paths.mind_home).unwrap();
-    crate::config::Config {
-        lobes: vec![crate::config::LobeEntry::bare(
-            paths.claude_home.to_str().unwrap(),
-        )],
-        ..Default::default()
-    }
-    .save(&paths)
-    .unwrap();
+    let src = make_named_source_repo(&base, "source", "review");
+    let source = register(&paths, &src);
+    execute(&paths, pending(learn(&source, "skill:review"))).expect("learn");
+    let before = installed(&paths);
 
-    let src = base.join("empty-keys-anyway-source");
-    std::fs::create_dir_all(src.join("skills/review")).unwrap();
-    std::fs::write(
-        src.join("skills/review/SKILL.md"),
-        "---\ndescription: review skill\n---\n# review\noriginal\n",
-    )
-    .unwrap();
-    init_git_repo(&src);
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .args(args)
-            .current_dir(&src)
-            .output()
-            .expect("git");
-    };
-    git(&["add", "-A"]);
-    git(&["commit", "-qm", "initial"]);
-
-    commands::meld(
-        &paths,
-        src.to_str().unwrap(),
-        crate::commands::MeldOptions {
-            ..Default::default()
-        },
-    )
-    .expect("meld");
-    commands::learn(
-        &paths,
-        "skill:review",
-        false,
-        commands::InstallFlow {
-            yes: true,
-            clobber: commands::Clobber::Force,
-            accept: crate::hook::Accept::ALL,
-        },
-    )
-    .expect("learn");
-
-    let hash_before = crate::manifest::Manifest::load(&paths)
-        .unwrap()
-        .items
-        .get("skill:review")
-        .unwrap()
-        .hash
-        .clone();
-
-    // Drift the last poll/sync missed: an on-disk edit after the (empty)
-    // pending action would have been built.
-    std::fs::write(
-        src.join("skills/review/SKILL.md"),
-        "---\ndescription: review skill\n---\n# review\nedited after the empty confirm\n",
-    )
-    .unwrap();
-
-    let action = PendingAction {
-        kind: ActionKind::Upgrade,
-        description: "Upgrade: nothing is out of date since the last sync. Press `s` to \
-                           sync and check for updates. Proceed with upgrade anyway?"
-            .to_string(),
-        dep_tree: None,
-        upgrade_keys: Vec::new(),
-    };
-    let result = execute(&paths, action);
-    assert!(
-        result.is_ok(),
-        "the empty-keys 'anyway' apply must succeed: {:?}",
-        result.err()
-    );
-
-    let hash_after = crate::manifest::Manifest::load(&paths)
-        .unwrap()
-        .items
-        .get("skill:review")
-        .unwrap()
-        .hash
-        .clone();
-    assert_ne!(
-        hash_before, hash_after,
-        "an empty-keys 'anyway' apply must re-derive staleness and actually \
-             upgrade the drifted item, not silently apply nothing"
-    );
+    std::fs::write(src.join("skills/review/SKILL.md"), "# edited\n").unwrap();
+    std::fs::create_dir_all(src.join("skills/new")).unwrap();
+    std::fs::write(src.join("skills/new/SKILL.md"), "# new\n").unwrap();
+    execute(&paths, pending(ActionKind::Upgrade)).expect("upgrade");
+    assert_eq!(installed(&paths), before);
 }
 
 #[test]
@@ -900,9 +800,144 @@ fn register(paths: &Paths, src: &std::path::Path) -> String {
         },
     )
     .expect("meld");
-    crate::source::Registry::load(paths).unwrap().sources[0]
-        .name
-        .clone()
+    let sources = crate::source::Registry::load(paths).unwrap().sources;
+    sources.last().unwrap().name.clone()
+}
+
+/// The install of one available item.
+fn learn(source: &str, key: &str) -> ActionKind {
+    ActionKind::Learn {
+        item_key: key.to_string(),
+        source: source.to_string(),
+    }
+}
+
+/// Each installed item's key with its source and content hash.
+fn installed(paths: &Paths) -> Vec<(String, String, String)> {
+    let manifest = crate::manifest::Manifest::load(paths).unwrap();
+    let items = manifest.items.iter();
+    items
+        .map(|(key, it)| (key.clone(), it.source.clone(), it.hash.clone()))
+        .collect()
+}
+
+/// The keys of the installed items.
+fn installed_keys(paths: &Paths) -> Vec<String> {
+    installed(paths).into_iter().map(|(key, ..)| key).collect()
+}
+
+#[test]
+fn an_action_takes_the_item_with_its_exact_key() {
+    // spec: TUI-20 - a name may read as a glob; the confirm named one item.
+    let (paths, base) = temp_paths();
+    let src = make_named_source_repo(&base, "source", "list*");
+    for name in ["list-all", "li?t*"] {
+        std::fs::create_dir_all(src.join("skills").join(name)).unwrap();
+        std::fs::write(src.join("skills").join(name).join("SKILL.md"), "# x\n").unwrap();
+    }
+    let source = register(&paths, &src);
+    execute(&paths, pending(learn(&source, "skill:list*"))).expect("learn");
+    assert_eq!(installed_keys(&paths), ["skill:list*"]);
+
+    let rest = ["skill:li?t*", "skill:list-all"].map(|key| commands::LearnTarget {
+        source: source.clone(),
+        key: key.to_string(),
+    });
+    let rest = ActionKind::LearnMany {
+        targets: rest.to_vec(),
+    };
+    execute(&paths, pending(rest)).expect("learn the rest");
+    let all = ["skill:li?t*", "skill:list*", "skill:list-all"];
+    assert_eq!(installed_keys(&paths), all);
+
+    let forget = ActionKind::Forget {
+        item_key: "skill:list*".to_string(),
+    };
+    execute(&paths, pending(forget)).expect("forget");
+    assert_eq!(
+        installed_keys(&paths),
+        ["skill:li?t*", "skill:list-all"],
+        "and it alone goes"
+    );
+}
+
+#[test]
+fn a_managed_and_an_unmanaged_item_of_one_key_are_told_apart() {
+    // spec: UNM-6 - each has its own row, and forgetting there takes the file
+    // of that one only.
+    let (paths, base) = temp_paths();
+    let src = make_named_source_repo(&base, "source", "review");
+    let source = register(&paths, &src);
+    execute(&paths, pending(learn(&source, "skill:review"))).expect("learn");
+    // The user has a skill of the same name in another lobe.
+    let other = base.join("other");
+    let own = other.join("skills/review");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("SKILL.md"), "# my own\n").unwrap();
+    crate::config::Config {
+        lobes: [&paths.claude_home, &other]
+            .map(|dir| crate::config::LobeEntry::bare(dir.to_str().unwrap()))
+            .to_vec(),
+        ..Default::default()
+    }
+    .save(&paths)
+    .unwrap();
+    let snap = data::load(&paths).expect("load");
+    assert_eq!(snap.unmanaged.len(), 1, "{:?}", snap.unmanaged);
+    assert_eq!(snap.unmanaged[0].key, "skill:review");
+    let link = paths.claude_home.join("skills/review");
+
+    let unmanaged = ActionKind::ForgetUnmanaged {
+        item_key: "skill:review".to_string(),
+    };
+    execute(&paths, pending(unmanaged.clone())).expect("forget the user's own");
+    assert!(!own.exists(), "the unmanaged one is deleted");
+    assert!(link.exists(), "the installed one stays");
+    assert_eq!(installed_keys(&paths), ["skill:review"]);
+
+    let err = execute(&paths, pending(unmanaged)).expect_err("it is gone");
+    assert!(
+        matches!(err, crate::error::MindError::NotInstalled { .. }),
+        "{err}"
+    );
+    assert_eq!(installed_keys(&paths), ["skill:review"]);
+}
+
+#[test]
+fn forgetting_a_source_takes_its_items_only() {
+    // spec: TUI-26 - by the source's full name, which another may end with.
+    let (paths, base) = temp_paths();
+    let one = register(&paths, &make_named_source_repo(&base, "x/tools", "a"));
+    let two = register(&paths, &make_named_source_repo(&base, "y/tools", "b"));
+    execute(&paths, pending(learn(&one, "skill:a"))).expect("learn a");
+    execute(&paths, pending(learn(&two, "skill:b"))).expect("learn b");
+    let forget = ActionKind::ForgetSource { source: one };
+    execute(&paths, pending(forget.clone())).expect("forget");
+    assert_eq!(installed_keys(&paths), ["skill:b"]);
+    let err = execute(&paths, pending(forget)).expect_err("nothing left");
+    assert!(
+        matches!(err, crate::error::MindError::NotInstalled { .. }),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_busy_lock_stops_an_action_with_an_error() {
+    // spec: TUI-95 - the screen cannot be drawn while an action waits, so one
+    // that another command holds up gives in.
+    let (paths, _base) = temp_paths();
+    crate::paths::mkdir_p(&paths.mind_home).unwrap();
+    let mut held = lock::open(&paths).unwrap();
+    let guard = held.write().unwrap();
+    let start = std::time::Instant::now();
+    let err = execute(&paths, pending(ActionKind::Sync)).expect_err("the lock is held");
+    assert!(start.elapsed() >= crate::tui::LOCK_PATIENCE);
+    assert!(
+        matches!(err, crate::error::MindError::LockBusy { .. }),
+        "{err}"
+    );
+    drop(guard);
+    execute(&paths, pending(ActionKind::Sync)).expect("and works once it is free");
 }
 
 #[test]
@@ -1089,7 +1124,7 @@ fn single_item_install_marks_explicit_and_survives_disable() {
 
 #[test]
 fn bulk_install_does_not_mark_explicit() {
-    // spec: TUI-78 - a bulk (glob) install is not a by-name install.
+    // spec: TUI-78 - a bulk install is not a by-name install.
     let (paths, base) = temp_paths();
     crate::paths::mkdir_p(&paths.mind_home).unwrap();
     let src = make_profile_repo(&base);
@@ -1104,14 +1139,16 @@ fn bulk_install_does_not_mark_explicit() {
     .expect("enable");
     execute(
         &paths,
-        pending(ActionKind::Learn {
-            item_key: "skill:*".to_string(),
-            source: name,
+        pending(ActionKind::LearnMany {
+            targets: vec![commands::LearnTarget {
+                source: name,
+                key: "skill:a".to_string(),
+            }],
         }),
     )
     .expect("bulk learn");
     let manifest = crate::manifest::Manifest::load(&paths).unwrap();
-    assert!(manifest.items.contains_key("skill:a"));
+    assert!(!manifest.items["skill:a"].explicit);
     assert!(!manifest.items["skill:b"].explicit);
 }
 
@@ -1875,7 +1912,7 @@ fn execute_forget_settles_and_leaves_an_unanswered_items_hook_pending() {
     }
     .save(&paths)
     .unwrap();
-    let src = base.0.join("items-source");
+    let src = base.join("items-source");
     std::fs::create_dir_all(src.join("skills/alpha")).unwrap();
     std::fs::write(
         src.join("skills/alpha/SKILL.md"),
@@ -1978,6 +2015,16 @@ fn items_verb_names_the_verb_each_action_runs() {
         }),
         Some("forget")
     );
+    let many = ActionKind::LearnMany { targets: vec![] };
+    assert_eq!(items_verb(&many), Some("learn"));
+    let of_source = ActionKind::ForgetSource {
+        source: "s".to_string(),
+    };
+    assert_eq!(items_verb(&of_source), Some("forget"));
+    let unmanaged = ActionKind::ForgetUnmanaged {
+        item_key: "skill:a".to_string(),
+    };
+    assert_eq!(items_verb(&unmanaged), None, "it is no installed item");
     assert_eq!(items_verb(&ActionKind::Upgrade), Some("upgrade"));
     assert_eq!(
         items_verb(&ActionKind::Unmeld {
@@ -2249,11 +2296,11 @@ fn execute_learn_does_not_reinstall_already_installed_dependency() {
     // apply): the closure pulls in `dev` (so a tree is shown) but, because dev is
     // already installed (DEP-23), exactly ONE item is in the install order. If a
     // regression re-installed already-installed deps, install_count would be 2.
-    let plan = crate::commands::learn_preview(
-        &paths,
-        &crate::tui::app::learn_ref("skill:review", &source_name),
-    )
-    .expect("learn_preview must succeed");
+    let plan = with_selection(&learn(&source_name, "skill:review"), |items| {
+        commands::learn_plan(&paths, items)
+    })
+    .expect("the plan must succeed")
+    .expect("a Learn has one");
     assert!(
         plan.adds_dependencies,
         "the closure still pulls in the (already-installed) dep, so a tree is shown"
@@ -2306,9 +2353,8 @@ fn execute_learn_does_not_reinstall_already_installed_dependency() {
 #[test]
 fn execute_learn_with_source_resolves_when_two_sources_have_same_skill() {
     // spec: TUI-20 - when two melded sources both expose a skill with the same
-    // bare name, ActionKind::Learn must pass a source-qualified ref
-    // (`{source}#{item_key}`) to commands::learn so resolve picks the item the
-    // user selected rather than returning AmbiguousItem.
+    // bare name, ActionKind::Learn must install the one the user selected
+    // rather than return AmbiguousItem.
     //
     // Regression: the old code dropped the `source` field and passed only the
     // bare `item_key`, which triggered MindError::AmbiguousItem.

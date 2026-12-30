@@ -26,7 +26,7 @@ pub(super) fn fetch_sources(
     let mut skipped: Vec<SkippedEntry> = Vec::new();
     // POL-12: with the allowlist locked, a source whose identity is no longer
     // allowed is not synced.
-    let blocked = |source: &crate::source::Source| !policy_admits(policy, source);
+    let blocked = |source: &crate::source::Source| !crate::policy::admits(policy, source);
     // spec: CLI-248 -- fetch every source in scope in parallel up front; the
     // loop below reports and records the results in registry order.
     let to_sync: Vec<&crate::source::Source> = registry

@@ -19,7 +19,7 @@ pub(in crate::commands) fn plan_profile_install(
     let table = source_profile_table(paths, source)?;
     // spec: PROF-14 -- an undeclared name is ProfileNotFound, after the clone.
     let enabled = crate::profile::enabled_set(table.as_ref(), req.selection, req.source_name)?;
-    let items = scan_one(paths, source)?;
+    let items = catalog::scan_one_strict(paths, source)?;
     // spec: PROF-5 -- an exact member naming no item is BadReference here.
     let expansion = match &table {
         Some(t) if !enabled.is_empty() => {
@@ -278,7 +278,7 @@ pub(super) fn replaced_closure_reasons(
         let Some(profiles) = expansion.keys.get(&bare(member)) else {
             continue;
         };
-        for j in crate::deps::reachable(&catalog, &[i], read_item_text) {
+        for j in crate::deps::reachable(&catalog, &[i], catalog::read_item_text) {
             out.entry(bare(&catalog[j]))
                 .or_default()
                 .extend(profiles.iter().cloned());

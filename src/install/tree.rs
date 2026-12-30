@@ -105,19 +105,9 @@ pub(super) fn collect_files_at(
     Ok(())
 }
 
-/// Best-effort removal of a file, dir, or symlink; "not found" is success.
+/// [`crate::transaction::remove_any`] with the path in the error.
 pub(crate) fn remove_path(path: &Path) -> Result<()> {
-    let meta = match std::fs::symlink_metadata(path) {
-        Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(MindError::io(path, e)),
-    };
-    let res = if meta.is_dir() {
-        crate::paths::remove_tree(path)
-    } else {
-        std::fs::remove_file(path)
-    };
-    res.map_err(|e| MindError::io(path, e))
+    crate::transaction::remove_any(path).map_err(|e| MindError::io(path, e))
 }
 
 /// Copy a source item tree into `dst`, refusing any symlink entry (LIFE-42).

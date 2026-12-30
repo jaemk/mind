@@ -561,31 +561,12 @@ prevent the lost-update and torn-read races a plain read-modify-write would allo
     matching on `kind`, as "the managed policy blocks self-update" when the
     real problem is a bad argument.
 
-  - **A numeric tie between `current` and `target` is resolved by prerelease
-    precedence, not assumed up to date.** `decision` (STO-76's caller) treats
-    two versions sharing the same dotted numeric base as a "tie". Before this
-    fix, the tie was broken in only ONE direction: a prerelease `current`
-    moving onto its own (non-prerelease) base `target` offered `Update`.
-    Two other same-base pairings fell through to `UpToDate` even under an
-    EXPLICIT `--to`, silently doing nothing: two prereleases of the same base
-    pinned against each other (e.g. running `0.24.0-rc1`, `--to
-    0.24.0-rc2` -- the main reason to pin an rc release at all), and a
-    plain-release `current` explicitly pinned onto a same-base prerelease
-    `target` (e.g. running the released `0.24.0`, `--to 0.24.0-rc1`). Both
-    are now resolved: a prerelease predates its own base release (in either
-    direction), and two prereleases of the same base are ordered against
-    each other by semver precedence (semver.org precedence rule #11 --
-    dot-separated identifiers compared pairwise, a purely-numeric identifier
-    compared numerically and always ordering below a non-numeric one, a
-    shorter identifier list ordering below one that extends it). The target
-    ordering ABOVE `current` is `Update`; ordering BELOW `current` is a
-    refused explicit downgrade (`PinnedBelowCurrent`, CLI-147) when
-    `explicit` is true, or `UpToDate` when it is not (the non-explicit path,
-    a fetched `latest` tag, never carries a prerelease in practice, so this
-    arm is a safety net, not a normally-reached case). Byte-identical
-    `current`/`target` strings, and two same-base versions differing only in
-    build metadata (`+...`, which semver does not order on), stay
-    `UpToDate`.
+  - **The two versions are compared by semver precedence**, their prerelease
+    parts included. A prerelease comes before its release, and two prereleases
+    of one release are ordered as in VER-11, so `evolve --to 0.24.0-rc2` updates
+    a `0.24.0-rc1`. A target below the running version is not installed: an
+    explicit one is reported as such (CLI-147), and a latest release is "up to
+    date". Versions that differ only in build metadata (`+...`) are equal.
 - `STO-65` `evolve --check` (and the run path's equivalent report) names the
   resolved release target triple (`target_triple`, e.g.
   `x86_64-unknown-linux-musl`) alongside the version comparison, so the exact

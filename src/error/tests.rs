@@ -949,7 +949,7 @@ fn upgrade_rename_collision_names_both_occupants_and_both_remedies() {
 // display (the pattern `unsafe_prefix_error_mentions_prefix` below pins
 // for `UnsafePrefix`) while still naming the value, and the cause list
 // covers a NUL byte and an empty name, not just path traversal --
-// `install.rs`'s raise site fires on all three, so a name that failed for
+// `install/`'s raise site fires on all three, so a name that failed for
 // carrying a NUL must not be paired with a cause that plainly does not
 // apply to it.
 #[test]
@@ -971,7 +971,7 @@ fn unsafe_name_error_strips_escape_and_bidi_characters_but_still_names_the_value
     // appears, so the value is nameable rather than fully swallowed.
     assert!(e.contains(".."), "must still name the value: {e}");
     // The cause list must cover NUL and empty, not just path traversal
-    // (install.rs's raise site fires on all three).
+    // (install/'s raise site fires on all three).
     assert!(
         e.contains("NUL") && e.contains("empty"),
         "cause list must mention NUL and empty: {e}"
@@ -1056,6 +1056,8 @@ fn kind_slugs_are_stable() {
     );
     assert_eq!(MindError::HomeDirNotFound.kind(), "home-dir-not-found");
     assert_eq!(MindError::NestedInHook.kind(), "nested-in-hook");
+    let holder = String::new();
+    assert_eq!(MindError::LockBusy { holder }.kind(), "lock-busy");
     assert_eq!(MindError::GitNotFound.kind(), "git-not-found");
     assert_eq!(MindError::ReleaseAssetEmpty.kind(), "release-asset-empty");
     assert_eq!(MindError::LobeTargetRequired.kind(), "lobe-target-required");
@@ -1677,7 +1679,7 @@ fn self_update_invalid_target_is_a_distinct_kind_from_self_update_policy() {
 /// `<verb_prefix>` binary invocation for `printf '%s\n'` so an injected
 /// `;`/`$(...)`/backtick would fire its embedded `touch` (dropping
 /// `sentinel`) instead of being handed to the command as inert data, exactly
-/// the printf-swap technique `tests/cli/hooks_run.rs` uses. `expected_arg` must
+/// the printf-swap technique `tests/cli/hooks_run/` uses. `expected_arg` must
 /// come back in printf's output as one literal argument, proving the
 /// `shell_quote` passed it through unexecuted. Skips (does not fail) when no
 /// `sh` is on PATH, mirroring `commands/evolve.rs`'s `have("sh")` guard.

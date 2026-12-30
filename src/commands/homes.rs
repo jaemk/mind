@@ -1,7 +1,6 @@
 //! Mind homes: where a source's clone lives and moving it between homes (HOME-*).
 
 use crate::discovery::catalog;
-use crate::discovery::catalog::CatalogItem;
 use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
@@ -18,7 +17,7 @@ use super::upgrade::{SourceScope, UpgradeOpts, upgrade_pass};
 /// `remove_dir_all`). STO-69: a stale or hand-tampered `sources.json` entry
 /// (e.g. `host`/`owner`/`repo` parts containing `..`) must not let `mind`
 /// write or delete outside `~/.mind/sources`. Mirrors the confinement check
-/// `install.rs` already applies to a manifest's store/link paths (LIFE-44).
+/// `install/` already applies to a manifest's store/link paths (LIFE-44).
 ///
 /// A linked local source (`Source::is_linked`) is exempt: its "clone dir" is
 /// the user's own working tree by design (CLI-27), not a path under the
@@ -425,10 +424,9 @@ pub(super) fn move_would_skip_build(
         if gates.source(src).consent(accept.build, false) != crate::hook::Consent::Ask {
             continue;
         }
-        let mut catalog: Vec<CatalogItem> = Vec::new();
-        if catalog::scan_source(paths, src, &mut catalog).is_err() {
+        let Ok(catalog) = catalog::scan_one_strict(paths, src) else {
             continue;
-        }
+        };
         for it in manifest.items.values().filter(|i| i.source == *member) {
             if normalize_home(&paths.home_of_item_store(&it.store)) == target {
                 continue;

@@ -65,8 +65,7 @@ const ALLOWLIST: &[&str] = &[
     "STO-66",
     // `evolve` locking: the serialization needs two concurrent processes and a
     // real binary swap, so it has no headless test.
-    "STO-46", // The interactive TUI launch requires a physical TTY.
-    "TUI-1",
+    "STO-46",
     // Tombstone: the `-n` short form of `--no-tui` was removed (TUI-54,
     // CLI-163).
     "TUI-3",

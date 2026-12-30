@@ -78,7 +78,9 @@ mod source_case;
 mod source_lobes;
 mod storage;
 mod sync;
+mod terminal;
 mod tools;
+mod tui;
 mod unified_prompt;
 mod unmanaged;
 mod unmeld;
@@ -180,7 +182,7 @@ impl Sandbox {
         // URLs so the meld runs fully offline while still exercising the
         // register-only curated chain alongside the repo's own hello-mind
         // convention discovery. The real file's discover block is validated
-        // offline by a unit test in src/discovery/mindfile.rs.
+        // offline by a unit test in src/discovery/mindfile/.
         let nested_a = base.join("anthropics-skills");
         write(
             &nested_a.join("skills/astand/SKILL.md"),

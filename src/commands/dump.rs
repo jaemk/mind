@@ -19,7 +19,7 @@ use crate::source::{Registry, Source};
 
 // ---------------------------------------------------------------------------
 // Serializable shapes that round-trip through `toml::from_str::<MindToml>`.
-// Field names match the serde renames in mindfile.rs exactly (deny_unknown_fields).
+// Field names match the serde renames in mindfile/ exactly (deny_unknown_fields).
 // ---------------------------------------------------------------------------
 
 /// Top-level emitted document.
@@ -315,7 +315,7 @@ fn build_link_entry(
 /// the source has no `item_path` or no recorded commit.
 ///
 /// A skill link always uses the `tree/<ref>/<path>` shape (never
-/// `blob/.../SKILL.md`): `parse_link_tail` (source.rs) accepts a `tree` link
+/// `blob/.../SKILL.md`): `parse_link_tail` (source/) accepts a `tree` link
 /// naming the skill directory directly, so there is no need to reconstruct the
 /// `blob` + trailing `/SKILL.md` alternative. A FILE link (LNK-20) uses
 /// `blob/<ref>/<path>` instead (LNK-23): a blob URL is what a forge uses to
@@ -589,9 +589,7 @@ fn compute_install_directive(
     manifest: &Manifest,
 ) -> Result<(Option<bool>, Option<Vec<String>>)> {
     let offered_by = |source: &Source| -> Result<BTreeSet<String>> {
-        let mut items = Vec::new();
-        catalog::scan_source(paths, source, &mut items)?;
-        Ok(items
+        Ok(catalog::scan_one_strict(paths, source)?
             .iter()
             .map(|item| format!("{}:{}", item.kind.as_str(), item.name))
             .collect())

@@ -251,7 +251,7 @@ those references are rewritten. We do NOT guess in prose (sibling names like
 `do`, `test`, `review` are common words). Instead:
 
 - **Reference token.** Authors write intra-source references as `{{ns:name}}`.
-  On install, `install.rs` expands each token to the effective name (`name` when
+  On install, `install/` expands each token to the effective name (`name` when
   unprefixed, `prefix:name` when prefixed) and validates the referent is a real
   sibling (errors via `MindError::BadReference` on a typo). Unprefixed sources
   with tokens still work: the token expands to the bare name. Existing repos with
@@ -264,7 +264,7 @@ those references are rewritten. We do NOT guess in prose (sibling names like
 Drift note: the manifest records the hash of the *source* content, not the
 expanded store copy, so `upgrade`/`introspect` compare source-vs-source.
 
-## Install, upgrade, and uninstall (`install.rs`)
+## Install, upgrade, and uninstall (`install/`)
 
 Installs are transactional and preserve the previous version until the new one
 is proven:

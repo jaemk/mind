@@ -1977,7 +1977,7 @@ fn templatize_never_wraps_a_structured_frontmatter_field() {
     // wrong. `description:` is the only frontmatter field that is free
     // prose. Every other one is machine-read structure parsed out of *this*
     // source file, where no token is ever expanded: `requires:` is a list of
-    // item refs (DEP-4/DEP-5) `catalog.rs` reads and `install.rs` validates,
+    // item refs (DEP-4/DEP-5) `catalog/` reads and `install/` validates,
     // and `build:`/`install:`/`uninstall:`/`bin:` are shell commands run
     // verbatim. Wrapping a sibling name into any of them writes a token
     // nothing expands, which breaks the field rather than templating it.

@@ -393,8 +393,8 @@ run = "make build"
   `--local`/`link-project` project lobe), which the harness reads as its own
   settings on the very next tool use, including a `hooks` key that runs an
   arbitrary command -- with no `mind` hook-consent prompt involved, since this
-  path never touches the hooks machinery (hook.rs). `ensure_unoccupied`
-  (install.rs) only refuses when the target already exists, so a fresh
+  path never touches the hooks machinery (hook/). `ensure_unoccupied`
+  (install/) only refuses when the target already exists, so a fresh
   `~/.claude`/project lobe is not protected by that guard, and `--force`
   (LIFE-41) stashing a pre-existing file aside does not help either; the fix
   has to happen before either of those, at catalog validation. Confining the

@@ -283,6 +283,29 @@ fn learn_pulls_dependency_referenced_in_non_skill_md_file() {
 }
 
 #[test]
+fn a_file_too_large_to_expand_makes_no_dependency() {
+    // spec: DSC-125
+    // Install copies a file over 16 MiB with its tokens unexpanded, so a token
+    // in it pulls nothing in.
+    let sb = Sandbox::bare("large-deps");
+    sb.write_and_commit("skills/review/SKILL.md", "---\nname: review\n---\n");
+    sb.write_and_commit("agents/reviewer.md", "---\nname: reviewer\n---\n");
+    let large = sb.source.join("skills/review/large.md");
+    std::fs::write(&large, "see {{ns:reviewer}}\n").unwrap();
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let plan = || sb.mind(&["learn", "skill:review", "--dry-run"]).stdout;
+    assert!(plan().contains("agent:reviewer"), "{}", plan());
+
+    let file = std::fs::File::options().write(true).open(&large).unwrap();
+    file.set_len(16 * 1024 * 1024 + 1).unwrap();
+    assert!(plan().contains("skill:review"), "{}", plan());
+    assert!(!plan().contains("agent:reviewer"), "{}", plan());
+}
+
+#[test]
 fn learn_ignores_ns_token_in_a_non_markdown_file_within_the_skill() {
     // spec: DEP-1
     // A `{{ns:reviewer}}` token in a non-markdown sibling file (a shell script)

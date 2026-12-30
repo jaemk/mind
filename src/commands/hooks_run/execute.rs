@@ -268,9 +268,9 @@ fn offer_source_hook(
             // progress announcement, so it stays a `println!`: stdout in
             // text mode, unreachable from `--json` stdout because the
             // run's fd 1 points at stderr (main.rs's `json_stdout`).
-            // Same for install.rs's `running build hook for ...` and
+            // Same for install/'s `running build hook for ...` and
             // commands/hooks.rs's `running install hook '...' for ...`. See
-            // `tests/cli/hooks_run.rs::hooks_run_running_hook_note_is_one_document`.
+            // `tests/cli/hooks_run::hooks_run_running_hook_note_is_one_document`.
             // spec: CLI-217
             println!(
                 "running {event_name} hook '{}' for {}",
@@ -613,7 +613,7 @@ impl HookTally {
     /// they will be decided (HOOK-108).
     ///
     /// Every item lifecycle hook goes through the same ladder as a source hook
-    /// (`install.rs::run_item_hook`), mirrored here in the same order: the
+    /// (`install::run_item_hook`), mirrored here in the same order: the
     /// bypass flag or the managed policy runs it unattended (HOOK-83, POL-77;
     /// one the policy forbids never gets here), a non-TTY run skips it
     /// outright (HOOK-22), and only a terminal prompts. So the outcome for the
@@ -752,8 +752,7 @@ pub(super) fn run_item_build(
             near: Vec::new(),
         })?;
 
-    let mut catalog_items = Vec::new();
-    crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
+    let catalog_items = catalog::scan_one_strict(paths, source)?;
 
     let catalog_item = installed
         .in_catalog(&catalog_items)
@@ -775,7 +774,7 @@ pub(super) fn run_item_build(
     // A progress line, not an aside, so it stays a `println!`: stdout in text
     // mode, and unreachable from `--json` stdout because the run's fd 1 points
     // at stderr (main.rs's `json_stdout`). See
-    // `tests/cli/hooks_run.rs::hooks_run_build_rebuilding_note_is_one_document`.
+    // `tests/cli/hooks_run::hooks_run_build_rebuilding_note_is_one_document`.
     // spec: CLI-217
     println!(
         "rebuilding {} via transactional reinstall",
@@ -837,8 +836,7 @@ pub(super) fn run_item_lifecycle_hooks(
             near: Vec::new(),
         })?;
 
-    let mut catalog_items: Vec<CatalogItem> = Vec::new();
-    crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
+    let catalog_items = catalog::scan_one_strict(paths, source)?;
 
     let catalog_item = installed
         .in_catalog(&catalog_items)

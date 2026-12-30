@@ -4,11 +4,10 @@ use super::*;
 // symlink otherwise fails deep inside install with a bare `File exists` (the
 // link itself exists, so `create_dir_all` refuses) that names neither the
 // link nor its missing target. This is the exact user-facing path HARN-22
-// exists for; unlike the unit-level `mkdir_p` coverage in `src/paths.rs`, this
+// exists for; unlike the unit-level `mkdir_p` coverage in `src/paths/`, this
 // drives the real `learn` command end-to-end so a future change to where the
 // lobe directory gets created (which would silently move the failure back to
 // a bare `File exists`) is caught here even if the unit test stays green.
-#[cfg(unix)]
 #[test]
 fn learn_into_a_lobe_whose_directory_is_a_dangling_symlink_names_the_broken_link() {
     // spec: HARN-22
@@ -66,12 +65,12 @@ fn learn_into_a_lobe_whose_directory_is_a_dangling_symlink_names_the_broken_link
 // `<project>/.claude/workflows/`, exactly where such a lobe already links one
 // by WF-10. The failure mode this closes is a project lobe that DOES carry a
 // kinds filter: `--subdir` and every harness preset (devin included, per
-// the preset table in paths.rs) admit skills only, and
+// the preset table in paths/) admit skills only, and
 // `a_skills_only_lobe_admits_no_workflows` (tests/cli/workflows_suite.rs) proves
 // that filter is live. `link-project`'s own
 // default (the devin preset) and its `--subdir` form are both skill-only,
 // so neither exercises the no-filter path; the bare `config lobes add <path>`
-// form is the one with no kinds restriction (`Lobe::all_kinds`, paths.rs),
+// form is the one with no kinds restriction (`Lobe::all_kinds`, paths/),
 // which is what registers the project lobe here.
 #[test]
 fn wf13_project_lobe_with_no_kinds_filter_admits_a_workflow() {
@@ -112,8 +111,8 @@ fn wf13_project_lobe_with_no_kinds_filter_admits_a_workflow() {
 
 // WF-13 (the negative half): `link-project` can never produce a lobe that
 // admits a workflow. Both of its forms carry a `kinds` filter -- the default
-// devin preset (the `paths.rs` preset table, `kinds: &[ItemKind::Skill]`)
-// and `--subdir` (`paths.rs`, `kinds: Some(vec![ItemKind::Skill])`) -- and
+// devin preset (the `paths/` preset table, `kinds: &[ItemKind::Skill]`)
+// and `--subdir` (`paths/`, `kinds: Some(vec![ItemKind::Skill])`) -- and
 // there is no `claude` preset to opt out with. So a workflow learned while a
 // project lobe is registered lands in the default Claude lobe and NOWHERE in
 // the project.

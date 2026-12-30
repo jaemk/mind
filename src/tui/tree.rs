@@ -10,8 +10,9 @@ use std::collections::HashSet;
 
 use crate::discovery::catalog;
 use crate::kind::ItemKind;
+use crate::resolve::source_matches_glob;
 use crate::tui::app::FlatNode;
-use crate::tui::data::Snapshot;
+use crate::tui::data::{Held, Snapshot};
 
 /// A node in the logical tree (before flattening to display rows).
 #[derive(Debug, Clone)]
@@ -85,6 +86,13 @@ pub struct InstalledInfo {
     pub stale: bool,
 }
 
+impl InstalledInfo {
+    /// What the item's row starts with, before its description.
+    pub fn heading(&self) -> String {
+        format!("{} [{}]", self.name, crate::commands::short(&self.commit))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AvailableInfo {
     /// Identity, NOT display: see the identical note on `InstalledInfo::key`.
@@ -96,6 +104,10 @@ pub struct AvailableInfo {
     pub source: String,
     pub kind: ItemKind,
     pub description: Option<String>,
+    /// The source of the item installed under this one's name, which keeps this
+    /// one from being installed.
+    // spec: TUI-94
+    pub name_taken_by: Option<String>,
 }
 
 /// Info about a single unmanaged lobe item (UNM-6). `key` is the `kind:name`
@@ -135,7 +147,8 @@ pub struct Node {
 
 /// Build the dependency subtree children for an item node (TUI-50).
 ///
-/// `item_key` is the `kind:name` key of the item whose children we build.
+/// `parent_id` is the id of the row the children go under, and `item_key` the
+/// `kind:name` key of the item it shows.
 /// `dep_keys` is the item's list of direct dependency keys.
 /// `all_deps` maps every known item key to its direct dep keys (from the snapshot).
 /// `ancestors` is the set of keys on the current path from the tree root to this
@@ -149,6 +162,7 @@ pub struct Node {
 /// Returns a Vec of child Nodes representing the dependency subtree view.
 // spec: TUI-50 TUI-88 DEP-22
 fn build_dep_children(
+    parent_id: &str,
     item_key: &str,
     dep_keys: &[String],
     all_deps: &std::collections::HashMap<String, Vec<String>>,
@@ -159,14 +173,21 @@ fn build_dep_children(
     let mut children = Vec::new();
     for dep_key in dep_keys {
         let is_cycle = ancestors.contains(dep_key);
-        let node_id = dep_node_id(item_key, dep_key);
+        let node_id = dep_node_id(parent_id, dep_key);
         // Build grandchildren only for non-cycle deps that have their own deps.
         let grandchildren = match all_deps.get(dep_key) {
             Some(grandchild_deps) if !is_cycle && !grandchild_deps.is_empty() => {
                 if expanded.is_none_or(|e| e.contains(&node_id)) {
-                    build_dep_children(dep_key, grandchild_deps, all_deps, ancestors, expanded)
+                    build_dep_children(
+                        &node_id,
+                        dep_key,
+                        grandchild_deps,
+                        all_deps,
+                        ancestors,
+                        expanded,
+                    )
                 } else {
-                    dep_leaves(dep_key, grandchild_deps, ancestors)
+                    dep_leaves(&node_id, dep_key, grandchild_deps, ancestors)
                 }
             }
             _ => Vec::new(),
@@ -192,34 +213,42 @@ fn item_dep_children(
     if dep_keys.is_empty() {
         Vec::new()
     } else if expanded.is_none_or(|e| e.contains(node_id)) {
-        build_dep_children(item_key, dep_keys, all_deps, &mut ancestors, expanded)
+        build_dep_children(
+            node_id,
+            item_key,
+            dep_keys,
+            all_deps,
+            &mut ancestors,
+            expanded,
+        )
     } else {
-        dep_leaves(item_key, dep_keys, &ancestors)
+        dep_leaves(node_id, item_key, dep_keys, &ancestors)
     }
 }
 
 /// `item_key`'s direct dependency rows with no children of their own, for a
 /// row that is not expanded (TUI-88).
-fn dep_leaves(item_key: &str, dep_keys: &[String], ancestors: &[String]) -> Vec<Node> {
+fn dep_leaves(
+    parent_id: &str,
+    item_key: &str,
+    dep_keys: &[String],
+    ancestors: &[String],
+) -> Vec<Node> {
     dep_keys
         .iter()
         .map(|dep_key| {
             let is_cycle = dep_key == item_key || ancestors.contains(dep_key);
-            dep_node(
-                dep_node_id(item_key, dep_key),
-                dep_key,
-                is_cycle,
-                Vec::new(),
-            )
+            let id = dep_node_id(parent_id, dep_key);
+            dep_node(id, dep_key, is_cycle, Vec::new())
         })
         .collect()
 }
 
-/// The id of `dep_key`'s row under `item_key`. It encodes the parent so sibling
-/// items with a shared dep each get their own independently expandable node in
-/// the view.
-fn dep_node_id(item_key: &str, dep_key: &str) -> String {
-    format!("dep:{}:{}", item_key, dep_key)
+/// The id of `dep_key`'s row under the row `parent_id`. It holds the whole path,
+/// so a dependency that shows in several places has a row of its own in each,
+/// to select and to expand.
+fn dep_node_id(parent_id: &str, dep_key: &str) -> String {
+    format!("{parent_id} > {dep_key}")
 }
 
 fn dep_node(id: String, dep_key: &str, is_cycle: bool, children: Vec<Node>) -> Node {
@@ -421,7 +450,7 @@ fn build_installed_group(
         if kind_filter.is_some_and(|kf| item.kind != kf) {
             continue;
         }
-        if source_filter.is_some_and(|sf| !crate::resolve::source_matches(&item.source, sf)) {
+        if source_filter.is_some_and(|sf| !source_matches_glob(&item.source, sf)) {
             continue;
         }
         if !item_matches_search_installed(item, search) {
@@ -450,27 +479,24 @@ fn build_installed_group(
                     let id = format!("installed:{}:{}", src_name, it.key);
                     let dep_children =
                         item_dep_children(&id, &it.key, &it.deps, all_deps, expanded);
+                    let info = InstalledInfo {
+                        key: it.key.clone(),
+                        display_key: it.display_key.clone(),
+                        name: it.name.clone(),
+                        source: it.source.clone(),
+                        kind: it.kind,
+                        commit: it.commit.clone(),
+                        description: it.description.clone(),
+                        stale: it.stale,
+                    };
+                    let description = it
+                        .description
+                        .as_deref()
+                        .map(|d| format!(" - {}", truncate(d, 50)));
                     Node {
                         id,
-                        label: format!(
-                            "{} [{}]{}",
-                            it.name,
-                            short_commit(&it.commit),
-                            it.description
-                                .as_deref()
-                                .map(|d| format!(" - {}", truncate(d, 50)))
-                                .unwrap_or_default()
-                        ),
-                        node: TreeNode::InstalledItem(InstalledInfo {
-                            key: it.key.clone(),
-                            display_key: it.display_key.clone(),
-                            name: it.name.clone(),
-                            source: it.source.clone(),
-                            kind: it.kind,
-                            commit: it.commit.clone(),
-                            description: it.description.clone(),
-                            stale: it.stale,
-                        }),
+                        label: info.heading() + &description.unwrap_or_default(),
+                        node: TreeNode::InstalledItem(info),
                         children: dep_children,
                     }
                 })
@@ -504,7 +530,12 @@ fn build_installed_group(
     // active filter) gets no synthetic row: it is Available, not a
     // broken/misconfigured state.
     if source_nodes.is_empty()
-        && let Some(node) = empty_state_row("installed", search, snap.source_names.is_empty())
+        && let Some(node) = empty_state_row(
+            "installed",
+            search,
+            filter_flags(kind_filter, source_filter),
+            snap.source_names.is_empty(),
+        )
     {
         source_nodes.push(node);
     }
@@ -515,6 +546,15 @@ fn build_installed_group(
         node: TreeNode::InstalledGroup,
         children: source_nodes,
     }
+}
+
+/// The `probe` flags that set the active filters, `None` without any.
+// spec: TUI-96
+pub fn filter_flags(kind: Option<ItemKind>, source: Option<&str>) -> Option<String> {
+    let kind = kind.map(|k| format!("--kind {k}"));
+    let source = source.map(|s| format!("--source {s}"));
+    let flags: Vec<String> = kind.into_iter().chain(source).collect();
+    (!flags.is_empty()).then(|| flags.join(" "))
 }
 
 /// Build the call-to-action row for an empty group (TUI-68), or `None` for a
@@ -531,16 +571,23 @@ fn build_installed_group(
 /// in Available, and vice versa -- a deliberate divergence from CLI-187's
 /// ungrouped `no items match '{q}'`, since the CLI's plain listing has no
 /// separate groups to scope by.
-fn empty_state_row(group: &str, search: &str, no_sources_melded: bool) -> Option<Node> {
+fn empty_state_row(
+    group: &str,
+    search: &str,
+    filters: Option<String>,
+    no_sources_melded: bool,
+) -> Option<Node> {
     let message = if !search.is_empty() {
         // spec: TUI-68 -- group-scoped, deliberately distinct from the CLI's
         // ungrouped `no items match '{q}'` (CLI-187).
-        format!("no {group} items match '{search}'")
+        let with = filters.map(|f| format!(" with {f}")).unwrap_or_default();
+        format!("no {group} items match '{search}'{with}")
     } else if no_sources_melded {
         // spec: CLI-187 (commands/ `no sources melded; run ...`)
         "no sources melded; run `mind meld <owner/repo>` to add one".to_string()
     } else {
-        return None;
+        // spec: TUI-96
+        format!("no {group} items match {}", filters?)
     };
     Some(Node {
         // Non-expandable, carries no actions (`node_actions` has no arm for
@@ -554,7 +601,23 @@ fn empty_state_row(group: &str, search: &str, no_sources_melded: bool) -> Option
     })
 }
 
-/// Build the Available subtree, de-duplicating items that are already installed.
+/// The items the Available group shows under this search and these filters.
+// spec: TUI-13 TUI-14 TUI-20
+pub fn shown_available<'a>(
+    snap: &'a Snapshot,
+    search: &'a str,
+    kind_filter: Option<ItemKind>,
+    source_filter: Option<&'a str>,
+) -> impl Iterator<Item = &'a crate::tui::data::SnapshotAvailable> {
+    snap.available.iter().filter(move |item| {
+        item.held != Some(Held::Installed)
+            && kind_filter.is_none_or(|kf| item.kind == kf)
+            && source_filter.is_none_or(|sf| source_matches_glob(&item.source, sf))
+            && item_matches_search_available(item, search)
+    })
+}
+
+/// Build the Available subtree, without the items that are installed.
 /// Also appends TUI-31 suggested sources as collapsed leaf nodes.
 // spec: TUI-13 TUI-14 TUI-31
 fn build_available_group(
@@ -565,29 +628,12 @@ fn build_available_group(
     all_deps: &std::collections::HashMap<String, Vec<String>>,
     expanded: Option<&HashSet<String>>,
 ) -> Node {
-    // Installed item keys (for de-dup).
-    let installed_keys: HashSet<String> = snap.installed.iter().map(|i| i.key.clone()).collect();
-
     let mut by_source: std::collections::BTreeMap<
         String,
         Vec<&crate::tui::data::SnapshotAvailable>,
     > = std::collections::BTreeMap::new();
 
-    for item in &snap.available {
-        // De-duplicate: skip items already installed.
-        // spec: TUI-13
-        if installed_keys.contains(&item.key) {
-            continue;
-        }
-        if kind_filter.is_some_and(|kf| item.kind != kf) {
-            continue;
-        }
-        if source_filter.is_some_and(|sf| !crate::resolve::source_matches(&item.source, sf)) {
-            continue;
-        }
-        if !item_matches_search_available(item, search) {
-            continue;
-        }
+    for item in shown_available(snap, search, kind_filter, source_filter) {
         by_source.entry(item.source.clone()).or_default().push(item);
     }
 
@@ -611,11 +657,20 @@ fn build_available_group(
                     let id = format!("available:{}:{}", src_name, it.key);
                     let dep_children =
                         item_dep_children(&id, &it.key, &it.deps, all_deps, expanded);
+                    // spec: TUI-94
+                    let name_taken_by = match &it.held {
+                        Some(Held::NameTaken(holder)) => Some(holder.clone()),
+                        _ => None,
+                    };
+                    let taken = name_taken_by
+                        .as_ref()
+                        .map(|holder| format!(" [name taken by {holder}]"));
                     Node {
                         id,
                         label: format!(
-                            "{}{}",
+                            "{}{}{}",
                             it.name,
+                            taken.unwrap_or_default(),
                             it.description
                                 .as_deref()
                                 .map(|d| format!(" - {}", truncate(d, 50)))
@@ -628,6 +683,7 @@ fn build_available_group(
                             source: it.source.clone(),
                             kind: it.kind,
                             description: it.description.clone(),
+                            name_taken_by,
                         }),
                         children: dep_children,
                     }
@@ -659,7 +715,7 @@ fn build_available_group(
     for (src_name, error) in &snap.source_errors {
         if !search.is_empty()
             || kind_filter.is_some()
-            || source_filter.is_some_and(|sf| !crate::resolve::source_matches(src_name, sf))
+            || source_filter.is_some_and(|sf| !source_matches_glob(src_name, sf))
         {
             continue;
         }
@@ -678,12 +734,15 @@ fn build_available_group(
         });
     }
 
-    // Append suggested not-yet-melded sources (TUI-31). Search filter applies
-    // to the suggestion name. Source/kind filters are not applied since
-    // suggestions have no kind yet (they need a preview to reveal items).
+    // Append suggested not-yet-melded sources (TUI-31). The search and the
+    // source filter apply to the suggestion's name. The kind filter does not,
+    // since only a preview says what kinds it has.
     // spec: TUI-31
     for sug in &snap.suggestions {
         if !search.is_empty() && !sug.name.to_lowercase().contains(&search.to_lowercase()) {
+            continue;
+        }
+        if source_filter.is_some_and(|sf| !source_matches_glob(&sug.name, sf)) {
             continue;
         }
         source_nodes.push(Node {
@@ -702,7 +761,12 @@ fn build_available_group(
     // suggested sources are appended (an empty group means no catalog items AND
     // no suggestions matched/exist).
     if source_nodes.is_empty()
-        && let Some(node) = empty_state_row("available", search, snap.source_names.is_empty())
+        && let Some(node) = empty_state_row(
+            "available",
+            search,
+            filter_flags(kind_filter, source_filter),
+            snap.source_names.is_empty(),
+        )
     {
         source_nodes.push(node);
     }
@@ -772,7 +836,7 @@ fn item_matches_search_installed(item: &crate::tui::data::SnapshotInstalled, sea
         description: item.description.clone(),
         // spec: WF-51 -- `None` because there is nothing to carry: an
         // installed row is MANIFEST-derived, and the manifest never records
-        // `whenToUse` (`install.rs` stores `item.description`), so
+        // `whenToUse` (`install/` stores `item.description`), so
         // `item.description` here is the bare description and an installed
         // workflow is searchable by that alone. (The `available` twin below
         // is catalog-derived and differs -- see its note.)
@@ -889,14 +953,6 @@ fn flatten_node(
         for child in &node.children {
             flatten_node(child, depth + 1, expanded, collapsed, out);
         }
-    }
-}
-
-fn short_commit(s: &str) -> String {
-    if s.is_empty() {
-        "-".to_string()
-    } else {
-        s.chars().take(8).collect()
     }
 }
 

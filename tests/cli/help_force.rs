@@ -1,7 +1,7 @@
 //! `--force`'s `--help` text must name both of its effects: overwriting a
 //! colliding target in snapshot mode, and overriding the managed backfill's
 //! `ensure_unoccupied` guard (HARN-17). Regression test so the two doc
-//! comments in src/cli.rs cannot silently drift back to naming only one.
+//! comments in src/cli/ cannot silently drift back to naming only one.
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};

@@ -25,6 +25,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `learn --dry-run` no longer waits for other read-only commands, or keeps them waiting.
 - `forget --unmanaged` with nothing unmanaged says so and exits 0. It was an error.
 - `forget --dropped --dry-run` and `prune --dry-run` with nothing to remove say so, as they do without `--dry-run`.
+- `u` in the TUI with nothing out of date says so on the status line. It asked to upgrade anyway, and `y` could then install a source's new items, or remove and rename items, that no confirm had listed.
+- Installing at a source, a kind, or the Available group in the TUI installs the items the search and the filters let show, and the confirm says how many. It installed the hidden ones too.
+- An action in the TUI waits up to 3 seconds for another `mind` command and then says which one is running. The TUI froze until that command was done.
+- The TUI shows the `--kind` and `--source` filters it was opened with, in the title of the search box and in an empty group.
 - `hooks list --json` no longer repeats the text listing on stderr.
 - `hooks run` takes `-f` for `--force`, as the other verbs do.
 - `-h` describes each option in one line, and so do shell completions. `--help` still has the full text. `-h` printed whole paragraphs.
@@ -53,6 +57,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A melded directory without a commit (not a git repository) runs its update hook once, as `hooks list` then says. The hook ran again on each `upgrade --no-sync`, and a hook that ran at `meld` was listed as never run. After a `sync`, `recall --json` had an empty `commit` for the source and `dump` wrote `pin-ref = ""`; the commit is null, and `dump` writes no pin.
 - An install that fails, or is interrupted, no longer leaves a copy of the item in `.tmp/staging`.
 - `hooks run` and `hooks list` say that a malformed glob (`[bad`) is one. They said there is no source with that name.
+- The TUI acts on exactly the item, or the source, that is selected. Forgetting an installed item could take an unmanaged one with the same name, or the other way around, and a name with a glob character selected the items it matches.
+- The TUI lists an item that is installed under an older namespace once. It was also listed as available. An item with the name of another source's installed item is listed, marked `[name taken by <source>]`. It was hidden.
+- `probe --source` takes a glob (`acme/*`) in the TUI too, where it matched nothing. An invalid one is an error.
+- `--accept-hooks` in the TUI's meld input is refused when the managed policy turns it off, and otherwise covers the items hooks that run after the meld.
+- A panic in the TUI while it draws, or inside an action, no longer leaves the terminal in raw mode without a message.
+- The TUI redraws the whole screen after a `meld` or `unmeld` on a terminal that does not answer when asked where its cursor is, or answers late. Only what had changed was drawn.
+- The TUI prints what it recovered from an interrupted command, and the scan warnings of a `meld` it runs, where they can be read. They were drawn over the tree, or lost.
+- The TUI's key list fits a terminal of 24 rows, its input boxes keep the input in view on a short one, and the out-of-date marker comes before the description, where it is not cut off.
+- A dependency that shows in several places in the TUI's tree is selected and expanded only where you are. The cursor jumped to its first row.
+- `unmeld` no longer runs the uninstall hooks of a source's items after it warned that it could not read them, which it did for a source with a bad `[source].ignore`.
+- `absorb` takes a destination spelled through a symlink when the scan root its `mind.toml` declares does not exist yet. It said the root was invalid. An absolute scan root, or one that leaves the destination through a symlink, is refused before anything changes.
+- A `{{ns:name}}` in a file over 16 MiB makes no dependency. Installing leaves such a file as it is, but `learn` still pulled the item in.
 - A source's full name always selects that source. When it was also the end of a longer name (`github.com/a/tools` and its mirror `gitlab.com/github.com/a/tools`), `unmeld` and `review` called it ambiguous and `sync` fetched both, and an item link whose path has a glob character (`skills/pdf[x]`) could only be named with the character escaped.
 
 ## [0.60.0] - 2026-12-25

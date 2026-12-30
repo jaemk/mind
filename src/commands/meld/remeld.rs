@@ -146,7 +146,7 @@ fn print_already_melded(source_name: &str, ignored_flags: &[&str]) {
     // derived from the repo spec plus the consumer alias) and lands in a
     // pasteable `mind unmeld <name>` remedy, so it is shell-quoted before
     // printing (same rule as the `HooksNotRun`/`AmbiguousHookTarget` remedies
-    // in error.rs).
+    // in error/).
     let quoted_source = crate::sanitize::shell_quote(&shown);
     println!(
         "note: {flags} ignored; {shown} is already melded (re-melding \

@@ -279,7 +279,6 @@ fn a_plugin_directory_that_is_not_there_is_named() {
 }
 
 // spec: MKT-19 -- like every path a manifest gives (MKT-9).
-#[cfg(unix)]
 #[test]
 fn a_plugin_directory_outside_its_clone_is_refused() {
     let outside = Sandbox::bare("outside");

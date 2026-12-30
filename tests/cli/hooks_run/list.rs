@@ -334,7 +334,7 @@ fn hooks_list_sanitizes_a_hostile_source_name_in_every_form() {
     // `identity` comment above), and `HooksListResult.target` echoes back
     // whatever the caller typed verbatim (by design; not one of M4's leak
     // sites -- it is not source/item DATA, it is the query itself, the same
-    // way `HooksNotRun.target` is left unsanitized in `error.rs`). So the
+    // way `HooksNotRun.target` is left unsanitized in `error/`). So the
     // whole-document raw-bidi-byte check used elsewhere in this test does not
     // apply here; only the `source`/`item` DISPLAY fields are asserted on.
     let item_target = format!("{identity}#widget");

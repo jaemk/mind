@@ -91,7 +91,7 @@ pub(super) fn source_profile_listing(
 ) -> Option<SourceProfiles> {
     let table = display_profile_table(paths, source)?;
     let enabled = source.profiles.clone().unwrap_or_default();
-    let items = scan_one(paths, source);
+    let items = catalog::scan_one_strict(paths, source);
     let profiles = table
         .iter()
         .map(|(name, members)| {

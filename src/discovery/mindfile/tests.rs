@@ -429,7 +429,7 @@ fn is_plausible_release_tag_rejects_further_boundary_cases() {
     );
 
     // A multi-byte (non-ASCII) component inside the prerelease suffix:
-    // `is_valid_semver_identifiers` checks `b.is_ascii_alphanumeric()`
+    // `version::valid_identifiers` checks `b.is_ascii_alphanumeric()`
     // per BYTE, so a UTF-8 multi-byte character (whose continuation
     // bytes are never ASCII-alphanumeric) is rejected.
     assert!(!is_plausible_release_tag("1.2.3-rc\u{e9}"));
@@ -2736,7 +2736,6 @@ fn make_tmp_root() -> std::path::PathBuf {
 
 // DSC-126: a root mind.toml linking outside its source (or to nothing) is
 // refused, not read and not treated as absent; one linking inside is read.
-#[cfg(unix)]
 #[test]
 fn a_mind_toml_link_is_read_only_inside_the_source() {
     // spec: DSC-126

@@ -162,7 +162,7 @@ fn learn_pattern_no_match_shell_quotes_a_hostile_link_identity_end_to_end() {
     // link that identity is `host/owner/repo#<item_path>`, and `item_path` is
     // validated only against traversal (LNK-10), never against shell
     // metacharacters -- so a repo can put `$(...)` in it. The unit test in
-    // error.rs pins the message function; this drives the whole path through
+    // error/ pins the message function; this drives the whole path through
     // the real binary, including `main.rs`'s `eprintln!("error: {err}")`, to
     // prove the quoting survives to the terminal rather than being reassembled
     // somewhere in between.

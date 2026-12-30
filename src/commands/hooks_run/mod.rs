@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::cli::HookEventArg;
 use crate::commands::hooks::record_install_hook;
-use crate::discovery::catalog::CatalogItem;
+use crate::discovery::catalog::{self, CatalogItem};
 use crate::discovery::mindfile::{HookEvent, ResolvedHook};
 use crate::error::{MindError, Result};
 use crate::hook::log::{HookRecord, Outcome};

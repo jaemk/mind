@@ -4,8 +4,8 @@ use super::*;
 
 /// Serializes tests that mutate process-wide env vars (`PATH`,
 /// `GITHUB_TOKEN`/`GH_TOKEN`) so they don't race each other. This is the
-/// crate-wide lock defined in `src/paths.rs` (C18): `set_var`/`remove_var`
-/// soundness is process-wide, not module-wide, and `src/paths.rs` and
+/// crate-wide lock defined in `src/paths/` (C18): `set_var`/`remove_var`
+/// soundness is process-wide, not module-wide, and `src/paths/` and
 /// `src/commands/` mutate their own overlapping set of env vars
 /// (`MIND_AGENT_HOMES`, `MIND_POLICY_FILE`, `MIND_HOME`, `CLAUDE_HOME`, ...)
 /// in the same multithreaded test binary, some via a spawned `git`, which
@@ -1129,16 +1129,8 @@ fn decision_prerelease_current_updates_onto_its_base_release() {
 #[test]
 // spec: CLI-140
 fn decision_dotted_prerelease_current_updates_onto_its_base_release() {
-    // A DOTTED prerelease suffix (semver's `-rc.2` form, as opposed to a
-    // bare `-dev`) must be handled identically to `decision_prerelease_
-    // current_updates_onto_its_base_release` above. Before the
-    // `version_at_least` fix (mindfile.rs), per-dotted-component suffix
-    // stripping mis-parsed "1.0.0-rc.2" as [1, 0, 0, 2] -- numerically
-    // ABOVE the plain "1.0.0" it should tie with -- so `is_prerelease`
-    // correctly flagged the value as a prerelease, but the numeric-tie
-    // guard `version_at_least(target, current)` never held, and `decision`
-    // fell through to UpToDate / PinnedBelowCurrent instead of offering
-    // the update that supersedes the prerelease.
+    // The dot of a prerelease such as `-rc.2` is not one between version
+    // numbers: "1.0.0-rc.2" is not 1.0.0.2.
     assert_eq!(decision("1.0.0-rc.2", "1.0.0", false), Decision::Update);
     assert_eq!(decision("1.0.0-rc.2", "1.0.0", true), Decision::Update);
     // A genuinely newer dotted prerelease is NOT downgraded onto an older
@@ -1155,21 +1147,13 @@ fn decision_dotted_prerelease_current_updates_onto_its_base_release() {
     );
 }
 
-// ---- STO-77 / M8: numeric-tie prerelease ordering -------------------
+// ---- STO-77: prerelease ordering ------------------------------------
 
 #[test]
 // spec: STO-77 CLI-140
 fn decision_explicit_prerelease_to_prerelease_tie_break_orders_by_precedence() {
-    // M8: before this fix, `evolve --to 0.24.0-rc2` while running
-    // `0.24.0-rc1` tied numerically, and since `target` ALSO carried a
-    // prerelease suffix, the old `is_prerelease(current) &&
-    // !is_prerelease(target)` guard never fired -- the whole point of
-    // pinning an rc release. `decision` silently returned `UpToDate`
-    // ("already up to date", exit 0, nothing changed) instead of
-    // offering the update. This is the headline case the fix restores:
-    // moving forward between two prereleases of the same base must
-    // offer `Update`, and moving backward must be refused as an explicit
-    // downgrade, not silently ignored.
+    // Moving forward between two prereleases of the same base offers the
+    // update, and moving backward is refused as an explicit downgrade.
     assert_eq!(
         decision("0.24.0-rc1", "0.24.0-rc2", true),
         Decision::Update,
@@ -1218,13 +1202,8 @@ fn decision_explicit_prerelease_to_prerelease_tie_break_orders_by_precedence() {
 #[test]
 // spec: STO-77 CLI-140
 fn decision_explicit_release_to_same_base_prerelease_is_pinned_below_current() {
-    // M8's second silent no-op: running the RELEASED `0.24.0` and pinning
-    // `--to 0.24.0-rc1` also ties numerically. A prerelease predates its
-    // base release (the same rule the pre-existing "prerelease current ->
-    // release target" arm already encoded in the other direction), so an
-    // EXPLICIT pin back onto a same-base prerelease is a downgrade
-    // request and must be refused as such, not silently reported
-    // "already up to date".
+    // A prerelease predates its base release, so an EXPLICIT pin back onto one
+    // is a downgrade request, refused as such.
     assert_eq!(
         decision("0.24.0", "0.24.0-rc1", true),
         Decision::PinnedBelowCurrent
@@ -1236,11 +1215,17 @@ fn decision_explicit_release_to_same_base_prerelease_is_pinned_below_current() {
 }
 
 #[test]
-fn is_prerelease_detects_only_a_dash_suffix() {
-    assert!(is_prerelease("0.23.1-dev"));
-    assert!(is_prerelease("1.0.0-rc.2"));
-    assert!(!is_prerelease("0.23.1"));
-    assert!(!is_prerelease("0.23.1+build"));
+// spec: STO-77
+fn build_metadata_is_not_a_prerelease() {
+    for (current, target) in [
+        ("0.23.1", "0.23.1+build-5"),
+        ("0.23.1+build", "0.23.1"),
+        ("0.23.1-rc.1+a", "0.23.1-rc.1+b"),
+        ("0.23", "0.23.0"),
+    ] {
+        assert_eq!(decision(current, target, true), Decision::UpToDate);
+    }
+    assert_eq!(decision("0.23-rc.1", "0.23.0", true), Decision::Update);
 }
 
 #[test]
@@ -1413,7 +1398,7 @@ fn the_embedded_keys_are_release_pub_and_the_backup() {
 // spec: STO-88
 #[test]
 fn an_unsigned_archive_is_a_signature_verification_failure() {
-    let n = MKTEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let n = MKTEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("mind-evolve-unsigned-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create scratch dir");
     let archive = dir.join("mind-1.2.3-x86_64-unknown-linux-musl.tar.gz");

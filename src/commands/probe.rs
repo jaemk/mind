@@ -14,7 +14,6 @@ use crate::sanitize::{display_path, strip_ansi};
 use crate::source::Registry;
 use crate::unmanaged::UnmanagedItem;
 
-use super::init_source::read_item_text;
 use super::profiles::{insert_profile_json, print_profile_block};
 use super::recall::{installed_as, lags_from, outdated_note};
 use super::shared::{
@@ -154,7 +153,7 @@ impl<'a> Listing<'a> {
             // DSC-95: keys embed source-controlled names; sanitize for the
             // `--json` document.
             let dependencies = dep_index
-                .direct_keys(node, &read_item_text)
+                .direct_keys(node, &catalog::read_item_text)
                 .iter()
                 .map(|k| strip_ansi(k))
                 .collect();
@@ -211,7 +210,8 @@ impl<'a> Listing<'a> {
         let out = crate::render::ctx();
         // Build a graph over all catalog items (an always-true membership makes
         // every item a node), then render a subtree for each hit.
-        let catalog_graph = crate::deps::installed_graph(self.items, |_| true, read_item_text);
+        let catalog_graph =
+            crate::deps::installed_graph(self.items, |_| true, catalog::read_item_text);
 
         let mut rows = Vec::new();
         for (_, it) in self.hits {

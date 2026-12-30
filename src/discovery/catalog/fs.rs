@@ -243,7 +243,7 @@ pub(super) fn glob_walk(
 /// symlink that is not discovered here was never installable anyway.
 ///
 /// spec: DSC-108
-pub(super) fn is_regular_file_nofollow(path: &Path) -> bool {
+pub(crate) fn is_regular_file_nofollow(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
 }
 

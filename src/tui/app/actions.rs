@@ -1,15 +1,69 @@
 //! Per-node actions and the key handlers that arm them (learn, forget, sync, upgrade, meld, unmeld).
 
 use super::*;
+use crate::tui::data::SnapshotAvailable;
+
+/// A row whose install covers every item below it (TUI-20).
+pub(super) struct BulkRow {
+    /// `None` for every source.
+    source: Option<String>,
+    /// `None` for every kind.
+    kind: Option<ItemKind>,
+}
+
+impl BulkRow {
+    pub(super) fn source(name: &str) -> Self {
+        BulkRow {
+            source: Some(name.to_string()),
+            kind: None,
+        }
+    }
+
+    /// `node` as one, `None` for a node that is no such row.
+    fn of(node: &TreeNode) -> Option<Self> {
+        match node {
+            TreeNode::Source(src) => Some(BulkRow::source(&src.name)),
+            TreeNode::KindBucket { source, kind } => Some(BulkRow {
+                source: Some(source.clone()),
+                kind: Some(*kind),
+            }),
+            TreeNode::AvailableGroup => Some(BulkRow {
+                source: None,
+                kind: None,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether installing at this row installs `item`, not regarding what the
+    /// search and the filters hide.
+    fn covers(&self, item: &SnapshotAvailable) -> bool {
+        item.held.is_none()
+            && self.source.as_ref().is_none_or(|s| *s == item.source)
+            && self.kind.is_none_or(|k| k == item.kind)
+    }
+
+    fn what(&self) -> String {
+        match self.kind {
+            Some(kind) => format!("available {kind} items"),
+            None => "available items".to_string(),
+        }
+    }
+
+    fn from(&self) -> String {
+        self.source
+            .as_ref()
+            .map(|s| format!(" from {s}"))
+            .unwrap_or_default()
+    }
+}
 
 impl App {
     /// Return the actions available for `node`.  This is the single source of
-    /// truth for prompt strings and learn-ref qualification; both the direct
-    /// key-action paths (`initiate_*`) and the dialog builder (`open_dialog`,
-    /// `source_dialog`) derive their actions from here.
-    ///
-    /// Returns an empty Vec for node types that carry no executable action
-    /// (group headers, kind buckets, suggested sources, and installed groups).
+    /// truth for prompt strings; both the direct key-action paths
+    /// (`initiate_*`) and the dialog builder (`open_dialog`, `source_dialog`)
+    /// derive their actions from here. An action that would do nothing is left
+    /// out.
     // spec: TUI-20 TUI-21 TUI-26
     pub(super) fn node_actions(&self, node: &TreeNode) -> Vec<ItemAction> {
         match node {
@@ -17,17 +71,14 @@ impl App {
             // (sanitized), never the raw `key`; `item_key`/`ActionKind` below
             // still carry the raw `key`, since dispatch and dedup depend on
             // exact identity, not the display form.
-            TreeNode::AvailableItem(item) => {
-                let lr = learn_ref(&item.key, &item.source);
-                vec![ItemAction {
-                    kind: ActionKind::Learn {
-                        item_key: item.key.clone(),
-                        source: item.source.clone(),
-                    },
-                    description: format!("Install {} from {}?", item.display_key, item.source),
-                    learn_ref: Some(lr),
-                }]
-            }
+            TreeNode::AvailableItem(item) if item.name_taken_by.is_some() => vec![],
+            TreeNode::AvailableItem(item) => vec![ItemAction {
+                kind: ActionKind::Learn {
+                    item_key: item.key.clone(),
+                    source: item.source.clone(),
+                },
+                description: format!("Install {} from {}?", item.display_key, item.source),
+            }],
             TreeNode::InstalledItem(item) => {
                 // spec: TUI-52 - warn about installed dependents in the confirm description
                 // (DEP-60 adapted for the TUI's confirm-then-act flow).
@@ -67,121 +118,142 @@ impl App {
                         item_key: item.key.clone(),
                     },
                     description,
-                    learn_ref: None,
                 }]
             }
             TreeNode::UnmanagedItem(item) => vec![ItemAction {
-                kind: ActionKind::Forget {
+                kind: ActionKind::ForgetUnmanaged {
                     item_key: item.key.clone(),
                 },
                 description: format!(
                     "Forget {} (NOT managed by mind: deletes your own file)?",
                     item.display_key
                 ),
-                learn_ref: None,
             }],
             TreeNode::Source(src) => {
-                // All three Source actions are always returned (ungated); the
-                // `source_dialog` builder applies the "omit when nothing to do"
-                // gates for the dialog UX, while direct key-actions (`i`, `M`)
-                // always queue a glob learn or unmeld regardless of current counts.
-                let (installed, _available) = self.source_counts(&src.name);
-                let mut actions = vec![ItemAction {
-                    kind: ActionKind::Learn {
-                        item_key: "*".to_string(),
-                        source: src.name.clone(),
-                    },
-                    description: format!("Install all available items from {}?", src.name),
-                    learn_ref: Some(learn_ref("*", &src.name)),
-                }];
+                let (installed, _) = self.source_counts(&src.name);
+                let mut actions = Vec::new();
+                actions.extend(self.bulk_install(&BulkRow::source(&src.name)));
                 if installed > 0 {
                     actions.push(ItemAction {
-                        kind: ActionKind::Forget {
-                            item_key: format!("{}#*", src.name),
+                        kind: ActionKind::ForgetSource {
+                            source: src.name.clone(),
                         },
                         description: format!(
                             "Uninstall all {installed} item(s) from {}?",
                             src.name
                         ),
-                        learn_ref: None,
                     });
                 }
-                actions.push(ItemAction {
-                    kind: ActionKind::Unmeld {
-                        name: src.name.clone(),
-                        forget: true,
-                    },
-                    description: format!("Unmeld {} and uninstall its items?", src.name),
-                    learn_ref: None,
-                });
+                if self.is_melded(&src.name) {
+                    actions.push(ItemAction {
+                        kind: ActionKind::Unmeld {
+                            name: src.name.clone(),
+                            forget: true,
+                        },
+                        description: format!("Unmeld {} and uninstall its items?", src.name),
+                    });
+                }
                 actions
             }
-            // KindBucket: bulk install of one kind from one source.
-            TreeNode::KindBucket { source, kind } => {
-                let item_key = format!("{kind}:*");
-                let lr = learn_ref(&item_key, source);
-                vec![ItemAction {
-                    kind: ActionKind::Learn {
-                        item_key,
-                        source: source.clone(),
-                    },
-                    description: format!("Install all {kind} items from {source}?"),
-                    learn_ref: Some(lr),
-                }]
-            }
-            TreeNode::AvailableGroup => {
-                let lr = learn_ref("*", "");
-                vec![ItemAction {
-                    kind: ActionKind::Learn {
-                        item_key: "*".to_string(),
-                        source: String::new(),
-                    },
-                    description: "Install all available items?".to_string(),
-                    learn_ref: Some(lr),
-                }]
-            }
-            // InstalledGroup, UnmanagedGroup, SuggestedSource have no direct action.
-            _ => vec![],
+            _ => BulkRow::of(node)
+                .and_then(|row| self.bulk_install(&row))
+                .into_iter()
+                .collect(),
         }
     }
 
-    /// Set `pending_action`, `pending_learn_ref`, and `modal_visible` from an
+    /// Whether `source` is melded. The items of one that is not any more
+    /// (`unmeld --keep-items`) still have its row.
+    pub(super) fn is_melded(&self, source: &str) -> bool {
+        self.last_snapshot
+            .as_ref()
+            .is_some_and(|s| s.source_names.iter().any(|n| n == source))
+    }
+
+    /// The items a bulk install at `row` covers: the ones the Available group
+    /// shows there. With them, how many it would cover without the search and
+    /// the filters.
+    // spec: TUI-20
+    fn installable(&self, row: &BulkRow) -> (Vec<LearnTarget>, usize) {
+        let Some(snap) = &self.last_snapshot else {
+            return (Vec::new(), 0);
+        };
+        let shown = crate::tui::tree::shown_available(
+            snap,
+            &self.search,
+            self.kind_filter,
+            self.source_filter.as_deref(),
+        );
+        let targets = shown
+            .filter(|it| row.covers(it))
+            .map(|it| LearnTarget {
+                source: it.source.clone(),
+                key: it.key.clone(),
+            })
+            .collect();
+        (
+            targets,
+            snap.available.iter().filter(|it| row.covers(it)).count(),
+        )
+    }
+
+    /// The bulk install at `row`, `None` when it shows nothing to install.
+    // spec: TUI-20
+    fn bulk_install(&self, row: &BulkRow) -> Option<ItemAction> {
+        let (targets, total) = self.installable(row);
+        let (what, from, shown) = (row.what(), row.from(), targets.len());
+        let description = match shown {
+            0 => return None,
+            _ if shown == total => format!("Install all {what}{from} ({total})?"),
+            _ => format!("Install the {what} shown{from} ({shown} of {total})?"),
+        };
+        Some(ItemAction {
+            kind: ActionKind::LearnMany { targets },
+            description,
+        })
+    }
+
+    /// Set `pending_action`, `pending_learn_preview`, and `modal_visible` from an
     /// `ItemAction`.  The single place that arms a confirm modal from an action.
     // spec: TUI-24 DEP-40
     pub(super) fn arm(&mut self, a: ItemAction) {
-        if let Some(ref lr) = a.learn_ref {
-            self.pending_learn_ref = Some(lr.clone());
-        }
+        self.pending_learn_preview = a.kind.is_learn();
         self.pending_action = Some(PendingAction::new(a.kind, a.description));
         self.modal_visible = true;
     }
 
     /// Initiate an install action for the selected node. On a single available
-    /// item it installs that item; on a Source it installs every available item
-    /// from that source (`<source>#*`); on a kind bucket every item of that kind
-    /// (`<source>#<kind>:*`); on the Available group everything available (`*`).
-    /// The glob goes through the same learn flow (closure preview + confirm), and
-    /// `learn` skips anything already installed, so this is the interactive form
-    /// of `learn '<source>#*'` (TUI-20).
-    // spec: TUI-20
+    /// item it installs that item; on a source, a kind bucket, or the Available
+    /// group every item shown there that is not installed (TUI-20). A row with
+    /// nothing to install says so.
+    // spec: TUI-20 DEP-40
     pub(super) fn initiate_learn(&mut self) {
         let Some(node) = self.visible.get(self.selected).cloned() else {
             return;
         };
-        // Pick the first Learn action for this node.  node_actions is the single
-        // source of truth for prompt strings and learn-ref qualification (DEP-40).
-        // spec: TUI-20 DEP-40
-        let action = self
-            .node_actions(&node.node)
-            .into_iter()
-            .find(|a| matches!(a.kind, ActionKind::Learn { .. }));
-        if let Some(a) = action {
+        let actions = self.node_actions(&node.node);
+        if let Some(a) = actions.into_iter().find(|a| a.kind.is_learn()) {
             self.arm(a);
+        } else if let TreeNode::AvailableItem(item) = &node.node
+            && let Some(holder) = &item.name_taken_by
+        {
+            // spec: TUI-94
+            self.set_error(format!(
+                "{} is installed from {holder}; forget that one to install this one",
+                item.display_key
+            ));
+        } else if let Some(row) = BulkRow::of(&node.node) {
+            let (_, hidden) = self.installable(&row);
+            let (what, from) = (row.what(), row.from());
+            self.set_status(match hidden {
+                0 => format!("There are no {what}{from} left to install."),
+                n => format!("The search or a filter hides the {what}{from} ({n})."),
+            });
         }
     }
 
     /// Stash the dependency tree (computed by the I/O layer via
-    /// `commands::learn_preview`) onto the pending Learn action so the confirm
+    /// `commands::learn_plan`) onto the pending Learn action so the confirm
     /// modal can render it (DEP-40). A no-op if there is no pending action.
     /// `tree` is the rendered closure tree; pass `None` when the closure adds no
     /// dependencies (the confirm then stays as before).
@@ -199,13 +271,13 @@ impl App {
         };
         // Pick the first Forget action for the selected node.  node_actions is the
         // single source of truth for the prompt string (including the unmanaged
-        // warning); the action is keyed by the selected node so a collision between
-        // a managed and unmanaged item of the same key resolves to the selected one.
+        // warning) and for which of a managed and an unmanaged item of the same
+        // key the action is about.
         // spec: TUI-20 UNM-6
         let action = self
             .node_actions(&node.node)
             .into_iter()
-            .find(|a| matches!(a.kind, ActionKind::Forget { .. }));
+            .find(|a| a.kind.is_forget());
         if let Some(a) = action {
             self.arm(a);
         }
@@ -286,8 +358,19 @@ impl App {
             .collect()
     }
 
+    // spec: TUI-63 TUI-73 TUI-76
     pub(super) fn initiate_upgrade(&mut self) {
         let stale_items = self.recompute_stale_items();
+        if stale_items.is_empty() {
+            // `u` never fetches, so a bare "nothing is out of date" would read
+            // as "you are current" when upstream has moved since the last sync.
+            self.set_status(
+                "Nothing is out of date since the last sync. Press `s` to sync and check for \
+                 updates."
+                    .to_string(),
+            );
+            return;
+        }
         let keys: Vec<String> = stale_items.iter().map(|it| it.key.clone()).collect();
         // spec: TUI-75 - the confirm list renders each item's `display_key`
         // (sanitized); `keys` above (the apply scope) keeps the raw identity.
@@ -295,25 +378,11 @@ impl App {
             .iter()
             .map(|it| format!("{} ({})", it.display_key, it.source))
             .collect();
-        let description = if pending.is_empty() {
-            // Nothing is out of date; still confirm (mirrors the CLI, which
-            // reports "nothing to upgrade" rather than silently no-op'ing).
-            // spec: TUI-73 - the recompute above bypasses the TUI-72 memo, but
-            // it is still only as fresh as the last SYNC: `u` itself never
-            // fetches (a `no_sync` upgrade), so a bare "nothing is out of
-            // date" would read as "you are current" even when upstream has
-            // moved and nobody has synced yet. Name the qualifier and the
-            // remedy explicitly.
-            "Upgrade: nothing is out of date since the last sync. Press `s` to \
-             sync and check for updates. Proceed with upgrade anyway?"
-                .to_string()
-        } else {
-            format!(
-                "Upgrade {} pending item(s)?\n\n{}",
-                pending.len(),
-                pending.join("\n")
-            )
-        };
+        let description = format!(
+            "Upgrade {} pending item(s)?\n\n{}",
+            pending.len(),
+            pending.join("\n")
+        );
         // spec: TUI-73 - the apply is given exactly `keys`, the same set just
         // listed above, so the applied set equals the confirmed set BY
         // CONSTRUCTION rather than by two independent computations (this one,

@@ -618,7 +618,6 @@ fn only_the_tui_detaches_and_only_an_ssh_it_cannot_quiet() {
 }
 
 // spec: TUI-45
-#[cfg(unix)]
 #[test]
 fn a_detached_git_child_has_no_controlling_terminal() {
     // `setsid` makes the child lead a new session, with no controlling

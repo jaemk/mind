@@ -3,7 +3,7 @@
 //! A verb that installs, upgrades, or removes items lists every hook its run
 //! would offer and asks once. The answer is recorded here against each listed
 //! hook, and the hook decision points (`hook::decide`, the item hook runners in
-//! `install.rs`, `upgrade`'s source hook pass) consult it before prompting: a
+//! `install/`, `upgrade`'s source hook pass) consult it before prompting: a
 //! listed hook runs or skips as answered, and only an unlisted one, or one the
 //! user chose to review, is prompted on its own (HOOK-185).
 

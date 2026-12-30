@@ -34,7 +34,6 @@ fn meld_without_git_on_path_names_the_missing_executable() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn meld_with_an_unrunnable_git_reports_the_spawn_error_not_a_missing_one() {
     let sb = Sandbox::new();

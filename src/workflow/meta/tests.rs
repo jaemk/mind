@@ -743,7 +743,7 @@ fn strips_a_leading_bom() {
 // spec: WF-5 -- an unreadable file is "no meta", not an error, so a scan is
 // never failed by one. The other half of `file_meta`'s contract, the DSC-91
 // size cap being its one hard error, belongs to `read_capped_metadata` and
-// is covered against that reader in `error.rs`.
+// is covered against that reader in `error/`.
 #[test]
 fn an_absent_file_reads_as_empty() {
     let dir = std::env::temp_dir().join(format!("mind-wfmeta-{}", std::process::id()));

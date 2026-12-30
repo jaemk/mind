@@ -1,11 +1,9 @@
 //! Installed items whose dependency is not installed (DEP-65), shared by
 //! `forget`, `upgrade`, and `introspect`.
 
-use crate::discovery::catalog::CatalogItem;
+use crate::discovery::catalog::{self, CatalogItem};
 use crate::manifest::{CatalogIndex, InstalledIndex, InstalledItem, Manifest};
 use crate::sanitize::{shell_quote, strip_ansi};
-
-use super::init_source::read_item_text;
 
 /// An installed item and a sibling it depends on that is not installed.
 pub(super) struct MissingDependency<'a> {
@@ -43,7 +41,7 @@ pub(super) fn missing_dependencies<'a>(
         let Some(node) = nodes.position(item) else {
             continue;
         };
-        for dependency in index.direct(node, &read_item_text) {
+        for dependency in index.direct(node, &catalog::read_item_text) {
             // An item of another source under the same key is what the
             // reference reaches at runtime, so it counts.
             let present = installed.get(dependency).is_some()

@@ -66,7 +66,7 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-75` A file of the item that its owner may not write to installs, and
   keeps its mode, when tokens in it are expanded.
 - `LIFE-52` The recursive item-tree walks (`copy_recursive` and
-  `collect_files` in `install.rs`, and the `hash_path` walk in `hash.rs`,
+  `collect_files` in `install/`, and the `hash_path` walk in `hash.rs`,
   LIFE-34) are depth-capped at 128 nested directories, far above any real
   item layout. A deeper tree (a pathological or crafted source) fails with a
   structured `Io` error naming the offending path instead of overflowing the

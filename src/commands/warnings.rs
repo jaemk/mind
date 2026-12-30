@@ -2,13 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::discovery::catalog::CatalogItem;
+use crate::discovery::catalog::{CatalogItem, is_regular_file_nofollow};
 use crate::kind::ItemKind;
 use crate::manifest::Manifest;
 use crate::namespace::Siblings;
 use crate::paths::Paths;
 
-use super::init_source::is_regular_file_nofollow;
 use super::shared::warn_manifest_save_also_failed;
 
 /// Warn when an unprefixed source spelled a namespace into a bare item name
@@ -106,7 +105,7 @@ pub(super) fn warn_unguarded_references(items: &[CatalogItem]) {
 /// Runs AFTER the install, against the STORE copies, which is what makes it
 /// exact: `{{ns:}}` in a `meta.name` (WF-23) is already expanded there, so the
 /// comparison is against the literal string the harness will read, with no
-/// second expansion to keep in step with `install.rs`. It also means the WF-29
+/// second expansion to keep in step with `install/`. It also means the WF-29
 /// comparison set is the whole installed set, freshly written, including the
 /// other items of this same closure.
 ///
@@ -328,11 +327,8 @@ fn store_copy_was_read(
 /// warning block is the wrong place for them. Only a regular file (after
 /// following a hand-placed symlink) is read, so a fifo in a lobe cannot stall.
 fn unmanaged_workflow_claims(paths: &Paths, manifest: &Manifest) -> Vec<(String, String)> {
-    let was_quiet = crate::render::scan_quiet();
-    crate::render::set_scan_quiet(true);
-    let scanned = crate::unmanaged::scan(paths, manifest);
-    crate::render::set_scan_quiet(was_quiet);
-    let Ok(items) = scanned else {
+    let _quiet = crate::render::ScanQuiet::set(true);
+    let Ok(items) = crate::unmanaged::scan(paths, manifest) else {
         return Vec::new();
     };
     items

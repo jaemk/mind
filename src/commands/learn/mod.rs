@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{LinkConflict, MindError, Result};
+use crate::hook::consent::PlannedHook;
 use crate::install;
 use crate::manifest::Manifest;
 use crate::paths::Paths;
@@ -16,12 +17,11 @@ use crate::source::Registry;
 
 use super::collisions::{AgentLinks, refuse_link_conflicts};
 use super::hooks::{catalog_item_hook_env, item_hook_env};
-use super::init_source::read_item_text;
 use super::link::{link_reconciled, siblings_of};
 use super::pin::release_version;
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, item_install_plan,
-    json_mode, print_json, scan_one, short, single,
+    json_mode, print_json, short, single,
 };
 use super::tracking::record_whole_sources;
 use super::upgrade::{SourceScope, UpgradeOpts, policy_identity, upgrade_pass};
@@ -45,7 +45,7 @@ pub use source_items::*;
 /// excludes already-installed items per DEP-23).
 ///
 /// Computed without installing, so the CLI and the interactive TUI confirm step
-/// share one resolution (DEP-21): the TUI calls [`learn_preview`] for its tree.
+/// share one resolution (DEP-21): the TUI calls [`learn_plan`] for its tree.
 pub struct LearnPlan {
     pub tree: String,
     pub adds_dependencies: bool,
@@ -73,31 +73,64 @@ pub(super) enum LeftOut {
 }
 
 impl LearnPlan {
-    /// Every hook installing this closure would offer (HOOK-180). A closure
-    /// never holds an installed item (DEP-23), so none is a re-install.
+    fn new(
+        items: &[CatalogItem],
+        resolution: &crate::deps::Resolution,
+        left_out: Vec<LeftOut>,
+    ) -> LearnPlan {
+        let order = resolution.install_order();
+        LearnPlan {
+            tree: resolution.render_tree(items),
+            adds_dependencies: resolution.adds_dependencies(),
+            install_count: order.len(),
+            keys: order
+                .iter()
+                .map(|&i| items[i].key().as_str().to_string())
+                .collect(),
+            items: order.iter().map(|&i| items[i].clone()).collect(),
+            left_out,
+        }
+    }
+
+    /// Every hook installing this closure would offer.
     pub(super) fn hooks(
         &self,
         paths: &Paths,
         accept: crate::hook::Accept,
-    ) -> Result<Vec<crate::hook::consent::PlannedHook>> {
+    ) -> Result<Vec<PlannedHook>> {
         let registry = Registry::load(paths)?;
-        let gates = crate::hook::Gates::load(paths, &registry)?;
-        let mut plan: Vec<crate::hook::consent::PlannedHook> = self
-            .items
-            .iter()
-            .flat_map(|it| item_install_plan(paths, &gates, it, false, accept))
-            .collect();
-        // spec: HOOK-198 -- then the items hooks of the sources it installs into.
-        let sources: Vec<&str> = self.items.iter().map(|it| it.source.as_str()).collect();
-        plan.extend(crate::hook::items::planned(
+        closure_hooks(
             paths,
             &registry,
-            &sources,
-            crate::hook::items::PlanWhen::Touched,
+            &self.items.iter().collect::<Vec<_>>(),
             accept,
-        ));
-        Ok(plan)
+        )
     }
+}
+
+/// Every hook installing `closure` would offer (HOOK-180). A closure never
+/// holds an installed item (DEP-23), so none is a re-install.
+fn closure_hooks(
+    paths: &Paths,
+    registry: &Registry,
+    closure: &[&CatalogItem],
+    accept: crate::hook::Accept,
+) -> Result<Vec<PlannedHook>> {
+    let gates = crate::hook::Gates::load(paths, registry)?;
+    let mut hooks: Vec<PlannedHook> = closure
+        .iter()
+        .flat_map(|it| item_install_plan(paths, &gates, it, false, accept))
+        .collect();
+    // spec: HOOK-198 -- then the items hooks of the sources it installs into.
+    let sources: Vec<&str> = closure.iter().map(|it| it.source.as_str()).collect();
+    hooks.extend(crate::hook::items::planned(
+        paths,
+        registry,
+        &sources,
+        crate::hook::items::PlanWhen::Touched,
+        accept,
+    ));
+    Ok(hooks)
 }
 
 /// One item of one melded source, selected by identity rather than by a ref
@@ -151,7 +184,7 @@ impl LearnTarget {
 /// through `learn` as a pattern and installed `pdfx` instead, and a match on a
 /// name containing `#` resolved to a different item or to no source at all.
 #[derive(Clone, Copy)]
-pub(super) enum Selection<'a> {
+pub(crate) enum Selection<'a> {
     Ref(&'a str),
     Exact(&'a LearnTarget),
     /// Several exact targets installed as one closure, so a profile's members

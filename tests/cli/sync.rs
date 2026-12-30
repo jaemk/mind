@@ -226,7 +226,6 @@ fn upgrade_prepass_fetches_every_source() {
 /// `<sb.base>/fetches.log` for each fetch, fails a fetch the way a suppressed
 /// credential prompt does whenever prompts are off, and otherwise runs the
 /// real git. Returns the `PATH` value and the log path.
-#[cfg(unix)]
 fn prompt_requiring_git(sb: &Sandbox) -> (String, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     let real_git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
@@ -262,7 +261,6 @@ fn prompt_requiring_git(sb: &Sandbox) -> (String, PathBuf) {
     (path.to_str().unwrap().to_string(), log)
 }
 
-#[cfg(unix)]
 #[test]
 fn sync_retries_a_prompt_requiring_fetch_with_prompts_allowed() {
     // spec: CLI-248 -- the parallel pass fails both sources the way a
@@ -283,7 +281,6 @@ fn sync_retries_a_prompt_requiring_fetch_with_prompts_allowed() {
     assert_eq!(commits, heads);
 }
 
-#[cfg(unix)]
 #[test]
 fn max_parallel_fetches_of_one_syncs_serially_with_prompts_allowed() {
     // spec: CLI-249 -- a limit of 1 is the one-at-a-time sync: no fetch ever

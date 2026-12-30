@@ -88,7 +88,7 @@ pub struct InstalledItem {
     /// Set when the consumer also asked for this item by name while it carries
     /// profile reasons (PROF-20), so disabling its profiles keeps it (PROF-25).
     /// Omitted when false.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "crate::source::is_false")]
     pub explicit: bool,
 
     /// The release version `commit` resolved from, when the source is
@@ -103,11 +103,6 @@ pub struct InstalledItem {
     /// moved. Omitted when `None`, and absent for items installed before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lobe: Option<String>,
-}
-
-/// `skip_serializing_if` helper: omit a `false` flag from `manifest.json`.
-fn is_false(b: &bool) -> bool {
-    !*b
 }
 
 impl InstalledItem {
@@ -349,22 +344,12 @@ const MANIFEST_VERSION: u32 = 1;
 
 type ManifestWrite = (std::path::PathBuf, Vec<u8>, bool, std::path::PathBuf);
 
-fn manifest_journal_files(paths: &Paths) -> Vec<std::path::PathBuf> {
+/// Where each home's manifest journal is, whether or not one is there.
+pub(crate) fn manifest_journal_files(paths: &Paths) -> Vec<std::path::PathBuf> {
     std::iter::once(paths.mind_home.clone())
         .chain(paths.extra_homes())
         .map(|home| crate::paths::normalize_home(&home).join(".manifest-journal.json"))
         .collect()
-}
-
-pub(crate) fn manifest_journal_pending(paths: &Paths) -> Result<bool> {
-    for file in manifest_journal_files(paths) {
-        match std::fs::symlink_metadata(&file) {
-            Ok(_) => return Ok(true),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(MindError::io(&file, error)),
-        }
-    }
-    Ok(false)
 }
 
 /// Recover interrupted per-home manifest saves while holding state locks.
@@ -397,50 +382,9 @@ fn invalid_journal(file: &std::path::Path, reason: impl ToString) -> MindError {
     }
 }
 
-/// Map a journal I/O failure: malformed content is an invalid journal, any
-/// other failure (permissions, a full disk) stays an I/O error.
-fn journal_error(file: &std::path::Path, error: std::io::Error) -> MindError {
-    if error.kind() == std::io::ErrorKind::InvalidData {
-        invalid_journal(file, error)
-    } else {
-        MindError::io(file, error)
-    }
-}
-
-/// Refuse a dry run while any configured home has a journal to recover:
-/// recovery writes state, which a dry run must not do (STO-87).
-pub(crate) fn refuse_pending_recovery(paths: &Paths) -> Result<()> {
-    for file in manifest_journal_files(paths) {
-        match std::fs::symlink_metadata(&file) {
-            Ok(_) => return Err(MindError::RecoveryPending { path: file }),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(MindError::io(&file, error)),
-        }
-    }
-    Ok(())
-}
-
 fn recover_one_manifest_journal(file: &std::path::Path) -> Result<()> {
-    match std::fs::symlink_metadata(file) {
-        Ok(meta) if meta.file_type().is_symlink() => {
-            return Err(invalid_journal(file, "the journal must not be a symlink"));
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(MindError::io(file, error)),
-    }
-    let mut journal = match crate::transaction::Journal::load(file) {
-        Ok(journal) => journal,
-        // Replaced by a dangling symlink between the check above and the
-        // open (O_NOFOLLOW): fail closed rather than treating it as absent.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            match std::fs::symlink_metadata(file) {
-                Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Ok(_) => return Err(invalid_journal(file, "the journal is a dangling symlink")),
-                Err(other) => return Err(MindError::io(file, other)),
-            }
-        }
-        Err(error) => return Err(journal_error(file, error)),
+    let Some(mut journal) = crate::transaction::open_journal(file, invalid_journal)? else {
+        return Ok(());
     };
     // A journal may authorize writes only to the manifest in its own home.
     // In particular, a shared extra home cannot authorize changes to another
@@ -485,7 +429,7 @@ fn recover_one_manifest_journal(file: &std::path::Path) -> Result<()> {
     if journal.decision == crate::transaction::Decision::Commit {
         journal
             .finish_prevalidated_manifests()
-            .map_err(|error| journal_error(file, error))?;
+            .map_err(|error| crate::transaction::journal_error(file, error, invalid_journal))?;
     }
     std::fs::remove_file(file).map_err(|error| MindError::io(file, error))?;
     crate::transaction::sync_parent(file).map_err(|error| MindError::io(file, error))?;
@@ -610,9 +554,8 @@ impl Manifest {
         Ok(())
     }
 
-    /// Prepare all per-home manifest payloads before writing any of them.
-    /// This is the serialization boundary needed by a future transaction
-    /// coordinator; the caller must hold the state lock throughout.
+    /// Prepare all per-home manifest payloads before writing any of them. The
+    /// caller must hold the state lock throughout.
     fn prepare_writes(&self, paths: &Paths) -> Result<Vec<ManifestWrite>> {
         use crate::paths::normalize_home;
         let default = normalize_home(&paths.mind_home);

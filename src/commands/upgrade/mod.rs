@@ -15,11 +15,9 @@ use crate::resolve::parse_item_ref;
 use crate::sanitize::strip_ansi;
 use crate::source::{HookOrigin, Pin, RecordedEvent, Registry};
 
-use super::absorb::item_catalog_match;
 use super::collisions::refuse_link_conflicts;
 use super::homes::{HomeMoveJson, clone_dir_checked, follow_declared_homes, item_in_other_home};
 use super::hooks::{hook_ran, record_install_hook, source_hook_env};
-use super::init_source::read_item_text;
 use super::learn::{
     Clobber, InstallFlow, InstallOpts, LearnTarget, install_item, learn_plans, report_left_out,
     uninstall_item,
@@ -33,7 +31,7 @@ use super::pin::{
 use super::profiles::{apply_profile_plan, manifest_graph, profile_leftovers};
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, item_install_plan,
-    item_uninstall_plan, multi_source_upgrade_note, policy_admits, print_json, short,
+    item_uninstall_plan, multi_source_upgrade_note, print_json, short,
 };
 use super::sync::{select_sources, sync_sources_for_upgrade_scoped};
 use super::tracking::{

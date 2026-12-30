@@ -597,7 +597,6 @@ fn unmeld_glob_json_reports_every_matched_source() {
     assert!(doc.get("sources").is_none(), "{doc}");
 }
 
-#[cfg(unix)]
 #[test]
 fn unmeld_drops_a_source_whose_clone_cannot_be_deleted() {
     // spec: CLI-20 - the registry entry goes first, so a clone that cannot be

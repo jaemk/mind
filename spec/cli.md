@@ -533,7 +533,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   same identity in surrounding English prose (naming *what* is wrong, not a
   command to run) is not quoted; only the runnable command is. The rule is not
   limited to a `MindError` variant: an ordinary `println!`/`eprintln!` note in
-  `commands/` and `install.rs` that offers a pasteable remedy is the same class
+  `commands/` and `install/` that offers a pasteable remedy is the same class
   and is quoted the same way -- the re-meld ignored-flags note (`mind unmeld
   <name>`), the emptied item-link forget hint (`mind unmeld <link-id>`), the
   `learn` not-found hint (`mind probe <query>`, echoing the user's own
@@ -1848,34 +1848,13 @@ release artifacts as the install script and the Homebrew formula.
 - `CLI-140` `evolve` compares the running version against the latest published
   release. With nothing newer it reports up to date and changes nothing. With a
   newer release it replaces the running executable in place with the release binary
-  for the current platform. The target passed to `decision()` is not a plain
-  dotted-numeric string: it is the release tag `evolve` resolved (the latest
-  `releases/latest` tag, or an explicit `--to`), validated by
-  `mindfile::is_plausible_release_tag` -- not `is_plausible_version`, which still
-  governs `min-mind-version` and policy version pins (STO-76) -- before
-  `decision()` ever sees it, so it may itself carry a semver prerelease/build
-  suffix: `evolve --to 1.2.3-rc1` is accepted. A prerelease running version (a
-  version string carrying a `-suffix`, e.g. `0.23.1-dev` or the dotted
-  `1.0.0-rc.2` -- this repo's own releases never carry one, but a fork's or
-  packager's build might) is treated as strictly below a release target of the
-  same numeric version: `evolve` on a `0.23.1-dev` build offers the `0.23.1`
-  release rather than reporting up to date, and an explicit `--to 0.23.1` onto
-  its own base is an update, not a no-op. This tie-break requires the target to
-  NOT itself be a prerelease (the `!is_prerelease(target)` guard at
-  `decision()`'s numeric-tie branch): a target that is itself a prerelease is
-  excluded from the tie-break and falls through to the ordinary numeric
-  comparison instead, rather than being offered as an update onto another
-  prerelease at the same numeric version.
-  The numeric comparison strips the `-suffix` from the WHOLE version string
-  before splitting on `.` (not per dotted component), so a dotted prerelease
-  like `1.0.0-rc.2` parses as `[1, 0, 0]` and ties with `1.0.0` in both
-  directions, rather than a per-component strip mis-parsing it as `[1, 0, 0,
-  2]` (reading numerically ABOVE the release it should tie with, which would
-  report up to date instead of offering the update). A numerically newer
-  prerelease (`0.24.0-dev` vs release `0.23.1`) is unaffected: see `CLI-147`,
-  which governs the opposite direction (an explicit `--to` strictly below the
-  running version) and would otherwise read as the wrong case for a newer
-  prerelease build.
+  for the current platform. The target is the release tag `evolve` resolved (the
+  latest release, or an explicit `--to`), which may carry a prerelease or build
+  suffix (STO-76): `evolve --to 1.2.3-rc1` is accepted. The versions are compared
+  by semver precedence (STO-77), where a missing component is 0, so a prerelease
+  build (`0.23.1-dev`, `1.0.0-rc.2`) is older than its release and `evolve`
+  offers it the update, and a build of a later version (`0.24.0-dev` against
+  `0.23.1`) is up to date.
 - `CLI-141` Unless `--yes` is given, `evolve` prompts `[y/N]` (default No, a bare
   Enter or EOF declines, CLI-258) before replacing the binary, mirroring `upgrade` (CLI-60). `--check`
   reports the latest available version and whether an update is pending, then exits

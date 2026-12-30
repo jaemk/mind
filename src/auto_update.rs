@@ -83,14 +83,6 @@ pub fn parse_duration(s: &str) -> Result<u64> {
     n.checked_mul(scale).ok_or_else(bad)
 }
 
-/// Seconds since the Unix epoch.
-pub fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// What one run did (AUP-21). Each line is already sanitized.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
@@ -398,6 +390,7 @@ fn strip_trigger(v: &mut serde_json::Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_dir::TmpDir;
 
     #[test]
     fn the_effective_level_is_the_grant_capped_by_policy() {
@@ -481,18 +474,10 @@ mod tests {
         );
     }
 
-    fn temp(label: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("mind-auto-update-{}-{label}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn off_keeps_a_hand_written_hook_that_starts_the_same_way() {
         // spec: AUP-20
-        let dir = temp("settings-own");
+        let dir = TmpDir::new();
         let file = dir.join("settings.json");
         let own = "mind auto-update run && echo done";
         let original = serde_json::json!({
@@ -510,7 +495,7 @@ mod tests {
     #[test]
     fn off_keeps_a_group_that_was_already_empty() {
         // spec: AUP-20
-        let dir = temp("settings-empty-group");
+        let dir = TmpDir::new();
         let file = dir.join("settings.json");
         let original = serde_json::json!({
             "hooks": {"SessionStart": [
@@ -524,14 +509,13 @@ mod tests {
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(v, original, "only the trigger went");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn the_trigger_writes_through_a_symlink_and_keeps_the_mode() {
         // spec: AUP-20
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = temp("settings-link");
+        let dir = TmpDir::new();
         let real = dir.join("dotfiles").join("settings.json");
         std::fs::create_dir_all(real.parent().unwrap()).unwrap();
         std::fs::write(&real, "{\"env\": {\"TOKEN\": \"x\"}}\n").unwrap();
@@ -561,7 +545,7 @@ mod tests {
     #[test]
     fn the_trigger_is_added_beside_other_settings_and_removed_exactly() {
         // spec: AUP-20
-        let dir = temp("settings");
+        let dir = TmpDir::new();
         let file = dir.join("settings.json");
         let original = r#"{
   "model": "opus",
@@ -621,6 +605,5 @@ mod tests {
         std::fs::write(&bad, "[1]").unwrap();
         assert!(install_trigger(&bad, "1d").is_err());
         assert_eq!(std::fs::read_to_string(&bad).unwrap(), "[1]");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

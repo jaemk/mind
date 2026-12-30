@@ -7,7 +7,7 @@ use super::*;
 // environment has no such system file, so the env var is authoritative here.
 // Non-policy tests above never set MIND_POLICY_FILE, so they stay unmanaged
 // (POL-4 inert). A local path-melded source's identity is `local/<base>/<name>`
-// (see source.rs make_source / Sandbox::base_name), where <base> is the dynamic
+// (see source/ make_source / Sandbox::base_name), where <base> is the dynamic
 // temp-dir name; the allow patterns below use `local/*/<name>` so the single
 // segment wildcard matches that base deterministically without hardcoding it.
 

@@ -424,7 +424,7 @@ pub fn base(
 /// stderr and never fails the hook or the verb: the history is a record of
 /// what happened, not part of it.
 pub fn file(mut rec: HookRecord) {
-    rec.at = rfc3339(now_secs());
+    rec.at = rfc3339(crate::lock::now_secs());
     let history = with_run(|run| {
         if !run.configured {
             return None;
@@ -662,17 +662,10 @@ fn slug(s: &str) -> String {
     out
 }
 
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
 /// This process's run id: a compact UTC timestamp plus the pid, so ids sort by
 /// time and two runs in the same second stay distinct.
 fn run_id() -> String {
-    let (y, mo, d, h, mi, s) = civil(now_secs());
+    let (y, mo, d, h, mi, s) = civil(crate::lock::now_secs());
     format!(
         "{y:04}{mo:02}{d:02}T{h:02}{mi:02}{s:02}Z-{}",
         std::process::id()
@@ -710,34 +703,7 @@ fn civil(secs: u64) -> (i64, u32, u32, u32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-    /// RAII guard that removes a temp directory when dropped.
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new(tag: &str) -> Self {
-            let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-            let path = std::env::temp_dir().join(format!(
-                "mind-hook-log-test-{}-{tag}-{n}",
-                std::process::id()
-            ));
-            std::fs::create_dir_all(&path).expect("create temp dir");
-            TempDir(path)
-        }
-
-        fn path(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_dir::TmpDir;
 
     fn rec(n: usize, log: Option<String>) -> HookRecord {
         HookRecord {
@@ -804,7 +770,7 @@ mod tests {
     // spec: HOOK-163
     #[test]
     fn history_keeps_the_newest_cap_records() {
-        let dir = TempDir::new("hook-history-cap");
+        let dir = TmpDir::new();
         let path = dir.path().join("hooks").join("history.jsonl");
         let owned = dir.path().join("hooks").join("logs");
         for n in 0..5 {
@@ -821,7 +787,7 @@ mod tests {
     // spec: HOOK-166
     #[test]
     fn eviction_deletes_owned_logs_but_not_user_logs() {
-        let dir = TempDir::new("hook-history-evict");
+        let dir = TmpDir::new();
         let path = dir.path().join("hooks").join("history.jsonl");
         let owned = dir.path().join("hooks").join("logs");
         let run_dir = owned.join("run1");
@@ -860,7 +826,7 @@ mod tests {
     // spec: HOOK-166
     #[test]
     fn eviction_refuses_a_log_path_that_escapes_the_owned_dir() {
-        let dir = TempDir::new("hook-history-escape");
+        let dir = TmpDir::new();
         let path = dir.path().join("hooks").join("history.jsonl");
         let owned = dir.path().join("hooks").join("logs");
         std::fs::create_dir_all(&owned).unwrap();
@@ -901,7 +867,7 @@ mod tests {
     // spec: HOOK-163
     #[test]
     fn unparseable_history_lines_are_dropped() {
-        let dir = TempDir::new("hook-history-junk");
+        let dir = TmpDir::new();
         let path = dir.path().join("history.jsonl");
         let good = serde_json::to_string(&rec(1, None)).unwrap();
         std::fs::write(&path, format!("not json\n{good}\n\n")).unwrap();
@@ -938,11 +904,10 @@ mod tests {
     }
 
     // spec: HOOK-163
-    #[cfg(unix)]
     #[test]
     fn the_history_file_is_private() {
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = TempDir::new("hook-history-mode");
+        let dir = TmpDir::new();
         let path = dir.path().join("hooks").join("history.jsonl");
         let owned = dir.path().join("hooks").join("logs");
         append_history(&path, 3, &rec(0, None), &owned).unwrap();
@@ -953,10 +918,9 @@ mod tests {
     // spec: HOOK-165
     #[test]
     fn a_log_is_created_new_and_private() {
-        let dir = TempDir::new("hook-log-create");
+        let dir = TmpDir::new();
         let path = dir.path().join("001-install-x.log");
         create_log(&path).unwrap();
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
             let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
@@ -964,7 +928,6 @@ mod tests {
         }
         assert!(create_log(&path).is_err(), "an existing file is not reused");
 
-        #[cfg(unix)]
         {
             let victim = dir.path().join("victim");
             std::fs::write(&victim, "keep me").unwrap();

@@ -6,9 +6,10 @@
 //!
 //! The `get_terminal()` function exposes the current terminal to `render.rs`.
 
-use std::io;
+use std::io::{self, Write as _};
 use std::panic::PanicHookInfo;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, TryLockError};
 
 use crossterm::execute;
 use crossterm::terminal::{
@@ -38,6 +39,13 @@ pub struct TermGuard {
 
 static TERMINAL: Mutex<Option<Terminal<CrosstermBackend<io::Stdout>>>> = Mutex::new(None);
 
+/// Whether the terminal is in raw mode on the alternate screen, so that
+/// `restore` leaves it once.
+static HELD: AtomicBool = AtomicBool::new(false);
+
+/// What threads other than the TUI's panicked with, printed when it ends.
+static OTHER_PANICS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 impl TermGuard {
     /// Enter the alternate screen + raw mode, store the terminal in the global
     /// slot, and install a panic hook that runs `restore()`.
@@ -48,9 +56,19 @@ impl TermGuard {
         let prev_hook: Arc<dyn Fn(&PanicHookInfo) + Sync + Send> =
             Arc::from(std::panic::take_hook());
         let hook_for_panic = Arc::clone(&prev_hook);
+        let tui_thread = std::thread::current().id();
         std::panic::set_hook(Box::new(move |info| {
-            // Best-effort restore: ignore any error here since we are panicking.
-            let _ = restore();
+            // spec: TUI-40 -- the TUI goes on without the thread, so the screen
+            // stays its own.
+            if std::thread::current().id() != tui_thread {
+                let mut others = OTHER_PANICS.lock().unwrap_or_else(|e| e.into_inner());
+                others.push(info.to_string());
+                return;
+            }
+            // Out of an action's capture first, or the terminal would get
+            // neither the restore nor the message.
+            super::action::release_stdout();
+            restore();
             hook_for_panic(info);
         }));
 
@@ -60,23 +78,14 @@ impl TermGuard {
             prev_hook: Some(prev_hook),
         };
 
-        enable_raw_mode().map_err(|e| MindError::io("<terminal>", e))?;
-        let setup = execute!(io::stdout(), EnterAlternateScreen)
-            .and_then(|()| Terminal::new(CrosstermBackend::new(io::stdout())));
-        let terminal = match setup {
-            Ok(t) => t,
-            Err(e) => {
-                // No terminal is in the slot yet, so `restore` would not undo
-                // raw mode or the alternate screen: do it here.
-                let _ = execute!(io::stdout(), LeaveAlternateScreen);
-                let _ = disable_raw_mode();
-                return Err(MindError::io("<terminal>", e));
-            }
-        };
-
-        let mut slot = lock_terminal();
-        *slot = Some(terminal);
-        drop(slot);
+        let terminal = enable_raw_mode()
+            .and_then(|()| {
+                HELD.store(true, Ordering::SeqCst);
+                execute!(io::stdout(), EnterAlternateScreen)
+            })
+            .and_then(|()| Terminal::new(CrosstermBackend::new(io::stdout())))
+            .map_err(|e| MindError::io("<terminal>", e))?;
+        *lock_terminal() = Some(terminal);
 
         // While the TUI owns the terminal, git must never prompt on it (a hidden
         // passphrase/host-key prompt would hang the UI). Fail fast instead; the
@@ -94,7 +103,12 @@ impl Drop for TermGuard {
         // Restore the terminal on normal exit and on error (TUI-40 and TUI-41);
         // the panic hook above handles the panic case.
         // spec: TUI-41
-        let _ = restore();
+        restore();
+        let mut others = OTHER_PANICS.lock().unwrap_or_else(|e| e.into_inner());
+        for panic in others.drain(..) {
+            eprintln!("{panic}");
+        }
+        drop(others);
 
         // Leaving the TUI: restore interactive git for the rest of the process.
         crate::git::set_noninteractive(false);
@@ -125,18 +139,21 @@ fn lock_terminal() -> std::sync::MutexGuard<'static, Option<Terminal<CrosstermBa
 
 /// Restore the terminal to its pre-TUI state. Idempotent: safe to call
 /// multiple times (from both the normal exit path and the panic hook).
-fn restore() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    // Take the terminal out of the global slot so we don't double-restore.
-    let terminal = {
-        let mut slot = lock_terminal();
-        slot.take()
-    };
-    if let Some(mut t) = terminal {
-        let _ = disable_raw_mode();
-        let _ = execute!(t.backend_mut(), LeaveAlternateScreen);
-        let _ = t.show_cursor();
+///
+/// A panic while drawing gets here with the slot still locked by this thread, so
+/// it must not wait for it.
+// spec: TUI-40
+fn restore() {
+    match TERMINAL.try_lock() {
+        Ok(mut slot) => drop(slot.take()),
+        Err(TryLockError::Poisoned(slot)) => drop(slot.into_inner().take()),
+        Err(TryLockError::WouldBlock) => {}
     }
-    Ok(())
+    if HELD.swap(false, Ordering::SeqCst) {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+        let _ = io::stdout().flush();
+    }
 }
 
 /// Run `f` with the TUI suspended: leave raw mode and the alternate screen so the
@@ -155,10 +172,15 @@ pub fn with_suspended<R>(f: impl FnOnce() -> R) -> R {
             let _ = enable_raw_mode();
             let mut stdout = io::stdout();
             let _ = execute!(stdout, EnterAlternateScreen);
-            // Clear so the next render redraws the whole screen, not a partial
-            // overlay on top of the suspended verb's output.
-            if let Some(t) = lock_terminal().as_mut() {
-                let _ = t.clear();
+            // The next render has to draw the whole screen, not only what
+            // changed since the last one. `Terminal::clear` would do this too,
+            // but it first asks the terminal where the cursor is, and does
+            // nothing when no answer comes.
+            // spec: TUI-44
+            if let Some(t) = lock_terminal().as_mut()
+                && let Ok(size) = t.size()
+            {
+                let _ = t.resize(size.into());
             }
         }
     }
@@ -233,18 +255,31 @@ mod tests {
         );
         assert!(TERMINAL.is_poisoned(), "mutex should now be poisoned");
 
-        // The fix: restore() must not panic and must return Ok despite poison.
+        // The fix: restore() must not panic despite poison.
         let result = std::panic::catch_unwind(restore);
         assert!(result.is_ok(), "restore() panicked on a poisoned mutex");
-        assert!(
-            matches!(result, Ok(Ok(()))),
-            "restore() should return Ok even when the mutex is poisoned"
-        );
 
         // lock_terminal() itself must also yield a usable guard under poison.
         let mut slot = lock_terminal();
         assert!(slot.is_none(), "restore() should have left the slot empty");
         *slot = None;
+    }
+
+    /// A panic while drawing runs the hook with the slot still locked by the
+    /// thread that panicked, so a restore that waited for it would never return.
+    // spec: TUI-40
+    #[test]
+    fn restore_does_not_wait_for_a_drawing_that_panicked() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let drawing = lock_terminal();
+        let (done, returned) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            restore();
+            let _ = done.send(());
+        });
+        let waited = returned.recv_timeout(std::time::Duration::from_secs(10));
+        drop(drawing);
+        assert!(waited.is_ok(), "restore() waited for the terminal slot");
     }
 
     /// `TermGuard`'s drop reinstalls the panic hook that was in effect before the
@@ -272,7 +307,7 @@ mod tests {
             Arc::from(std::panic::take_hook());
         let hook_for_panic = Arc::clone(&prev_hook);
         std::panic::set_hook(Box::new(move |info| {
-            let _ = restore();
+            restore();
             hook_for_panic(info);
         }));
         let guard = TermGuard {

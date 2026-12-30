@@ -21,7 +21,7 @@ use super::pin::{
 };
 use super::profiles::MeldProfiles;
 use super::refresh::refresh_sources;
-use super::shared::{MutationResult, NOT_ALLOWED, SkippedEntry, policy_admits, print_json, short};
+use super::shared::{MutationResult, NOT_ALLOWED, SkippedEntry, print_json, short};
 use super::source_meta::{Listings, SourceMeta};
 use super::tracking::record_whole_sources;
 use super::upgrade::{NewItems, SourceScope, UpgradeOpts, upgrade_pass};
@@ -255,7 +255,7 @@ pub fn sync_with_selector(
 /// Sync sources relevant to the upgrade scope. Per-source failures are reported
 /// and skipped (CLI-54 resilience); the upgrade pass uses whatever was refreshed.
 /// `item_ref` limits the fetch to sources with a matching installed item, and
-/// `names` to an explicit set (`upgrade --source`, CLI-244; curate.rs's CUR-2
+/// `names` to an explicit set (`upgrade --source`, CLI-244; curate/'s CUR-2
 /// refresh, which scopes the pre-plan fetch to curators and curated sources).
 /// Both filters must agree a source is in scope; `None` for either one imposes
 /// no restriction from it.
@@ -286,7 +286,7 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
     let should_sync = |source: &crate::source::Source| {
         in_scope.as_ref().is_none_or(|s| s.contains(&source.name))
             && names.is_none_or(|s| s.contains(&source.name))
-            && policy_admits(policy.as_ref(), source)
+            && crate::policy::admits(policy.as_ref(), source)
     };
 
     // spec: CLI-248 -- the fetches run in parallel; results apply in order.

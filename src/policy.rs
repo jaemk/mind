@@ -684,6 +684,12 @@ fn is_absent(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
 }
 
+/// Whether the managed policy, if there is one, lets a verb operate on
+/// `source`, its hooks included (POL-12).
+pub fn admits(policy: Option<&Policy>, source: &crate::source::Source) -> bool {
+    policy.is_none_or(|p| p.admits(&source.base_identity()))
+}
+
 /// Parse + validate a policy file at an explicit path WITHOUT consulting the
 /// system path or env (for `mind review --policy <path>`). Returns the parsed
 /// [`Policy`] on success; parse/unknown-key errors and validation failures

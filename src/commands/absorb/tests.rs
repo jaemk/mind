@@ -133,65 +133,52 @@ fn first_scan_root_rejects_escaping_root() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// normalize_path folds `..` and `.` components logically without touching
-/// the filesystem, so it can detect escapes for not-yet-created roots.
-// spec: ABS-10
+/// A scan root that does not exist yet is accepted, also when the destination
+/// is spelled through a symlink.
+// spec: ABS-18
 #[test]
-fn normalize_path_folds_parent_and_current_components() {
-    use std::path::PathBuf;
-    // `.` is dropped.
-    assert_eq!(
-        normalize_path(&PathBuf::from("/repo/./skills")),
-        PathBuf::from("/repo/skills"),
-        "a `.` component must be dropped"
-    );
-    // `..` pops the previous component.
-    assert_eq!(
-        normalize_path(&PathBuf::from("/repo/sub/../skills")),
-        PathBuf::from("/repo/skills"),
-        "a `..` must pop the previous component"
-    );
-    // `..` that climbs above the root yields a path that no longer starts
-    // with the repo root (so the containment check rejects it).
-    let escaped = normalize_path(&PathBuf::from("/repo/../../outside"));
-    assert!(
-        !escaped.starts_with("/repo"),
-        "a climbing `..` chain must escape the repo root: {escaped:?}"
-    );
-    assert_eq!(
-        escaped,
-        PathBuf::from("/outside"),
-        "folding /repo/../../outside yields /outside"
-    );
+fn first_scan_root_accepts_a_missing_root_under_a_symlinked_destination() {
+    let base = crate::test_dir::TmpDir::new();
+    let dest = base.path().join("repo");
+    let link = base.path().join("link");
+    std::fs::create_dir_all(dest.join("sub")).unwrap();
+    std::os::unix::fs::symlink(&dest, &link).unwrap();
+    for root in ["library", "./library/agents", "sub/../library"] {
+        let toml = format!("[source]\nroots = [\"{root}\"]\n");
+        std::fs::write(dest.join("mind.toml"), toml).unwrap();
+        assert_eq!(first_scan_root(&link).unwrap(), link.join(root), "{root}");
+        assert_eq!(first_scan_root(&dest).unwrap(), dest.join(root), "{root}");
+    }
 }
 
-/// first_scan_root takes the canonicalize branch (root exists on disk) and
-/// still rejects an escaping root. Distinct from the normalize_path fallback,
-/// this forces the candidate to exist so std::fs::canonicalize succeeds.
-// spec: ABS-10
+/// A scan root that leads out of the destination is refused, whether it exists
+/// or not, by `..` or through a symlink, and so is an absolute one.
+// spec: ABS-10 ABS-18
 #[test]
-fn first_scan_root_rejects_existing_escaping_root_via_canonicalize() {
-    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let base = std::env::temp_dir().join(format!(
-        "mind-abs-scanroot-canon-{}-{n}",
-        std::process::id()
-    ));
-    let dest = base.join("repo");
-    let outside = base.join("outside");
-    std::fs::create_dir_all(&dest).unwrap();
-    // The escape target exists, so canonicalize resolves it to a real path.
+fn first_scan_root_rejects_a_root_outside_the_destination() {
+    let base = crate::test_dir::TmpDir::new();
+    let dest = base.path().join("repo");
+    let outside = base.path().join("outside");
+    std::fs::create_dir_all(dest.join("sub")).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
-    std::fs::write(
-        dest.join("mind.toml"),
-        "[source]\nroots = [\"../outside\"]\n",
-    )
-    .unwrap();
-    let err = first_scan_root(&dest).unwrap_err();
-    assert!(
-        matches!(err, crate::error::MindError::InvalidRoot { .. }),
-        "an existing escaping root (canonicalize branch) must be InvalidRoot: {err}"
-    );
-    let _ = std::fs::remove_dir_all(&base);
+    std::os::unix::fs::symlink(&outside, dest.join("out")).unwrap();
+    let inside = dest.join("sub");
+    for root in [
+        "../outside",
+        "../missing",
+        "sub/../../missing",
+        "out",
+        "out/missing",
+        inside.to_str().unwrap(),
+    ] {
+        let toml = format!("[source]\nroots = [\"{root}\"]\n");
+        std::fs::write(dest.join("mind.toml"), toml).unwrap();
+        let err = first_scan_root(&dest).unwrap_err();
+        assert!(
+            matches!(err, MindError::InvalidRoot { .. }),
+            "{root}: {err}"
+        );
+    }
 }
 
 /// dest_source_prefix with no melded source and no mind.toml yields None

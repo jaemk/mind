@@ -256,6 +256,72 @@ fn exclusive_write_blocks_until_holder_releases() {
 }
 
 #[test]
+fn a_bounded_wait_gives_up_on_a_busy_lock_and_names_its_holder() {
+    // spec: TUI-95
+    use std::time::{Duration, Instant};
+    let (paths, base) = temp_paths("bounded");
+    let mut holder = open(&paths).expect("open the holder's lock");
+    let mut other = open(&paths).expect("open a second handle");
+    let patience = Duration::from_millis(250);
+
+    let held = holder.write().expect("exclusive acquire");
+    let started = Instant::now();
+    let refusals = [
+        other
+            .write_within(patience)
+            .err()
+            .expect("busy for a write"),
+        other.read_within(patience).err().expect("busy for a read"),
+    ];
+    assert!(
+        started.elapsed() >= patience * 2,
+        "it waits before it gives up"
+    );
+    for e in refusals {
+        assert_eq!(e.kind(), "lock-busy");
+        let text = e.to_string();
+        let pid = format!("pid {}", std::process::id());
+        assert!(text.contains(&pid), "{text}");
+    }
+    drop(held);
+
+    // A shared holder records nothing, so there is no one to name.
+    let held = holder.read().expect("shared acquire");
+    drop(other.read_within(patience).expect("readers share the lock"));
+    let e = other
+        .write_within(patience)
+        .err()
+        .expect("busy for a write");
+    assert!(!e.to_string().contains("pid"), "{e}");
+    drop(held);
+
+    let guard = other
+        .write_within(Duration::ZERO)
+        .expect("the lock is free");
+    assert!(read_holder(&paths.lock_file()).is_some(), "it is recorded");
+    drop(guard);
+    assert!(!holder_path(&paths.lock_file()).exists());
+    cleanup(&base);
+}
+
+#[test]
+fn a_bounded_wait_gets_the_lock_that_is_released_in_time() {
+    // spec: TUI-95
+    use std::time::Duration;
+    let (paths, base) = temp_paths("bounded-released");
+    let mut holder = open(&paths).expect("open the holder's lock");
+    let mut other = open(&paths).expect("open a second handle");
+    std::thread::scope(|s| {
+        let held = holder.write().expect("exclusive acquire");
+        let waiter = s.spawn(|| other.write_within(Duration::from_secs(60)).is_ok());
+        std::thread::sleep(Duration::from_millis(200));
+        drop(held);
+        assert!(waiter.join().unwrap());
+    });
+    cleanup(&base);
+}
+
+#[test]
 fn exclusive_holder_records_itself_until_released() {
     // spec: STO-84
     let (paths, base) = temp_paths("holder");

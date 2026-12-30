@@ -34,6 +34,7 @@ fn make_available(key: &str, name: &str, source: &str, kind: ItemKind) -> Snapsh
         description: Some(format!("{name} description")),
         path: std::path::PathBuf::from(format!("/fake/{name}")),
         deps: vec![],
+        held: None,
     }
 }
 
@@ -53,6 +54,7 @@ fn snap_with(installed: Vec<SnapshotInstalled>, available: Vec<SnapshotAvailable
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     }
 }
 
@@ -85,6 +87,7 @@ fn empty_state_shows_no_sources_melded_when_registry_is_empty() {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     };
     let nodes = build_tree(&snap, "", None, None, false, false);
     let flat = flatten_tree(&nodes, &HashSet::new(), &HashSet::new());
@@ -359,10 +362,13 @@ fn installed_group_contains_installed_items() {
 
 #[test]
 fn available_group_excludes_installed_items() {
-    // spec: TUI-13 (dedup: installed items not shown in Available)
-    let installed = make_installed("skill:review", "review", "src/a", ItemKind::Skill);
-    // Same key in available
-    let also_avail = make_available("skill:review", "review", "src/a", ItemKind::Skill);
+    // spec: TUI-13 - by what is installed, not by name: an item installed under
+    // another name (its namespace changed) is not offered a second time.
+    let installed = make_installed("skill:old:review", "old:review", "src/a", ItemKind::Skill);
+    let also_avail = SnapshotAvailable {
+        held: Some(Held::Installed),
+        ..make_available("skill:review", "review", "src/a", ItemKind::Skill)
+    };
     let snap = snap_with(vec![installed], vec![also_avail]);
     let nodes = build_tree(&snap, "", None, None, false, false);
     let flat = flatten_tree(&nodes, &HashSet::new(), &HashSet::new());
@@ -867,24 +873,95 @@ fn installed_search_matches_description_not_just_name() {
 }
 
 #[test]
-fn available_dedup_across_two_sources() {
-    // spec: TUI-13
-    // An item key appearing in both installed and available (from a different source)
-    // should still be deduped (the installed KEY is what matters).
+fn an_item_whose_name_is_taken_says_by_which_source() {
+    // spec: TUI-13 TUI-94 - it is not installed, so it is available, and its row
+    // says why it cannot be installed as it is.
     let installed = make_installed("skill:review", "review", "src/a", ItemKind::Skill);
-    let also_from_b = make_available("skill:review", "review", "src/b", ItemKind::Skill);
+    let also_from_b = SnapshotAvailable {
+        held: Some(Held::NameTaken("src/a".to_string())),
+        ..make_available("skill:review", "review", "src/b", ItemKind::Skill)
+    };
     let snap = snap_with(vec![installed], vec![also_from_b]);
     let nodes = build_tree(&snap, "", None, None, false, false);
     let flat = flatten_tree(&nodes, &HashSet::new(), &HashSet::new());
-    // Same key is deduped regardless of source name
-    let avail_count = flat
+    let rows: Vec<&FlatNode> = flat
         .iter()
-        .filter(|n| matches!(&n.node, TreeNode::AvailableItem(i) if i.name == "review"))
-        .count();
+        .filter(|n| matches!(&n.node, TreeNode::AvailableItem(_)))
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(
-        avail_count, 0,
-        "same key in available should be deduped vs installed"
+        rows[0].label,
+        "review [name taken by src/a] - review description"
     );
+    assert!(
+        matches!(&rows[0].node, TreeNode::AvailableItem(i) if i.name_taken_by.as_deref() == Some("src/a"))
+    );
+}
+
+#[test]
+fn a_source_filter_is_a_glob_over_source_names() {
+    // spec: TUI-96 - for the items, the sources that could not be scanned, and
+    // the suggestions.
+    let mut snap = snap_with(
+        vec![
+            make_installed("skill:one", "one", "host/me/a", ItemKind::Skill),
+            make_installed("skill:two", "two", "host/you/a", ItemKind::Skill),
+        ],
+        vec![
+            make_available("skill:three", "three", "host/me/b", ItemKind::Skill),
+            make_available("skill:four", "four", "host/you/b", ItemKind::Skill),
+        ],
+    );
+    for name in ["host/me/broken", "host/you/broken"] {
+        let error = "invalid mind.toml".to_string();
+        snap.source_errors.insert(name.to_string(), error);
+    }
+    let shown = |filter: &str| -> Vec<String> {
+        let nodes = build_tree(&snap, "", None, Some(filter), false, false);
+        flatten_tree(&nodes, &HashSet::new(), &HashSet::new())
+            .iter()
+            .filter_map(|n| match &n.node {
+                TreeNode::Source(s) => Some(s.name.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let mine = ["host/me/a", "host/me/b", "host/me/broken"];
+    for filter in ["host/me/*", "me/*", "*/me/*"] {
+        assert_eq!(shown(filter), mine, "{filter}");
+    }
+    assert_eq!(shown("me/a"), ["host/me/a"]);
+    assert!(shown("me").is_empty());
+}
+
+#[test]
+fn an_empty_group_names_the_filters_that_empty_it() {
+    // spec: TUI-68 TUI-96
+    let item = make_installed("skill:review", "review", "src/a", ItemKind::Skill);
+    let snap = snap_with(vec![item], vec![]);
+    let messages = |search: &str, kind: Option<ItemKind>, source: Option<&str>| -> Vec<String> {
+        let nodes = build_tree(&snap, search, kind, source, false, false);
+        flatten_tree(&nodes, &HashSet::new(), &HashSet::new())
+            .into_iter()
+            .filter(|n| matches!(&n.node, TreeNode::EmptyState))
+            .map(|n| n.label)
+            .collect()
+    };
+    assert_eq!(
+        messages("", Some(ItemKind::Agent), None),
+        [
+            "no installed items match --kind agent",
+            "no available items match --kind agent"
+        ]
+    );
+    assert_eq!(
+        messages("lint", Some(ItemKind::Skill), Some("src/*")),
+        [
+            "no installed items match 'lint' with --kind skill --source src/*",
+            "no available items match 'lint' with --kind skill --source src/*"
+        ]
+    );
+    assert!(messages("", None, None).is_empty());
 }
 
 // --- TUI-11: collapsed set governs Source/KindBucket visibility ---
@@ -1696,6 +1773,7 @@ fn make_available_with_deps(
         description: None,
         path: std::path::PathBuf::from(format!("/fake/{name}")),
         deps: deps.into_iter().map(|s| s.to_string()).collect(),
+        held: None,
     }
 }
 
@@ -1959,6 +2037,7 @@ fn chain_snapshot(n: usize) -> Snapshot {
     let available = (0..n)
         .map(|i| SnapshotAvailable {
             deps: deps(i),
+            held: Some(Held::Installed),
             ..make_available(
                 &format!("skill:c{i}"),
                 &format!("c{i}"),
@@ -2019,21 +2098,57 @@ fn the_expanded_rows_match_a_full_build() {
     let full = build_tree(&snap, "", None, None, false, false);
     let mut expanded = HashSet::new();
     // Walk down the chain from the last installed item: c7 -> c6 -> c5.
-    for id in [
-        "installed:src/a:skill:c7",
-        "dep:skill:c7:skill:c6",
-        "dep:skill:c6:skill:c5",
-        // A cycle-free shared dep also reachable on another path.
-        "dep:skill:c5:skill:c3",
-    ] {
-        expanded.insert(id.to_string());
+    let mut id = "installed:src/a:skill:c7".to_string();
+    // The last one is a shared dependency, which other paths reach as well.
+    for next in ["", " > skill:c6", " > skill:c5", " > skill:c3"] {
+        id.push_str(next);
+        expanded.insert(id.clone());
         let lazy = build_tree_expanded(&snap, "", None, None, (false, false), &expanded);
         assert_eq!(
             rows(&flatten_tree(&lazy, &expanded, &HashSet::new())),
             rows(&flatten_tree(&full, &expanded, &HashSet::new())),
             "rows differ with {expanded:?} expanded"
         );
+        assert!(
+            flatten_tree(&lazy, &expanded, &HashSet::new())
+                .iter()
+                .any(|n| n.id == id && n.expanded),
+            "no expanded row {id}"
+        );
     }
+}
+
+#[test]
+fn a_dependency_shown_in_several_places_has_a_row_of_its_own_in_each() {
+    // spec: TUI-50 - so the cursor stays on the one it is on, and expanding one
+    // does not expand the others.
+    let snap = chain_snapshot(4);
+    let full = build_tree(&snap, "", None, None, false, false);
+    let mut every = Vec::new();
+    let mut stack: Vec<&Node> = full.iter().collect();
+    while let Some(node) = stack.pop() {
+        every.push(node.id.clone());
+        stack.extend(&node.children);
+    }
+    let unique: HashSet<&String> = every.iter().collect();
+    assert_eq!(unique.len(), every.len(), "{every:?}");
+
+    // c1 is under c3 and under c2 below it; only the first is expanded.
+    let top = "installed:src/a:skill:c3";
+    let expanded: HashSet<String> = [
+        top.to_string(),
+        format!("{top} > skill:c2"),
+        format!("{top} > skill:c1"),
+    ]
+    .into();
+    let flat = flatten_tree(&full, &expanded, &HashSet::new());
+    let c1: Vec<bool> = flat
+        .iter()
+        .filter(|n| matches!(&n.node, TreeNode::DepChild(d) if d.key == "skill:c1"))
+        .map(|n| n.expanded)
+        .collect();
+    assert_eq!(c1.len(), 2);
+    assert_eq!(c1.iter().filter(|e| **e).count(), 1, "{flat:?}");
 }
 
 #[test]
@@ -2047,7 +2162,7 @@ fn an_item_in_both_lists_lists_its_deps_once() {
     let flat = flatten_tree(&nodes, &expanded, &HashSet::new());
     let deps: Vec<&str> = flat
         .iter()
-        .filter(|n| n.id.starts_with("dep:skill:c2:"))
+        .filter(|n| matches!(n.node, TreeNode::DepChild(_)))
         .map(|n| n.label.as_str())
         .collect();
     assert_eq!(deps, vec!["skill:c0", "skill:c1"]);

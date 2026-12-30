@@ -128,7 +128,6 @@ fn absolute_home_resolves_relative_paths() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn canonicalize_existing_resolves_a_symlinked_ancestor_with_a_missing_tail() {
     // spec: HARN-21
@@ -156,7 +155,6 @@ fn canonicalize_existing_resolves_a_symlinked_ancestor_with_a_missing_tail() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-#[cfg(unix)]
 #[test]
 fn mkdir_p_names_a_dangling_symlink_instead_of_reporting_file_exists() {
     // spec: HARN-22 -- a configured agent home whose path is a broken
@@ -213,7 +211,6 @@ fn mkdir_p_names_a_dangling_symlink_instead_of_reporting_file_exists() {
 /// exist" is false for a loop (the target chain exists, it just never
 /// terminates). Fails against the unfixed `metadata(&prefix).is_err()`
 /// check, which treats ELOOP identically to NotFound.
-#[cfg(unix)]
 #[test]
 fn broken_symlink_component_does_not_misclassify_a_symlink_loop_as_dangling() {
     // spec: HARN-23
@@ -254,7 +251,6 @@ fn broken_symlink_component_does_not_misclassify_a_symlink_loop_as_dangling() {
 /// `BrokenSymlinkPath`. Fails against the unfixed code, which calls
 /// `broken_symlink_component` unconditionally on every `create_dir_all`
 /// failure regardless of its kind.
-#[cfg(unix)]
 #[test]
 fn classify_mkdir_error_does_not_reclassify_a_non_already_exists_error() {
     // spec: HARN-23
@@ -481,7 +477,6 @@ fn atomic_write_uses_same_directory_for_temp() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn atomic_write_goes_through_a_symlink_and_keeps_the_mode() {
     // spec: STO-100
@@ -1691,9 +1686,9 @@ fn lobe_reachable_false_when_parent_missing() {
 /// `mind` binary as a subprocess -- it has no way to call a Rust function
 /// directly. Any test in this single-binary crate can call another
 /// module's `pub`/`pub(crate)` items via `crate::...` without editing that
-/// module, so this unit test (here, in `src/paths.rs`, which owns
+/// module, so this unit test (here, in `src/paths/`, which owns
 /// `Lobe::reachable`) is the reachable option that requires no edit to
-/// `install.rs`.
+/// `install/`.
 #[test]
 fn link_into_new_lobes_links_into_a_lobe_with_a_missing_parent() {
     // spec: STO-56
@@ -1833,7 +1828,6 @@ fn item_store_root_is_an_allowed_home_or_the_default() {
 
 /// Scratch space is the default home's `.tmp` when it is writable, else
 /// the first writable extra home's.
-#[cfg(unix)]
 #[test]
 fn scratch_dir_falls_back_to_a_writable_extra_home() {
     // spec: HOME-14

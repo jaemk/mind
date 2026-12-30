@@ -41,8 +41,7 @@ use super::profiles::{
 };
 use super::shared::{
     MeldSummary, MutationResult, SkippedEntry, ask_plan, confirm, hint_policy_path, json_mode,
-    print_json, prompt_line, scan_one, short, single, source_error_json,
-    unresolvable_managed_local_entry,
+    print_json, prompt_line, short, single, source_error_json, unresolvable_managed_local_entry,
 };
 use super::warnings::{warn_forged_namespaces, warn_unguarded_references};
 
@@ -521,9 +520,7 @@ pub(super) fn take_recorded_spelling(
         && !recorded.contains(&source.name.as_str())
     {
         let policy = paths.settings().policy()?;
-        let admitted = |s: &crate::source::Source| {
-            policy.as_ref().is_none_or(|p| p.admits(&s.base_identity()))
-        };
+        let admitted = |s| crate::policy::admits(policy.as_ref(), s);
         let mut respelled = source.clone();
         respelled.respell(name);
         if admitted(&respelled) || !admitted(source) {

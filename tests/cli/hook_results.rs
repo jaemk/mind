@@ -1440,7 +1440,6 @@ fn a_stopped_item_hook_names_the_item() {
 
 /// A second Ctrl-C while a hook that ignores SIGINT still runs kills `mind`
 /// at once, rather than leaving it waiting on the hook with no way out.
-#[cfg(unix)]
 #[test]
 fn a_second_interrupt_ends_mind_while_the_hook_runs_on() {
     // spec: HOOK-171

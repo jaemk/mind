@@ -191,7 +191,7 @@ that mind depends on is called out at the requirement that depends on it.
   At `learn`, `upgrade`, and `recall <item>` the comparison reads the INSTALLED
   copy, where the tokens are already expanded, so it is against the literal
   string the harness will read and there is no second expansion to keep in step with
-  `install.rs`. `review` has no installed copy and expands `meta.name` itself,
+  `install/`. `review` has no installed copy and expands `meta.name` itself,
   against the prefix and sibling set it already validated the file's other tokens
   with. The `review` finding is tagged `workflow-name`, and WF-29's
   `workflow-name-collision`.

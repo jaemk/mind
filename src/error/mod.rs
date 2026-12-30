@@ -1011,6 +1011,11 @@ pub enum MindError {
     )]
     NestedInHook,
 
+    /// TUI-95: another `mind` kept the lock for longer than the caller waits.
+    /// `holder` is ` (<who>)`, sanitized, or empty.
+    #[error("another mind command is running{holder}; try again when it is done")]
+    LockBusy { holder: String },
+
     /// DSC-66: a pin/ref value that would be misinterpreted as a git option was
     /// rejected at parse time before it could reach a git subprocess.
     #[error("invalid ref value '{value}': {reason}")]

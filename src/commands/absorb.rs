@@ -3,7 +3,6 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
 use crate::manifest::Manifest;
@@ -19,16 +18,6 @@ use super::learn::{
 use super::meld::{check_policy, is_melded, meld};
 use super::shared::{MutationResult, confirm, out_ctx, print_json, refuse_not_allowed};
 use super::unmeld::unmeld_one;
-
-/// The catalog item `item` is an install of, used to read its live uninstall
-/// hooks (HOOK-82/86; nothing is recorded for them, HOOK-84). `None` when the
-/// item is gone from the catalog.
-pub(super) fn item_catalog_match<'a>(
-    catalog: &'a [CatalogItem],
-    item: &crate::manifest::InstalledItem,
-) -> Option<&'a CatalogItem> {
-    item.in_catalog(catalog)
-}
 
 /// Derive the convention path for a `(kind, name)` pair within a source root,
 /// relative to that root. Used by `absorb` to know where to move an item.
@@ -63,64 +52,28 @@ fn convention_path_in_root(root: &Path, kind: ItemKind, name: &str) -> PathBuf {
 /// repo root if unset. Consumer `--root` overrides are not relevant here since
 /// the destination may not be melded yet; we use the repo's own declaration.
 ///
-/// The resolved root is checked for containment within `dest_path`. A roots entry
-/// like `../../x` that escapes the repo is rejected with [`MindError::InvalidRoot`].
-/// The check uses `canonicalize` when both paths exist, and a `..`-folding
-/// normalizer otherwise (so the check catches escapes even for a not-yet-created
-/// scan root directory).
+/// As in the scan (DSC-52), an absolute root and one that leads out of
+/// `dest_path`, by `..` or through a symlink, are [`MindError::InvalidRoot`].
+/// Unlike there, the root need not exist yet: `absorb` creates it.
+// spec: ABS-18
 fn first_scan_root(dest_path: &Path) -> Result<PathBuf> {
+    use crate::paths::{canonicalize_existing, resolve_parents};
     let mindfile = crate::discovery::mindfile::MindToml::load(dest_path)?;
-    let root_rel = mindfile
+    let root = mindfile
         .as_ref()
         .and_then(|m| m.source.roots.as_ref())
         .and_then(|r| r.first())
         .map(String::as_str)
         .unwrap_or(".");
-    let candidate = dest_path.join(root_rel);
-
-    // Use canonicalize when both paths exist (resolves symlinks + `..`). When the
-    // candidate does not yet exist on disk, fold `..` components logically via
-    // `normalize_path` so we still catch escaping roots.
-    let canon_dest = std::fs::canonicalize(dest_path).unwrap_or_else(|_| dest_path.to_path_buf());
-    let canon_root =
-        std::fs::canonicalize(&candidate).unwrap_or_else(|_| normalize_path(&candidate));
-
-    if !canon_root.starts_with(&canon_dest) {
+    let dest = canonicalize_existing(dest_path);
+    let resolved = canonicalize_existing(&resolve_parents(&dest.join(root)));
+    if Path::new(root).is_absolute() || !resolved.starts_with(&dest) {
         return Err(MindError::InvalidRoot {
             source_name: dest_path.to_string_lossy().into_owned(),
-            root: root_rel.to_string(),
+            root: root.to_string(),
         });
     }
-    Ok(candidate)
-}
-
-/// Normalize an absolute path by folding `..` components without requiring the
-/// path to exist on disk. Used as a fallback when `canonicalize` fails (e.g.
-/// the target does not yet exist). Only handles absolute paths; relative paths
-/// are returned unchanged.
-fn normalize_path(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut components: Vec<&std::ffi::OsStr> = Vec::new();
-    for comp in path.components() {
-        match comp {
-            Component::ParentDir => {
-                // Pop the last non-root component, if any.
-                if components
-                    .last()
-                    .is_some_and(|c| *c != std::ffi::OsStr::new("/"))
-                {
-                    components.pop();
-                }
-            }
-            Component::CurDir => {
-                // Skip `.` components.
-            }
-            _ => {
-                components.push(comp.as_os_str());
-            }
-        }
-    }
-    components.iter().collect()
+    Ok(dest_path.join(root))
 }
 
 /// Resolve the destination prefix from the source's `mind.toml [source].namespace`

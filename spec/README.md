@@ -324,6 +324,10 @@ and verified.
 | TUI overlays taller than the terminal keep their keys and scroll to the highlighted row | done | TUI-91 |
 | TUI redraws with a status line before it runs a confirmed action or a preview | done | TUI-92 |
 | TUI text fields: `Ctrl-u` empties the field, other modified keys are not typed | done | TUI-93 |
+| TUI: an available item whose name another source's installed item has says so, and is not installed over it | done | TUI-94 |
+| TUI waits at most 3 seconds for a busy lock, and loads for the first time before it takes over the screen | done | TUI-95 |
+| TUI shows the `--kind` and `--source` filters in effect; `--source` takes a glob | done | TUI-96 |
+| TUI shows that its refresh fails until it works again | done | TUI-97 |
 | TUI poll reads on-screen sources every tick, off-screen ones every 10s | done | TUI-87 |
 | TUI builds dependency subtrees only below expanded nodes | done | TUI-88 |
 | TUI loads with a source that cannot be scanned and shows its error | done | TUI-89 |
@@ -374,7 +378,7 @@ and verified.
 | The multi-source disclosure also fires when an `upgrade <filter>` (including the `'<suffix>#*'` form) resolves to installed items spanning more than one source | done | CLI-234 |
 | The multi-source disclosure is emitted before the install-hook re-run pass, even with nothing pending, and is not suppressed by `--yes` | done | CLI-235 |
 | TUI confirm/dialog strings render the sanitized display key; the identity key on a queued action stays raw | done | TUI-75 |
-| TUI: what `u` offers and what applying it does when the recomputed stale set is empty | done | TUI-76 |
+| TUI: `u` with nothing out of date says so and asks nothing | done | TUI-76 |
 | `evolve --to` prerelease target ordering, and the leading-`v` strip | done | STO-77 |
 | Dependency-tree rendering is bounded: each node's subtree renders once, a later occurrence is a `(seen)` leaf, with a depth/line cap and a truncation notice | done | DEP-64 |
 | `meld <repo> --learn <NAME\|GLOB>` installs only the matching subset (repeatable, matches bare or effective name, dependency closure applies, conflicts with `--register-only`) | done | CLI-236 |

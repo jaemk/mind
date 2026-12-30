@@ -3,6 +3,7 @@
 //! Pure state; no I/O, no ratatui. All state transitions are through methods so
 //! the logic is unit-testable without a terminal.
 
+use crate::commands::LearnTarget;
 use crate::kind::ItemKind;
 use crate::tui::data::Snapshot;
 use crate::tui::event::Intent;
@@ -50,19 +51,6 @@ impl PendingAction {
     }
 }
 
-/// Build the source-qualified learn ref the TUI/CLI use for an Available item:
-/// `{source}#{item_key}` when a source is recorded, else the bare `item_key`.
-/// This mirrors the qualification `action::execute` applies for `ActionKind::Learn`
-/// so the previewed tree (DEP-40) matches what confirming installs (DEP-41).
-// spec: DEP-40
-pub fn learn_ref(item_key: &str, source: &str) -> String {
-    if source.is_empty() {
-        item_key.to_string()
-    } else {
-        format!("{source}#{item_key}")
-    }
-}
-
 /// Detail lines for an item dialog (TUI-26): kind and source always, the commit
 /// when installed, a status line when the installed item is out of date
 /// (TUI-63, M2 -- mirrors the CLI's CLI-75 `(outdated; run mind upgrade)`
@@ -78,7 +66,7 @@ fn item_detail(
         format!("kind:   {}", kind.as_str()),
         format!("source: {source}"),
     ];
-    if let Some(c) = commit {
+    if let Some(c) = commit.filter(|c| !c.is_empty()) {
         d.push(format!("commit: {}", c.chars().take(8).collect::<String>()));
     }
     if stale {
@@ -95,10 +83,16 @@ fn item_detail(
 /// What kind of action is being confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActionKind {
-    /// Install an available item (TUI-20).
+    /// Install the available item of `source` with exactly this key (TUI-20).
     Learn { item_key: String, source: String },
-    /// Uninstall an installed item (TUI-20).
+    /// Install several available items at once (TUI-20).
+    LearnMany { targets: Vec<LearnTarget> },
+    /// Uninstall the installed item with exactly this key (TUI-20).
     Forget { item_key: String },
+    /// Uninstall every item installed from a source (TUI-26).
+    ForgetSource { source: String },
+    /// Delete the unmanaged item with exactly this key (UNM-6).
+    ForgetUnmanaged { item_key: String },
     /// Meld a source (TUI-21) with the full `meld` flag set (TUI-77). Used when
     /// the user submits the meld input or confirms a preview meld.
     Meld { args: Box<crate::cli::MeldArgs> },
@@ -114,7 +108,7 @@ pub enum ActionKind {
         source: String,
         profiles: Vec<String>,
     },
-    /// Re-run an install (`Learn`, `EnableProfile`, `InstallProfiles`) with
+    /// Re-run an install ([`ActionKind::can_force`]) with
     /// `--force` after it stopped on a link target mind did not create
     /// (TUI-80), or when the user confirmed it with `f` up front (TUI-82).
     Forced(Box<ActionKind>),
@@ -145,8 +139,28 @@ impl ActionKind {
         matches!(
             self,
             ActionKind::Learn { .. }
+                | ActionKind::LearnMany { .. }
                 | ActionKind::EnableProfile { .. }
                 | ActionKind::InstallProfiles { .. }
+        )
+    }
+
+    /// Whether it installs items named by themselves rather than by a profile,
+    /// so its confirm shows their dependencies (DEP-40).
+    pub fn is_learn(&self) -> bool {
+        matches!(
+            self,
+            ActionKind::Learn { .. } | ActionKind::LearnMany { .. }
+        )
+    }
+
+    /// Whether it removes items and nothing else.
+    fn is_forget(&self) -> bool {
+        matches!(
+            self,
+            ActionKind::Forget { .. }
+                | ActionKind::ForgetSource { .. }
+                | ActionKind::ForgetUnmanaged { .. }
         )
     }
 
@@ -243,20 +257,17 @@ pub struct ProfilePreviewRequest {
     pub enable: bool,
 }
 
-/// An action that can be executed for a given node: the kind, description, and
-/// (for Learn) the dependency-closure preview ref.  Constructed by
-/// `App::node_actions`; the single place where prompt strings and learn-ref
-/// qualification live.
+/// An action that can be executed for a given node: the kind and the prompt.
+/// Constructed by `App::node_actions`, the single place where prompt strings
+/// live.
 #[derive(Debug, Clone)]
 pub struct ItemAction {
     pub kind: ActionKind,
     pub description: String,
-    /// Source-qualified ref for the closure preview (DEP-40); None except for Learn.
-    pub learn_ref: Option<String>,
 }
 
-/// One selectable action in a details dialog (TUI-26).  Wraps an `ItemAction`
-/// (which owns the kind/description/learn_ref) plus a menu label.
+/// One selectable action in a details dialog (TUI-26): an `ItemAction` plus a
+/// menu label.
 #[derive(Debug, Clone)]
 pub struct DialogAction {
     /// Menu label shown to the user.
@@ -265,9 +276,6 @@ pub struct DialogAction {
     pub kind: ActionKind,
     /// The confirm-modal description for the chosen action.
     pub description: String,
-    /// For an Install action, the learn-ref whose dependency closure the event
-    /// loop previews (DEP-40); None for every other action.
-    pub learn_ref: Option<String>,
 }
 
 impl DialogAction {
@@ -276,7 +284,6 @@ impl DialogAction {
             label,
             kind: a.kind,
             description: a.description,
-            learn_ref: a.learn_ref,
         }
     }
 }
@@ -327,6 +334,9 @@ pub struct App {
     // --- status ---
     pub status: Option<String>,
     pub error: Option<String>,
+    /// What the last refresh failed with, `None` once one works again.
+    // spec: TUI-97
+    pub refresh_error: Option<String>,
 
     // --- spec-input / preview state (TUI-30, TUI-31) ---
     /// True when the user is entering a repo spec via the `m` key flow.
@@ -339,11 +349,11 @@ pub struct App {
     /// The pending action was confirmed; the event loop runs it after a draw.
     // spec: TUI-92
     pub confirmed: bool,
-    /// Set by `initiate_learn`; the event loop consumes this to call
-    /// `commands::learn_preview` (I/O) and stash the resulting dependency tree
-    /// onto the pending Learn action so the confirm modal can show it (DEP-40).
+    /// Set when an install is armed; the event loop consumes this to compute
+    /// the dependency tree (I/O) and stash it onto the pending action so the
+    /// confirm modal can show it (DEP-40).
     // spec: DEP-40
-    pub pending_learn_ref: Option<String>,
+    pub pending_learn_preview: bool,
     /// Set by `activate_dialog` for a profile change; the event loop consumes
     /// it to compute what the change installs or forgets (I/O) and appends
     /// that to the pending action's confirm description (TUI-78).
@@ -442,11 +452,12 @@ impl App {
             view_rows: std::cell::Cell::new(0),
             status: None,
             error: None,
+            refresh_error: None,
             spec_input_active: false,
             spec_input_text: String::new(),
             pending_preview: None,
             confirmed: false,
-            pending_learn_ref: None,
+            pending_learn_preview: false,
             pending_profile_preview: None,
             lobes_modal_visible: false,
             lobes: Vec::new(),
@@ -492,6 +503,10 @@ impl App {
         self.lobes_locked = snapshot.lobes_locked;
         // Clamp selection in case lobes list shrank.
         self.lobes_selected = self.lobes_selected.min(self.lobes.len().saturating_sub(1));
+        // spec: TUI-95
+        if !snapshot.recovered.is_empty() {
+            self.set_status(snapshot.recovered.join("\n"));
+        }
         self.last_snapshot = Some(snapshot);
         self.rebuild_tree();
     }
@@ -801,7 +816,7 @@ impl App {
             // Drop any queued learn-preview request: declining installs
             // nothing (DEP-41), so the closure tree is never fetched.
             // spec: DEP-41
-            self.pending_learn_ref = None;
+            self.pending_learn_preview = false;
         }
     }
 
@@ -1053,20 +1068,6 @@ impl App {
         true
     }
 
-    /// User pressed Enter/Return to confirm the pending action.
-    pub fn confirm_selected(&mut self) {
-        if self.modal_visible {
-            // The event loop will handle ConfirmAction
-        } else if let Some(node) = self.visible.get(self.selected).cloned() {
-            // Toggle expand on Enter, routing by node type (spec: TUI-11).
-            if let TreeNode::SuggestedSource(ref sug) = node.node {
-                self.request_preview(sug);
-            } else if self.set_expanded(&node, None) {
-                self.rebuild_tree();
-            }
-        }
-    }
-
     /// Take the pending action (consume it for execution).
     pub fn take_pending_action(&mut self) -> Option<PendingAction> {
         let action = self.pending_action.take();
@@ -1088,6 +1089,30 @@ impl App {
     pub fn set_status(&mut self, s: String) {
         self.status = Some(s);
         self.error = None;
+    }
+
+    /// A refresh failed. It is shown when it is new, or when there is nothing
+    /// else to show, so that one that goes on failing hides no other message.
+    // spec: TUI-97
+    pub fn refresh_failed(&mut self, message: String) {
+        let known = self.refresh_error.as_ref() == Some(&message);
+        if !known || (self.error.is_none() && self.status.is_none()) {
+            self.error = Some(message.clone());
+            self.status = None;
+        }
+        self.refresh_error = Some(message);
+    }
+
+    /// A refresh worked: what an earlier one failed with is not true any more.
+    // spec: TUI-97
+    pub fn refresh_worked(&mut self) {
+        if self
+            .refresh_error
+            .take()
+            .is_some_and(|e| self.error == Some(e))
+        {
+            self.error = None;
+        }
     }
 
     pub fn set_error(&mut self, s: String) {

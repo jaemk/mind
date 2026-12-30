@@ -99,7 +99,7 @@ fn report_references(dir: &str, items: &[CatalogItem], siblings: &Siblings, temp
     let mut prefixed: HashMap<Option<&str>, HashSet<String>> = HashMap::new();
     let mut findings: Vec<crate::review::Finding> = Vec::new();
     for it in items {
-        let content = read_item_text(it);
+        let content = catalog::read_item_text(it);
         let tokens: Vec<String> = crate::namespace::referenced_names(&content)
             .into_iter()
             .filter(|n| n != &it.name)
@@ -218,17 +218,13 @@ fn write_marketplace(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    // Read the current mind.toml (after any writes) for the prefix.
-    let mindfile_prefix =
-        crate::discovery::mindfile::MindToml::load(root)?.and_then(|mt| mt.source.prefix);
-    let name = crate::scaffold::plugin_name(&dir_basename, mindfile_prefix.as_deref(), namespace);
-
-    // Description: from [source].description in the pre-existing mind.toml
-    // (preserved through patch), else placeholder.
-    let description = crate::discovery::mindfile::MindToml::load(root)
-        .ok()
-        .flatten()
-        .and_then(|mt| mt.source.description)
+    // Read after `write_mind_toml`, which may have set the prefix.
+    let source = crate::discovery::mindfile::MindToml::load(root)?
+        .map(|mt| mt.source)
+        .unwrap_or_default();
+    let name = crate::scaffold::plugin_name(&dir_basename, source.prefix.as_deref(), namespace);
+    let description = source
+        .description
         .filter(|d| !d.trim().is_empty())
         .unwrap_or_else(|| "TODO: describe this plugin".to_string());
 
@@ -305,39 +301,6 @@ fn template_references(items: &[CatalogItem], siblings: &Siblings) -> Result<()>
     Ok(())
 }
 
-/// Read all of an item's token-expanding text files into one buffer, for
-/// `{{ns:}}` dependency-edge detection (DEP-1). Narrowed to the files install
-/// expands (`namespace::item_expands_tokens`, NS-53/NS-57/WF-25) so a `{{ns:}}`
-/// token in a file install never expands -- and so never treats as a dependency
-/// -- does not create a phantom dependency edge here either.
-///
-/// It has to be the ITEM-aware gate, not the extension-and-kind half: install
-/// expands an `expand:`-listed file too (NS-57), so reading the narrower set
-/// dropped the real dependency edges a token in one of those files declares.
-///
-/// spec: DSC-90 WF-55 -- content semantics, the same as install, which copies
-/// and expands the whole file: the read is NOT capped, so an over-cap
-/// workflow's `{{ns:}}` tokens still pull their referents into the closure.
-/// The unbounded-read hazard (a device, fifo, or symlink out of the clone) is
-/// closed by the catalog's no-follow regular-file guarantee (DSC-108) and, as
-/// defense in depth, by [`is_regular_file_nofollow`] here.
-pub(super) fn read_item_text(item: &CatalogItem) -> String {
-    let mut buf = String::new();
-    for file in crate::discovery::catalog::item_files(item) {
-        if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
-            continue;
-        }
-        if !is_regular_file_nofollow(&file) {
-            continue;
-        }
-        if let Ok(content) = std::fs::read_to_string(&file) {
-            buf.push_str(&content);
-            buf.push('\n');
-        }
-    }
-    buf
-}
-
 /// `init-source`'s pre-read of an existing `mind.toml`: `None` when there is
 /// none, else its text through the metadata cap (DSC-91), so an oversized file
 /// is refused with `MetadataTooLarge` before anything is scaffolded.
@@ -346,14 +309,6 @@ fn read_existing_mind_toml(path: &std::path::Path, limit: u64) -> Result<Option<
         return Ok(None);
     }
     crate::limits::read_capped_metadata_with(path, limit).map(Some)
-}
-
-/// Whether `file` is a regular file, judged WITHOUT following a final
-/// symlink: the guard every full-content read of source files goes through, so
-/// a symlink, fifo, socket, or device never reaches `read_to_string`
-/// (DSC-108 defense in depth).
-pub(super) fn is_regular_file_nofollow(file: &std::path::Path) -> bool {
-    std::fs::symlink_metadata(file).is_ok_and(|m| m.file_type().is_file())
 }
 
 #[cfg(test)]

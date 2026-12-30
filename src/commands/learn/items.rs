@@ -51,7 +51,7 @@ pub fn install_provisioned_items(
     // function would report "nothing to install" for a source that could not be
     // read at all, so POL-60's warn-record-continue-nonzero accounting would record
     // nothing. A scan failure is a recorded `(source, err)` failure instead.
-    let source_items = match scan_one(paths, source) {
+    let source_items = match catalog::scan_one_strict(paths, source) {
         Ok(items) => items,
         Err(e) => return (vec![], vec![(source_name.to_string(), e)]),
     };
