@@ -195,6 +195,9 @@ pub(super) fn run_checks(
             ),
         );
     }
+    for error in skipped.map_errors() {
+        f.hard("item-not-offered", error);
+    }
 
     let scan = Scan::new(
         source_dir,

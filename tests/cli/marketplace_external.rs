@@ -363,7 +363,7 @@ fn a_dump_names_the_plugin_items_a_remeld_would_not_offer() {
     assert!(dump.stdout.contains("install = false"), "{}", dump.stdout);
 }
 
-// spec: MKT-27 MKT-22 STO-103 DUMP-12
+// spec: MKT-27 MKT-22 MKT-30 STO-103 DUMP-12
 // The component paths an entry declares are the sub-source's, and follow it.
 #[test]
 fn an_entrys_component_paths_are_recorded_and_followed() {
@@ -398,7 +398,15 @@ fn an_entrys_component_paths_are_recorded_and_followed() {
     assert!(!dump.stdout.contains("late"), "{}", dump.stdout);
 
     list_ext(&catalog, &format!(r#"{source},"skills":"./other""#));
-    ok(catalog.mind(&["sync"]));
+    let sync = ok(catalog.mind(&["sync"]));
+    assert!(
+        sync.stdout
+            .contains("changes what it offers: removed skill:ext:late; added skill:ext:next\n"),
+        "{}",
+        sync.stdout
+    );
+    let again = ok(catalog.mind(&["sync"]));
+    assert!(!again.stdout.contains("note:"), "{}", again.stdout);
     assert_eq!(
         recorded(&catalog),
         serde_json::json!({"skills": [{"path": "./other"}]})
@@ -406,9 +414,51 @@ fn an_entrys_component_paths_are_recorded_and_followed() {
     let probe = ok(catalog.mind(&["probe", "--no-tui"]));
     assert!(probe.stdout.contains("skill:ext:next"), "{}", probe.stdout);
 
+    // `upgrade` syncs first.
     list_ext(&catalog, &source);
-    ok(catalog.mind(&["sync"]));
+    let upgrade = ok(catalog.mind(&["upgrade", "--yes", "--json"]));
+    parse_json(&upgrade.stdout);
+    assert!(
+        upgrade
+            .stderr
+            .contains("changes what it offers: removed skill:ext:next\n"),
+        "{}",
+        upgrade.stderr
+    );
     assert_eq!(recorded(&catalog), serde_json::Value::Null);
+}
+
+// spec: MKT-30
+// The items a new commit changes are not the entry's doing.
+#[test]
+fn a_re_pin_names_what_the_entry_changes_and_no_more() {
+    let ext = Sandbox::bare("noted-ext");
+    ext.write_and_commit("pack/one/SKILL.md", &skill("one"));
+    ext.write_and_commit("packs/two/SKILL.md", &skill("two"));
+    let before = git_out(&ext.source, &["rev-parse", "HEAD"]);
+    ext.write_and_commit("skills/fresh/SKILL.md", &skill("fresh"));
+    let after = git_out(&ext.source, &["rev-parse", "HEAD"]);
+
+    let catalog = Sandbox::bare("noted-catalog");
+    let list = |sha: &str, skills: &str| {
+        let url = ext.source_spec();
+        let entry =
+            format!(r#""source":{{"url":"file://{url}","sha":"{sha}"}},"skills":"{skills}""#);
+        list_ext(&catalog, &entry);
+    };
+    list(&before, "./pack");
+    ok(catalog.mind(&["meld", &catalog.source_spec(), "--recursive", "--yes"]));
+    list(&after, "./packs");
+    let sync = ok(catalog.mind(&["sync"]));
+    assert!(!sync.stdout.contains("note:"), "{}", sync.stdout);
+    let curate = ok(catalog.mind(&["curate", "--yes"]));
+    assert!(
+        curate
+            .stdout
+            .contains("changes what it offers: removed skill:ext:one; added skill:ext:two\n"),
+        "{}",
+        curate.stdout
+    );
 }
 
 // spec: MKT-22 MKT-27 CUR-5

@@ -289,11 +289,13 @@ fn source_doc(
     };
     // spec: CLI-312 -- `alias` is the registry's name for the namespace, and
     // `as_alias` the part of it that `name` already ends in.
+    // spec: CLI-317 -- the rest are records `mind` keeps for itself.
     let mut doc: serde_json::Map<String, serde_json::Value> = record
         .into_iter()
         .filter_map(|(key, value)| match key.as_str() {
             "alias" => Some(("namespace".to_string(), value)),
-            "as_alias" => None,
+            "as_alias" | "whole_snapshot" | "profile_snapshot" | "install_hooks"
+            | "items_hooks" => None,
             _ => Some((key, value)),
         })
         .collect();
@@ -401,6 +403,8 @@ fn item_doc(
             .map_err(|e| MindError::json("recall item", e))?,
     ) {
         obj.extend(item);
+        // spec: CLI-317
+        obj.remove("install_hooks");
         // spec: CLI-313 -- the manifest's is relative for the default home.
         obj.insert(
             "store".into(),

@@ -9,10 +9,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - `recall --json` and `recall --sources --json` have a source's namespace under `namespace`. It was `alias`; a script that reads `.alias` now reads `.namespace`. `recall --sources --json` no longer has `as_alias`, which repeated the `@<namespace>` at the end of `name`.
+- `recall --json` no longer has what `mind` records for its own use: `install_hooks`, `items_hooks`, `profile_snapshot`, and `whole_snapshot`. `hooks list --json` has the hooks.
+- `lobes` in `config show --json` and `config lobes list --json` is a list of objects with `path` and `kinds`. A lobe without `kinds` was a plain string.
 - `recall <item> --json` has an absolute path in `store`, also for an item in the default home, where it was relative (`store/skill/review`).
 - An unmanaged item in `probe --json` has a null `source`. It was an empty string.
 - In `skipped` of `--json`, a source that a curator lists has the `reason` it was left alone, e.g. `source-not-allowed` when the managed policy does not allow it. It was `clone-failure` for everything. That is now only for a clone that failed.
 - The managed policy spells its two underscored keys with a hyphen like every other key: `[[sources.auto-meld]]` and its `follow-branch`. The old spellings still work.
+- Only `commands` can be a map in a plugin manifest, as in Claude. `mind` also followed a map under `skills`, `agents`, and `workflows`, and installed a skill under the name it gave. `meld` and `review` now name the key.
+- `sync`, `upgrade`, and `curate` print a note when a marketplace's entry changes the items a melded source offers, e.g. after `curate --adopt`. They said nothing.
 - The host in a repo URL is read without regard to letter case, also in the managed policy's patterns.
 - `learn --dry-run` no longer waits for other read-only commands, or keeps them waiting.
 - `forget --unmanaged` with nothing unmanaged says so and exits 0. It was an error.

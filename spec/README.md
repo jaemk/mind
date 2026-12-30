@@ -87,6 +87,8 @@ and verified.
 | `--json` output (recall, probe, introspect) | done | CLI-73, CLI-84, CLI-92, CLI-189 |
 | `recall --json` has a source's namespace under `namespace` | done | CLI-312 |
 | `recall <item> --json` has the store copy's absolute path | done | CLI-313 |
+| `recall --json` leaves out `mind`'s own records of hooks and offered items | done | CLI-317 |
+| `lobes` in `--json` is a list of objects | done | CLI-318 |
 | A linked directory without a commit has a null commit, and its hooks are settled once they ran | done | CLI-314, HOOK-208, STO-107 |
 | Shell completions + man page | done | CLI-120, CLI-121 |
 | `-h` prints a one-line summary of each option; `--help` has the full text | done | CLI-315 |
@@ -247,6 +249,7 @@ and verified.
 | A remote repo named in another letter case is the source that is registered; the host of an identity is lowercase | done | STO-104, STO-105 |
 | Marketplace entries in a repo's subdirectory (`git-subdir`), under `metadata.pluginRoot`, or from a package registry (skipped); entries found by `sync` keep their pin, and sub-sources follow their entry's directory and metadata | done | MKT-19..22, STO-102 |
 | A marketplace entry's `ref` follows the branch, or the tag, it names | done | MKT-25 |
+| A note names the items a marketplace entry adds to or takes from a melded source | done | MKT-30 |
 | An invalid marketplace entry, or one of a kind `mind` cannot fetch, is skipped and named; the other plugins meld | done | MKT-20, MKT-29, CUR-15 |
 | Component paths in a `plugin.json` or a marketplace entry (`skills`, `agents`, `commands`, `workflows`), and a plugin that is one skill | done | MKT-26..28, WF-41, STO-103 |
 | `ssh://user@host/owner/repo` parses: the identity host strips a userinfo prefix (split on the last `@`), the full authority is preserved in the clone url for the ssh scheme; userinfo is refused for `http`/`https` so a credential is never persisted into `sources.json` or emitted by `dump` | done | STO-67 |

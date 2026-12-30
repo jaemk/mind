@@ -73,7 +73,7 @@ pub(super) fn fetch_sources(
             Ok((new_commit, changed, meta, pin)) => {
                 source.pin = pin;
                 source.commit = new_commit;
-                meta.apply(source);
+                let note = meta.apply_to_melded(source, &source.clone_dir(paths));
                 synced += 1;
                 if !out.json {
                     let label = if changed {
@@ -82,6 +82,9 @@ pub(super) fn fetch_sources(
                         out.dim("up to date")
                     };
                     println!("{} ({})", label, short(source.run_commit()));
+                }
+                if let Some(note) = note {
+                    crate::render::note(note);
                 }
             }
             Err(e) => {

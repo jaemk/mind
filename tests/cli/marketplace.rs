@@ -2771,3 +2771,33 @@ fn a_plugins_declared_components_install() {
         "{all}"
     );
 }
+
+// spec: MKT-26 CLI-295
+// Only `commands` takes a map, so one that renames a skill is not followed.
+#[test]
+fn a_map_of_skills_is_refused_by_name() {
+    let sb = Sandbox::bare("skillmap");
+    sb.write_and_commit(
+        ".claude-plugin/plugin.json",
+        r#"{"name":"acme","skills":{"renamed":"./pack/late"}}"#,
+    );
+    for skill in ["skills/std", "pack/late"] {
+        sb.write_and_commit(&format!("{skill}/SKILL.md"), "---\ndescription: d\n---\n");
+    }
+    let refused = "`skills` is a map in a plugin manifest, where only `commands` can be one";
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains(&format!("note: {refused}")),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(installed_keys(&sb), ["skill:acme:std"]);
+    let review = sb.mind(&["review", &sb.source_spec()]);
+    assert!(!review.success, "{}", review.stdout);
+    let all = format!("{}{}", review.stdout, review.stderr);
+    assert!(
+        all.contains(&format!("[item-not-offered]: {refused}")),
+        "{all}"
+    );
+}

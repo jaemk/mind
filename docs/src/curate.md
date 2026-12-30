@@ -61,7 +61,9 @@ never applied by `curate`, `--yes` included.
 yourself, even one a curator also lists, shows up as `adopt` instead of being
 changed. So does a source whose own curator you unmelded, or whose curator
 dropped it, when another curator lists it. Run the printed `--adopt` command to
-hand it to the curator; after that it is managed like any curated source.
+hand it to the curator; after that it is managed like any curated source. If the
+curator is a marketplace whose entry says where the plugin's components are, the
+next `sync` offers those, and a note names the items this adds or removes.
 
 A failure on one source (an unreadable curator, a bad pin, a scan error, a new
 entry that cannot be cloned) is listed under `skipped` and does not stop the

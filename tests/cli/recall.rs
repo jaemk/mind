@@ -139,6 +139,48 @@ fn recall_json_has_the_namespace_under_its_own_name() {
 }
 
 #[test]
+fn recall_json_leaves_out_the_records_mind_keeps_for_itself() {
+    // spec: CLI-317
+    let sb = Sandbox::new();
+    sb.write_and_commit(
+        "mind.toml",
+        "[[hooks]]\nrun = \"true\"\n\n[[hooks]]\nrun = \"true\"\nevent = \"items\"\n",
+    );
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes", "--accept-hooks"]);
+    assert!(r.success, "{}", r.stderr);
+    let registry = sb.mind_home.join("sources.json");
+    let mut state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&registry).unwrap()).unwrap();
+    state["sources"][0]["profile_snapshot"] = serde_json::json!(["skill:review"]);
+    std::fs::write(&registry, state.to_string()).unwrap();
+
+    let records = [
+        "install_hooks",
+        "items_hooks",
+        "profile_snapshot",
+        "whole_snapshot",
+    ];
+    for key in records {
+        let record = &state["sources"][0][key];
+        assert!(
+            record.as_array().is_some_and(|r| !r.is_empty()),
+            "{key}: {state:#}"
+        );
+    }
+    for args in [
+        &["recall", "--json"][..],
+        &["recall", "--sources", "--json"],
+        &["recall", "skill:review", "--json"],
+    ] {
+        let r = sb.mind(args);
+        assert!(r.success, "{}", r.stderr);
+        for key in records {
+            assert!(!r.stdout.contains(key), "{args:?} has {key}: {}", r.stdout);
+        }
+    }
+}
+
+#[test]
 fn example_drift_upgrade() {
     // spec: CLI-75, CLI-155, CLI-90, LIFE-11, LIFE-13, LIFE-15, LIFE-33
     // The drift example installs skill:audit, edits the source body and syncs so

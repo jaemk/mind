@@ -132,7 +132,7 @@ fn config_show_reports_absorb_to() {
 
 #[test]
 fn config_show_json_emits_one_document() {
-    // spec: CLI-217 CLI-110
+    // spec: CLI-217 CLI-110 CLI-318
     let sb = Sandbox::new();
     let home = sb.base.join("jsonLobe").display().to_string();
     assert!(sb.mind(&["config", "lobes", "add", &home]).success);
@@ -150,11 +150,12 @@ fn config_show_json_emits_one_document() {
         doc.get("config_file").is_some(),
         "the config-show JSON object must be present, not silently dropped: {doc:#}"
     );
+    let lobes = doc["lobes"].as_array().expect("a lobes array");
+    let added = serde_json::json!({ "path": home, "kinds": null });
+    assert!(lobes.contains(&added), "{doc:#}");
     assert!(
-        doc["lobes"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|l| l.as_str() == Some(home.as_str()))),
-        "the added lobe must appear in the JSON lobes array: {doc:#}"
+        lobes.iter().all(serde_json::Value::is_object),
+        "every lobe has the same shape: {doc:#}"
     );
 }
 

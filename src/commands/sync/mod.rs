@@ -322,8 +322,11 @@ pub(crate) fn sync_sources_for_upgrade_scoped(
                 // spec: DSC-94 MKT-6 -- as `sync` does. A `mind.toml` that no
                 // longer parses fails the upgrade's own scan of the source.
                 let entry = listings.entry(source);
-                if let Ok(meta) = SourceMeta::read(source, &source.clone_dir(paths), entry, false) {
-                    meta.apply(source);
+                let dir = source.clone_dir(paths);
+                if let Ok(meta) = SourceMeta::read(source, &dir, entry, false)
+                    && let Some(note) = meta.apply_to_melded(source, &dir)
+                {
+                    crate::render::note(note);
                 }
             }
             Err(e) => {

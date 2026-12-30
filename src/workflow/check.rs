@@ -258,14 +258,7 @@ fn collision_at(harness_name: &str, others: &[String], site: Site) -> String {
         !others.is_empty(),
         "collision() takes the OTHER claimants of a shared name; there is always at least one"
     );
-    let listed = match others.len() > MAX_NAMED_CLAIMANTS {
-        true => format!(
-            "{}, and {} more",
-            others[..MAX_NAMED_CLAIMANTS].join(", "),
-            others.len() - MAX_NAMED_CLAIMANTS
-        ),
-        false => others.join(", "),
-    };
+    let listed = crate::render::capped_list(others, MAX_NAMED_CLAIMANTS);
     let total = others.len() + 1;
     let q = match total {
         2 => "both".to_string(),

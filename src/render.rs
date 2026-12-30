@@ -78,6 +78,14 @@ pub fn note(msg: impl AsRef<str>) {
     });
 }
 
+/// `names` on one line, the first `max` of them by name.
+pub fn capped_list(names: &[String], max: usize) -> String {
+    match names.len().saturating_sub(max) {
+        0 => names.join(", "),
+        more => format!("{}, and {more} more", names[..max].join(", ")),
+    }
+}
+
 /// [`note`] with the context's warn marker (`!`) prefixed: the same routing
 /// (stdout in text mode, stderr under `--json`, CLI-217) for a line that
 /// reports something the user should act on but that did not stop the verb.

@@ -9,7 +9,7 @@
 //! (catalog/commands) applies `strip_ansi` at display time (MKT-9). This module
 //! does not depend on `commands::strip_ansi`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
@@ -21,7 +21,7 @@ use crate::source::{Pin, Source};
 
 mod components;
 
-pub use components::{ComponentPath, ComponentPaths, inline_commands};
+pub use components::{ComponentPath, ComponentPaths, inline_commands, refused_maps};
 
 // ---------------------------------------------------------------------------
 // Manifest file locators
@@ -210,6 +210,8 @@ pub struct SkippedComponents {
     /// The declared component paths with no component at them (MKT-26), relative
     /// to the clone root where they can be.
     pub missing: Vec<String>,
+    /// The component keys with a map where only `commands` can have one (MKT-26).
+    pub maps: BTreeSet<&'static str>,
 }
 
 /// How many missing paths the summary names.
@@ -230,6 +232,14 @@ impl SkippedComponents {
             + self.commands
             + self.workflows
             + self.missing.len() as u32
+            + self.maps.len() as u32
+    }
+
+    /// What is wrong with each of `maps`.
+    pub fn map_errors(&self) -> impl Iterator<Item = String> {
+        self.maps.iter().map(|key| {
+            format!("`{key}` is a map in a plugin manifest, where only `commands` can be one")
+        })
     }
 
     /// Human-readable summary, e.g. `"2 hooks, 1 mcp server not installed (no
@@ -295,26 +305,22 @@ impl SkippedComponents {
             ));
         }
         if !self.missing.is_empty() {
-            let shown: Vec<String> = self
+            let missing: Vec<String> = self
                 .missing
                 .iter()
-                .take(MISSING_SHOWN)
                 .map(|path| crate::sanitize::strip_ansi(path))
                 .collect();
-            let more = match self.missing.len() - shown.len() {
-                0 => String::new(),
-                n => format!(", and {n} more"),
-            };
             groups.push(format!(
-                "no component at the declared {} {}{more}",
+                "no component at the declared {} {}",
                 if self.missing.len() == 1 {
                     "path"
                 } else {
                     "paths"
                 },
-                shown.join(", ")
+                crate::render::capped_list(&missing, MISSING_SHOWN)
             ));
         }
+        groups.extend(self.map_errors());
         Some(groups.join("; "))
     }
 

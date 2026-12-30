@@ -440,3 +440,41 @@ fn a_claim_on_another_directory_of_the_repo_is_refused() {
     let kept = source(&env, &identity).expect("still registered");
     assert!(kept["curated_by"].is_null(), "{kept}");
 }
+
+// spec: MKT-30 CUR-16
+// The source was read by what its repo has. Now the marketplace's entry says it.
+#[test]
+fn a_sync_names_what_adoption_by_a_marketplace_changes() {
+    let env = Env::new();
+    let kit = env.repo("kit");
+    for name in ["skills/one", "extra/two"] {
+        kit.write_and_commit(
+            &format!("{name}/SKILL.md"),
+            "---\ndescription: A skill\n---\n",
+        );
+    }
+    for n in 1..=6 {
+        kit.write_and_commit(&format!("rules/r{n}.md"), "---\ndescription: A rule\n---\n");
+    }
+    let spec = format!("file://{}", kit.spec());
+    ok(env.mind(&["meld", &spec, "--namespace", "kit", "--yes"]));
+    let catalog = env.repo("catalog");
+    let entry = plugin("kit", &kit, "").replacen('{', r#"{"skills":"./extra","#, 1);
+    list_plugins(&catalog, &[entry]);
+    ok(env.mind(&["meld", &catalog.spec(), "--register-only"]));
+    let note = "changes what it offers";
+    let r = ok(env.mind(&["sync"]));
+    assert!(!r.stdout.contains(note), "not adopted yet: {}", r.stdout);
+
+    let identity = format!("{}@kit", env.ident("kit"));
+    ok(env.mind(&["curate", "--adopt", &identity]));
+    let r = ok(env.mind(&["sync"]));
+    let want = format!(
+        "note: the entry of {identity} in {} {note}: removed rule:kit:r1, rule:kit:r2, \
+         rule:kit:r3, rule:kit:r4, rule:kit:r5, and 1 more; added skill:kit:two\n",
+        env.ident("catalog")
+    );
+    assert!(r.stdout.contains(&want), "{want}\n{}", r.stdout);
+    let r = ok(env.mind(&["sync"]));
+    assert!(!r.stdout.contains(note), "said once: {}", r.stdout);
+}

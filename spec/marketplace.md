@@ -173,7 +173,8 @@ is direct.
   components. The value is a path or a list of paths, relative to the plugin
   root. For `commands` it may be a map of command names to `{"source": <path>,
   "description": <text>}` too: the command installs under that name, and the
-  description stands in for the file's.
+  description stands in for the file's. The other keys take no map, as in
+  Claude: one there offers nothing, and `meld` and `review` name its key.
   - A path is a component or a directory of them: for `skills`, a skill's
     directory or a directory of such directories; for the others, a file of the
     kind or a directory that is read flat (CMD-2, WF-2).
@@ -359,6 +360,13 @@ curated super-source, so it reuses that machinery.
   leaves the directory of the old one until `curate` applies it (CUR-5). Under an
   entry with no pin, a sub-source held at a commit or a tag keeps its directory
   until it is re-pinned.
+
+- `MKT-30` A `sync`, `upgrade` pre-sync, or re-pin that applies another directory
+  or other component paths from an entry (MKT-22, MKT-27) prints a note when that
+  changes the items the source offers. The entry changed, or its marketplace
+  adopted the source (CUR-16). The note names the source, the marketplace, and at
+  most five items removed and five added. Both lists are of the same checkout, so
+  what a new commit changes is not in them.
 
 - `MKT-27` The component paths (MKT-26) of an external entry are those of the
   plugin its sub-source is, recorded with it (STO-103) and followed as the

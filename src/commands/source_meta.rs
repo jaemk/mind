@@ -1,7 +1,7 @@
 //! What a source's checkout, and the marketplace entry it was melded for, say
 //! about it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use crate::discovery::catalog;
@@ -146,6 +146,54 @@ impl SourceMeta {
         source.plugin_path = self.plugin_path;
         source.plugin_components = self.plugin_components;
     }
+
+    /// [`Self::apply`] to a source that is already melded, checked out at `dir`.
+    /// Returns a note for the user when its marketplace entry, not the checkout,
+    /// changes the items it offers.
+    // spec: MKT-30
+    #[must_use]
+    pub(super) fn apply_to_melded(self, source: &mut Source, dir: &Path) -> Option<String> {
+        let is_moved = self.plugin_path != source.plugin_path
+            || self.plugin_components != source.plugin_components;
+        let before = is_moved.then(|| offered(dir, source)).flatten();
+        self.apply(source);
+        let (before, after) = (before?, offered(dir, source)?);
+        let mut changes = Vec::new();
+        for (label, one, other) in [("removed", &before, &after), ("added", &after, &before)] {
+            let keys: Vec<String> = one.difference(other).cloned().collect();
+            if !keys.is_empty() {
+                let keys = crate::render::capped_list(&keys, ITEMS_SHOWN);
+                changes.push(format!("{label} {keys}"));
+            }
+        }
+        if changes.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "note: the entry of {} in {} changes what it offers: {}",
+            strip_ansi(&source.name),
+            strip_ansi(source.curated_by.as_deref()?),
+            changes.join("; ")
+        ))
+    }
+}
+
+/// How many items a note names in each direction.
+const ITEMS_SHOWN: usize = 5;
+
+/// The items `source` offers from the checkout at `dir`, `None` when it cannot
+/// be scanned.
+fn offered(dir: &Path, source: &Source) -> Option<BTreeSet<String>> {
+    let mut items = Vec::new();
+    let (scanned, _) =
+        catalog::collecting_dropped(|| catalog::scan_source_at(dir, source, &mut items));
+    scanned.ok()?;
+    Some(
+        items
+            .iter()
+            .map(catalog::CatalogItem::display_key)
+            .collect(),
+    )
 }
 
 /// The directory of the plugin `source` is, in the checkout at `dir`, and its

@@ -10,12 +10,7 @@ fn configured(sb: &Sandbox) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|l| {
-            l.as_str()
-                .or_else(|| l["path"].as_str())
-                .unwrap()
-                .to_string()
-        })
+        .map(|l| l["path"].as_str().unwrap().to_string())
         .collect()
 }
 

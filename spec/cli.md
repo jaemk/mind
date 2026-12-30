@@ -1238,6 +1238,10 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   has the source's namespace under `namespace`, null when it has none.
   `sources.json` keeps it under `alias` (STO-106), and its `as_alias` is not
   shown: `name` has it as the `@<alias>` suffix (STO-58).
+- `CLI-317` `recall --json`, in all three forms, leaves out what `mind` records
+  for its own use: a source's `install_hooks`, `items_hooks`,
+  `profile_snapshot`, and `whole_snapshot`, and an item's `install_hooks`.
+  `hooks list --json` has the hooks.
 - `CLI-313` `recall <item> --json` has the item's store copy under `store` as an
   absolute path, in whichever home it is, as `forget --dry-run` and `unmeld
   --dry-run` do. `manifest.json` keeps it relative for the default home.
@@ -1398,11 +1402,11 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-295` `review` reports each item the scan does not offer although the
   source ships or declares it (an unsafe name, DSC-96; an unreadable item
   manifest, DSC-98; a declared path that is not the item, DSC-108, DSC-129; a
-  plugin's component path with no component, or a `plugin.json` that does not
-  load, MKT-26; an invalid marketplace entry, MKT-29) as a hard
-  `item-not-offered` finding, in place of the warning other verbs print. A
-  `[discover]` `include` pattern that matches no item is an advisory
-  `empty-glob` finding, which says what a glob of that kind matches.
+  plugin's component path with no component, a component key with a map it cannot
+  have, or a `plugin.json` that does not load, MKT-26; an invalid marketplace
+  entry, MKT-29) as a hard `item-not-offered` finding, in place of the warning
+  other verbs print. A `[discover]` `include` pattern that matches no item is an
+  advisory `empty-glob` finding, which says what a glob of that kind matches.
 - `CLI-132` `review`'s exit status: a hard error (malformed `mind.toml`, an unknown
   item kind, a conflicting `[source]` pin, or an unresolved `{{ns:}}` / path token
   in a markdown item file) exits 4 (CLI-308); advisory findings only (unguarded
@@ -1902,6 +1906,9 @@ release artifacts as the install script and the Homebrew formula.
 - `CLI-111` `config lobes list` lists the configured agent homes, or the default
   home when none are configured. `target` was formerly a visible alias of `lobes`;
   as of CLI-172 it is removed and `config target` is a usage error.
+- `CLI-318` With `--json`, each entry of `lobes` in `config show` and `config
+  lobes list` is an object with the lobe's `path` and `kinds` (HARN-1), which is
+  null for a lobe without the filter. `config.toml` has such a lobe as a string.
 - `CLI-112` `config lobes add <path>` appends an agent home to `config.toml`,
   creating the file if needed; adding one already present is a no-op.
 - `CLI-113` `config lobes remove <path>` drops a configured agent home; a path

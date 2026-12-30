@@ -1849,6 +1849,53 @@ fn a_commands_map_names_its_commands() {
     );
 }
 
+// Only `commands` takes a map, as in Claude.
+#[test]
+fn a_map_of_another_kind_offers_nothing_and_is_named() {
+    // spec: MKT-26
+    let map = r#"{"about":{"source":"./docs/about"}}"#;
+    let keys = [
+        format!(r#""skills":{map}"#),
+        format!(r#""agents":{map}"#),
+        format!(r#""experimental":{{"workflows":{map}}}"#),
+    ];
+    let in_plugin_json = plugin_json(&keys.join(","));
+    let in_entry = format!(
+        r#"{{"name":"m","plugins":[{{"name":"p","source":"./",{}}}]}}"#,
+        keys.join(",")
+    );
+    for (manifest, text) in [
+        ("plugin.json", in_plugin_json),
+        ("marketplace.json", in_entry),
+    ] {
+        let tmp = TmpDir::new();
+        let clone = repo_with(
+            &tmp,
+            "maps",
+            &[
+                ("skills/std/SKILL.md", ""),
+                ("commands/std.md", ""),
+                ("docs/about/SKILL.md", ""),
+                (&format!(".claude-plugin/{manifest}"), &text),
+            ],
+        );
+        assert_eq!(
+            bare_names(&clone),
+            ["command:std", "skill:std"],
+            "{manifest}"
+        );
+        let skipped = skipped_in(&clone);
+        assert_eq!(skipped.maps.len(), 3, "{manifest}: {skipped:?}");
+        let summary = skipped.summary().unwrap();
+        assert!(
+            summary.starts_with(
+                "`agents` is a map in a plugin manifest, where only `commands` can be one; "
+            ),
+            "{summary}"
+        );
+    }
+}
+
 // A declared path that has nothing to offer costs only itself.
 #[cfg(unix)]
 #[test]
