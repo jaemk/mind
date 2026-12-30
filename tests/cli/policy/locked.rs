@@ -342,10 +342,10 @@ fn upgrade_leaves_a_source_the_policy_does_not_allow_at_its_commit() {
 
 #[test]
 fn sync_provisions_auto_meld_and_is_idempotent() {
-    // spec: POL-32
-    // The policy declares an auto_meld entry (pinned to a tag). `sync` provisions
+    // spec: POL-32 POL-81
+    // The policy declares an auto-meld entry (pinned to a tag). `sync` provisions
     // it: the source appears in the registry. A second sync is a no-op (no new
-    // source, no error).
+    // source, no error). The key is spelled the way it was before 1.0.
     let (sb, _v1, _v2) = make_pinnable_repo("automeld-src");
     let spec = sb.source_spec();
     // lock/pinned off so the entry validates without an allow/pin match check on

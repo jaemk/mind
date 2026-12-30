@@ -68,19 +68,34 @@ fn a_lobe_lock_shows_the_policy_lobes_not_the_config_ones() {
 }
 
 #[test]
-fn a_lobe_lock_without_targets_shows_the_default_lobe() {
-    // spec: POL-74 POL-40
+fn a_lobe_lock_without_targets_pins_the_claude_directory() {
+    // spec: POL-74 POL-40 -- the user's variables do not move it.
     let sb = Sandbox::named("agents");
     let policy = write_policy(&sb, "[lobes]\nlock = true\n");
-    let list = sb.mind_env(
-        &["config", "lobes", "list"],
-        &[("MIND_POLICY_FILE", policy.as_str())],
-    );
+    let home = sb.base.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let pinned = home.join(".claude").display().to_string();
+    let home = home.display().to_string();
+    let elsewhere = sb.base.join("elsewhere");
+    let other = elsewhere.display().to_string();
+    let list = |default: &str| {
+        let envs = [
+            ("MIND_POLICY_FILE", policy.as_str()),
+            ("HOME", home.as_str()),
+            ("MIND_DEFAULT_LOBE", default),
+            ("CLAUDE_CONFIG_DIR", other.as_str()),
+        ];
+        let r = sb.mind_env(&["config", "lobes", "list"], &envs);
+        assert!(r.success, "{}", r.stderr);
+        let meld = sb.mind_env(&["meld", &sb.source_spec(), "--yes"], &envs);
+        assert!(meld.success, "{} {}", meld.stdout, meld.stderr);
+        r.stdout
+    };
     // Nothing of the user's is ignored, so there is no note.
-    assert_eq!(
-        list.stdout,
-        format!("{}  (managed policy)\n", sb.claude_home.display())
-    );
+    assert_eq!(list(&pinned), format!("{pinned}  (managed policy)\n"));
+    assert!(list(&other).starts_with(&format!("{pinned}  (managed policy)\n")));
+    assert!(Path::new(&pinned).join("skills/review").exists());
+    assert!(!elsewhere.exists());
 }
 
 #[test]
@@ -124,7 +139,8 @@ fn a_locked_link_project_names_the_command_that_was_run() {
     // spec: POL-40
     let sb = Sandbox::named("agents");
     let policy = write_policy(&sb, "[lobes]\nlock = true\n");
-    let envs = [("MIND_POLICY_FILE", policy.as_str())];
+    let home = sb.base.display().to_string();
+    let envs = [("MIND_POLICY_FILE", policy.as_str()), ("HOME", &home)];
     let dir = sb.base.join("project");
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.display().to_string();

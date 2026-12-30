@@ -623,6 +623,20 @@ run = "make build"
   `install = true` entries are offered (DSC-54, DSC-58). `--register-only` (register,
   install nothing) takes precedence: combined with `--recursive` it still installs
   nothing.
+- `DSC-131` A curated source whose items `meld` cannot install, or whose own list
+  of sources does not read, does not stop the others in the chain (DSC-54,
+  DSC-55): they are installed, and the meld then exits non-zero with that
+  source's error, or, when several failed, with a line on stderr naming each and
+  `CuratedInstallFailed`. Every source stays melded, so a re-meld installs what
+  is missing. Two errors stop the meld at once, after a line for each source that
+  had failed: a hook that fails or is aborted (HOOK-172), and an install that
+  needs an answer nobody is there to give (CLI-306). A curator's own hook aborted
+  at the plan (HOOK-21, HOOK-183) stops it too, without an error. Under `--json`
+  the error envelope's `details` (CLI-221) is the meld's result object with the
+  `outcome` `failed`: `installed` and the other fields as in a success, and
+  `failed`, `{"source", "kind", "message"}` for each source that did not install.
+  The chain starts once the melded source's own items are installed; their error
+  is the meld's.
 - `DSC-56` After a successful `meld` of a source that lists other sources (a
   `[discover].sources` entry, or an external plugin of its marketplace, MKT-7),
   `mind` prints a one-time advisory note pointing the user to `mind probe` to
@@ -959,9 +973,10 @@ field lets the curator opt in to named handling.
   surfaced in the `SkippedEntry` list (`--json` `skipped[]`) with `reason = "clone-failure"`.
   Scoping follows DSC-70: a failure arriving after the entry is already in the registry
   originates from a descendant and propagates unchanged. The same skip applies during `sync`
-  re-walk. An entry skipped for another reason (its `mind.toml` does not parse, the managed
-  policy refuses it) has the same `reason`, and the warning gives its error without calling it
-  a failed clone.
+  re-walk. An entry skipped for another reason has that error's `kind` (CLI-182) as its
+  `reason`, e.g. `toml` when its `mind.toml` does not parse and `source-not-allowed` when the
+  managed policy does not allow it, and the warning gives the error without calling it a failed
+  clone.
 - `DSC-80` When the primary source is exclusively a curator (a catalog scan of its own
   directory yields zero items) and every nested `[discover].sources` entry fails to register,
   the meld hard-fails: registering a source with zero discoverable items is not useful. A

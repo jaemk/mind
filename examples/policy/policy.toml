@@ -3,9 +3,8 @@
 # An organization deploys this file out of band (MDM / configuration management)
 # to the fixed per-OS system path, owned by an administrator and not writable by
 # regular users:
-#   Linux:   /etc/mind/policy.toml
-#   macOS:   /Library/Application Support/mind/policy.toml
-#   Windows: %PROGRAMDATA%\mind\policy.toml
+#   Linux: /etc/mind/policy.toml (inside the distribution on WSL)
+#   macOS: /Library/Application Support/mind/policy.toml
 #
 # mind reads it on every invocation and enforces it. With no policy file present,
 # mind is unmanaged and every control below is off. See spec/policy.md.
@@ -22,18 +21,18 @@ allow = ["github.com/acme/*", "github.example.com/platform/*"]
 lock = true
 
 # Every meld must resolve to a tag, a ref, or an exact release version; floating
-# branches are refused. When pinned, every auto_meld entry below must declare one
+# branches are refused. When pinned, every auto-meld entry below must declare one
 # of those.
 pinned = true
 
 # Sources mind provisions automatically (melds if not already present), during
 # `sync`. `repo` is a repo spec as `meld` accepts (owner/repo, a URL, git@, or a
 # path); its derived host/owner/repo identity must satisfy `allow` under lock.
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "acme/agent-baseline"
 tag = "v1.4.0"
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "https://github.example.com/platform/security-rules"
 ref = "9f3a1c2e7b1d0a4c5e6f8a9b0c1d2e3f40516273"
 

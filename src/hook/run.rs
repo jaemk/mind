@@ -347,11 +347,9 @@ mod interrupt {
 
     /// Restores the previous SIGINT disposition when dropped.
     pub struct Guard {
-        #[cfg(unix)]
         old: Option<libc::sigaction>,
     }
 
-    #[cfg(unix)]
     extern "C" fn on_sigint(_: libc::c_int) {
         if HIT.swap(true, Ordering::SeqCst) {
             // spec: HOOK-171 -- the second Ctrl-C: die of it. `signal` and
@@ -365,13 +363,6 @@ mod interrupt {
         }
     }
 
-    #[cfg(not(unix))]
-    pub fn catch() -> Guard {
-        HIT.store(false, Ordering::SeqCst);
-        Guard {}
-    }
-
-    #[cfg(unix)]
     pub fn catch() -> Guard {
         HIT.store(false, Ordering::SeqCst);
         // SAFETY: plain sigaction calls on zeroed structs; the handler only
@@ -403,7 +394,6 @@ mod interrupt {
 
     impl Drop for Guard {
         fn drop(&mut self) {
-            #[cfg(unix)]
             if let Some(old) = &self.old {
                 // SAFETY: restores the disposition saved by `catch`.
                 unsafe {
@@ -414,13 +404,7 @@ mod interrupt {
     }
 }
 
-#[cfg(unix)]
 pub(super) fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
     use std::os::unix::process::ExitStatusExt;
     status.signal()
-}
-
-#[cfg(not(unix))]
-pub(super) fn exit_signal(_: &std::process::ExitStatus) -> Option<i32> {
-    None
 }

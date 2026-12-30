@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::{Finding, ReviewResult, build_source};
+use super::{Finding, ReviewResult, Target};
 use crate::discovery::catalog::{
     CatalogItem, item_files, scan_source_reporting, skipped_components,
 };
@@ -16,7 +16,6 @@ use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
 use crate::namespace::{NsContext, PathCtx, Scope, Siblings};
-use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 
 mod content;
@@ -113,12 +112,11 @@ impl<'a> Scan<'a> {
 /// spec: CLI-131, CLI-132, CLI-133, CLI-135, CLI-136, CLI-137, CLI-138,
 /// CLI-237, CLI-238
 pub(super) fn run_checks(
-    _paths: &Paths,
-    source_dir: &Path,
+    target: &Target,
     alias: Option<String>,
     fix: bool,
-    is_local: bool,
 ) -> Result<ReviewResult> {
+    let source_dir = target.dir.as_path();
     let mut f = Findings::default();
 
     // Check 1: a malformed or schema-violating mind.toml is a hard error
@@ -143,7 +141,7 @@ pub(super) fn run_checks(
 
     // Check 3: version gate and catalog scan. `scan_source_reporting` takes
     // the reviewed dir directly, bypassing `clone_dir()` resolution.
-    let source = build_source(source_dir, &mindfile, alias);
+    let source = target.source(source_dir, &mindfile, alias);
     if let Some(required) = crate::discovery::mindfile::unmet_min_version(mindfile.as_ref()) {
         // The scan only warns on the version (DSC-40); the hard finding is
         // raised here and the scan's own warning is suppressed.
@@ -176,7 +174,12 @@ pub(super) fn run_checks(
         }
     };
 
-    any_dropped |= marketplace_entry_findings(source_dir, mindfile.as_ref(), &mut f);
+    // spec: LNK-7 MKT-19 -- one item or plugin of a repo has nothing to do with
+    // the rest of it.
+    let is_whole_repo = target.is_whole_repo();
+    if is_whole_repo {
+        any_dropped |= marketplace_entry_findings(source_dir, mindfile.as_ref(), &mut f);
+    }
 
     // The scan has already reported the manifests this reads again.
     let (skipped, _) = crate::discovery::catalog::collecting_dropped(|| {
@@ -192,20 +195,24 @@ pub(super) fn run_checks(
             ),
         );
     }
+    for error in skipped.map_errors() {
+        f.hard("item-not-offered", error);
+    }
 
     let scan = Scan::new(
         source_dir,
         mindfile.as_ref(),
         &items,
         &source.name,
-        is_local,
+        target.is_local,
     );
 
     unreferenced_resource_findings(&unreferenced, source_dir, &mut f);
-    if let Some(table) = scan.mindfile.and_then(|mf| mf.profiles.as_ref()) {
+    let inventory = scan.mindfile.filter(|_| is_whole_repo);
+    if let Some(table) = inventory.and_then(|mf| mf.profiles.as_ref()) {
         profile_findings(table, &items, &source.name, &mut f);
     }
-    if let Some(discover) = scan.mindfile.and_then(|mf| mf.discover.as_ref()) {
+    if let Some(discover) = inventory.and_then(|mf| mf.discover.as_ref()) {
         empty_glob_findings(source_dir, discover, &mut f);
     }
     if !any_dropped {
@@ -229,6 +236,7 @@ pub(super) fn run_checks(
     if scan.is_local {
         untracked_tool_findings(&scan, &mut f);
         untracked_reference_findings(&scan, &mut f);
+        submodule_findings(&scan, &mut f);
     }
     missing_file_findings(&scan, &mut f);
     ns_tool_reference_findings(&scan, &mut f);

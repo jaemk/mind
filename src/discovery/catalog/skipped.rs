@@ -181,6 +181,7 @@ struct Declared<'a> {
     clone: &'a Path,
     root: PathBuf,
     found: HashSet<(Component, String)>,
+    maps: BTreeSet<&'static str>,
 }
 
 impl<'a> Declared<'a> {
@@ -191,6 +192,7 @@ impl<'a> Declared<'a> {
             clone,
             root: root.to_path_buf(),
             found: HashSet::new(),
+            maps: BTreeSet::new(),
         };
         for component in Component::ALL.into_iter().chain([Component::Executable]) {
             let path = component.default_path();
@@ -212,6 +214,7 @@ impl<'a> Declared<'a> {
         for name in plugin_manifest::inline_commands(keys) {
             self.add(Component::InlineCommand, name.clone());
         }
+        self.maps.extend(plugin_manifest::refused_maps(keys));
         let experimental = keys.get("experimental").and_then(Value::as_object);
         for component in Component::ALL {
             for map in [Some(keys), experimental].into_iter().flatten() {
@@ -317,6 +320,7 @@ impl<'a> Declared<'a> {
     }
 
     fn count_into(&self, skipped: &mut SkippedComponents) {
+        skipped.maps.extend(&self.maps);
         for (component, _) in &self.found {
             *match component {
                 Component::Hook => &mut skipped.hooks,

@@ -521,6 +521,11 @@ pub enum MindError {
     )]
     CuratorAllNestedFailed { super_source: String },
 
+    /// DSC-131: items of more than one curated source could not be installed.
+    /// The reason for each is on stderr.
+    #[error("install failed for {failed} curated source(s); see the messages above")]
+    CuratedInstallFailed { failed: usize },
+
     #[error("git executable not found on PATH; install git to meld and sync sources")]
     GitNotFound,
 
@@ -822,6 +827,16 @@ pub enum MindError {
     #[error("source '{identity}' is not permitted by the managed policy's allowlist")]
     SourceNotAllowed { identity: String },
 
+    /// The policy's `auto-meld` entry names a source that is melded under a
+    /// spelling that its `allow` patterns do not match.
+    // spec: POL-34 STO-105
+    #[error(
+        "it is melded as '{identity}', a spelling the managed policy's allowlist does not permit; \
+         run `mind unmeld {}`, then `mind sync`",
+        crate::sanitize::shell_quote(identity)
+    )]
+    AutoMeldSpelling { identity: String },
+
     #[error(
         "local-path and file:// melds are forbidden by the managed policy \
          ([sources].allow-local = false)"
@@ -963,7 +978,7 @@ pub enum MindError {
     )]
     NotARepoRoot { path: String },
 
-    #[error("{action} needs confirmation; re-run with --yes (or in an interactive terminal)")]
+    #[error("{}", confirmation_required_message(action))]
     ConfirmationRequired { action: String },
 
     /// `meld` with nobody to ask whether to install: a new source, refused

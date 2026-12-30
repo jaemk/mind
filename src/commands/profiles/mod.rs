@@ -24,8 +24,8 @@ use super::learn::{
 };
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, confirm,
-    item_install_plan, json_confirmation_action, json_mode, policy_admits, print_json,
-    print_json_envelope, prompt_line, scan_one, single, warn_manifest_save_also_failed,
+    item_install_plan, json_mode, policy_admits, print_json, print_json_envelope, prompt_line,
+    scan_one, single, warn_manifest_save_also_failed,
 };
 use super::upgrade::declares_prune;
 

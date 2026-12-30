@@ -86,8 +86,8 @@ Rust 1.98 in CI. A fresh resolve can pick a newer dependency needing a newer
 compiler, which fails the build with a rustc-version error naming a crate you
 did not ask for.
 
-The supported platforms are Linux and macOS; the binary does not currently build
-on Windows. On Windows, run `mind` under WSL (Windows Subsystem for Linux).
+The supported platforms are Linux and macOS; `mind` does not build on Windows.
+On Windows, run `mind` under WSL (Windows Subsystem for Linux).
 
 ## Updating
 

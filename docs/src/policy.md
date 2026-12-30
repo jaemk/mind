@@ -20,11 +20,9 @@ path:
 |----|------|
 | Linux | `/etc/mind/policy.toml` |
 | macOS | `/Library/Application Support/mind/policy.toml` |
-| Windows | `%PROGRAMDATA%\mind\policy.toml` |
 
-Windows-native use is not a supported configuration. For WSL environments, deploy
-the policy to `/etc/mind/policy.toml` within the WSL distribution (the Linux path
-above applies inside WSL).
+On Windows, `mind` runs under WSL: deploy the policy to `/etc/mind/policy.toml`
+inside the distribution.
 
 The path is owned by an administrator and world-readable but not user-writable.
 It is not relocatable by `MIND_HOME` or other user environment.
@@ -74,7 +72,7 @@ allow-insecure-transport = false
 
 # Every meld must resolve to a tag, a ref, or an exact release version
 # (`version==1.2.3`); floating branches and version ranges are refused. When
-# pinned, every auto_meld entry below must declare one of those.
+# pinned, every auto-meld entry below must declare one of those.
 pinned = true
 
 # Also count a release version range (`version=^1.2`) as pinned. Default false.
@@ -93,19 +91,19 @@ auto-update = "compatible"
 # `run-build-hooks = true` (default false): also run item build hooks during the
 # headless install; equivalent to --accept-hooks=build. Only
 # meaningful when `install = true`.
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "acme/agent-baseline"
 tag = "v1.4.0"
 install = true
 
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "https://github.example.com/platform/security-rules"
 ref = "9f3a1c2e7b1d0a4c5e6f8a9b0c1d2e3f40516273"
 install = true
 
 # A release version range (see "Pin a source to a version"). One of tag, ref,
-# follow_branch, or version per entry.
-[[sources.auto_meld]]
+# follow-branch, or version per entry.
+[[sources.auto-meld]]
 repo = "acme/skills"
 version = "^2"
 
@@ -134,8 +132,12 @@ allow-accept-hooks = false
 self-update = false     # or true, or "0.14.0"
 ```
 
-The scalar `[sources]` keys precede the `[[sources.auto_meld]]` tables, per TOML
+The scalar `[sources]` keys precede the `[[sources.auto-meld]]` tables, per TOML
 ordering. Source identity is `host/owner/repo`.
+
+`auto-meld` and `follow-branch` are also accepted as `auto_meld` and
+`follow_branch`. `mind` 0.60 and older read only the underscored spellings, so
+keep those while such a binary still reads the policy.
 
 ### Trusted-source allowlist
 
@@ -230,21 +232,21 @@ re-points it if the upstream tag is moved. Only `--pin <ref>` (which freezes a
 resolved commit) is truly immutable, so `pinned = true` alone does not guarantee a
 source is frozen to one commit.
 
-With `pinned = true`, every `[sources].auto_meld` entry must declare a `tag`, a
+With `pinned = true`, every `[sources].auto-meld` entry must declare a `tag`, a
 `ref`, or an exact `version` (`"=1.2.3"`), or a version range under
-`allow-version-ranges`. A policy whose `auto_meld` contains an unpinned entry or
-a `follow_branch` entry is invalid and is reported by `mind review --policy`.
+`allow-version-ranges`. A policy whose `auto-meld` contains an unpinned entry or
+a `follow-branch` entry is invalid and is reported by `mind review --policy`.
 
 ### Auto-meld (org provisioning)
 
-`[sources].auto_meld` is a list of tables, each with `repo` (a repo spec as
+`[sources].auto-meld` is a list of tables, each with `repo` (a repo spec as
 `meld` accepts: `owner/repo`, a URL, `git@...`, or a path) and an optional pin:
-`tag`, `ref`, `follow_branch`, or `version`. `mind` provisions these by melding any that are
+`tag`, `ref`, `follow-branch`, or `version`. `mind` provisions these by melding any that are
 not already melded. It is a base set, not an exclusive one: with `lock`
 off the user may meld additional sources beyond it; when locked, only
 allow-matching sources are permitted.
 
-Every `auto_meld` entry must satisfy `allow` when `lock` is true, matched on the
+Every `auto-meld` entry must satisfy `allow` when `lock` is true, matched on the
 `host/owner/repo` identity derived from its `repo` spec. An entry outside the
 allowlist, or whose `repo` does not parse, is an invalid policy.
 
@@ -278,7 +280,7 @@ failed.
 any source, whatever the consumer granted. `"off"` stops every run and makes
 `mind config auto-update on` an error; `"compatible"` never takes a breaking
 release. An invalid value fails policy parse. A source an
-`[[sources.auto_meld]]` entry pins never takes a breaking release
+`[[sources.auto-meld]]` entry pins never takes a breaking release
 automatically, with or without the key, since `sync` restores the entry's
 range. Only a version range pin
 auto-updates, so under `pinned = true` it also needs `allow-version-ranges`.
@@ -289,7 +291,9 @@ See [Auto-update](updating.md#auto-update).
 With `[lobes].lock = true`, the effective agent homes are exactly
 `[lobes].targets`; `config lobes add` / `config lobes remove` are refused and the
 user's `lobes` (from `~/.mind/config.toml`) and `MIND_AGENT_HOMES` are ignored.
-With `targets` absent under a lock, the lock pins the default `~/.claude`.
+With `targets` absent under a lock, the lock pins `~/.claude`, also when
+`MIND_DEFAULT_LOBE`, `CLAUDE_HOME`, or `CLAUDE_CONFIG_DIR` names another
+directory.
 
 With `[lobes].lock` absent or false, `[lobes].targets` is a base set the user
 extends: the effective agent homes are `targets` unioned with the user's
@@ -314,7 +318,7 @@ allow-accept-hooks = false       # refuse --accept-hooks
 
 - `accept` takes patterns like `[sources].allow`. A matching source's hooks run
   without the prompt on every event, its items' and build hooks included, also
-  in an `auto_meld` install and in `mind auto-update run`.
+  in an `auto-meld` install and in `mind auto-update run`.
 - `lock = true` skips the hooks of every other source, whatever the user passes.
   The item still installs or is removed, so a tool with a build hook installs
   unbuilt. `mind` prints a note for each skipped hook, and `hooks history` shows
@@ -462,8 +466,8 @@ The check is skipped when the policy was located via `$MIND_POLICY_FILE`
 
 `mind review --policy <path>` statically validates a managed policy file without
 cloning: it parses the TOML, rejects unknown keys, checks that `allow` patterns
-are well formed and `auto_meld` repo specs parse, enforces that every `auto_meld`
-entry is pinned when `pinned = true`, and that every `auto_meld` entry
+are well formed and `auto-meld` repo specs parse, enforces that every `auto-meld`
+entry is pinned when `pinned = true`, and that every `auto-meld` entry
 satisfies `allow` when locked. It reports hard errors and advisories, and
 exits 4 on a hard error and 1 when the file cannot be read.
 

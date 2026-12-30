@@ -7,11 +7,15 @@ use crate::source::Pin;
 
 use super::{clone_dir_checked, sync_clone_to_pin};
 
+/// The commit a source is on and the pin to record. A linked directory may have
+/// no commit.
+type Refreshed = (Option<String>, Pin);
+
 /// Bring one source's clone up to date for `sync` / the `upgrade` pre-pass and
 /// return its new HEAD with the pin to record. A linked (no-pin) local source
 /// is its live working tree (CLI-27): nothing is fetched or touched, its HEAD
 /// is only re-read (best effort).
-fn refresh_source(paths: &Paths, source: &crate::source::Source) -> Result<(String, Pin)> {
+fn refresh_source(paths: &Paths, source: &crate::source::Source) -> Result<Refreshed> {
     // spec: STO-69 -- validate before any fetch/clone/delete touches it.
     let dir = clone_dir_checked(paths, source)?;
     if source.is_linked() {
@@ -24,14 +28,14 @@ fn refresh_source(paths: &Paths, source: &crate::source::Source) -> Result<(Stri
         }
         let new_commit = git::head_commit(&source.url, &dir)
             .ok()
-            .or_else(|| source.commit.clone())
-            .unwrap_or_default();
+            .or_else(|| source.commit.clone());
         return Ok((new_commit, source.pin.clone()));
     }
     // CLI-55: resolve the source against its recorded pin (never change the
     // pin itself, only move HEAD to the pinned point). A version pin records
     // its new resolution (VER-43).
-    sync_clone_to_pin(source, &dir)
+    let (commit, pin) = sync_clone_to_pin(source, &dir)?;
+    Ok((Some(commit), pin))
 }
 
 /// The default for the most source fetches `refresh_sources` runs at once.
@@ -67,7 +71,7 @@ fn max_parallel_fetches() -> usize {
 pub(super) fn refresh_sources(
     paths: &Paths,
     sources: &[&crate::source::Source],
-) -> Vec<Result<(String, Pin)>> {
+) -> Vec<Result<Refreshed>> {
     let workers = sources.len().min(max_parallel_fetches());
     if workers <= 1 {
         return sources
@@ -85,7 +89,7 @@ pub(super) fn refresh_sources(
     let step = crate::progress::step(format!("syncing sources (0/{total})"));
     let finished = std::sync::atomic::AtomicUsize::new(0);
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let done: Vec<(usize, Result<(String, Pin)>)> = std::thread::scope(|scope| {
+    let done: Vec<(usize, Result<Refreshed>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
                 scope.spawn(|| {
@@ -109,7 +113,7 @@ pub(super) fn refresh_sources(
             .flat_map(|h| h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
             .collect()
     });
-    let mut slots: Vec<Option<Result<(String, Pin)>>> = sources.iter().map(|_| None).collect();
+    let mut slots: Vec<Option<Result<Refreshed>>> = sources.iter().map(|_| None).collect();
     for (i, r) in done {
         slots[i] = Some(r);
     }

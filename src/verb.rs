@@ -51,10 +51,7 @@ pub(crate) fn lock_mode(command: &Command, json: bool, ascii: bool) -> LockMode 
             action: AutoUpdateCmd::Run { .. },
         } => LockMode::None,
 
-        Command::Upgrade { dry_run: true, .. }
-        | Command::Unmeld { dry_run: true, .. }
-        | Command::Forget { dry_run: true, .. }
-        | Command::Prune { dry_run: true, .. } => LockMode::Shared,
+        command if is_dry_run(command) => LockMode::Shared,
 
         // Mutating commands.
         Command::Meld(_)

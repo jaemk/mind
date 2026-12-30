@@ -107,9 +107,9 @@ trusted by whatever makes the connection. Installing it in the **system trust
 store** covers everything below at once and is the recommended fix.
 
 - **`mind evolve`** verifies against the system trust store directly: the
-  keychain on macOS, the certificate stores on Windows, and on Linux the
-  OpenSSL-convention bundle, which means `SSL_CERT_FILE` (a bundle file) and
-  `SSL_CERT_DIR` (a directory of hashed certs) also work:
+  keychain on macOS, and on Linux the OpenSSL-convention bundle, which means
+  `SSL_CERT_FILE` (a bundle file) and `SSL_CERT_DIR` (a directory of hashed
+  certs) also work:
 
   ```
   SSL_CERT_FILE=/path/to/corp-ca.pem mind evolve

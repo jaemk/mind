@@ -68,7 +68,8 @@ to the plugin root:
 - `skills` adds to `skills/`. The other keys replace the directory of their kind,
   so list it too (`"./agents"` above) to keep it.
 - `commands` may map a command's name to its file and description. One whose text
-  is in the manifest (`content`) is counted as not installed.
+  is in the manifest (`content`) is counted as not installed. The other keys take
+  no map, as in Claude.
 - A marketplace entry's paths add to those of the plugin's `plugin.json`. Without
   a `plugin.json`, the entry is the manifest.
 
@@ -109,7 +110,7 @@ reuses that machinery: each listed plugin becomes a sub-source.
   to the whole chain. A `git-subdir` source is the plugin in the directory `path`
   names. Nothing else of its repo is offered, whatever the `mind.toml` or
   manifest at the root lists. `sync` and `upgrade` follow the entry when the
-  plugin moves.
+  plugin moves. A note names the items that a changed entry adds or removes.
 - A plugin that is not in a git repo (`"source"` is `npm`, `archive`, or
   `command`) is skipped with a warning, as are an external one whose repo you
   cannot read and an entry that is invalid. The others meld.

@@ -269,14 +269,15 @@ fn prune_removes_items_no_longer_part_of_a_melded_source() {
     assert!(!sb.claude_home.join("agents/dev.md").exists());
     assert!(sb.claude_home.join("skills/review").exists());
 
-    let r = sb.mind(&["prune"]);
+    let none = "no dropped items or profile leftovers; nothing to prune\n";
+    for args in [&["prune"][..], &["prune", "--dry-run"]] {
+        let r = sb.mind(args);
+        assert!(r.success, "{}", r.stderr);
+        assert_eq!(r.stdout, none, "{args:?}");
+    }
+    let r = sb.mind(&["forget", "--dropped", "--dry-run"]);
     assert!(r.success, "{}", r.stderr);
-    assert!(
-        r.stdout
-            .contains("no dropped items or profile leftovers; nothing to prune"),
-        "{}",
-        r.stdout
-    );
+    assert_eq!(r.stdout, "no dropped items; nothing to forget\n");
     let r = sb.mind(&["prune", "--json"]);
     assert!(r.success, "{}", r.stderr);
     let v: serde_json::Value = serde_json::from_str(&r.stdout).expect("JSON");

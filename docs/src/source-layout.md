@@ -32,6 +32,11 @@ The kinds:
   a tool, and offered only when another item in the source references it with
   `{{resources:name}}`. See [Share data files](resources.md).
 
+Items have to be files of the repo itself. `mind` does not fetch git submodules,
+so what is in one is not offered to a consumer. Meld the submodule's repo as a
+source of its own, or list it under
+[`[discover].sources`](mind-toml.md#discoversources---curated-super-source).
+
 The command scan is flat: `commands/<name>.md`, no subdirectories. Claude Code
 reads a grouped `commands/frontend/component.md` as `/frontend:component`, and
 you get the same command name from a flat file by putting the colon in the name

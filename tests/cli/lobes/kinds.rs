@@ -159,7 +159,7 @@ fn lobes_add_without_path_or_preset_errors() {
 // added as a table with its kinds.
 #[test]
 fn preset_add_preserves_bare_entry_shape() {
-    // spec: HARN-1
+    // spec: HARN-1 CLI-318
     // spec: HARN-4
     let sb = Sandbox::new();
     // Seed a bare-entry config exactly as a pre-feature install would have.
@@ -181,17 +181,14 @@ fn preset_add_preserves_bare_entry_shape() {
         "the preset lobe must be a table with kinds:\n{raw}"
     );
 
-    // And the JSON list shows the bare entry as a plain string (its shape-
-    // preserving serialization), while the preset entry is an object with kinds.
+    // The JSON list has an object for both, whatever their form in the file.
     let listed = sb.mind(&["config", "lobes", "list", "--json"]);
     let v = parse_json(&listed.stdout);
     let lobes = v["lobes"].as_array().unwrap();
     let claude_str = sb.claude_home.display().to_string();
     assert!(
-        lobes
-            .iter()
-            .any(|l| l.as_str() == Some(claude_str.as_str())),
-        "a bare lobe must serialize as a plain JSON string (all-kinds): {}",
+        lobes.contains(&serde_json::json!({ "path": claude_str, "kinds": null })),
+        "a bare lobe has null kinds: {}",
         listed.stdout
     );
     assert!(

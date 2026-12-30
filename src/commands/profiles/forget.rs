@@ -74,12 +74,9 @@ pub fn forget_source_profile(
         // spec: LIFE-45 -- `--json` is non-interactive.
         if !crate::hook::is_tty() || out.json {
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!(
-                        "disabling profile '{name}' of '{safe_source}' (removes {} items)",
-                        remove.len()
-                    ),
-                    out.json,
+                action: format!(
+                    "disabling profile '{name}' of '{safe_source}' (removes {} items)",
+                    remove.len()
                 ),
             });
         }

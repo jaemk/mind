@@ -75,6 +75,7 @@ pub(super) fn acquire(st: &mut MeldState<'_>, args: Acquire<'_>) -> Result<Optio
     // is what makes `meld <repo> --namespace <prefix>` a distinct instance that coexists
     // with the bare repo and with other aliases.
     source.apply_alias(alias);
+    take_recorded_spelling(paths, st.registry, &mut source)?;
     // CLI-19: rewrite an https remote to its SSH form when SSH is preferred, so
     // the clone uses the user's key (no https username/password prompt). Done
     // before the cycle guard so the recorded URL is the one we actually clone.
@@ -471,19 +472,24 @@ fn is_already_melded(st: &mut MeldState<'_>, source: &Source, top_level: bool) -
     if !st.visited.insert(format!("{}|{}", source.name, source.url)) {
         return Ok(true);
     }
-    let Some(existing) = st.registry.find(&source.name) else {
+    // spec: STO-105 -- a name that differs only in letter case is taken too.
+    let existing = match &source.curated_by {
+        Some(curator) => st.registry.listed_by(curator, source),
+        None => st.registry.find_same(source),
+    };
+    let Some(existing) = existing else {
         return Ok(false);
     };
     if top_level {
         return Err(MindError::SourceExists {
-            name: source.name.clone(),
+            name: existing.name.clone(),
             url: existing.url.clone(),
         });
     }
     if existing.url != source.url {
         eprintln!(
             "warning: source name '{}' already melded from {}; skipping {}",
-            strip_ansi(&source.name),
+            strip_ansi(&existing.name),
             strip_ansi(&existing.url),
             strip_ansi(&source.url)
         );

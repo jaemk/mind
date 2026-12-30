@@ -188,7 +188,7 @@ does not move them. Instead, once `2.0.0` is ready, setting `pin-version =
 each consumer sees after their next `sync`:
 
 ```text
-! acme/skills 1.5.0 -> 2.0.0 (breaking, not applied; acme/skills recommends ^2; take it with `mind upgrade --allow-breaking --source 'acme/skills'`)
+! github.com/acme/skills 1.5.0 -> 2.0.0 (breaking, not applied; github.com/acme/skills recommends ^2; take it with `mind upgrade --allow-breaking --source 'github.com/acme/skills'`)
 ```
 
 The same hint shows in the `upgrade` prompt and in `recall`. Taking the new

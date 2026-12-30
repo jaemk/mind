@@ -9,7 +9,8 @@ use crate::manifest::Manifest;
 use crate::paths::Paths;
 
 use super::config::{
-    LOBES_LOCKED_NOTE, format_lobe, lobe_lines, locks_out, policy_lobes_json, shown_policy_lobes,
+    LOBES_LOCKED_NOTE, format_lobe, lobe_lines, lobes_json, locks_out, policy_lobes_json,
+    shown_policy_lobes,
 };
 use super::shared::{MutationResult, confirm, print_json};
 
@@ -281,7 +282,7 @@ pub fn lobe_list(paths: &Paths) -> Result<()> {
         }
         return print_json(&serde_json::json!({
             "schema": 1,
-            "lobes": cfg.lobes,
+            "lobes": lobes_json(&cfg.lobes),
             "policy_lobes": policy_lobes_json(policy.as_ref()),
             "lobes_locked": lobes_locked,
         }));

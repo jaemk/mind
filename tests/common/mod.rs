@@ -37,3 +37,17 @@ pub fn git(dir: &Path, args: &[&str]) {
         .expect("run git");
     assert!(status.success(), "git {args:?} failed in {dir:?}");
 }
+
+/// What a git command prints, trimmed.
+pub fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("run git");
+    assert!(
+        out.status.success(),
+        "git {args:?} failed in {dir:?}: {out:?}"
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}

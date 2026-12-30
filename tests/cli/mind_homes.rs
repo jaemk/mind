@@ -770,6 +770,32 @@ fn recall_sources_shows_the_home() {
     );
 }
 
+/// `recall <item> --json` gives the store copy as a path that can be opened,
+/// for the default home as for an extra one.
+#[test]
+fn recall_item_json_has_an_absolute_store_path_in_any_home() {
+    // spec: CLI-313
+    for extra in [false, true] {
+        let sb = Sandbox::new(None);
+        let (spec, home) = (sb.spec(), sb.extra_str());
+        let mut args = vec!["--yes", "meld", &spec];
+        if extra {
+            args.extend(["--home", &home]);
+        }
+        let r = sb.mind(&args);
+        assert!(r.ok(), "meld: {}\n{}", r.stdout, r.stderr);
+        let r = sb.mind(&["--json", "recall", "skill:alpha"]);
+        assert!(r.ok(), "{}", r.stderr);
+        let v: Value = serde_json::from_str(&r.stdout).unwrap();
+        let root = if extra { &sb.extra } else { &sb.default_home };
+        assert_eq!(
+            v["store"],
+            root.join("store/skill/alpha").to_string_lossy().as_ref(),
+            "{v}"
+        );
+    }
+}
+
 /// `dump` records an extra home as the entry's `mind-home`, and melding the
 /// dump puts the source back in that home.
 #[test]

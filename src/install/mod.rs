@@ -245,7 +245,7 @@ fn plan_links(paths: &Paths, item: &CatalogItem, name: &str) -> Result<LinkPlan>
             if home.reachable() || source_lobe.as_ref() == Some(&home.path) {
                 targets.push((home.path.join(rel), home.path.clone()));
             } else {
-                note_unreachable_lobe_once(&home.path);
+                note_unreachable_lobe_once(paths, &home.path);
             }
         }
     }

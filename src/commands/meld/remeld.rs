@@ -4,9 +4,9 @@ use super::*;
 
 /// What a re-meld was asked to do, besides the install flow.
 pub struct RemeldOpts<'a> {
-    pub alias: Option<String>,
-    /// The source was given by name, not by a URL that carries a ref (LNK-24).
-    pub by_name: bool,
+    /// The spec the source was given by, whose URL may carry a ref (LNK-24).
+    /// `None` when it was given by name.
+    pub spec: Option<&'a str>,
     /// `--register-only`: print the status without installing.
     pub link_only: bool,
     pub recursive: bool,
@@ -14,6 +14,7 @@ pub struct RemeldOpts<'a> {
     /// (CLI-206).
     pub ignored_flags: &'a [&'a str],
     pub pin: PinRequest,
+    pub(in crate::commands) grant: Option<AutoUpdateGrant>,
     pub learn_patterns: &'a [String],
     pub profile_flags: Option<&'a crate::profile::Selection>,
 }
@@ -35,27 +36,29 @@ pub struct RemeldOpts<'a> {
 /// only happens at the meld that first registers a source. When non-empty, a
 /// one-line note lists them so they are not silently dropped.
 // spec: CLI-12, CLI-206, CLI-209
-pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>) -> Result<()> {
+pub fn remeld(
+    paths: &Paths,
+    source_name: &str,
+    flow: InstallFlow,
+    opts: RemeldOpts<'_>,
+) -> Result<()> {
     let RemeldOpts {
-        alias,
-        by_name,
+        spec,
         link_only,
         recursive,
         ignored_flags,
         pin,
+        grant,
         learn_patterns,
         profile_flags,
     } = opts;
     let out = crate::render::ctx();
-    // spec: STO-58/CLI-12 -- a re-meld targets the specific instance named by the
-    // repo spec plus the consumer alias. `is_melded` used the same identity to
-    // route here, so the alias matches this instance and is not a re-prefixing
-    // (CLI-13): `--namespace` denoting a different alias would have been a fresh meld.
-    let source_name = instance_name(repo, alias.as_deref())?;
     if !out.json {
-        print_already_melded(&source_name, ignored_flags);
-        if pin == PinRequest::None && !by_name {
-            note_ignored_link_ref(paths, &source_name, repo)?;
+        print_already_melded(source_name, ignored_flags);
+        if pin == PinRequest::None
+            && let Some(spec) = spec
+        {
+            note_ignored_link_ref(paths, source_name, spec)?;
         }
     }
 
@@ -63,17 +66,22 @@ pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>
     // before the hook-rerun/install passes below so they see the (possibly
     // new) commit.
     if pin != PinRequest::None {
-        repin_source(paths, &source_name, pin)?;
+        repin_source(paths, source_name, pin)?;
+    }
+    // spec: AUP-8 CLI-306 -- after the pin it depends on, and before a hook or
+    // an install that may fail.
+    if let Some(grant) = grant {
+        grant_auto_update(paths, source_name, grant)?;
     }
 
     // spec: PROF-16 -- resolved before the hooks so they see it (HOOK-142).
     let selection = if link_only {
         None
     } else {
-        remeld_profile_selection(paths, &source_name, profile_flags)?
+        remeld_profile_selection(paths, source_name, profile_flags)?
     };
 
-    let hooks = rerun_install_hooks(paths, &source_name, flow, selection.as_ref())?;
+    let hooks = rerun_install_hooks(paths, source_name, flow, selection.as_ref())?;
     if matches!(hooks, HookOutcome::Abort) {
         if !out.json {
             println!("aborted; source left in place");
@@ -86,13 +94,14 @@ pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>
         // replace a tracked source's recorded set; the curated chain is
         // walked as for install-all, but not under `--learn` (CLI-236).
         let req = ProfileInstall {
-            source_name: &source_name,
+            source_name,
             selection: &selection,
             learn_patterns,
             only_missing_from_snapshot: false,
             replace,
         };
-        return reinstall_profiles(paths, &req, recursive, flow);
+        let nothing = profile_flags.is_some_and(crate::profile::Selection::is_nothing);
+        return reinstall_profiles(paths, &req, nothing, recursive, flow);
     }
     // spec: CLI-217 CLI-156 -- the `--json` re-meld installs through the SILENT
     // helpers `meld`'s fresh branch uses, then answers with ONE object of its
@@ -100,23 +109,24 @@ pub fn remeld(paths: &Paths, repo: &str, flow: InstallFlow, opts: RemeldOpts<'_>
     // `learn`'s result object (an action the caller never invoked) and either
     // returned before its own object or printed a second one after it.
     if out.json {
-        let mut result = MutationResult::new("meld", &source_name, "already-melded");
-        if !link_only {
-            install_silently(
-                paths,
-                &source_name,
-                learn_patterns,
-                recursive,
-                flow,
-                &mut result,
-            )?;
+        let mut result = MutationResult::new("meld", source_name, "already-melded");
+        let mut chain = Ok(());
+        // spec: CLI-236 -- a re-meld honors `--learn` too: the named subset
+        // installs instead of the whole set, and the curated chain
+        // (DSC-54/55/58) is left alone.
+        if !link_only && learn_patterns.is_empty() {
+            result.add_installed(&install_source_items(paths, source_name, flow)?);
+            chain = install_curated_sources(paths, source_name, recursive, flow, &mut result);
+        } else if !link_only {
+            let keys = install_source_items_matching(paths, source_name, learn_patterns, flow)?;
+            result.add_installed(&keys);
         }
-        return print_json(&result);
+        return finish_meld(result, chain);
     }
-    if !link_only && !install_missing(paths, &source_name, learn_patterns, recursive, flow)? {
+    if !link_only && !install_missing(paths, source_name, learn_patterns, recursive, flow)? {
         return Ok(());
     }
-    source_status(paths, &source_name)
+    source_status(paths, source_name)
 }
 
 fn print_already_melded(source_name: &str, ignored_flags: &[&str]) {
@@ -223,31 +233,33 @@ fn rerun_install_hooks(
 }
 
 /// The profile half of a re-meld: install the selection, then report it.
+/// `nothing`: the flags of this re-meld select no profile.
 fn reinstall_profiles(
     paths: &Paths,
     req: &ProfileInstall<'_>,
+    nothing: bool,
     recursive: bool,
     flow: InstallFlow,
 ) -> Result<()> {
     let source_name = req.source_name;
     let outcome = install_source_profiles(paths, req, flow)?;
-    let mut installed = outcome.installed_keys;
+    let mut result = MutationResult::new("meld", source_name, "already-melded");
+    result.add_installed(&outcome.installed_keys);
+    result.profiles = Some(outcome.enabled);
+    let mut chain = Ok(());
     if req.learn_patterns.is_empty() {
-        installed.extend(install_curated_sources(
-            paths,
-            source_name,
-            recursive,
-            flow,
-        )?);
+        chain = if nothing && !recursive {
+            install_curated_if_asked(paths, source_name, flow, &mut result)
+        } else {
+            install_curated_sources(paths, source_name, recursive, flow, &mut result)
+        };
     } else {
         note_learn_ignores_recursive(recursive);
     }
-    if !crate::render::ctx().json {
+    if !json_mode() {
+        chain?;
         return source_status(paths, source_name);
     }
-    let mut result = MutationResult::new("meld", source_name, "already-melded");
-    result.installed = installed.iter().map(|k| strip_ansi(k)).collect();
-    result.profiles = Some(outcome.enabled);
     // spec: PROF-40 -- the json twin of the leftovers note.
     if req.replace && outcome.applied {
         result.profile_leftovers = source_profile_leftovers(paths, source_name)
@@ -256,39 +268,7 @@ fn reinstall_profiles(
             .map(|k| strip_ansi(k))
             .collect();
     }
-    print_json(&result)
-}
-
-/// The `--json` install: record what was installed in `result`.
-fn install_silently(
-    paths: &Paths,
-    source_name: &str,
-    learn_patterns: &[String],
-    recursive: bool,
-    flow: InstallFlow,
-    result: &mut MutationResult,
-) -> Result<()> {
-    // spec: CLI-236 -- a re-meld honors `--learn` too: the named subset
-    // installs instead of the whole set, and the curated chain (DSC-54/55/58)
-    // is left alone.
-    let installed = if learn_patterns.is_empty() {
-        let mut installed = install_source_items(paths, source_name, flow)?;
-        installed.extend(install_curated_sources(
-            paths,
-            source_name,
-            recursive,
-            flow,
-        )?);
-        installed
-    } else {
-        install_source_items_matching(paths, source_name, learn_patterns, flow)?
-    };
-    // spec: DSC-95 -- `installed` rides straight off `learn_collecting`'s raw
-    // keys, each embedding a source-controlled bare name; sanitize every one
-    // before it lands in the `--json` envelope, the same way
-    // `emit_meld_json_result` and `learn()` do for their own.
-    result.installed = installed.iter().map(|k| strip_ansi(k)).collect();
-    Ok(())
+    finish_meld(result, chain)
 }
 
 /// Install what the source has that is missing. Returns whether the CLI-12
@@ -321,6 +301,7 @@ fn install_missing(
     // (DSC-55), or just the curator's `install = true` entries (DSC-58). The
     // nested sources are already registered, so nothing re-registers. A pure
     // super-source has no own items and still gets this.
-    install_curated_sources(paths, source_name, recursive, flow)?;
+    let mut result = MutationResult::new("meld", source_name, "already-melded");
+    install_curated_sources(paths, source_name, recursive, flow, &mut result)?;
     Ok(to_install == 0 && !recursive)
 }

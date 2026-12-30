@@ -250,8 +250,8 @@ fn report_nothing_pending(target: &str, unchecked: &[String]) -> Option<Mutation
 // hooks it warns about ran.
 fn confirmation_required(multi_source_note: Option<&str>) -> MindError {
     let action = match multi_source_note {
-        Some(note) => json_confirmation_action(format!("applying pending upgrades ({note})"), true),
-        None => json_confirmation_action("applying pending upgrades", true),
+        Some(note) => format!("applying pending upgrades ({note})"),
+        None => "applying pending upgrades".to_string(),
     };
     MindError::ConfirmationRequired { action }
 }

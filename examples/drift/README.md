@@ -24,8 +24,7 @@ and init a repo before melding:
 cp -r examples/drift /tmp/drift
 cd /tmp/drift && git init -q && git add -A && git commit -qm init
 
-mind meld /tmp/drift
-mind learn audit             # links skills/audit into each agent home
+mind meld /tmp/drift         # installs audit: links skills/audit into each agent home
 mind recall                  # shows audit as installed and current
 ```
 
@@ -33,7 +32,7 @@ Now simulate an upstream change. Edit the source's skill body and commit, then
 `mind sync` to advance the recorded commit so the installed copy is out of date:
 
 ```
-# edit /tmp/drift/skills/audit/SKILL.md (change the body), then:
+echo "One more step." >> /tmp/drift/skills/audit/SKILL.md
 cd /tmp/drift && git commit -aqm "edit audit"
 
 mind sync                    # refreshes the recorded commit for the source
@@ -64,7 +63,7 @@ before changing anything; pass `--yes` to skip the prompt:
 
 ```
 mind upgrade audit
-# 1 item(s) have upstream changes:
+# 1 item has upstream changes:
 #
 #   ! skill:audit [local/tmp/drift]
 #     hash    54b6fc6e -> 06f63331

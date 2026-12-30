@@ -312,21 +312,6 @@ fn read_log_file(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Read a log file located in the clone dir under mind_home/sources/, returning
-/// non-empty lines. Returns an empty vec if the file doesn't exist.
-#[allow(dead_code)]
-fn read_log_in_clone(mind_home: &Path, filename: &str) -> Vec<String> {
-    match find_sentinel(mind_home, filename) {
-        None => vec![],
-        Some(path) => std::fs::read_to_string(&path)
-            .unwrap_or_default()
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(str::to_owned)
-            .collect(),
-    }
-}
-
 mod accounting;
 mod fanout_pending;
 mod identity;

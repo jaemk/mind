@@ -137,9 +137,10 @@ paths, use the path tokens (`{{self}}`, `{{tools:name}}`, `{{resources:name}}`,
 
 A source whose items reference siblings in bare prose (no token) breaks at
 runtime under a prefix. `mind` does not guess and rewrite prose, because sibling
-names are often common words. Instead, when melding a source with a prefix in
-effect, `meld` scans each item's text files for sibling names that appear outside
-any `{{ns:}}` token and warns for each item where it finds one.
+names are often common words. Instead, `mind review . --namespace <prefix>` and
+`mind meld --verbose` scan each item's text files for sibling names that appear
+outside any `{{ns:}}` token and warn for each item where they find one. A plain
+`meld` does not print these warnings.
 
 Matching is whole-word (alphanumeric, `_`, and `-` are word characters); an
 item's own name is not reported against itself. A reference whose

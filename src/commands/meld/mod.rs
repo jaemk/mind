@@ -14,7 +14,9 @@ use crate::policy::Policy;
 use crate::sanitize::{strip_ansi, strip_ansi_lines};
 use crate::source::{HookOrigin, Pin, RecordedEvent, Registry, parse_spec, parse_spec_quiet};
 
-use super::auto_update::{apply_auto_update_grant, parse_auto_update_grant};
+use super::auto_update::{
+    AutoUpdateGrant, ask_auto_update, grant_auto_update, parse_auto_update_grant,
+};
 use super::collisions::warn_link_conflicts;
 use super::homes::{clone_dir_checked, move_to_home, relocate_clone};
 use super::hooks::{
@@ -39,7 +41,8 @@ use super::profiles::{
 };
 use super::shared::{
     MeldSummary, MutationResult, SkippedEntry, ask_plan, confirm, hint_policy_path, json_mode,
-    print_json, prompt_line, scan_one, short, single, unresolvable_managed_local_entry,
+    print_json, prompt_line, scan_one, short, single, source_error_json,
+    unresolvable_managed_local_entry,
 };
 use super::warnings::{warn_forged_namespaces, warn_unguarded_references};
 
@@ -136,11 +139,7 @@ pub(crate) fn meld_with_profiles(
     // spec: CLI-216 -- an identity-only parse: `meld_recursive` below performs
     // the parse that really decides which reading gets cloned, and that one
     // carries the CLI-215 note.
-    let source_name = parse_spec_quiet(repo)
-        .map(|mut s| {
-            s.apply_alias(alias.clone());
-            s.name
-        })
+    let source_name = instance_name(paths, &registry, repo, alias.as_deref())
         .unwrap_or_else(|_| repo.to_string());
     let mut meld_skipped: Vec<SkippedEntry> = Vec::new();
     // A top-level meld has no curator or curator configuration, and does not
@@ -381,10 +380,12 @@ impl<'a, 'p> MeldRequest<'a, 'p> {
     }
 }
 
-pub(crate) fn curated_identity(repo: &str, alias: Option<String>) -> Option<String> {
+/// The source a curator's entry for `repo` under `alias` registers. `None` when
+/// it does not parse.
+pub(crate) fn curated_source(repo: &str, alias: Option<String>) -> Option<crate::source::Source> {
     let mut source = parse_spec_quiet(repo).ok()?;
     source.apply_alias(alias);
-    Some(source.name)
+    Some(source)
 }
 
 /// Meld one source and then its nested sources. Returns how many sources were
@@ -473,8 +474,15 @@ fn meld_with_direct_sources(
 /// `is_melded`/`remeld` look up, so `--namespace <prefix>` selects (or creates) the
 /// `host/owner/repo@<prefix>` instance rather than the bare repo. `Some("")`
 /// (the `--namespace ''` no-prefix override) resolves to the bare identity, so it names
-/// the same instance as `None`.
-pub fn instance_name(repo: &str, alias: Option<&str>) -> Result<String> {
+/// the same instance as `None`. A registered instance is named as it is registered,
+/// whatever the letter case of `repo`, and another as `meld` would register it
+/// (STO-105).
+pub(super) fn instance_name(
+    paths: &Paths,
+    registry: &Registry,
+    repo: &str,
+    alias: Option<&str>,
+) -> Result<String> {
     // spec: CLI-216 -- naming an instance answers a question ("which instance
     // does this spec select?"); it never clones. `meld_recursive`'s parse is the
     // one that decides a reading, and it carries the CLI-215 note. Without this,
@@ -482,14 +490,55 @@ pub fn instance_name(repo: &str, alias: Option<&str>) -> Result<String> {
     // steps and `is_melded` for the routing) printed the note twice more.
     let mut source = parse_spec_quiet(repo)?;
     source.apply_alias(alias.map(str::to_string));
-    Ok(source.name)
+    take_recorded_spelling(paths, registry, &mut source)?;
+    Ok(registry.as_registered(source).name)
+}
+
+/// Give a source that is not registered the letter case its records have it in:
+/// items kept when it was unmelded, and the sources it curated. They are matched
+/// to it by name. A spelling the managed policy refuses is not taken over one it
+/// allows.
+// spec: STO-105
+pub(super) fn take_recorded_spelling(
+    paths: &Paths,
+    registry: &Registry,
+    source: &mut crate::source::Source,
+) -> Result<()> {
+    if source.is_local() || registry.find_same(source).is_some() {
+        return Ok(());
+    }
+    let manifest = Manifest::load(paths)?;
+    let kept = manifest.items.values().map(|item| item.source.as_str());
+    let curators = registry
+        .sources
+        .iter()
+        .filter_map(|s| s.curated_by.as_deref());
+    let recorded: Vec<&str> = kept
+        .chain(curators)
+        .filter(|name| source.is_named(name))
+        .collect();
+    if let Some(name) = recorded.first()
+        && !recorded.contains(&source.name.as_str())
+    {
+        let policy = paths.settings().policy()?;
+        let admitted = |s: &crate::source::Source| {
+            policy.as_ref().is_none_or(|p| p.admits(&s.base_identity()))
+        };
+        let mut respelled = source.clone();
+        respelled.respell(name);
+        if admitted(&respelled) || !admitted(source) {
+            *source = respelled;
+        }
+    }
+    Ok(())
 }
 
 /// True when the repo spec, under the given consumer alias, resolves to an
 /// already-registered source instance (STO-58).
 pub fn is_melded(paths: &Paths, repo: &str, alias: Option<&str>) -> Result<bool> {
-    let name = instance_name(repo, alias)?;
-    Ok(Registry::load(paths)?.find(&name).is_some())
+    let registry = Registry::load(paths)?;
+    let name = instance_name(paths, &registry, repo, alias)?;
+    Ok(registry.find(&name).is_some())
 }
 
 /// The DSC-121 note for `--full-history` on a linked local source.

@@ -169,7 +169,7 @@ pub(in crate::commands) fn rerun_source_hooks(
                 // update hook shares the install hooks' recorded set, but not
                 // their key: the record is keyed by (command, event), so a run
                 // of one event never settles the other.
-                let ran_at = source.commit.clone();
+                let ran_at = Some(commit.clone());
                 record_install_hook(source, &hook.run, recorded_event, ran_at);
                 changed = true;
                 crate::render::note(format!("ran {event} hook for {shown}"));
@@ -313,7 +313,6 @@ pub(super) fn select_upgrade_hooks(
     declared: &[crate::discovery::mindfile::ResolvedHook],
     has_manifest: bool,
 ) -> PendingUpgradeHooks {
-    let current = source.commit.as_deref();
     let keep_curated = !has_manifest;
 
     // The update hooks in effect: declared first, then curated (the meld order).
@@ -358,7 +357,7 @@ pub(super) fn select_upgrade_hooks(
                 curated: false,
             }];
         }
-        updates.retain(|h| !hook_ran_at(source, &h.run, RecordedEvent::Update, current));
+        updates.retain(|h| !hook_ran(source, &h.run, RecordedEvent::Update));
         return PendingUpgradeHooks {
             event: RecordedEvent::Update.as_str(),
             recorded_event: RecordedEvent::Update,
@@ -380,7 +379,7 @@ pub(super) fn select_upgrade_hooks(
         event: RecordedEvent::Install.as_str(),
         recorded_event: RecordedEvent::Install,
         hooks: source
-            .pending_install_hooks(current, &declared_install, keep_curated)
+            .pending_install_hooks(&declared_install, keep_curated)
             .into_iter()
             .map(|r| {
                 let decl = declared

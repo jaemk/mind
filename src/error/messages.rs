@@ -310,6 +310,26 @@ pub(super) fn not_installed_message(name: &str) -> String {
     }
 }
 
+/// ` (<text>)`, a remedy that needs a terminal, or nothing under `--json`: a
+/// `--json` run asks nobody, on a terminal or not.
+// spec: LIFE-45
+fn terminal_remedy(text: &str) -> String {
+    if crate::render::ctx().json {
+        String::new()
+    } else {
+        format!(" ({text})")
+    }
+}
+
+/// The [`MindError::ConfirmationRequired`] message.
+// spec: LIFE-45
+pub(super) fn confirmation_required_message(action: &str) -> String {
+    format!(
+        "{action} needs confirmation; re-run with --yes{}",
+        terminal_remedy("or in an interactive terminal")
+    )
+}
+
 /// The [`MindError::MeldUnconfirmed`] message.
 // spec: CLI-306
 pub(super) fn meld_unconfirmed_message(source: &str, pending: Option<usize>) -> String {
@@ -318,8 +338,8 @@ pub(super) fn meld_unconfirmed_message(source: &str, pending: Option<usize>) -> 
         Some(n) => format!("{source} has {n} item(s) to install, which needs confirmation"),
     };
     format!(
-        "{what}; pass --yes to install them, or --register-only to leave them uninstalled (or \
-         run in an interactive terminal)"
+        "{what}; pass --yes to install them, or --register-only to leave them uninstalled{}",
+        terminal_remedy("or run in an interactive terminal")
     )
 }
 

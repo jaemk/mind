@@ -42,7 +42,8 @@ pub fn config_show(paths: &Paths) -> Result<()> {
         return print_json(&serde_json::json!({
             "schema": 1,
             "config_file": file.display().to_string(),
-            "lobes": cfg.lobes,
+            // spec: CLI-318
+            "lobes": lobes_json(&cfg.lobes),
             "default_lobe": paths.claude_home.display().to_string(),
             // spec: POL-74
             "policy_lobes": policy_lobes_json(policy.as_ref()),
@@ -219,6 +220,23 @@ pub(super) fn locks_out(policy: &PolicyLobes, cfg: &crate::config::Config) -> Re
 pub(super) fn shown_policy_lobes(paths: &Paths) -> Result<Option<PolicyLobes>> {
     // Locked ones are never empty.
     Ok(paths.policy_lobes()?.filter(|p| !p.homes.is_empty()))
+}
+
+/// The `lobes` array of `config show` and `config lobes list`: an object for
+/// every lobe, where `config.toml` has a bare string for one without `kinds`.
+// spec: CLI-318
+pub(super) fn lobes_json(lobes: &[crate::config::LobeEntry]) -> Vec<serde_json::Value> {
+    lobes
+        .iter()
+        .map(|l| {
+            serde_json::json!({
+                "path": l.path(),
+                "kinds": l
+                    .kinds()
+                    .map(|ks| ks.iter().map(|k| k.as_str()).collect::<Vec<_>>()),
+            })
+        })
+        .collect()
 }
 
 /// The `policy_lobes` array of `config show` and `config lobes list`.

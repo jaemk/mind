@@ -70,7 +70,7 @@ commit delta.
 A new major is a breaking release. `upgrade` lists it and leaves it:
 
 ```
-! owner/repo 1.6.0 -> 2.0.0 (breaking, not applied; take it with `mind upgrade --allow-breaking --source owner/repo`)
+! github.com/owner/repo 1.6.0 -> 2.0.0 (breaking, not applied; take it with `mind upgrade --allow-breaking --source 'github.com/owner/repo'`)
 ```
 
 On a terminal it asks `[y/N]` for each one instead, showing the release's tag

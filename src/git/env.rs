@@ -213,10 +213,7 @@ pub(super) struct ConfigSsh {
     pub(super) variant: Option<String>,
 }
 
-/// The platform null device, a `GIT_DIR` that is never a repository.
-#[cfg(windows)]
-pub(super) const NULL_DEVICE: &str = "NUL";
-#[cfg(not(windows))]
+/// The null device, a `GIT_DIR` that is never a repository.
 pub(super) const NULL_DEVICE: &str = "/dev/null";
 
 /// [`ConfigSsh`] as a `git` child in `cwd` sees it, in one `git config`
@@ -298,18 +295,15 @@ pub(super) fn must_detach(ssh: &SshSetup, process_wide: bool) -> bool {
 /// spawns can open `/dev/tty` to prompt (TUI-45). Its stdin is null.
 // spec: TUI-45
 pub(super) fn detach_from_terminal(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt as _;
     cmd.stdin(std::process::Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        // SAFETY: `setsid` is async-signal-safe and touches no Rust state; it
-        // only detaches the child from the parent's session and terminal.
-        unsafe {
-            cmd.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
+    // SAFETY: `setsid` is async-signal-safe and touches no Rust state; it
+    // only detaches the child from the parent's session and terminal.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
     }
 }
 

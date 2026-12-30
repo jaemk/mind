@@ -339,8 +339,10 @@ fn scan_plugin(
                     };
                     let meta = meta_file(kind, &path);
                     let description = declared.and_then(|d| d.description.clone());
+                    // The plugin's own directory can be the skill's. Only the
+                    // `mind.toml` of the clone root is the source's (HOOK-131).
                     out.extend(make_named_item(
-                        root,
+                        clone,
                         source,
                         prefix,
                         kind,

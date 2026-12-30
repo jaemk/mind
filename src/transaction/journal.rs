@@ -135,14 +135,10 @@ impl Journal {
         self.len = Some(len);
         let limit = MAX_JOURNAL_BYTES.saturating_sub(len + reserve);
         let bytes = line(entry, limit)?;
-        let mut options = OpenOptions::new();
-        options.write(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let mut output = options.open(file)?;
+        let mut output = OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(file)?;
         // Drops what a failed or interrupted append left past the last whole
         // entry, so this one starts a line of its own.
         output.set_len(len as u64)?;
@@ -253,7 +249,7 @@ impl Journal {
                 return Ok((*state, true));
             }
             match fs::symlink_metadata(path) {
-                Ok(meta) => Ok((Some(file_id(&meta)), false)),
+                Ok(meta) => Ok((Some(Some(file_id(&meta))), false)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Ok((None, false)),
                 Err(e) => Err(e),
             }
@@ -371,14 +367,10 @@ impl Journal {
     }
 
     pub(crate) fn load(file: &Path) -> io::Result<Self> {
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        }
-        let input = options.open(file)?;
+        let input = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(file)?;
         if !input.metadata()?.file_type().is_file() {
             return Err(invalid_data("transaction journal must be a regular file"));
         }

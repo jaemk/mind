@@ -22,9 +22,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   source, current commit, hash of the source content, store path, link path(s),
   and description.
 - `LIFE-6` Re-installing an item replaces its store copy and link cleanly: the
-  swap is idempotent for the same effective name on unix, where the existing
-  link is mind's own symlink into the store (see the platform-limitation note;
-  the non-unix copy fallback is not recognized as mind's own).
+  swap is idempotent for the same effective name, whose existing link is mind's
+  own symlink into the store.
 - `LIFE-40` The store copy is linked into every configured agent home (see
   STO-14). If any link cannot be created, the links already made and the store
   swap are rolled back. Uninstall removes the recorded link in every home.
@@ -92,22 +91,10 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   non-force path is unchanged: `ensure_unoccupied` prevents any foreign target
   from being touched, so no stashing is needed there.
 
-> Platform limitation (non-unix): links are realized as real symlinks only on
-> unix. On platforms without symlink support the install falls back to copying
-> the item into the link location. Because the clobber guard (LIFE-41) and the
-> idempotent-reinstall path recognize ownership by "is a symlink into the store",
-> that fallback copy is not recognized as mind's own: a reinstall or `upgrade`
-> over it reports `LinkOccupied`, and `introspect`/`forget` cannot tell it apart
-> from a user's file. Rather than that best-effort breakage, mind refuses cleanly
-> on a non-unix platform (LIFE-50).
-
 - `LIFE-50` mind supports only unix-like platforms, where installed items are
-  linked with real symlinks. On a non-unix platform an item install is refused up
-  front at the single item-install chokepoint with a clear "unsupported platform"
-  error, rather than falling back to the unrecognized copy that later breaks
-  reinstall/upgrade with `LinkOccupied`. The refusal is `cfg`-gated and a no-op on
-  unix; only the guard's unix (supported) branch is exercised by the test suite,
-  as CI does not run on a non-unix host.
+  linked with real symlinks and the clobber guard (LIFE-41) recognizes its own
+  links by them. A build for any other target stops with a compile error that
+  names WSL, and `src/` holds no code for one.
 
 ## Upgrade
 
@@ -272,7 +259,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   not a mind-owned symlink -- `upgrade`'s apply confirmation (LIFE-14),
   `learn`'s dependency-closure confirmation (DEP-31: a `learn` whose closure
   pulls in dependencies beyond the explicit selection), and `evolve`'s
-  binary-swap confirmation. A text-mode run without a TTY refuses the same way
+  binary-swap confirmation. The message names `--yes` and no terminal, which
+  would not help. A text-mode run without a TTY refuses the same way
   (CLI-259), so neither `upgrade`'s nor `learn`'s confirmation is answered by
   EOF from a pipe.
 

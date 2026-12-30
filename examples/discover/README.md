@@ -48,7 +48,7 @@ and init a repo before melding:
 cp -r examples/discover /tmp/discover-demo
 cd /tmp/discover-demo && git init -q && git add -A && git commit -qm init
 
-mind meld /tmp/discover-demo
+mind meld /tmp/discover-demo --register-only
 mind probe --no-tui            # alpha (skill) and beta (agent) appear; secret does NOT
 ```
 
@@ -65,7 +65,7 @@ mind learn beta
 ```
 mind forget alpha
 mind forget beta
-mind unmeld /tmp/discover-demo
+mind unmeld discover-demo
 rm -rf /tmp/discover-demo
 ```
 

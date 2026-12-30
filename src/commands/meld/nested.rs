@@ -79,13 +79,14 @@ pub(super) fn register_and_walk(
 
     // The install walk already handles direct entries before descendants.
     // Reserve the same identities here so their registration uses the same
-    // entries, including any pins recorded by `dump` (DSC-38).
+    // entries, including any pins recorded by `dump` (DSC-38). They are identity
+    // keys: another spelling of one is the same source (STO-105).
     let own_sources: HashSet<String>;
     let direct_sources = if top_level {
         own_sources = listed
             .iter()
             .filter(|l| l.plugin.is_none())
-            .filter_map(|l| Some(l.source().ok()?.name))
+            .filter_map(|l| Some(l.source().ok()?.identity_key()))
             .collect();
         &own_sources
     } else {
@@ -98,7 +99,10 @@ pub(super) fn register_and_walk(
         }
         // The top-level meld's own entries are the ones reserved. A plugin that
         // one of them names too is that entry's.
-        if (!top_level || source.plugin.is_some()) && direct_sources.contains(&source.name()) {
+        let reserved = source
+            .source()
+            .is_ok_and(|s| direct_sources.contains(&s.identity_key()));
+        if (!top_level || source.plugin.is_some()) && reserved {
             continue;
         }
         let profiles = &mut MeldProfiles::Curated(&source.entry); // spec: HOOK-142
@@ -215,7 +219,10 @@ fn skip_failed(st: &mut MeldState<'_>, listed: &ListedSource, e: MindError) -> R
     // registered.
     // spec: DSC-70 DSC-79 -- an entry already in the registry cloned fine, so
     // the failure came from a descendant and is not misattributed to it.
-    if e.is_hook_stop() || st.registry.find(&name).is_some() {
+    let registered = listed
+        .source()
+        .is_ok_and(|s| st.registry.find_same(&s).is_some());
+    if e.is_hook_stop() || registered {
         return Err(e);
     }
     if !git::is_auth_failure(&e) {
@@ -253,7 +260,8 @@ fn check_install_items(st: &MeldState<'_>, listed: &ListedSource, curator: &str)
     let Some(refs) = install_items.filter(|r| !r.is_empty()) else {
         return Ok(());
     };
-    let Some(nested_src) = st.registry.find(&listed.name()) else {
+    let nested = listed.source().ok();
+    let Some(nested_src) = nested.and_then(|s| st.registry.listed_by(curator, &s)) else {
         return Ok(());
     };
     match unoffered_install_items(st.paths, nested_src, refs, curator)?

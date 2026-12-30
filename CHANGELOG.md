@@ -6,6 +6,48 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `recall --json` and `recall --sources --json` have a source's namespace under `namespace`. It was `alias`; a script that reads `.alias` now reads `.namespace`. `recall --sources --json` no longer has `as_alias`, which repeated the `@<namespace>` at the end of `name`.
+- `recall --json` no longer has what `mind` records for its own use: `install_hooks`, `items_hooks`, `profile_snapshot`, and `whole_snapshot`. `hooks list --json` has the hooks.
+- `lobes` in `config show --json` and `config lobes list --json` is a list of objects with `path` and `kinds`. A lobe without `kinds` was a plain string.
+- `recall <item> --json` has an absolute path in `store`, also for an item in the default home, where it was relative (`store/skill/review`).
+- An unmanaged item in `probe --json` has a null `source`. It was an empty string.
+- In `skipped` of `--json`, a source that a curator lists has the `reason` it was left alone, e.g. `source-not-allowed` when the managed policy does not allow it. It was `clone-failure` for everything. That is now only for a clone that failed.
+- The managed policy spells its two underscored keys with a hyphen like every other key: `[[sources.auto-meld]]` and its `follow-branch`. The old spellings still work.
+- Only `commands` can be a map in a plugin manifest, as in Claude. `mind` also followed a map under `skills`, `agents`, and `workflows`, and installed a skill under the name it gave. `meld` and `review` now name the key.
+- `sync`, `upgrade`, and `curate` print a note when a marketplace's entry changes the items a melded source offers, e.g. after `curate --adopt`. They said nothing.
+- The host in a repo URL is read without regard to letter case, also in the managed policy's patterns.
+- `learn --dry-run` no longer waits for other read-only commands, or keeps them waiting.
+- `forget --unmanaged` with nothing unmanaged says so and exits 0. It was an error.
+- `forget --dropped --dry-run` and `prune --dry-run` with nothing to remove say so, as they do without `--dry-run`.
+- `hooks list --json` no longer repeats the text listing on stderr.
+- `hooks run` takes `-f` for `--force`, as the other verbs do.
+- `-h` describes each option in one line, and so do shell completions. `--help` still has the full text. `-h` printed whole paragraphs.
+- A build for Windows stops with a message that names WSL. It failed with compiler errors.
+
+### Fixed
+
+- A repo spelled in another letter case (`Acme/agents` for `acme/agents`) is the source that is already melded, in `meld`, in an item link, in what a curator lists, and in a policy's `auto-meld`. It was melded a second time, and its items collided with the first one's. A repo melded again after `unmeld --keep-items` takes the spelling its kept items have. When a locked policy's `allow` does not match the melded spelling, `sync` names the source to unmeld.
+- A curated source that fails to install no longer keeps the sources listed after it from being melded. `meld` installs the others, names the ones that failed, and exits 1. With `--json`, the error's `details` list what was installed and what failed.
+- Aborting a curator's install hook at the prompt stops the whole `meld`. The sources listed after the first were still offered.
+- `curate --adopt` drops the hooks the source's former curator declared, unless the new one declares them too. A managed policy that accepts only the new curator's hooks then ran them.
+- `sync` and `upgrade` leave the directory and the component paths of a marketplace plugin as they are until `curate` applies the entry's new pin. They applied the new paths to the files of the old pin, and `upgrade` could prune the plugin's items.
+- A marketplace plugin in another repo whose name `mind` reserves (`hook`, `mcp`, `plugin`, `prompt`) or that cannot be a namespace (`x/y`) installs without a namespace, as one in the marketplace's own repo does. It was skipped on every `sync`, and `curate` proposed it every time.
+- The hooks in the `mind.toml` beside the `SKILL.md` of a plugin that is one skill are offered. They were ignored, and `review` did not list them.
+- `review` of a melded source checks what is melded: the one plugin or item of a repo, or its `--add-root` and `--root` directories. It checked the repo as if nothing had been chosen.
+- `meld <curator> --no-default-profile` with nobody to ask registers the sources and notes how many of their items it left. It registered them and then failed with `confirmation-required`. With `--recursive` it is refused before it clones, as without the flag.
+- A managed policy's lobe lock without `targets` pins `~/.claude`, as documented. `MIND_DEFAULT_LOBE`, `CLAUDE_HOME`, and `CLAUDE_CONFIG_DIR` moved it.
+- The note about a lobe whose parent directory is gone suggests `config lobes remove` only when that command would remove it, not for a lobe the managed policy or `MIND_AGENT_HOMES` names.
+- The warning for a plugin command with a name like `a/b` or `..` says that a name must be a single path component. It named control characters.
+- `gh:owner/repo` is refused. It was read as a GitHub owner named `gh:owner`.
+- `config lobes add ''`, `config lobes remove ''`, `link-project ''`, and `review ''` are usage errors. An empty path, e.g. from an unset variable in a script, was taken for the current directory.
+- `review --policy` refuses `--namespace`, which it ignored.
+- `review` reports an item in a git submodule, or with one in it (`submodule`, advisory). `mind` does not fetch submodules, so a consumer gets no such item, or gets it without those files. `review` found no issues.
+- The `confirmation-required` error under `--json` names `--yes` alone. It also suggested an interactive terminal, where `--json` does not ask either.
+- `meld --auto-update=<level>` records the level also when an item then fails to install, or when there is nobody to confirm the install. `--auto-update=off` was dropped, and the source kept updating.
+- A melded directory without a commit (not a git repository) runs its update hook once, as `hooks list` then says. The hook ran again on each `upgrade --no-sync`, and a hook that ran at `meld` was listed as never run. After a `sync`, `recall --json` had an empty `commit` for the source and `dump` wrote `pin-ref = ""`; the commit is null, and `dump` writes no pin.
+
 ## [0.60.0] - 2026-12-25
 
 ### Added

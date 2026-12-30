@@ -464,6 +464,112 @@ fn an_install_run_does_not_settle_the_same_command_on_the_update_event() {
     );
 }
 
+/// A linked directory that is not a git repository has no commit to compare a
+/// hook's run with, before and after a `sync` alike.
+#[test]
+fn hooks_of_a_directory_without_a_commit_run_once() {
+    // spec: HOOK-208 STO-107 CLI-314
+    let sb = Sandbox::new("plain-src");
+    std::fs::remove_dir_all(sb.source.join(".git")).expect("drop the repository");
+    let install = sb.tally("install.log");
+    let update = sb.tally("update.log");
+    write(
+        &sb.source.join("mind.toml"),
+        &format!(
+            "[[hooks]]\nrun = \"{install}\"\n\n[[hooks]]\nrun = \"{update}\"\nevent = \"update\"\n"
+        ),
+    );
+    write(
+        &sb.source.join("rules/r.md"),
+        "---\ndescription: r\n---\n# r\n",
+    );
+    let id = sb.source_id();
+    let ok = |args: &[&str]| {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {}\n{}", r.stdout, r.stderr);
+        r.stdout
+    };
+    let commits = || -> [serde_json::Value; 4] {
+        let json = |args: &[&str]| -> serde_json::Value {
+            serde_json::from_str(&ok(args)).expect("one JSON document")
+        };
+        let all = json(&["recall", "--json"]);
+        [
+            all["items"][0]["commit"].clone(),
+            all["items"][0]["items"][0]["commit"].clone(),
+            json(&["recall", "--sources", "--json"])["items"][0]["commit"].clone(),
+            json(&["recall", "rule:r", "--json"])["commit"].clone(),
+        ]
+    };
+
+    ok(&["meld", &sb.source_spec(), "--yes", "--accept-hooks"]);
+    for step in ["after meld", "after sync"] {
+        let list = ok(&["hooks", "list", &id]);
+        assert!(
+            list.contains("  ran\n") && list.contains("  not pending (recorded at meld)\n"),
+            "{step}: {list}"
+        );
+        assert_eq!(
+            commits(),
+            [const { serde_json::Value::Null }; 4],
+            "{step}: every commit is null"
+        );
+        let sources = ok(&["recall", "--sources"]);
+        assert!(sources.contains("[- "), "{step}: {sources}");
+        ok(&["upgrade", "--no-sync", "--yes", "--accept-hooks"]);
+        let sync = ok(&["sync"]);
+        assert!(sync.contains("up to date (-)"), "{step}: {sync}");
+    }
+    assert_eq!((sb.runs("install.log"), sb.runs("update.log")), (1, 0));
+
+    // On demand the update hook runs, and then it is settled too.
+    ok(&["hooks", "run", &id, "--event", "update", "--accept-hooks"]);
+    ok(&["hooks", "run", &id, "--event", "update", "--accept-hooks"]);
+    assert_eq!(sb.runs("update.log"), 1);
+
+    // The first commit makes it pending.
+    git(&sb.source, &["-c", "init.defaultBranch=main", "init", "-q"]);
+    git(&sb.source, &["config", "user.email", "t@t"]);
+    git(&sb.source, &["config", "user.name", "t"]);
+    git(&sb.source, &["add", "-A"]);
+    git(&sb.source, &["commit", "-qm", "initial"]);
+    ok(&["sync"]);
+    let list = ok(&["hooks", "list", &id]);
+    assert_eq!(
+        list.matches("pending (last ran without a commit)").count(),
+        2,
+        "{list}"
+    );
+    ok(&["upgrade", "--yes", "--accept-hooks"]);
+    assert_eq!((sb.runs("install.log"), sb.runs("update.log")), (1, 2));
+}
+
+/// A home written by an older `mind` may hold an empty commit.
+#[test]
+fn an_empty_commit_in_sources_json_is_shown_as_none() {
+    // spec: STO-107 CLI-314
+    let sb = Sandbox::new("old-plain-src");
+    std::fs::remove_dir_all(sb.source.join(".git")).expect("drop the repository");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
+    assert!(r.success, "meld: {}", r.stderr);
+    let file = sb.mind_home.join("sources.json");
+    let state = std::fs::read_to_string(&file).expect("read sources.json");
+    let mut state: serde_json::Value = serde_json::from_str(&state).expect("sources.json parses");
+    state["sources"][0]["commit"] = "".into();
+    write(&file, &state.to_string());
+
+    let r = sb.mind(&["recall", "--sources", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&r.stdout).expect("one JSON document");
+    assert_eq!(doc["items"][0]["commit"], serde_json::Value::Null);
+    let r = sb.mind(&["meld", &sb.source_spec(), "--register-only"]);
+    assert!(
+        r.stdout.contains("(source @ -)"),
+        "{} {}",
+        r.stdout,
+        r.stderr
+    );
+}
+
 /// A `hooks run` whose every hook is held back by the pending filter says so,
 /// names the commit, and prints the `--force` invocation, instead of exiting 0
 /// in silence (which reads as "this source declares no hooks").

@@ -53,6 +53,9 @@ not be checked, e.g. a clone that failed.
   install hook can make the file
 - for a local git working tree, such a file that git does not track, so a clone
   does not have it (`unshipped-tooling`)
+- for a local git working tree, an item in a git submodule, or with one in it
+  (`submodule`): `mind` does not fetch submodules, so a consumer's clone lacks
+  those files
 - a sibling tool named in prose without a token
 - a file or directory under `resources/` that no item references, so it is not
   offered (`unreferenced-resource`); see [Share data files](resources.md)

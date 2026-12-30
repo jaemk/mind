@@ -23,6 +23,7 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -94,20 +95,13 @@ pub(crate) enum Intent {
 /// A filesystem entry's (device, inode). A rename keeps it.
 pub(crate) type FileId = (u64, u64);
 
-#[cfg(unix)]
-fn file_id(meta: &fs::Metadata) -> Option<FileId> {
-    use std::os::unix::fs::MetadataExt;
-    Some((meta.dev(), meta.ino()))
-}
-
-#[cfg(not(unix))]
-fn file_id(_meta: &fs::Metadata) -> Option<FileId> {
-    None
+fn file_id(meta: &fs::Metadata) -> FileId {
+    (meta.dev(), meta.ino())
 }
 
 /// The identity of the entry at `path` (not following a symlink), if any.
 fn identity_of(path: &Path) -> Option<FileId> {
-    fs::symlink_metadata(path).ok().as_ref().and_then(file_id)
+    fs::symlink_metadata(path).ok().as_ref().map(file_id)
 }
 
 /// A file's state before a transaction replaced it (LIFE-64).

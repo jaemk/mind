@@ -182,62 +182,42 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
     let mut sources_json: Vec<SourceHooksJson> = Vec::new();
 
     for (source, catalog_items) in matching {
-        let resolved = source_rows(paths, source)?;
         let gate = gates.source(source);
 
-        // spec: DSC-95 -- `source.name` is attacker-controlled (a local-path
-        // meld derives it from directory names).
-        println!("source: {}", strip_ansi(&source.name));
-        let current = source.commit.as_deref();
-
         let mut hooks_json: Vec<SourceHookJson> = Vec::new();
-        if resolved.is_empty() {
-            println!("  (no source-level hooks declared)");
-        } else {
-            for row in &resolved {
-                let SourceRow {
-                    hook: h,
-                    replaced_by,
-                    curated,
-                } = row;
-                // A replaced hook does not run, so nothing about it is settled.
-                let policy =
-                    policy_word(gate.consent(false, *curated)).filter(|_| replaced_by.is_none());
-                let kind_str = if h.optional { "optional" } else { "required" };
-                let event_str = h.event.as_str();
-                // spec: HOOK-124 -- an update hook is recorded in the same
-                // set as an install hook, so it carries the same
-                // pending/last-ran status; an uninstall hook records nothing.
-                // spec: HOOK-196 -- an items hook's status is its applied set.
-                let status = if replaced_by.is_some() {
-                    Some("replaced by --install-hook".to_string())
-                } else if h.event == HookEvent::Items {
-                    Some(crate::hook::items::status(paths, &manifest, source, &h.run))
-                } else {
-                    recorded_event(h.event)
-                        .map(|rec_event| install_hook_status(source, &h.run, rec_event, current))
-                };
-                println!(
-                    "  [{event_str}] {kind_str}  {:?}  {}{}",
-                    h.run,
-                    status.as_deref().unwrap_or("(not recorded)"),
-                    policy_suffix(policy)
-                );
-                // spec: HOOK-168
-                let last = last_result(&history, &source.name, None, event_str, &h.run);
-                if let Some(r) = last {
-                    println!("      {}", last_result_text(r, &h.run));
-                }
-                hooks_json.push(SourceHookJson {
-                    event: event_str,
-                    required: !h.optional,
-                    command: h.run.clone(),
-                    status,
-                    replaced_by: replaced_by.clone(),
-                    policy,
-                    last: last.cloned(),
-                });
-            }
+        for row in source_rows(paths, source)? {
+            let SourceRow {
+                hook: h,
+                replaced_by,
+                curated,
+            } = row;
+            // A replaced hook does not run, so nothing about it is settled.
+            let policy =
+                policy_word(gate.consent(false, curated)).filter(|_| replaced_by.is_none());
+            // spec: HOOK-124 -- an update hook is recorded in the same
+            // set as an install hook, so it carries the same
+            // pending/last-ran status; an uninstall hook records nothing.
+            // spec: HOOK-196 -- an items hook's status is its applied set.
+            let status = if replaced_by.is_some() {
+                Some("replaced by --install-hook".to_string())
+            } else if h.event == HookEvent::Items {
+                Some(crate::hook::items::status(paths, &manifest, source, &h.run))
+            } else {
+                recorded_event(h.event)
+                    .map(|rec_event| install_hook_status(source, &h.run, rec_event))
+            };
+            let event = h.event.as_str();
+            // spec: HOOK-168
+            let last = last_result(&history, &source.name, None, event, &h.run).cloned();
+            hooks_json.push(SourceHookJson {
+                event,
+                required: !h.optional,
+                command: h.run,
+                status,
+                replaced_by,
+                policy,
+                last,
+            });
         }
 
         // Also list the installed items of this source and their hooks.
@@ -256,54 +236,105 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
                 .unwrap_or_default();
 
             if !item_hooks.is_empty() {
-                println!("  item: {}", installed.display_key());
-                let mut item_hooks_json: Vec<ItemHookJson> = Vec::new();
-                for (event_str, optional, run) in item_hooks {
-                    let kind_str = if optional { "optional" } else { "required" };
-                    println!(
-                        "    [{event_str}] {kind_str}  {run:?}{}",
-                        policy_suffix(policy)
-                    );
-                    // spec: HOOK-168
-                    let key = installed.display_key();
-                    let last = last_result(&history, &source.name, Some(&key), event_str, &run);
-                    if let Some(r) = last {
-                        println!("        {}", last_result_text(r, &run));
-                    }
-                    item_hooks_json.push(ItemHookJson {
-                        event: event_str,
-                        required: !optional,
-                        command: run,
-                        policy,
-                        last: last.cloned(),
-                    });
-                }
                 items_json.push(ItemHooksJson {
-                    // spec: DSC-95 -- `--json` field.
+                    // spec: DSC-95
                     item: installed.display_key(),
                     source: None,
-                    hooks: item_hooks_json,
+                    hooks: item_hooks_json(&history, installed, item_hooks, policy),
                 });
             }
         }
 
         sources_json.push(SourceHooksJson {
-            // spec: DSC-95 -- `--json` field.
+            // spec: DSC-95 -- `source.name` is attacker-controlled (a local-path
+            // meld derives it from directory names).
             source: strip_ansi(&source.name),
             hooks: hooks_json,
             items: items_json,
         });
     }
 
+    print_list(HooksListResult {
+        schema: 1,
+        action: "hooks-list",
+        target: target.to_string(),
+        sources: sources_json,
+        items: Vec::new(),
+        errors: unread_json(&unread),
+    })
+}
+
+/// An installed item's hook rows with their policy and newest result.
+fn item_hooks_json(
+    history: &[HookRecord],
+    installed: &InstalledItem,
+    rows: Vec<(&'static str, bool, String)>,
+    policy: Option<&'static str>,
+) -> Vec<ItemHookJson> {
+    let key = installed.display_key();
+    rows.into_iter()
+        .map(|(event, optional, command)| ItemHookJson {
+            event,
+            required: !optional,
+            // spec: HOOK-168
+            last: last_result(history, &installed.source, Some(&key), event, &command).cloned(),
+            command,
+            policy,
+        })
+        .collect()
+}
+
+/// Answer `hooks list`: the document under `--json`, else the text listing.
+// spec: CLI-196 CLI-220
+fn print_list(list: HooksListResult) -> Result<()> {
     if crate::render::ctx().json {
-        emit_json(&HooksListResult {
-            schema: 1,
-            action: "hooks-list",
-            target: target.to_string(),
-            sources: sources_json,
-            items: Vec::new(),
-            errors: unread_json(&unread),
-        })?;
+        return emit_json(&list);
+    }
+    let necessity = |required: bool| if required { "required" } else { "optional" };
+    let print_item_hooks = |hooks: &[ItemHookJson], indent: &str| {
+        for h in hooks {
+            println!(
+                "{indent}[{}] {}  {:?}{}",
+                h.event,
+                necessity(h.required),
+                h.command,
+                policy_suffix(h.policy)
+            );
+            if let Some(r) = &h.last {
+                println!("{indent}    {}", last_result_text(r, &h.command));
+            }
+        }
+    };
+    for source in &list.sources {
+        println!("source: {}", source.source);
+        if source.hooks.is_empty() {
+            println!("  (no source-level hooks declared)");
+        }
+        for h in &source.hooks {
+            println!(
+                "  [{}] {}  {:?}  {}{}",
+                h.event,
+                necessity(h.required),
+                h.command,
+                h.status.as_deref().unwrap_or("(not recorded)"),
+                policy_suffix(h.policy)
+            );
+            if let Some(r) = &h.last {
+                println!("      {}", last_result_text(r, &h.command));
+            }
+        }
+        for item in &source.items {
+            println!("  item: {}", item.item);
+            print_item_hooks(&item.hooks, "    ");
+        }
+    }
+    for item in &list.items {
+        let source = item.source.as_deref().unwrap_or_default();
+        println!("item: {} (source {source})", item.item);
+        if item.hooks.is_empty() {
+            println!("  (no hooks declared)");
+        }
+        print_item_hooks(&item.hooks, "  ");
     }
     Ok(())
 }
@@ -343,13 +374,6 @@ pub(super) fn list_item_hooks(
         if unread.iter().any(|(name, _)| *name == installed.source) {
             continue;
         }
-        // spec: DSC-95 -- `installed.source` is attacker-controlled.
-        println!(
-            "item: {} (source {})",
-            installed.display_key(),
-            strip_ansi(&installed.source)
-        );
-
         let hooks = read
             .iter()
             .filter(|(s, _)| s.name == installed.source)
@@ -358,51 +382,22 @@ pub(super) fn list_item_hooks(
             .unwrap_or_default();
 
         let policy = policy_word(gates.named(&installed.source).consent(false, false));
-        let mut hooks_json: Vec<ItemHookJson> = Vec::new();
-        if hooks.is_empty() {
-            println!("  (no hooks declared)");
-        } else {
-            for (event_str, optional, run) in hooks {
-                let kind_str = if optional { "optional" } else { "required" };
-                println!(
-                    "  [{event_str}] {kind_str}  {run:?}{}",
-                    policy_suffix(policy)
-                );
-                // spec: HOOK-168
-                let key = installed.display_key();
-                let last = last_result(&history, &installed.source, Some(&key), event_str, &run);
-                if let Some(r) = last {
-                    println!("      {}", last_result_text(r, &run));
-                }
-                hooks_json.push(ItemHookJson {
-                    event: event_str,
-                    required: !optional,
-                    command: run,
-                    policy,
-                    last: last.cloned(),
-                });
-            }
-        }
-
         items_json.push(ItemHooksJson {
-            // spec: DSC-95 -- `--json` field.
+            // spec: DSC-95 -- `installed.source` is attacker-controlled.
             item: installed.display_key(),
             source: Some(strip_ansi(&installed.source)),
-            hooks: hooks_json,
+            hooks: item_hooks_json(&history, installed, hooks, policy),
         });
     }
 
-    if crate::render::ctx().json {
-        emit_json(&HooksListResult {
-            schema: 1,
-            action: "hooks-list",
-            target: target.to_string(),
-            sources: Vec::new(),
-            items: items_json,
-            errors: unread_json(&unread),
-        })?;
-    }
-    Ok(())
+    print_list(HooksListResult {
+        schema: 1,
+        action: "hooks-list",
+        target: target.to_string(),
+        sources: Vec::new(),
+        items: items_json,
+        errors: unread_json(&unread),
+    })
 }
 
 // ---------------------------------------------------------------------------

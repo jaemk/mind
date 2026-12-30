@@ -616,24 +616,23 @@ fn dump_linked_local_source_without_commit_emits_no_pin_ref() {
         meld.stdout, meld.stderr
     );
 
-    let dump = run(&["dump"]);
-    assert!(dump.success, "dump failed: {} {}", dump.stdout, dump.stderr);
-    assert!(
-        !dump.stdout.contains("pin-ref"),
-        "a source with no recorded commit must emit no pin-ref: {}",
-        dump.stdout
-    );
-    assert!(
-        !dump.stdout.contains("pin-ref = \"\""),
-        "must never emit an empty pin-ref: {}",
-        dump.stdout
-    );
-    // The source must still be present in the dump (referenced), just unpinned.
-    assert!(
-        dump.stdout.contains(&nongit_spec),
-        "the source must still be referenced in the dump: {}",
-        dump.stdout
-    );
+    for step in ["after meld", "after sync"] {
+        let dump = run(&["dump"]);
+        assert!(dump.success, "dump failed: {} {}", dump.stdout, dump.stderr);
+        assert!(
+            !dump.stdout.contains("pin-ref"),
+            "{step}: a source with no commit must emit no pin-ref: {}",
+            dump.stdout
+        );
+        // The source must still be present in the dump (referenced), just unpinned.
+        assert!(
+            dump.stdout.contains(&nongit_spec),
+            "{step}: the source must still be referenced in the dump: {}",
+            dump.stdout
+        );
+        let sync = run(&["sync"]);
+        assert!(sync.success, "sync failed: {} {}", sync.stdout, sync.stderr);
+    }
 
     let _ = std::fs::remove_dir_all(&base);
 }

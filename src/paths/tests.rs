@@ -603,10 +603,10 @@ fn pol40_lock_true_uses_exactly_policy_targets() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-// POL-40: with lobes.lock=true and empty targets, agent_homes falls back to
-// the default (claude_home), not an empty list.
+// POL-40: with lobes.lock=true and empty targets, agent_homes is `~/.claude`:
+// not an empty list, and not the `claude_home` a variable may have named.
 #[test]
-fn pol40_lock_true_empty_targets_falls_back_to_default() {
+fn pol40_lock_true_empty_targets_pins_the_claude_directory() {
     // spec: POL-40
     let policy_toml = "[lobes]\nlock = true\ntargets = []\n";
     let (paths, base, _policy_file, _guard) = setup_policy_test(policy_toml);
@@ -619,8 +619,8 @@ fn pol40_lock_true_empty_targets_falls_back_to_default() {
         .collect();
     assert_eq!(
         homes,
-        vec![paths.claude_home.clone()],
-        "POL-40: empty targets under a lock must fall back to the default (claude_home)"
+        vec![absolute_home("~/.claude").unwrap()],
+        "POL-40: empty targets under a lock must pin ~/.claude"
     );
 
     let _ = std::fs::remove_dir_all(&base);

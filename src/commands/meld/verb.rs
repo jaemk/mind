@@ -54,6 +54,8 @@ struct Target {
     json: bool,
     /// Whether any profile flag was given.
     profile_flags: bool,
+    /// `--auto-update`, recorded before anything installs.
+    grant: Option<AutoUpdateGrant>,
 }
 
 /// The `meld` verb end to end: register (or re-meld) the source, then run
@@ -116,12 +118,20 @@ pub fn meld_verb(
             .into_owned(),
         Some(r) => r.to_string(),
     };
-    let named = named_instance(paths, &repo)?;
-    let by_name = named.is_some();
+    let registry = Registry::load(paths)?;
+    // spec: CLI-289 -- the exact name of a melded source is that source, or
+    // under another `--namespace` another instance of its repo.
+    let named = registry.find(&repo);
+    let named_ident = named
+        .filter(|s| {
+            let given = args.alias.as_deref();
+            given.is_none_or(|a| a == s.as_alias.as_deref().unwrap_or_default())
+        })
+        .map(|s| s.name.clone());
     let repo = match named {
-        Some((spec, alias)) => {
-            args.alias = args.alias.or(alias);
-            spec
+        Some(source) => {
+            args.alias = args.alias.or(source.as_alias.clone());
+            spec_of(source).unwrap_or(repo)
         }
         None => repo,
     };
@@ -146,14 +156,17 @@ pub fn meld_verb(
     };
     // spec: STO-58 -- the alias is part of the source identity, so the
     // instance a re-meld/install targets is `host/owner/repo@<alias>`.
-    let source_ident = instance_name(&repo, args.alias.as_deref()).unwrap_or_else(|_| repo.clone());
+    let source_ident = match named_ident {
+        Some(name) => name,
+        None => instance_name(paths, &registry, &repo, args.alias.as_deref())?,
+    };
     // CLI-12: re-melding an already-melded source is not an error; it
     // ensures the items are installed, else reports their status.
-    let already_melded = is_melded(paths, &repo, args.alias.as_deref())?;
+    let already_melded = registry.find(&source_ident).is_some();
     let target = Target {
         repo,
         source_ident,
-        by_name,
+        by_name: named.is_some(),
         flow: InstallFlow {
             yes,
             clobber,
@@ -161,6 +174,7 @@ pub fn meld_verb(
         },
         json,
         profile_flags: !profile_flags.is_empty(),
+        grant,
     };
     let _lobe_scope = pending_lobe(paths, &args, &target.source_ident, already_melded)?;
     if already_melded {
@@ -168,6 +182,7 @@ pub fn meld_verb(
     } else {
         meld_new(paths, args, &target, pin, item_kind, selection)?;
     }
+    let ask_level = !already_melded && grant.is_none() && !yes && !json && crate::hook::is_tty();
     // spec: HOOK-182 HOOK-183 -- hooks still held back (nothing to install,
     // `--register-only`, or every item already installed) get a hooks-only
     // plan of their own.
@@ -177,26 +192,18 @@ pub fn meld_verb(
     if meld_aborted() {
         return Ok(());
     }
-    apply_auto_update_grant(
-        paths,
-        &target.source_ident,
-        grant,
-        !already_melded,
-        yes,
-        json,
-    )?;
+    // spec: AUP-9
+    if ask_level {
+        ask_auto_update(paths, &target.source_ident)?;
+    }
     // DSC-56: suggest `mind probe` after melding a curated super-source.
     maybe_probe_hint(paths, &target.source_ident)
 }
 
-/// The repo spec and namespace of the melded source named exactly `name`.
-// spec: CLI-289
-fn named_instance(paths: &Paths, name: &str) -> Result<Option<(String, Option<String>)>> {
-    let registry = Registry::load(paths)?;
-    let Some(source) = registry.find(name) else {
-        return Ok(None);
-    };
-    let spec = match (&source.pin, &source.commit) {
+/// A repo spec for a melded source. `None` for an item link at a ref no URL can
+/// carry that has no commit on record.
+fn spec_of(source: &crate::source::Source) -> Option<String> {
+    match (&source.pin, &source.commit) {
         _ if source.item_path.is_none() => Some(source.url.clone()),
         // A link's ref is one URL segment (LNK-3).
         (Pin::FollowBranch(r) | Pin::Tag(r) | Pin::Ref(r), _) if !r.contains('/') => {
@@ -204,12 +211,7 @@ fn named_instance(paths: &Paths, name: &str) -> Result<Option<(String, Option<St
         }
         (_, Some(commit)) => crate::commands::dump::link_url(source, commit),
         _ => None,
-    };
-    let alias = source.as_alias.clone();
-    // The spec is only a stand-in for the name, so it must lead back to it.
-    Ok(spec
-        .filter(|s| instance_name(s, alias.as_deref()).is_ok_and(|n| n == name))
-        .map(|s| (s, alias)))
+    }
 }
 
 // spec: LOBE-2 LOBE-7 -- a `--lobe` that is not allowed is refused before the
@@ -255,6 +257,7 @@ fn meld_again(
         by_name,
         flow,
         profile_flags,
+        grant,
         ..
     } = *target;
     // spec: HOME-8 -- `--home` on a melded source moves it, and the sources and
@@ -294,15 +297,15 @@ fn meld_again(
     // a re-meld: it re-pins the source instead of being a silent no-op.
     remeld(
         paths,
-        repo,
+        source_ident,
         flow,
         RemeldOpts {
-            alias: args.alias,
-            by_name,
+            spec: (!by_name).then_some(repo),
             link_only: args.register_only,
             recursive: args.recursive,
             ignored_flags: &ignored_flags,
             pin,
+            grant,
             learn_patterns: &args.learn_patterns,
             // spec: PROF-16
             profile_flags: profile_flags.then_some(selection),
@@ -315,12 +318,13 @@ fn meld_again(
 /// and `--register-only`, or `--no-default-profile` with nothing else to
 /// install, asks nothing.
 // spec: CLI-306
-fn refuse_unanswerable(args: &crate::cli::MeldArgs, target: &Target) -> Result<()> {
+fn refuse_unanswerable(
+    args: &crate::cli::MeldArgs,
+    target: &Target,
+    selection: &crate::profile::Selection,
+) -> Result<()> {
     let installs_nothing = args.register_only
-        || (args.no_default_profile
-            && args.profiles.is_empty()
-            && !args.all_profiles
-            && args.learn_patterns.is_empty());
+        || (selection.is_nothing() && args.learn_patterns.is_empty() && !args.recursive);
     if target.flow.yes || installs_nothing || meld_can_ask() {
         return Ok(());
     }
@@ -342,9 +346,10 @@ fn meld_new(
         flow,
         json,
         profile_flags,
+        grant,
         ..
     } = *target;
-    refuse_unanswerable(&args, target)?;
+    refuse_unanswerable(&args, target, &selection)?;
     // spec: HOOK-142 -- the source's install hooks see the selection.
     let mut meld_profiles = if args.register_only {
         MeldProfiles::None
@@ -379,11 +384,15 @@ fn meld_new(
     if let Some(l) = args.lobe.as_deref().filter(|l| !l.trim().is_empty()) {
         set_lobe(paths, source_ident, l, flow.yes, flow.accept)?;
     }
+    // spec: AUP-8
+    if let Some(grant) = grant {
+        grant_auto_update(paths, source_ident, grant)?;
+    }
     // CLI-23: by default, offer to install the melded source's items right
     // away (preview + prompt). `--register-only` stops at registering.
     if args.register_only {
         if json {
-            emit_meld_json_result(summary, vec![], None)?;
+            print_json(&meld_result(summary))?;
         }
         return Ok(());
     }
@@ -428,21 +437,21 @@ fn install_profiles(
         replace: false,
     };
     let outcome = install_source_profiles(paths, &req, target.flow)?;
-    let mut installed = outcome.installed_keys;
+    let mut result = meld_result(summary);
+    result.add_installed(&outcome.installed_keys);
+    result.profiles = Some(outcome.enabled);
+    let mut chain = Ok(());
     if learn_patterns.is_empty() {
-        installed.extend(install_curated_sources(
-            paths,
-            &target.source_ident,
-            recursive,
-            target.flow,
-        )?);
+        let source = &target.source_ident;
+        chain = if selection.is_nothing() && !recursive {
+            install_curated_if_asked(paths, source, target.flow, &mut result)
+        } else {
+            install_curated_sources(paths, source, recursive, target.flow, &mut result)
+        };
     } else {
         note_learn_ignores_recursive(recursive);
     }
-    if target.json {
-        emit_meld_json_result(summary, installed, Some(outcome.enabled))?;
-    }
-    Ok(())
+    finish_meld(result, chain)
 }
 
 fn install_items(
@@ -454,30 +463,22 @@ fn install_items(
 ) -> Result<()> {
     let source_ident = &target.source_ident;
     let flow = target.flow;
+    let mut result = meld_result(summary);
     // Under `--json` every install below is silent and returns its keys.
-    let installed = if learn_patterns.is_empty() {
-        let mut installed = install_source_items(paths, source_ident, flow)?;
-        // DSC-54 installs only the top-level source by default. Walk the
-        // curated chain and install each nested source the curator flagged
-        // `install = true` (DSC-58), or every nested source with
-        // `--recursive` (DSC-55).
-        installed.extend(install_curated_sources(
-            paths,
-            source_ident,
-            recursive,
-            flow,
-        )?);
-        installed
-    } else {
+    if !learn_patterns.is_empty() {
         // spec: CLI-236 -- the named subset only: the curated chain
         // (DSC-54/55/58) is not walked, since a pattern selects within the
         // source being melded. Say so when `--recursive` was passed, rather
         // than dropping it silently (the CLI-206 ignored-flag discipline).
         note_learn_ignores_recursive(recursive);
-        install_source_items_matching(paths, source_ident, learn_patterns, flow)?
-    };
-    if target.json {
-        emit_meld_json_result(summary, installed, None)?;
+        let keys = install_source_items_matching(paths, source_ident, learn_patterns, flow)?;
+        result.add_installed(&keys);
+        return finish_meld(result, Ok(()));
     }
-    Ok(())
+    result.add_installed(&install_source_items(paths, source_ident, flow)?);
+    // DSC-54 installs only the top-level source by default. Walk the curated
+    // chain and install each nested source the curator flagged `install = true`
+    // (DSC-58), or every nested source with `--recursive` (DSC-55).
+    let chain = install_curated_sources(paths, source_ident, recursive, flow, &mut result);
+    finish_meld(result, chain)
 }

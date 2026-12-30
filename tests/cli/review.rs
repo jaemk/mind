@@ -665,6 +665,21 @@ fn review_target_and_policy_are_mutually_exclusive() {
     );
 }
 
+#[test]
+fn review_policy_refuses_the_flags_that_are_for_a_source() {
+    // spec: CLI-134
+    let sb = Sandbox::new();
+    for flags in [&["--namespace", "jk"][..], &["--fix"][..]] {
+        let r = sb.mind(&[&["review", "--policy", "policy.toml"][..], flags].concat());
+        assert_eq!(r.code, Some(2), "{flags:?}: {} {}", r.stdout, r.stderr);
+        assert!(
+            r.stderr.contains("cannot be used with"),
+            "{flags:?}: {}",
+            r.stderr
+        );
+    }
+}
+
 /// A source whose skill has broken references in its anchor and in two bundled
 /// files.
 fn source_with_broken_references() -> Sandbox {

@@ -140,11 +140,11 @@ pub(super) struct ItemOverrides<'a> {
     /// (`[[items]] path = "."`) must not have the source's own inventory read
     /// as its item manifest.
     ///
-    /// Not simply the clone root: a convention scan passes the SCAN root, which
-    /// is `clone_root.join(r)` for each `[source].roots` / `--root` entry, and
-    /// a plugin scan passes the plugin root. So the guard fires only when an
-    /// item sits at the root it was scanned from -- which is where the two
-    /// files could be the same file. `None` disables the guard entirely.
+    /// Not always the clone root: a convention scan passes the SCAN root, which
+    /// is `clone_root.join(r)` for each `[source].roots` / `--root` entry, where
+    /// no item sits. A plugin can be a skill itself (MKT-28), in a directory of
+    /// the clone or at its root, so its scan passes the clone root. `None`
+    /// disables the guard entirely.
     pub(super) manifest_dir: Option<&'a Path>,
 }
 

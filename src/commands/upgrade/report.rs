@@ -472,12 +472,15 @@ pub(super) fn print_upgrade_report(
             short(&up.old.hash),
             short(&up.new_hash)
         );
-        println!(
-            "    {}  {} -> {}",
-            out.dim("commit"),
-            short(&up.old.commit),
-            short(&up.new_commit)
-        );
+        // spec: HOOK-208 -- a linked directory may have no commit to show.
+        if !(up.old.commit.is_empty() && up.new_commit.is_empty()) {
+            println!(
+                "    {}  {} -> {}",
+                out.dim("commit"),
+                short(&up.old.commit),
+                short(&up.new_commit)
+            );
+        }
         if let Some((from, to)) = &up.home_move {
             println!(
                 "    {}    {} -> {}",

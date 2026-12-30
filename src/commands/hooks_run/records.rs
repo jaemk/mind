@@ -26,8 +26,8 @@ pub(super) fn item_hook_target(installed: &InstalledItem) -> String {
     )
 }
 
-/// Whether a source hook has already RUN at `current` for this event (mirrors
-/// the private `hook_ran_at` in commands/hooks.rs).
+/// Whether a source hook has already RUN at the source's current commit for
+/// this event (mirrors `hook_ran` in commands/hooks.rs).
 ///
 /// The event is half the key (HOOK-124). Without it, a source declaring the
 /// same command for `install` and `update` has its update hook considered
@@ -37,33 +37,22 @@ pub(super) fn item_hook_target(installed: &InstalledItem) -> String {
 /// A HOOK-121 meld baseline is NOT a run: it holds back the automatic `upgrade`
 /// pass on an unmoved source, not an on-demand `hooks run` where the user named
 /// the target and the event themselves (HOOK-126).
-// spec: HOOK-121 HOOK-124
-pub(super) fn hook_already_ran(
-    source: &Source,
-    command: &str,
-    event: RecordedEvent,
-    current: Option<&str>,
-) -> bool {
-    current.is_some()
-        && source
-            .install_hooks
-            .iter()
-            .any(|r| r.is(command, event) && !r.baseline && r.ran_at.as_deref() == current)
+// spec: HOOK-121 HOOK-124 HOOK-208
+pub(super) fn hook_already_ran(source: &Source, command: &str, event: RecordedEvent) -> bool {
+    source
+        .install_hooks
+        .iter()
+        .any(|r| r.is(command, event) && !r.baseline && !r.pending(source.run_commit()))
 }
 
-/// Whether an item's install hook has already run at `current` (HOOK-110).
-/// Mirrors `hook_already_ran` above, but reads the per-item record
+/// Whether an item's install hook has already run at the item's commit
+/// (HOOK-110). Mirrors `hook_already_ran` above, but reads the per-item record
 /// (`InstalledItem::install_hooks`) instead of the source's.
-pub(super) fn item_hook_already_ran(
-    installed: &InstalledItem,
-    command: &str,
-    current: Option<&str>,
-) -> bool {
-    current.is_some()
-        && installed
-            .install_hooks
-            .iter()
-            .any(|r| r.command == command && r.ran_at.as_deref() == current)
+pub(super) fn item_hook_already_ran(installed: &InstalledItem, command: &str) -> bool {
+    installed
+        .install_hooks
+        .iter()
+        .any(|r| r.command == command && r.ran_at.as_deref() == Some(installed.commit.as_str()))
 }
 
 /// Upsert `recorded`'s outcomes into the manifest entry keyed `key`'s
@@ -140,13 +129,14 @@ pub(super) fn nothing_pending_note(
     event_name: &str,
     settled: &[String],
     target: &str,
-    current: Option<&str>,
+    commit: &str,
 ) -> String {
     let safe_name = strip_ansi(target);
     let quoted = crate::sanitize::shell_quote(&safe_name);
-    let at = match current {
-        Some(c) => format!("already ran at {}", strip_ansi(c)),
-        None => "already ran".to_string(),
+    let at = if commit.is_empty() {
+        "already ran".to_string()
+    } else {
+        format!("already ran at {}", strip_ansi(commit))
     };
     let which: Vec<String> = settled.iter().map(|l| format!("'{l}'")).collect();
     format!(
@@ -179,39 +169,31 @@ pub(super) fn event_label(event: HookEventArg) -> &'static str {
 /// Status string for a recorded source hook of `event` shown by `hooks list`.
 /// Returns "pending (never ran)", "pending (last ran at <commit>)", "ran at
 /// <commit>", or, for a HOOK-121 baseline, "not pending (recorded at meld
-/// <commit>)".
+/// <commit>)". A run or meld without a commit (HOOK-208) names none.
 ///
 /// The event is part of the lookup key (HOOK-124): a command declared for both
 /// events has two records, and reporting one event's status under the other
 /// would tell the user a hook had run when it had not.
-// spec: HOOK-124
-pub(super) fn install_hook_status(
-    source: &Source,
-    command: &str,
-    event: RecordedEvent,
-    current: Option<&str>,
-) -> String {
-    match source.install_hooks.iter().find(|r| r.is(command, event)) {
-        None => "pending (never ran)".to_string(),
-        Some(rec) => match &rec.ran_at {
-            None => "pending (never ran)".to_string(),
-            Some(ran) if rec.baseline => {
-                // HOOK-121: recorded at the meld commit without running, so the
-                // hook is not pending, but it never ran either. Saying "ran at"
-                // here would be a plain untruth on an informational surface.
-                if current.is_some_and(|c| c == ran) {
-                    format!("not pending (recorded at meld {ran})")
-                } else {
-                    format!("pending (never ran; melded at {ran})")
-                }
-            }
-            Some(ran) => {
-                if current.is_some_and(|c| c == ran) {
-                    format!("ran at {ran}")
-                } else {
-                    format!("pending (last ran at {ran})")
-                }
-            }
-        },
+// spec: HOOK-124 HOOK-208
+pub(super) fn install_hook_status(source: &Source, command: &str, event: RecordedEvent) -> String {
+    let Some((rec, ran)) = source
+        .install_hooks
+        .iter()
+        .find(|r| r.is(command, event))
+        .and_then(|r| r.ran_at.as_deref().map(|ran| (r, ran)))
+    else {
+        return "pending (never ran)".to_string();
+    };
+    // HOOK-121: a baseline was recorded at meld without running, so the hook is
+    // not pending, but it never ran either.
+    match (rec.baseline, rec.pending(source.run_commit()), ran) {
+        (true, false, "") => "not pending (recorded at meld)".to_string(),
+        (true, false, _) => format!("not pending (recorded at meld {ran})"),
+        (true, true, "") => "pending (never ran; melded without a commit)".to_string(),
+        (true, true, _) => format!("pending (never ran; melded at {ran})"),
+        (false, false, "") => "ran".to_string(),
+        (false, false, _) => format!("ran at {ran}"),
+        (false, true, "") => "pending (last ran without a commit)".to_string(),
+        (false, true, _) => format!("pending (last ran at {ran})"),
     }
 }

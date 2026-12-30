@@ -10,7 +10,7 @@ use crate::sanitize::strip_ansi;
 use crate::source::Registry;
 use crate::{git, install};
 
-use super::meld::instance_name;
+use super::meld::curated_source;
 use super::upgrade::{SourceScope, UpgradeOpts, upgrade_pass};
 
 /// Resolve a source's clone directory (`Source::clone_dir`) and confine it to
@@ -471,7 +471,8 @@ fn home_followers(paths: &Paths, registry: &Registry, curator: &str) -> Vec<Stri
         .filter(|s| {
             !entries.iter().any(|e| {
                 e.mind_home.is_some()
-                    && instance_name(&e.source, e.namespace.as_deref()).is_ok_and(|n| n == s.name)
+                    && curated_source(&e.source, e.namespace.clone())
+                        .is_some_and(|listed| listed.is_same_source(s))
             })
         })
         .filter(|s| {

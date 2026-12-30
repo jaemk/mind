@@ -3,7 +3,7 @@
 use super::*;
 use crate::source::Pin;
 
-/// Meld each `auto_meld` entry of the managed policy not already registered,
+/// Meld each `auto-meld` entry of the managed policy not already registered,
 /// re-pin one whose declared pin drifted, and install its items when the entry
 /// asks to. Failures are soft (POL-34): they are recorded in `tally` and the
 /// rest of the sync still runs.
@@ -41,9 +41,20 @@ pub(super) fn provision_auto_meld(
             // spec: CLI-216 -- "is this policy entry already registered?" is
             // a question; the meld_recursive call below is what decides a
             // reading and clones.
-            if let Ok(spec) = parse_spec_quiet(&am.repo)
+            if let Ok(spec) = parse_spec_quiet(&am.repo).map(|s| registry.as_registered(s))
                 && let Some(src) = registry.sources.iter_mut().find(|s| s.name == spec.name)
             {
+                // spec: POL-34 STO-105 -- the entry passed `allow`, but the
+                // spelling this source is melded under does not, so nothing
+                // would fetch it or install from it.
+                if !policy.admits(&src.base_identity()) {
+                    let e = MindError::AutoMeldSpelling {
+                        identity: strip_ansi(&src.name),
+                    };
+                    warn_failed(&am.repo, &e);
+                    provision_failures.push(am.repo.clone());
+                    break 'registered false;
+                }
                 let old_pin = src.pin.clone();
                 // spec: VER-101
                 if same_declared_pin(&old_pin, &am.pin) {
@@ -105,13 +116,7 @@ pub(super) fn provision_auto_meld(
                     // spec: POL-35 -- roll back any partial registry push from
                     // this entry so the save below does not persist it.
                     registry.sources.truncate(snapshot_len);
-                    // spec: CLI-54 -- under `--json` too.
-                    eprintln!(
-                        "  {} auto_meld provisioning failed for '{}': {}",
-                        out.warn(),
-                        strip_ansi(&am.repo),
-                        strip_ansi_lines(e.to_string().trim_end())
-                    );
+                    warn_failed(&am.repo, &e);
                     provision_failures.push(am.repo.clone());
                     break 'registered false;
                 }
@@ -125,14 +130,14 @@ pub(super) fn provision_auto_meld(
         // syncs idempotent: already-installed items are skipped without error.
         if am.install && source_registered {
             // spec: CLI-216 -- identity of an entry that is already melded.
-            if let Ok(spec) = parse_spec_quiet(&am.repo) {
+            if let Ok(spec) = parse_spec_quiet(&am.repo).map(|s| registry.as_registered(s)) {
                 // Save the registry first so the install pass can read
                 // the newly registered source from disk.
                 if provisioned > 0 {
                     if let Err(e) = registry.save(paths) {
                         provision_failures.push(am.repo.clone());
                         eprintln!(
-                            "  {} auto_meld registry save failed before install for '{}': {e}",
+                            "  {} auto-meld registry save failed before install for '{}': {e}",
                             out.warn(),
                             strip_ansi(&am.repo)
                         );
@@ -151,7 +156,7 @@ pub(super) fn provision_auto_meld(
                 provisioned_keys.extend(keys);
                 for (key, e) in item_failures {
                     eprintln!(
-                        "  {} auto_meld item install failed for '{}' ({key}): {}",
+                        "  {} auto-meld item install failed for '{}' ({key}): {}",
                         out.warn(),
                         strip_ansi(&am.repo),
                         strip_ansi_lines(e.to_string().trim_end())
@@ -165,4 +170,15 @@ pub(super) fn provision_auto_meld(
         registry.save(paths)?;
     }
     Ok(())
+}
+
+/// Name the `auto-meld` entry for `repo` that could not be provisioned, and why.
+// spec: POL-34 CLI-54 -- under `--json` too.
+fn warn_failed(repo: &str, e: &MindError) {
+    eprintln!(
+        "  {} auto-meld provisioning failed for '{}': {}",
+        crate::render::ctx().warn(),
+        strip_ansi(repo),
+        strip_ansi_lines(e.to_string().trim_end())
+    );
 }

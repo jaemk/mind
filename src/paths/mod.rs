@@ -519,8 +519,8 @@ impl Paths {
     }
 
     /// Whether `dir` can be the default lobe in place of the present one: the
-    /// config names no lobe, or names `dir` and not the present one. The
-    /// default stays put in a setup that links into it, with or without the
+    /// config names no lobe, or names `dir` and not the present one. A setup
+    /// whose config names the present one keeps it, with or without the
     /// variable. A config that does not parse is reported when it is used.
     // spec: CLI-307
     fn config_admits_default(&self, dir: &Path) -> bool {

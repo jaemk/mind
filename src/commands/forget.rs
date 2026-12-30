@@ -19,8 +19,7 @@ use super::learn::uninstall_item;
 use super::missing_deps::missing_dependencies;
 use super::profiles::{manifest_graph, profile_leftovers};
 use super::shared::{
-    MutationResult, confirm, item_uninstall_plan, json_confirmation_action, print_json,
-    warn_manifest_save_also_failed,
+    MutationResult, confirm, item_uninstall_plan, print_json, warn_manifest_save_also_failed,
 };
 
 /// What a removal reports under and how it was confirmed: the verb that
@@ -99,13 +98,13 @@ pub fn forget_preview(
     if unmanaged {
         let scanned = crate::unmanaged::scan(paths, &manifest)?;
         let items = crate::unmanaged::select(&scanned, parsed.as_ref());
-        let target = item_ref.unwrap_or("*");
-        if items.is_empty() {
-            return Err(MindError::NotInstalled {
-                name: target.to_string(),
-            });
+        // spec: UNM-7
+        if items.is_empty()
+            && let Some(name) = item_ref
+        {
+            return Err(MindError::NotInstalled { name: name.into() });
         }
-        return preview_unmanaged(&items, target);
+        return preview_unmanaged(&items, item_ref.unwrap_or("*"));
     }
     if dropped {
         let keys = dropped_item_keys(paths, &manifest, item_ref, None)?;
@@ -203,6 +202,9 @@ pub(super) struct KeptRow {
     pub(super) dependents: Vec<String>,
 }
 
+/// What `forget --unmanaged` prints when every lobe item is `mind`'s.
+const NO_UNMANAGED: &str = "no unmanaged items; nothing to forget";
+
 fn preview_unmanaged(items: &[&crate::unmanaged::UnmanagedItem], target: &str) -> Result<()> {
     let rows: Vec<UnmanagedRow> = items
         .iter()
@@ -222,6 +224,10 @@ fn preview_unmanaged(items: &[&crate::unmanaged::UnmanagedItem], target: &str) -
             hooks: Vec::new(),
             managed: None,
         });
+    }
+    if rows.is_empty() {
+        println!("{NO_UNMANAGED}");
+        return Ok(());
     }
     println!("Preview: these unmanaged files or directories would be removed:");
     for row in &rows {
@@ -336,6 +342,10 @@ pub(super) fn preview_removals(
                 profile,
             }),
         });
+    }
+    if rows.is_empty() && profile.is_none() {
+        println!("{}", no_dropped(action));
+        return Ok(());
     }
     println!("Preview: {action} would remove {} item(s):", rows.len());
     if let Some(profile) = &profile {
@@ -481,14 +491,19 @@ fn forget_dropped(
         if out.json {
             return print_json(&MutationResult::new(action, target, "no-op"));
         }
-        if action == "prune" {
-            println!("no dropped items or profile leftovers; nothing to prune");
-        } else {
-            println!("no dropped items; nothing to {action}");
-        }
+        println!("{}", no_dropped(action));
         return Ok(());
     }
     forget_keys(paths, &mut manifest, keys, removal)
+}
+
+/// What `prune` and `forget --dropped`, and their previews, print when no item
+/// would go.
+fn no_dropped(action: &str) -> &'static str {
+    match action {
+        "prune" => "no dropped items or profile leftovers; nothing to prune",
+        _ => "no dropped items; nothing to forget",
+    }
 }
 
 /// The installed items `forget --dropped` removes (CLI-245): those whose
@@ -618,12 +633,8 @@ fn forget_keys(
         }
         // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
         if !crate::hook::is_tty() || out.json {
-            // spec: CLI-232
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!("removing {} items", keys.len()),
-                    out.json,
-                ),
+                action: format!("removing {} items", keys.len()),
             });
         }
         // `out.json` already returned above; this branch is TTY-only.
@@ -669,14 +680,10 @@ fn forget_keys(
             // for this destructive confirmation. A missing --yes/--force refuses
             // with ConfirmationRequired regardless of whether a real TTY is attached.
             if !crate::hook::is_tty() || out.json {
-                // spec: CLI-232
                 return Err(MindError::ConfirmationRequired {
-                    action: json_confirmation_action(
-                        format!(
-                            "removing {removed_display} (has {} dependent(s))",
-                            dependents.len()
-                        ),
-                        out.json,
+                    action: format!(
+                        "removing {removed_display} (has {} dependent(s))",
+                        dependents.len()
                     ),
                 });
             }
@@ -803,10 +810,7 @@ fn forget_unmanaged_single(
         if !crate::hook::is_tty() || out.json {
             // spec: DSC-95
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!("removing unmanaged {}", item.display_key()),
-                    out.json,
-                ),
+                action: format!("removing unmanaged {}", item.display_key()),
             });
         }
         if !confirm("remove this unmanaged item?")? {
@@ -841,9 +845,15 @@ fn forget_unmanaged_bulk(paths: &Paths, item_ref: Option<&str>, yes: bool) -> Re
 
     let sentinel = item_ref.unwrap_or("*");
     if matched.is_empty() {
-        return Err(MindError::NotInstalled {
-            name: sentinel.to_string(),
-        });
+        // spec: UNM-7
+        if let Some(name) = item_ref {
+            return Err(MindError::NotInstalled { name: name.into() });
+        }
+        if out.json {
+            return print_json(&MutationResult::new("forget", sentinel, "no-op"));
+        }
+        println!("{NO_UNMANAGED}");
+        return Ok(());
     }
 
     // UNM-8: list the matched items, then a SINGLE confirm stating they are not
@@ -865,12 +875,8 @@ fn forget_unmanaged_bulk(paths: &Paths, item_ref: Option<&str>, yes: bool) -> Re
     if !yes {
         // spec: LIFE-45 -- B1: `--json` is non-interactive (mirrors DEP-60).
         if !crate::hook::is_tty() || out.json {
-            // spec: CLI-232
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!("removing {} unmanaged items", matched.len()),
-                    out.json,
-                ),
+                action: format!("removing {} unmanaged items", matched.len()),
             });
         }
         if !confirm("remove these unmanaged items?")? {

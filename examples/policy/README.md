@@ -12,9 +12,8 @@ Push the file out of band (MDM, Ansible, Intune) to the fixed per-OS path, owned
 by an administrator and world-readable but not user-writable:
 
 ```
-Linux:   /etc/mind/policy.toml
-macOS:   /Library/Application Support/mind/policy.toml
-Windows: %PROGRAMDATA%\mind\policy.toml
+Linux: /etc/mind/policy.toml (inside the distribution on WSL)
+macOS: /Library/Application Support/mind/policy.toml
 ```
 
 The file permission is what enforces the lock: the user can read the policy but
@@ -32,7 +31,7 @@ auditability.
   `github.example.com/platform/*` may be melded; anything else is refused.
 - `[sources].pinned`: every meld must resolve to a tag, a ref, or an exact
   release version (no floating branches), so what installs is reproducible.
-- `[[sources.auto_meld]]`: two org sources are provisioned automatically on
+- `[[sources.auto-meld]]`: two org sources are provisioned automatically on
   `sync`, each at a fixed tag/ref. `repo` is a repo spec; its identity must be in
   `allow`.
 - `[lobes]` lock + targets: the agent homes are pinned to `~/.claude` and
@@ -49,16 +48,16 @@ at load, but as a report):
 mind review --policy examples/policy/policy.toml
 ```
 
-It rejects unknown keys, an `auto_meld` entry left unpinned while `pinned = true`,
-and an `auto_meld` source outside `allow` while `lock = true`.
+It rejects unknown keys, an `auto-meld` entry left unpinned while `pinned = true`,
+and an `auto-meld` source outside `allow` while `lock = true`.
 
 ### Make it fail
 
-To see a rejection, remove the `tag` field from the first `auto_meld` entry so
+To see a rejection, remove the `tag` field from the first `auto-meld` entry so
 it has no pin:
 
 ```toml
-[[sources.auto_meld]]
+[[sources.auto-meld]]
 repo = "acme/agent-baseline"
 # tag = "v1.4.0"   <- removed
 ```
@@ -72,7 +71,7 @@ mind review --policy examples/policy/policy.toml
 Expected output (exit 4):
 
 ```
-error [invalid-policy]: invalid managed policy at examples/policy/policy.toml: auto_meld entry 'acme/agent-baseline' must declare a tag, ref, or exact version because [sources].pinned is true
+error [invalid-policy]: invalid managed policy at examples/policy/policy.toml: auto-meld entry 'acme/agent-baseline' must declare a tag, ref, or exact version because [sources].pinned is true
 ```
 
 Restore `tag = "v1.4.0"` before committing; `tests/cli/policy/locked.rs::example_policy_validates`

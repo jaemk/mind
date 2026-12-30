@@ -64,7 +64,7 @@ pub struct RegistrySuggestion {
 // spec: TUI-31
 pub fn suggested_registry(paths: &Paths) -> Result<Vec<RegistrySuggestion>> {
     let registry = Registry::load(paths)?;
-    let mut seen: HashSet<String> = registry.sources.iter().map(|s| s.name.clone()).collect();
+    let mut seen: HashSet<String> = registry.sources.iter().map(|s| s.identity_key()).collect();
     let mut suggestions = Vec::new();
     for source in &registry.sources {
         // spec: LNK-8 MKT-19 -- one item or plugin of a repo adopts nothing the
@@ -82,17 +82,17 @@ pub fn suggested_registry(paths: &Paths) -> Result<Vec<RegistrySuggestion>> {
             if commands::unresolvable_managed_local_entry(paths, &entry.source).is_some() {
                 continue;
             }
-            let Some(name) = commands::curated_identity(&entry.source, entry.namespace.clone())
+            let Some(listed) = commands::curated_source(&entry.source, entry.namespace.clone())
             else {
                 continue;
             };
             let Ok(meld) = entry_meld(entry, &toml_path) else {
                 continue;
             };
-            if seen.insert(name.clone()) {
+            if seen.insert(listed.identity_key()) {
                 suggestions.push(RegistrySuggestion {
                     meld,
-                    name: strip_ansi(&name),
+                    name: strip_ansi(&listed.name),
                 });
             }
         }

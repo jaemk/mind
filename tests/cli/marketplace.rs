@@ -2695,6 +2695,32 @@ fn review_compares_a_release_plugin_by_plugin() {
     );
 }
 
+// spec: MKT-26 DSC-71 DSC-96
+// A map may give a command a name no file could have.
+#[test]
+fn a_command_map_name_that_is_not_one_component_is_skipped_with_the_rule() {
+    let sb = Sandbox::bare("mapped");
+    sb.write_and_commit(
+        ".claude-plugin/plugin.json",
+        r#"{"name":"acme","commands":{
+            "bad/name":{"source":"./docs/readme.md"},
+            "..":{"source":"./docs/readme.md"},
+            "about":{"source":"./docs/readme.md"}}}"#,
+    );
+    sb.write_and_commit("docs/readme.md", "---\ndescription: d\n---\n# about\n");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    for name in ["bad/name", ".."] {
+        assert!(
+            r.stderr.lines().any(|l| l.contains(&format!("'{name}'"))
+                && l.contains("must be a single path component")),
+            "{name}: {}",
+            r.stderr
+        );
+    }
+    assert_eq!(installed_keys(&sb), ["command:acme:about"]);
+}
+
 // spec: MKT-26 MKT-4 CLI-295
 // Declared components install like the ones in the default directories; `meld`
 // and `review` name a path that has none.
@@ -2742,6 +2768,36 @@ fn a_plugins_declared_components_install() {
         all.contains(
             "[item-not-offered]: no component at 'gone', which a plugin manifest declares"
         ),
+        "{all}"
+    );
+}
+
+// spec: MKT-26 CLI-295
+// Only `commands` takes a map, so one that renames a skill is not followed.
+#[test]
+fn a_map_of_skills_is_refused_by_name() {
+    let sb = Sandbox::bare("skillmap");
+    sb.write_and_commit(
+        ".claude-plugin/plugin.json",
+        r#"{"name":"acme","skills":{"renamed":"./pack/late"}}"#,
+    );
+    for skill in ["skills/std", "pack/late"] {
+        sb.write_and_commit(&format!("{skill}/SKILL.md"), "---\ndescription: d\n---\n");
+    }
+    let refused = "`skills` is a map in a plugin manifest, where only `commands` can be one";
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains(&format!("note: {refused}")),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(installed_keys(&sb), ["skill:acme:std"]);
+    let review = sb.mind(&["review", &sb.source_spec()]);
+    assert!(!review.success, "{}", review.stdout);
+    let all = format!("{}{}", review.stdout, review.stderr);
+    assert!(
+        all.contains(&format!("[item-not-offered]: {refused}")),
         "{all}"
     );
 }

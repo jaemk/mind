@@ -274,7 +274,6 @@ pub fn read_holder(lock_path: &std::path::Path) -> Option<Holder> {
     process_alive(holder.pid).then_some(holder)
 }
 
-#[cfg(unix)]
 fn process_alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
@@ -285,11 +284,6 @@ fn process_alive(pid: u32) -> bool {
     // SAFETY: signal 0 sends nothing; it only checks the pid exists.
     let rc = unsafe { libc::kill(pid, 0) };
     rc == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-#[cfg(not(unix))]
-fn process_alive(_pid: u32) -> bool {
-    true
 }
 
 const WAITING: &str = "waiting for another mind command to finish";

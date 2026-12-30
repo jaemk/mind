@@ -234,6 +234,270 @@ fn meld_installs_curator_flagged_nested_source_without_recursive() {
     );
 }
 
+/// A source whose one skill, `<name>-skill`, installs, or fails to on a
+/// reference that names nothing.
+fn curated(name: &str, installs: bool) -> Sandbox {
+    let sb = Sandbox::bare(name);
+    let body = if installs { "fine" } else { "{{ns:nowhere}}" };
+    sb.write_and_commit(
+        &format!("skills/{name}-skill/SKILL.md"),
+        &format!("---\nname: {name}-skill\ndescription: d\n---\n{body}\n"),
+    );
+    sb
+}
+
+/// A source that lists `sources`, each to be installed.
+fn installing_curator(sources: &[&Sandbox]) -> Sandbox {
+    let sb = Sandbox::bare("registry");
+    let entries: String = sources
+        .iter()
+        .map(|s| {
+            format!(
+                "[[discover.sources]]\nsource = \"{}\"\ninstall = true\n",
+                s.source_spec()
+            )
+        })
+        .collect();
+    sb.write_and_commit("mind.toml", &entries);
+    sb
+}
+
+#[test]
+fn a_curated_source_that_fails_to_install_does_not_stop_the_others() {
+    // spec: DSC-131
+    let (bad, good) = (curated("bad", false), curated("good", true));
+    let registry = installing_curator(&[&bad, &good]);
+    let spec = registry.source_spec();
+
+    let r = registry.mind(&["meld", &spec, "--yes"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("{{ns:nowhere}}") && r.stderr.contains("/bad'"),
+        "the error is the failing source's own: {}",
+        r.stderr
+    );
+    assert!(registry.claude_home.join("skills/good-skill").exists());
+    assert!(!registry.claude_home.join("skills/bad-skill").exists());
+
+    // Once the author fixes it, a re-meld installs what was missing.
+    bad.write_and_commit(
+        "skills/bad-skill/SKILL.md",
+        "---\nname: bad-skill\ndescription: d\n---\nfixed\n",
+    );
+    let r = registry.mind(&["meld", &spec, "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(registry.claude_home.join("skills/bad-skill").exists());
+}
+
+#[test]
+fn every_curated_source_that_fails_to_install_is_named() {
+    // spec: DSC-131
+    let (one, good, two) = (
+        curated("one", false),
+        curated("good", true),
+        curated("two", false),
+    );
+    let registry = installing_curator(&[&one, &good, &two]);
+    let r = registry.mind(&["meld", &registry.source_spec(), "--yes", "--json"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["error"]["kind"], "curated-install-failed");
+    // The envelope has what the meld did all the same.
+    let details = &doc["details"];
+    assert_eq!(details["action"], "meld", "{doc}");
+    assert_eq!(details["outcome"], "failed", "{doc}");
+    assert_eq!(details["count"], 4, "{doc}");
+    assert_eq!(
+        details["installed"],
+        serde_json::json!(["skill:good-skill"])
+    );
+    let failed = details["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 2, "{doc}");
+    for (failed, name) in failed.iter().zip(["/one", "/two"]) {
+        assert!(failed["source"].as_str().unwrap().ends_with(name), "{doc}");
+        assert_eq!(failed["kind"], "bad-reference", "{doc}");
+        let message = failed["message"].as_str().unwrap();
+        assert!(message.contains("{{ns:nowhere}}"), "{doc}");
+    }
+    for name in ["/one'", "/two'"] {
+        assert!(
+            r.stderr
+                .lines()
+                .any(|l| l.contains("install failed for") && l.contains(name)),
+            "{name}: {}",
+            r.stderr
+        );
+    }
+    assert!(registry.claude_home.join("skills/good-skill").exists());
+}
+
+#[test]
+fn a_re_meld_says_which_curated_source_failed() {
+    // spec: DSC-131 CLI-221
+    let (bad, good) = (curated("bad", false), curated("good", true));
+    let registry = installing_curator(&[&bad, &good]);
+    let spec = registry.source_spec();
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let r = registry.mind(&["meld", &spec, "--yes", "--json"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["error"]["kind"], "bad-reference", "{doc}");
+    let details = &doc["details"];
+    assert_eq!(details["outcome"], "failed", "{doc}");
+    assert_eq!(
+        details["installed"],
+        serde_json::json!(["skill:good-skill"])
+    );
+    assert_eq!(details["failed"].as_array().unwrap().len(), 1, "{doc}");
+    assert_eq!(details["failed"][0]["message"], doc["error"]["message"]);
+}
+
+#[test]
+fn a_hook_that_stops_a_curated_chain_leaves_the_rest_alone() {
+    // spec: DSC-131 HOOK-172
+    let (bad, hooked, last) = (
+        curated("bad", false),
+        curated("hooked", true),
+        curated("last", true),
+    );
+    hooked.write_and_commit(
+        "skills/hooked-skill/SKILL.md",
+        "---\nname: hooked-skill\ndescription: d\ninstall: exit 7\n---\nfine\n",
+    );
+    let registry = installing_curator(&[&bad, &hooked, &last]);
+    let spec = registry.source_spec();
+    let r = registry.mind(&["meld", &spec, "--yes", "--accept-hooks"]);
+    assert_eq!(r.code, Some(3), "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr
+            .lines()
+            .any(|l| l.contains("install failed for") && l.contains("/bad'")),
+        "the source that had failed is named: {}",
+        r.stderr
+    );
+    assert!(!registry.claude_home.join("skills/last-skill").exists());
+
+    let r = registry.mind(&["meld", &spec, "--yes", "--accept-hooks", "--json"]);
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["error"]["kind"], "hook-failed", "{doc}");
+    let failed = doc["details"]["failed"].as_array().unwrap();
+    let kinds: Vec<_> = failed.iter().map(|f| f["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["bad-reference", "hook-failed"], "{doc}");
+}
+
+#[test]
+fn aborting_the_curators_hook_stops_the_chain() {
+    // spec: DSC-131 HOOK-21 HOOK-183
+    let (one, two) = (curated("one", true), curated("two", true));
+    let registry = installing_curator(&[&one, &two]);
+    let toml = std::fs::read_to_string(registry.source.join("mind.toml")).unwrap();
+    registry.write_and_commit(
+        "mind.toml",
+        &format!("[[hooks]]\nevent = \"install\"\nrun = \"exit 1\"\n\n{toml}"),
+    );
+    // The first curated source's plan holds the hook: review it, then abort.
+    let r = registry.mind_tty(&["meld", &registry.source_spec()], "r\na\ny\ny\n");
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("aborted; nothing installed"),
+        "{}",
+        r.stdout
+    );
+    for skill in ["one-skill", "two-skill"] {
+        assert!(
+            !registry.claude_home.join("skills").join(skill).exists(),
+            "{skill}: {}",
+            r.stdout
+        );
+    }
+}
+
+#[test]
+fn curated_items_that_need_a_yes_ask_for_it() {
+    // spec: DSC-131 CLI-306 -- nobody to ask is not a failed install.
+    let (one, two) = (curated("one", true), curated("two", true));
+    let registry = installing_curator(&[&one, &two]);
+    let spec = registry.source_spec();
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+
+    let r = registry.mind(&["meld", &spec, "--json"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    let error = &parse_json(&r.stdout)["error"];
+    assert_eq!(error["kind"], "confirmation-required", "{error}");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("--yes") && message.contains("--register-only"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_curator_melded_without_profiles_leaves_what_nobody_was_asked_about() {
+    // spec: CLI-306 PROF-10
+    let (one, two) = (curated("one", true), curated("two", true));
+    let registry = installing_curator(&[&one, &two]);
+    let spec = registry.source_spec();
+    let none = ["meld", spec.as_str(), "--no-default-profile"];
+
+    // `--recursive` asks for the curated items, so this one is refused.
+    let r = registry.mind(&[&none[..], &["--recursive"]].concat());
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("was not melded"), "{}", r.stderr);
+
+    // The first melds; the second is a re-meld.
+    for _ in 0..2 {
+        let r = registry.mind(&none);
+        assert!(r.success, "{} {}", r.stdout, r.stderr);
+        assert!(
+            r.stdout
+                .contains("2 item(s) of the sources it lists are not installed"),
+            "{}",
+            r.stdout
+        );
+    }
+    let r = registry.mind(&[&none[..], &["--json"]].concat());
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(parse_json(&r.stdout)["installed"].is_null(), "{}", r.stdout);
+    assert!(!registry.claude_home.join("skills/one-skill").exists());
+
+    let r = registry.mind(&[&none[..], &["--yes"]].concat());
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    for skill in ["one-skill", "two-skill"] {
+        assert!(registry.claude_home.join("skills").join(skill).exists());
+    }
+}
+
+#[test]
+fn a_curated_source_whose_list_does_not_read_does_not_stop_the_others() {
+    // spec: DSC-131
+    let deep = curated("deep", true);
+    let good = installing_curator(&[&deep]);
+    let bad = Sandbox::bare("bad");
+    let registry = Sandbox::bare("top");
+    let entries: String = [&good, &bad]
+        .iter()
+        .map(|s| format!("[[discover.sources]]\nsource = \"{}\"\n", s.source_spec()))
+        .collect();
+    registry.write_and_commit("mind.toml", &entries);
+    let spec = registry.source_spec();
+    let r = registry.mind(&["meld", &spec, "--register-only"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+
+    // Local sources are read where they are, so this one breaks in place.
+    bad.write_and_commit("mind.toml", "[discover\n");
+    let r = registry.mind(&["meld", &spec, "--yes"]);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("bad/mind.toml"), "{}", r.stderr);
+    assert!(
+        registry.claude_home.join("skills/deep-skill").exists(),
+        "{} {}",
+        r.stdout,
+        r.stderr
+    );
+}
+
 #[test]
 fn meld_recursive_installs_even_unflagged_nested_sources() {
     // spec: DSC-55 DSC-58 - --recursive is the superset: it installs every nested

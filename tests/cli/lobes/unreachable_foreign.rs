@@ -41,6 +41,47 @@ fn harn16_unreachable_lobe_prints_note_once_per_process() {
     );
 }
 
+// HARN-16: `config lobes remove` drops no lobe that the environment or the
+// managed policy names, so the note does not suggest it.
+#[test]
+fn harn16_unreachable_lobe_the_config_does_not_decide_has_one_remedy() {
+    // spec: HARN-16 POL-40 POL-41
+    for (lock, in_config) in [
+        (None, false),
+        (None, true),
+        (Some(true), false),
+        (Some(true), true),
+        (Some(false), true),
+    ] {
+        let sb = Sandbox::new();
+        let gone = sb.base.join("gone").join(".devin").display().to_string();
+        if in_config {
+            sb.write_config(&format!("lobes = [\"{gone}\"]\n"));
+        }
+        let policy = sb.base.join("policy.toml");
+        let policy = policy.display().to_string();
+        let env = if let Some(lock) = lock {
+            std::fs::write(
+                &policy,
+                format!("[lobes]\nlock = {lock}\ntargets = [\"{gone}\"]\n"),
+            )
+            .unwrap();
+            ("MIND_POLICY_FILE", policy.as_str())
+        } else {
+            ("MIND_AGENT_HOMES", gone.as_str())
+        };
+        let r = sb.mind_env(&["meld", &sb.source_spec(), "--yes"], &[env]);
+        assert!(r.success, "{} {}", r.stdout, r.stderr);
+        assert!(
+            r.stdout.contains(&format!("lobe '{gone}' is unreachable"))
+                && r.stdout.contains("create the missing directory\n")
+                && !r.stdout.contains("config lobes remove"),
+            "{env:?}: {}",
+            r.stdout
+        );
+    }
+}
+
 // HARN-16 / CLI-225: the unreachable-lobe note's `mind config lobes remove
 // <path>` remedy embeds a path taken straight from user config
 // (`~/.mind/config.toml`), not restricted against shell metacharacters, so it

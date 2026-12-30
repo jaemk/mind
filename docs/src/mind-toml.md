@@ -251,7 +251,7 @@ Declaring any kind globs makes the file authoritative.
 
 ```toml
 [discover]
-skills = { include = ["packages/*/skill"], exclude = ["packages/internal/*"] }
+skills = { include = ["packages/*/skill/SKILL.md"], exclude = ["packages/internal/**"] }
 agents = { include = ["agents/**/*.md"] }
 rules  = { include = ["rules/*.md"] }
 commands = { include = ["commands/**/*.md"] }   # name is the file STEM: a nested match flattens
@@ -261,9 +261,12 @@ resources = { include = ["assets/*"] }   # each match (file or directory) is one
 ```
 
 Within a kind, `include` globs are matched first, then anything also matched by an
-`exclude` glob is dropped. Tool globs match the tool directory (its `TOOL.md`, if
-present, supplies metadata), not an anchor file. A resource glob match keeps its
-full file name as the resource name (`assets/logo.svg` is `resource:logo.svg`).
+`exclude` glob is dropped. A skill glob ends at `SKILL.md`, and the skill is the
+directory that holds it; a glob that names the directory matches nothing. Tool
+globs match the tool directory (its `TOOL.md`, if present, supplies metadata), not
+an anchor file. A resource glob match keeps its full file name as the resource name
+(`assets/logo.svg` is `resource:logo.svg`). `mind review` reports a glob that
+matches nothing.
 
 A `[discover].commands` glob names each command by its file stem, so
 `commands/frontend/component.md` installs as `component` and is offered as
@@ -347,14 +350,14 @@ install = true
 - **`install`** (default `false`): when `true`, melding the super-source offers
   that nested source's items for install (the same preview-and-prompt as the
   top-level source), instead of leaving them registered but not installed.
-- **`install-items`**: a list of bare `kind:name` refs selecting only a subset of
-  the nested source's items to offer for install, e.g.
+- **`install-items`**: a list of `kind:name` refs, in bare names, selecting only a
+  subset of the nested source's items to offer for install, e.g.
   `install-items = ["skill:review", "agent:dev"]`. `install = true` and a
   non-empty `install-items` are mutually exclusive (declaring both is an error).
   The empty-list form (`install-items = []`) is never used in practice; that case
   is `install = false`.
-  This is source truth and takes literal `kind:name` refs only: globs are not
-  expanded here (`install-items = ["skill:*"]` fails at meld), unlike the
+  A name without a kind selects the items of every kind with that name. Globs are
+  not expanded here (`install-items = ["skill:*"]` fails at meld), unlike the
   consumer-side `meld --learn <NAME|GLOB>`, which does accept globs and matches
   an item's bare or effective name (see [Choose what to install](choosing-items.md#install-items-by-name-or-pattern)).
 - **`profiles`** and **`default-profile`**: install directive for the nested

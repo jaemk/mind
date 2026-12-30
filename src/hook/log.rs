@@ -636,14 +636,12 @@ fn prune_stale_logs(root: &Path, dir: &Path, cutoff: std::time::SystemTime) {
 /// output, which can carry tokens, from other users.
 // spec: HOOK-165
 fn create_log(path: &Path) -> std::io::Result<std::fs::File> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        opts.mode(0o600);
-    }
-    opts.open(path)
+    use std::os::unix::fs::OpenOptionsExt as _;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
 }
 
 /// A filename-safe form of `s`: ASCII alphanumerics, `.`, `_`, and `-` kept,

@@ -23,30 +23,18 @@ use crate::hook::Ruling;
 use crate::source::Pin;
 
 /// The fixed per-OS system path the managed policy is read from (POL-1). Not
-/// relocatable by `MIND_HOME` or other user environment (POL-2). On Windows the
-/// base lives under `%PROGRAMDATA%`, so it is resolved at runtime by
-/// [`system_path`] rather than a compile-time constant.
+/// relocatable by `MIND_HOME` or other user environment (POL-2).
 #[cfg(target_os = "macos")]
-const SYSTEM_PATH_FIXED: &str = "/Library/Application Support/mind/policy.toml";
-#[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-const SYSTEM_PATH_FIXED: &str = "/etc/mind/policy.toml";
+const SYSTEM_PATH: &str = "/Library/Application Support/mind/policy.toml";
+#[cfg(not(target_os = "macos"))]
+const SYSTEM_PATH: &str = "/etc/mind/policy.toml";
 
 /// The fixed per-OS system policy path (POL-1).
 pub(crate) fn system_path() -> PathBuf {
-    #[cfg(target_os = "windows")]
-    {
-        let base = crate::settings::Env
-            .program_data()
-            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        return base.join("mind").join("policy.toml");
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        PathBuf::from(SYSTEM_PATH_FIXED)
-    }
+    PathBuf::from(SYSTEM_PATH)
 }
 
-/// One `[[sources.auto_meld]]` entry: an org-provisioned source plus its pin
+/// One `[[sources.auto-meld]]` entry: an org-provisioned source plus its pin
 /// (POL-30). The pin is normalized to the shared [`Pin`] enum so enforcement
 /// reuses the same provisioning path as a user `meld`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,7 +72,7 @@ pub struct Policy {
     allow_version_ranges: bool,
     /// `[sources].auto-update`: the auto-update cap (AUP-30).
     auto_update: Option<crate::auto_update::Level>,
-    /// `[[sources.auto_meld]]` base set (POL-30).
+    /// `[[sources.auto-meld]]` base set (POL-30).
     auto_meld: Vec<AutoMeld>,
     /// `[lobes].lock`: pin the effective agent homes to `lobes_targets` (POL-40).
     lobes_lock: bool,
@@ -215,7 +203,8 @@ struct RawSources {
     allow_version_ranges: bool,
     #[serde(default, rename = "auto-update")]
     auto_update: Option<String>,
-    #[serde(default)]
+    // spec: POL-81
+    #[serde(default, rename = "auto-meld", alias = "auto_meld")]
     auto_meld: Vec<RawAutoMeld>,
 }
 
@@ -252,7 +241,8 @@ struct RawAutoMeld {
     // `ref` is a Rust keyword; rename the wire key onto a legal field name.
     #[serde(default, rename = "ref")]
     ref_: Option<String>,
-    #[serde(default)]
+    // spec: POL-81
+    #[serde(default, rename = "follow-branch", alias = "follow_branch")]
     follow_branch: Option<String>,
     /// A release version range (VER-101).
     #[serde(default)]
@@ -267,7 +257,7 @@ struct RawAutoMeld {
 
 impl RawAutoMeld {
     /// Normalize the at-most-one-pin TOML shape into the shared [`Pin`] enum.
-    /// More than one of `tag`/`ref`/`follow_branch` is invalid (POL-5). Each
+    /// More than one of `tag`/`ref`/`follow-branch` is invalid (POL-5). Each
     /// value is validated by [`crate::git::validate_ref_value`] (DSC-66 /
     /// POL-33) before constructing the [`Pin`], so hostile values such as
     /// `--upload-pack=...` are rejected as an invalid policy.
@@ -280,7 +270,7 @@ impl RawAutoMeld {
             return Err(MindError::InvalidPolicy {
                 path: path.display().to_string(),
                 reason: format!(
-                    "auto_meld entry '{}' declares more than one of tag/ref/follow_branch/version; supply at most one",
+                    "auto-meld entry '{}' declares more than one of tag/ref/follow-branch/version; supply at most one",
                     self.repo
                 ),
             });
@@ -294,7 +284,7 @@ impl RawAutoMeld {
             crate::git::validate_ref_value(value).map_err(|e| MindError::InvalidPolicy {
                 path: path.display().to_string(),
                 reason: format!(
-                    "auto_meld entry '{}' has an invalid pin value {:?}: {}",
+                    "auto-meld entry '{}' has an invalid pin value {:?}: {}",
                     repo, value, e
                 ),
             })
@@ -315,7 +305,7 @@ impl RawAutoMeld {
                 crate::version::Range::parse(&v).ok_or_else(|| MindError::InvalidPolicy {
                     path: path.display().to_string(),
                     reason: format!(
-                        "auto_meld entry '{}' has an invalid version range {:?}",
+                        "auto-meld entry '{}' has an invalid version range {:?}",
                         self.repo, v
                     ),
                 })?;
@@ -420,8 +410,8 @@ impl Policy {
         }
     }
 
-    /// Enforce the internal invariants. Every `auto_meld` entry has a tag/ref when
-    /// `pinned` (POL-21); every `auto_meld` entry satisfies `allow` when `lock`
+    /// Enforce the internal invariants. Every `auto-meld` entry has a tag/ref when
+    /// `pinned` (POL-21); every `auto-meld` entry satisfies `allow` when `lock`
     /// (POL-31); one that runs build hooks may run them (POL-78). Returns
     /// `Err(MindError::InvalidPolicy)` naming the problem.
     ///
@@ -444,7 +434,7 @@ impl Policy {
                     return Err(MindError::InvalidPolicy {
                         path: path.display().to_string(),
                         reason: format!(
-                            "auto_meld entry '{}' must declare a tag, ref, or exact version because [sources].pinned is true",
+                            "auto-meld entry '{}' must declare a tag, ref, or exact version because [sources].pinned is true",
                             am.repo
                         ),
                     });
@@ -462,7 +452,7 @@ impl Policy {
                 .map(|s| s.base_identity())
                 .map_err(|_| MindError::InvalidPolicy {
                     path: path.display().to_string(),
-                    reason: format!("auto_meld entry '{}' is not a valid repo spec", am.repo),
+                    reason: format!("auto-meld entry '{}' is not a valid repo spec", am.repo),
                 })
         };
         // spec: POL-78
@@ -472,7 +462,7 @@ impl Policy {
                 return Err(MindError::InvalidPolicy {
                     path: path.display().to_string(),
                     reason: format!(
-                        "auto_meld entry '{}' (identity '{identity}') sets run-build-hooks but is outside [hooks].accept and [hooks].lock is true",
+                        "auto-meld entry '{}' (identity '{identity}') sets run-build-hooks but is outside [hooks].accept and [hooks].lock is true",
                         am.repo
                     ),
                 });
@@ -485,7 +475,7 @@ impl Policy {
                     return Err(MindError::InvalidPolicy {
                         path: path.display().to_string(),
                         reason: format!(
-                            "auto_meld entry '{}' (identity '{identity}') is outside [sources].allow but [sources].lock is true",
+                            "auto-meld entry '{}' (identity '{identity}') is outside [sources].allow but [sources].lock is true",
                             am.repo
                         ),
                     });
@@ -551,7 +541,7 @@ impl Policy {
             && !(self.allow_version_ranges && matches!(pin, Pin::Version(_)))
     }
 
-    /// The `[[sources.auto_meld]]` base set (POL-30).
+    /// The `[[sources.auto-meld]]` base set (POL-30).
     pub fn auto_meld(&self) -> &[AutoMeld] {
         &self.auto_meld
     }
@@ -593,7 +583,6 @@ impl Policy {
 // Pure: accepts (mode, uid) so unit tests pass known values without touching
 // the filesystem. The `is_parent` flag tweaks the message wording and the
 // suggested chmod value.
-#[cfg(unix)]
 fn policy_path_security_warnings(
     path_display: &str,
     mode: u32,
@@ -625,9 +614,8 @@ fn policy_path_security_warnings(
 }
 
 /// Check ownership and mode of `path` and its parent directory (POL-64).
-/// Returns warning strings; empty when all checks pass or on non-unix.
+/// Returns warning strings; empty when all checks pass.
 /// Only called for the real system policy path (POL-65 skip for env path).
-#[cfg(unix)]
 fn check_policy_file_permissions(path: &Path) -> Vec<String> {
     use std::os::unix::fs::MetadataExt;
     let mut out = Vec::new();
@@ -650,11 +638,6 @@ fn check_policy_file_permissions(path: &Path) -> Vec<String> {
         ));
     }
     out
-}
-
-#[cfg(not(unix))]
-fn check_policy_file_permissions(_path: &Path) -> Vec<String> {
-    Vec::new()
 }
 
 /// Internal load used by [`load_at`], with the `is_system_path` flag that
@@ -820,14 +803,24 @@ pub(crate) fn parse_for_test(text: &str) -> Policy {
 /// matches within a single `/`-separated segment and does not cross a `/`
 /// (POL-10). Segments must align one-to-one; each pattern segment is matched
 /// against the corresponding identity segment with `*` as a per-segment
-/// wildcard.
+/// wildcard. The host has no letter case (STO-104).
 fn glob_match(pattern: &str, identity: &str) -> bool {
+    let pattern = with_lowercase_host(pattern);
+    let identity = with_lowercase_host(identity);
     let pat: Vec<&str> = pattern.split('/').collect();
     let id: Vec<&str> = identity.split('/').collect();
     if pat.len() != id.len() {
         return false;
     }
     pat.iter().zip(id.iter()).all(|(p, s)| segment_match(p, s))
+}
+
+/// `identity`, or a pattern for one, with its first segment in lowercase.
+fn with_lowercase_host(identity: &str) -> String {
+    match identity.split_once('/') {
+        Some((host, rest)) => format!("{}/{rest}", host.to_ascii_lowercase()),
+        None => identity.to_ascii_lowercase(),
+    }
 }
 
 /// Match one segment with `*` as a wildcard for any run of characters within the

@@ -626,8 +626,7 @@ fn hook_rerun_warranted_multi_hook_model() {
         "one hook with ran_at=None => re-run warranted"
     );
 
-    // Source has no commit yet (None): all pending (ran_at=None matches None but
-    // hooks with a ran_at=Some differ from None).
+    // A source without a commit: a hook that ran at one is pending.
     let no_commit = hook_source(None, &[("make install", Some("old"))]);
     assert!(
         hook_rerun_warranted(&no_commit),

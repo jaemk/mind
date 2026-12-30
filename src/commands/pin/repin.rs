@@ -180,7 +180,8 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
     source.pin = final_pin.clone();
     source.commit = Some(resolved_commit);
     // spec: DSC-94 MKT-6 -- B4: sanitize at the sync-time re-read too.
-    SourceMeta::read(source, &target, listings.entry(source))?.apply(source);
+    let note = SourceMeta::read(source, &target, listings.entry(source), true)?
+        .apply_to_melded(source, &target);
     registry.save(paths)?;
 
     if !out.json {
@@ -200,6 +201,9 @@ pub(crate) fn repin_source(paths: &Paths, source_name: &str, pin: PinRequest) ->
                 pin_description(&final_pin),
             );
         }
+    }
+    if let Some(note) = note {
+        crate::render::note(note);
     }
     Ok(())
 }

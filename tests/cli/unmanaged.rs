@@ -189,6 +189,11 @@ fn probe_lists_and_searches_unmanaged_items() {
         "json must flag the unmanaged row: {}",
         j.stdout
     );
+    let doc: serde_json::Value = serde_json::from_str(&j.stdout).unwrap();
+    let row = doc["items"][0].as_object().unwrap();
+    for key in ["source", "hash"] {
+        assert_eq!(row.get(key), Some(&serde_json::Value::Null), "{key}: {doc}");
+    }
 }
 
 #[test]
@@ -381,6 +386,29 @@ fn forget_unmanaged_bulk_no_match_is_not_installed() {
         "error must name the unmatched ref: {}",
         r.stderr
     );
+}
+
+/// `forget --unmanaged` with no ref and nothing unmanaged is not an error.
+// spec: UNM-7
+#[test]
+fn forget_unmanaged_with_nothing_unmanaged_is_a_no_op() {
+    let sb = melded();
+    for args in [
+        &["forget", "--unmanaged"][..],
+        &["forget", "--unmanaged", "--yes"][..],
+        &["forget", "--unmanaged", "--dry-run"][..],
+    ] {
+        let r = sb.mind(args);
+        assert_eq!(r.code, Some(0), "{args:?}: {} {}", r.stdout, r.stderr);
+        assert_eq!(r.stdout, "no unmanaged items; nothing to forget\n");
+    }
+    let r = sb.mind(&["forget", "--unmanaged", "--json"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["outcome"], "no-op", "{}", r.stdout);
+    let r = sb.mind(&["forget", "--unmanaged", "--dry-run", "--json"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(parse_json(&r.stdout)["items"], serde_json::json!([]));
 }
 
 /// `--json --yes --unmanaged <glob>` emits one MutationResult object whose

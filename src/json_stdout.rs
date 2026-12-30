@@ -60,7 +60,6 @@ static ERROR_DETAILS: Mutex<Option<serde_json::Value>> = Mutex::new(None);
 /// uncorrupted (see the CLI-217/HOOK-32 docs above and in
 /// install-hooks.md).
 // spec: HOOK-32
-#[cfg(unix)]
 fn move_stdout_aside() -> Option<std::fs::File> {
     use std::os::fd::FromRawFd;
     // Nothing should be buffered this early, but flush before the swap so a
@@ -76,13 +75,6 @@ fn move_stdout_aside() -> Option<std::fs::File> {
     }
     // SAFETY: `saved` is a fresh fd owned by nobody else.
     Some(unsafe { std::fs::File::from_raw_fd(saved) })
-}
-
-/// Non-unix fallback: no redirect, so `--json` output stays as it was
-/// (correct for every already-guarded site, unenforced for the rest).
-#[cfg(not(unix))]
-fn move_stdout_aside() -> Option<std::fs::File> {
-    None
 }
 
 /// Reserve stdout for this run's single JSON document. Idempotent; a failure

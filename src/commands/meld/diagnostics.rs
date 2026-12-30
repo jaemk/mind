@@ -91,9 +91,19 @@ pub(in crate::commands) fn clone_failure_lines(entry_name: &str, err: &MindError
     // spec: DSC-79
     let safe_name = strip_ansi(entry_name);
     let safe_err = strip_ansi(&err.to_string());
-    // spec: DSC-79 HOME-5 HOME-10 -- a source that was cloned, or refused
-    // before that, says why without blaming the clone.
-    let clone_failed = matches!(
+    if !is_clone_failure(err) {
+        return vec![format!("  warning: skipping '{safe_name}': {safe_err}")];
+    }
+    vec![format!(
+        "  warning: skipping '{safe_name}': clone failed ({safe_err}), source unavailable"
+    )]
+}
+
+/// Whether `err` is of getting a source's files. Any other is of a source that
+/// was cloned, or refused before that, and is not blamed on the clone.
+// spec: DSC-79 HOME-5 HOME-10
+fn is_clone_failure(err: &MindError) -> bool {
+    matches!(
         err,
         MindError::Git { .. }
             | MindError::GitNotFound
@@ -102,22 +112,17 @@ pub(in crate::commands) fn clone_failure_lines(entry_name: &str, err: &MindError
             | MindError::NoCommits { .. }
             | MindError::BareRepository { .. }
             | MindError::Io { .. }
-    );
-    if !clone_failed {
-        return vec![format!("  warning: skipping '{safe_name}': {safe_err}")];
-    }
-    vec![format!(
-        "  warning: skipping '{safe_name}': clone failed ({safe_err}), source unavailable"
-    )]
+    )
 }
 
-/// The `skipped` reason for a nested entry that failed with `err` (DSC-79):
-/// `home-not-allowed` for a home refusal (HOME-5, HOME-10), else
-/// `clone-failure`.
-pub(in crate::commands) fn nested_skip_reason(err: &MindError) -> String {
-    match err {
-        MindError::HomeNotAllowed { .. } => "home-not-allowed".into(),
-        _ => "clone-failure".into(),
+/// The `skipped` reason for a nested entry that failed with `err`:
+/// `clone-failure`, else the error's kind.
+// spec: DSC-79 CLI-182
+pub(in crate::commands) fn nested_skip_reason(err: &MindError) -> &'static str {
+    if is_clone_failure(err) {
+        "clone-failure"
+    } else {
+        err.kind()
     }
 }
 

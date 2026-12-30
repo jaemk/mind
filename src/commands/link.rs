@@ -11,7 +11,7 @@ use crate::source::{Pin, Registry, Source, parse_spec, parse_spec_quiet};
 
 use super::homes::move_to_home;
 use super::learn::{InstallFlow, learn, learn_unmelded_preview, set_lobe};
-use super::meld::{check_policy, is_melded, meld};
+use super::meld::{check_policy, meld, take_recorded_spelling};
 use super::pin::{PinRequest, pin_description, resolve_link_ref, same_link_ref};
 
 /// Every catalog item belonging to `source`, used to validate and expand an
@@ -400,33 +400,6 @@ pub(super) fn link_reconciled<'a>(
     Ok((std::borrow::Cow::Owned(reconciled), dropped))
 }
 
-/// Refuse cleanly on a platform that cannot support mind's symlink-based install
-/// model (LIFE-50). On a non-unix platform the copy fallback used in place of a
-/// symlink is not recognized as mind's own on a later reinstall/upgrade, which
-/// surfaces as a `LinkOccupied` error; rather than that best-effort breakage, 1.0
-/// refuses up front at the single item-install chokepoint. A no-op on unix.
-#[cfg(unix)]
-pub(super) fn require_link_platform(_paths: &Paths) -> Result<()> {
-    Ok(())
-}
-
-/// See the `#[cfg(unix)]` sibling. This branch is not compiled on unix and so
-/// cannot be exercised by the CI test suite; its spec ID (LIFE-50) is cited by
-/// the unix-branch unit test, which pins the supported-platform half of the
-/// contract.
-#[cfg(not(unix))]
-pub(super) fn require_link_platform(paths: &Paths) -> Result<()> {
-    Err(MindError::io(
-        &paths.mind_home,
-        std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "mind requires a Unix-like platform: it links installed items with symlinks, \
-             and the non-unix copy fallback is not recognized as mind's own on a later \
-             reinstall or upgrade; this platform is not supported",
-        ),
-    ))
-}
-
 /// Say that a link already melded as `name` stays on its recorded pin when
 /// `url` carries another ref, with the command that moves it.
 // spec: LNK-24
@@ -491,6 +464,10 @@ pub fn learn_link(
             name: url.to_string(),
         });
     }
+    let registry = Registry::load(paths)?;
+    // spec: STO-105
+    let mut spec = registry.as_registered(spec);
+    take_recorded_spelling(paths, &registry, &mut spec)?;
     // spec: HOME-12 -- `--home` places the link instance as `meld --home`
     // does: an allowed home, checked before the clone, and moving an
     // instance already melded in another home (HOME-8).
@@ -515,7 +492,7 @@ pub fn learn_link(
             _lobe_scope = Some(crate::paths::PendingLobeScope::set(&spec.name, l));
         }
     }
-    let melded = is_melded(paths, url, None)?;
+    let melded = registry.find(&spec.name).is_some();
     if !melded && dry_run {
         return preview_link(paths, spec, item_kind);
     }

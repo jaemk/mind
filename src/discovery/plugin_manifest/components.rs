@@ -36,19 +36,19 @@ pub struct ComponentPaths {
 impl ComponentPaths {
     /// The paths among the keys of a `plugin.json` or a marketplace entry. A
     /// value of another shape is a path that names nothing, so it is reported
-    /// like one.
+    /// like one, but for a map where none can be ([`refused_maps`]).
     // spec: MKT-26
     pub fn from_keys(keys: &Map<String, Value>) -> ComponentPaths {
-        let experimental = keys.get("experimental").and_then(Value::as_object);
-        let paths = |key| {
-            keys.get(key)
-                .or_else(|| experimental?.get(key))
-                .and_then(paths_in)
-        };
+        let paths = |key| declared_value(keys, key).and_then(paths_in);
         ComponentPaths {
             skills: paths("skills"),
             agents: paths("agents"),
-            commands: paths("commands"),
+            commands: match declared_value(keys, "commands") {
+                Some(Value::Object(map)) => {
+                    Some(map.iter().filter_map(|(k, v)| named_path(k, v)).collect())
+                }
+                _ => paths("commands"),
+            },
             workflows: paths("workflows"),
         }
     }
@@ -70,15 +70,28 @@ impl ComponentPaths {
     }
 }
 
-/// The paths in the value of a component key: one string, a list, or a map of
-/// command names.
+/// The value of a component key, which can be under `experimental`.
+fn declared_value<'a>(keys: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    keys.get(key).or_else(|| keys.get("experimental")?.get(key))
+}
+
+/// The paths in the value of a component key: one string, or a list.
 fn paths_in(value: &Value) -> Option<Vec<ComponentPath>> {
     match value {
         Value::Null => None,
         Value::Array(values) => Some(values.iter().map(path_in).collect()),
-        Value::Object(map) => Some(map.iter().filter_map(|(k, v)| named_path(k, v)).collect()),
+        Value::Object(_) => Some(Vec::new()),
         value => Some(vec![path_in(value)]),
     }
+}
+
+/// The keys that hold a map although only `commands` can, as in Claude. They
+/// name no component.
+// spec: MKT-26
+pub fn refused_maps(keys: &Map<String, Value>) -> impl Iterator<Item = &'static str> {
+    ["skills", "agents", "workflows"]
+        .into_iter()
+        .filter(|key| declared_value(keys, key).is_some_and(Value::is_object))
 }
 
 fn path_in(value: &Value) -> ComponentPath {

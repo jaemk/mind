@@ -2,23 +2,9 @@
 
 use super::*;
 
-/// Build and emit the single meld JSON result (CLI-153, CLI-156).
-///
-/// Called by the dispatcher in `main.rs` after both the registration step
-/// (`meld()`) and the post-meld install step (`install_source_items`)
-/// have completed, so ONE object covers both outcomes.
-///
-/// `installed` contains the effective keys installed in this call.
-/// `pending` is non-zero when `--yes` was absent and items remain to install.
-///
-/// `profiles` is the enabled profile set when the install went through
-/// profiles (PROF-18), `None` otherwise.
+/// The one `--json` result of a fresh meld (CLI-156), before anything installs.
 // spec: CLI-153 CLI-156
-pub(crate) fn emit_meld_json_result(
-    summary: MeldSummary,
-    installed: Vec<String>,
-    profiles: Option<Vec<String>>,
-) -> Result<()> {
+pub(super) fn meld_result(summary: MeldSummary) -> MutationResult {
     // spec: CLI-153 -- a top-level meld registers its source unless the user
     // aborted at an install-hook prompt (HOOK-21), so none added is an abort.
     let outcome = if summary.added == 0 {
@@ -27,14 +13,24 @@ pub(crate) fn emit_meld_json_result(
         "melded"
     };
     let mut result = MutationResult::new("meld", &summary.source_name, outcome);
-    result.profiles = profiles;
     result.count = Some(summary.added);
     result.skipped = summary.skipped;
-    // spec: DSC-95 -- `installed` rides straight off `learn_collecting`'s raw
-    // (unsanitized) keys; sanitize each one before it lands in the `--json`
-    // envelope, mirroring `learn()`'s own `result.installed` assignment.
-    result.installed = installed.iter().map(|k| strip_ansi(k)).collect();
-    print_json(&result)
+    result
+}
+
+/// End a meld whose curated chain came to `chain`: under `--json`, print
+/// `result`, or put it in the error envelope when the chain failed.
+// spec: DSC-131 CLI-221
+pub(super) fn finish_meld(mut result: MutationResult, chain: Result<()>) -> Result<()> {
+    if !json_mode() {
+        return chain;
+    }
+    if chain.is_ok() {
+        return print_json(&result);
+    }
+    result.outcome = "failed";
+    crate::json_stdout::record_error_details(&result);
+    chain
 }
 
 /// Print every item the source offers with its install state and the source
@@ -57,11 +53,8 @@ pub(in crate::commands) fn source_status(paths: &Paths, source_name: &str) -> Re
     let items = scan_one(paths, source)?;
     let manifest = Manifest::load(paths)?;
 
-    let head = source
-        .commit
-        .as_deref()
-        .map(short)
-        .unwrap_or_else(|| "?".to_string());
+    // spec: CLI-314
+    let head = short(source.run_commit());
     println!(
         "{} {source_name}: {} item(s) (source @ {head})",
         out.bullet(),

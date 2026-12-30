@@ -228,9 +228,11 @@ per-rule files. Rules stay Claude-only here; an `AGENTS.md`-writer is out of sco
 - `HARN-16` When the per-item install fan-out skips a configured lobe because it
   is unreachable (STO-56), it prints a one-time note naming both remedies: create
   the lobe's missing directory, or remove the lobe from config (`mind config
-  lobes remove <path>`). The note is deduplicated once per process, not once per
-  item, so a multi-item `learn` or `meld` with several affected items does not
-  repeat it.
+  lobes remove <path>`). A lobe that command would not drop has only the first:
+  one the config does not name, one the managed policy names (POL-41), and any
+  while `$MIND_AGENT_HOMES` is set or the policy locks the lobes (POL-40). The note is deduplicated once per process, not
+  once per item, so a multi-item `learn` or `meld` with several affected items
+  does not repeat it.
 
 - `HARN-17` The HARN-7 backfill of already-installed items runs unconditionally
   in every invocation mode: `--yes`, an interactive TTY, a non-interactive

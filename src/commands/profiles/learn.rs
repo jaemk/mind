@@ -148,13 +148,10 @@ pub fn learn_source_profiles(
     if !plan.trees.is_empty() && !flow.yes {
         if out.json {
             return Err(MindError::ConfirmationRequired {
-                action: json_confirmation_action(
-                    format!(
-                        "installing the dependency closure of profile(s) {} of '{}'",
-                        plan.enabled.join(", "),
-                        strip_ansi(&source_name)
-                    ),
-                    true,
+                action: format!(
+                    "installing the dependency closure of profile(s) {} of '{}'",
+                    plan.enabled.join(", "),
+                    strip_ansi(&source_name)
                 ),
             });
         }

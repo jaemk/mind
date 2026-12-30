@@ -1231,14 +1231,7 @@ fn marketplace_symlink_outside_clone_is_skipped() {
 
     // Create the clone root and a symlink `clone/external` -> `../outside-clone`.
     std::fs::create_dir_all(clone.join(".claude-plugin")).unwrap();
-    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, clone.join("external")).unwrap();
-    // On non-Unix platforms, skip this test by writing no marketplace.json so
-    // the scan yields zero items but doesn't fail.
-    #[cfg(not(unix))]
-    {
-        return;
-    }
 
     // marketplace.json declares an in-repo entry pointing at the symlink.
     write_file(
@@ -1854,6 +1847,53 @@ fn a_commands_map_names_its_commands() {
         skipped_in(&clone).summary().unwrap(),
         "1 inline command not installed (no mind equivalent)"
     );
+}
+
+// Only `commands` takes a map, as in Claude.
+#[test]
+fn a_map_of_another_kind_offers_nothing_and_is_named() {
+    // spec: MKT-26
+    let map = r#"{"about":{"source":"./docs/about"}}"#;
+    let keys = [
+        format!(r#""skills":{map}"#),
+        format!(r#""agents":{map}"#),
+        format!(r#""experimental":{{"workflows":{map}}}"#),
+    ];
+    let in_plugin_json = plugin_json(&keys.join(","));
+    let in_entry = format!(
+        r#"{{"name":"m","plugins":[{{"name":"p","source":"./",{}}}]}}"#,
+        keys.join(",")
+    );
+    for (manifest, text) in [
+        ("plugin.json", in_plugin_json),
+        ("marketplace.json", in_entry),
+    ] {
+        let tmp = TmpDir::new();
+        let clone = repo_with(
+            &tmp,
+            "maps",
+            &[
+                ("skills/std/SKILL.md", ""),
+                ("commands/std.md", ""),
+                ("docs/about/SKILL.md", ""),
+                (&format!(".claude-plugin/{manifest}"), &text),
+            ],
+        );
+        assert_eq!(
+            bare_names(&clone),
+            ["command:std", "skill:std"],
+            "{manifest}"
+        );
+        let skipped = skipped_in(&clone);
+        assert_eq!(skipped.maps.len(), 3, "{manifest}: {skipped:?}");
+        let summary = skipped.summary().unwrap();
+        assert!(
+            summary.starts_with(
+                "`agents` is a map in a plugin manifest, where only `commands` can be one; "
+            ),
+            "{summary}"
+        );
+    }
 }
 
 // A declared path that has nothing to offer costs only itself.

@@ -109,6 +109,14 @@ fn read_only_commands_take_the_shared_lock() {
         mode_of(&["mind", "config", "lobes", "list"]),
         LockMode::Shared
     );
+    // A dry run changes nothing, whichever verb it is.
+    for verb in ["learn", "forget", "unmeld", "upgrade", "prune"] {
+        assert_eq!(
+            mode_of(&["mind", verb, "agents", "--dry-run"]),
+            LockMode::Shared,
+            "{verb}"
+        );
+    }
 }
 
 /// Under `--json`, stdout is reserved for the one result document (CLI-217)
@@ -865,6 +873,31 @@ fn accept_hooks_parses_events() {
         with_flag(&<Cli as clap::CommandFactory>::command()),
         verbs.len()
     );
+}
+
+/// `-h` and the completions show the first paragraph of a doc comment.
+// spec: CLI-315
+#[test]
+fn short_help_is_a_line_for_every_command_and_option() {
+    fn long_ones(cmd: &clap::Command, path: &str, found: &mut Vec<String>) {
+        let path = format!("{path} {}", cmd.get_name());
+        let mut check = |what: String, help: Option<&clap::builder::StyledStr>| {
+            let text = help.map(ToString::to_string).unwrap_or_default();
+            if text.is_empty() || text.chars().count() > 170 {
+                found.push(format!("{path} {what}: {text:?}"));
+            }
+        };
+        check(String::new(), cmd.get_about());
+        for arg in cmd.get_arguments() {
+            check(arg.get_id().to_string(), arg.get_help());
+        }
+        for sub in cmd.get_subcommands() {
+            long_ones(sub, &path, found);
+        }
+    }
+    let mut found = Vec::new();
+    long_ones(&<Cli as clap::CommandFactory>::command(), "", &mut found);
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
 /// `evolve` (the binary self-update verb) parses with and without its flags

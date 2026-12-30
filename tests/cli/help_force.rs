@@ -290,6 +290,8 @@ fn hooks_run_rerun_is_an_alias_for_force() {
         force.stderr, rerun.stderr,
         "--force and --rerun must produce byte-identical output (same field)"
     );
+    let short = sb.mind(&["hooks", "run", "no-such-target", "-f"]);
+    assert_eq!(force.stderr, short.stderr, "-f is --force");
 }
 
 #[test]

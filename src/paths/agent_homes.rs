@@ -58,7 +58,8 @@ impl Paths {
     /// When a managed policy is in effect:
     /// - `[lobes].lock = true` (POL-40): the effective homes are exactly
     ///   `[lobes].targets`; `$MIND_AGENT_HOMES` and config `lobes` are ignored.
-    ///   An empty `targets` under a lock falls back to the default (`claude_home`).
+    ///   An empty `targets` under a lock is `~/.claude`, whatever the
+    ///   environment names as the default.
     /// - `[lobes].lock = false` (POL-41): `[lobes].targets` is a base set that is
     ///   unioned with the user's normally-resolved homes (deduped; targets first).
     ///
@@ -141,7 +142,8 @@ impl Paths {
     }
 
     /// The lobes the managed policy names, or `None` without a policy. A lock
-    /// without `targets` pins the default lobe.
+    /// without `targets` pins `~/.claude`, not the default lobe a variable of the
+    /// user's names.
     // spec: POL-40 POL-41
     pub fn policy_lobes(&self) -> Result<Option<PolicyLobes>> {
         let Some(policy) = self.settings().policy()? else {
@@ -154,7 +156,7 @@ impl Paths {
             .map(|p| Ok(Lobe::all_kinds(absolute_home(p)?)))
             .collect::<Result<Vec<_>>>()?;
         if locked && homes.is_empty() {
-            homes.push(Lobe::all_kinds(make_absolute(self.claude_home.clone())?));
+            homes.push(Lobe::all_kinds(absolute_home("~/.claude")?));
         }
         Ok(Some(PolicyLobes {
             locked,
@@ -286,9 +288,10 @@ impl Paths {
 
     /// The default lobe written into a fresh config: `claude_home`, which
     /// already holds the `$MIND_DEFAULT_LOBE` / `$CLAUDE_HOME` /
-    /// `$CLAUDE_CONFIG_DIR` override (CLI-170, CLI-307), spelled `~/.claude` when it is that directory. Taken from
-    /// these paths and not the environment, so paths rooted elsewhere (a test's)
-    /// never write a config that links into the real home.
+    /// `$CLAUDE_CONFIG_DIR` override (CLI-170, CLI-307), spelled `~/.claude`
+    /// when it is that directory. Taken from these paths and not the
+    /// environment, so paths rooted elsewhere (a test's) never write a config
+    /// that links into the real home.
     pub fn default_lobe(&self) -> String {
         if home().is_ok_and(|h| self.claude_home == h.join(".claude")) {
             return "~/.claude".to_string();
@@ -359,25 +362,20 @@ impl Paths {
         // reached disk (a truncated/zero-length manifest.json/sources.json). The
         // sync_all flushes both the file contents and its length. Clean up on error.
         use std::io::Write as _;
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
         let mut open = std::fs::OpenOptions::new();
         open.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        let mode = {
-            use std::os::unix::fs::PermissionsExt as _;
-            if private {
-                Some(0o600)
-            } else {
-                std::fs::metadata(target)
-                    .ok()
-                    .map(|m| m.permissions().mode() & 0o777)
-            }
+        let mode = if private {
+            Some(0o600)
+        } else {
+            std::fs::metadata(target)
+                .ok()
+                .map(|m| m.permissions().mode() & 0o777)
         };
         // The temp file is created with the final mode, so no other user can
         // open it in the moment before the `set_permissions` below and keep
         // the descriptor.
-        #[cfg(unix)]
         if let Some(mode) = mode {
-            use std::os::unix::fs::OpenOptionsExt as _;
             open.mode(mode);
         }
         let write_result = open
@@ -385,13 +383,9 @@ impl Paths {
             .and_then(|mut f| {
                 // On the open file, so the umask does not apply and a leftover
                 // temp from a crashed run is narrowed before the new bytes go in.
-                #[cfg(unix)]
                 if let Some(mode) = mode {
-                    use std::os::unix::fs::PermissionsExt as _;
                     f.set_permissions(std::fs::Permissions::from_mode(mode))?;
                 }
-                #[cfg(not(unix))]
-                let _ = private;
                 f.write_all(bytes)?;
                 f.sync_all()
             })

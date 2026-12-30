@@ -119,12 +119,6 @@ impl Env {
         std::env::var_os(MIND_POLICY_FILE).map(PathBuf::from)
     }
 
-    /// `%PROGRAMDATA%`, the base of the Windows system policy path (POL-1).
-    #[cfg(target_os = "windows")]
-    pub fn program_data(self) -> Option<PathBuf> {
-        std::env::var_os("PROGRAMDATA").map(PathBuf::from)
-    }
-
     /// `$MIND_ABSORB_TO` (ABS-2).
     pub fn absorb_to(self) -> Option<OsString> {
         non_blank_os(MIND_ABSORB_TO)

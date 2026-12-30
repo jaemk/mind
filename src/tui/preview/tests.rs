@@ -251,6 +251,33 @@ namespace = "jk"
 }
 
 #[test]
+fn an_entry_in_another_letter_case_is_the_same_suggestion() {
+    // spec: TUI-31 STO-105
+    let (base, mind) = temp_base();
+    let paths = with_curator(
+        &base,
+        mind,
+        r#"
+[[discover.sources]]
+source = "O/Agents"
+
+[[discover.sources]]
+source = "o/new"
+
+[[discover.sources]]
+source = "O/new"
+"#,
+    );
+    let mut registry = Registry::load(&paths).unwrap();
+    registry.sources.push(parse_spec("o/agents").unwrap());
+    registry.save(&paths).unwrap();
+    let got = suggested_registry(&paths).unwrap();
+    let names: Vec<_> = got.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["github.com/o/new"]);
+    cleanup(&base);
+}
+
+#[test]
 fn a_relative_entry_of_a_cloned_curator_is_not_suggested() {
     // spec: TUI-31 DSC-93 - it names a directory in mind's own sources tree.
     let (base, mind) = temp_base();

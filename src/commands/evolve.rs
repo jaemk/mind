@@ -913,7 +913,6 @@ pub(crate) fn mktemp_dir_prefixed(prefix: &str) -> Result<std::path::PathBuf> {
     // Exclusive creation: fails if the path already exists.
     std::fs::create_dir(&base).map_err(|e| MindError::io(&base, e))?;
     // 0700: only the owning process can enter or read the directory.
-    #[cfg(unix)]
     std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700))
         .map_err(|e| MindError::io(&base, e))?;
     Ok(base)

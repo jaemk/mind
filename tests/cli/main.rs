@@ -25,6 +25,7 @@ mod dump_suite;
 mod evolve;
 mod examples_commands;
 mod forget;
+mod frozen_state;
 mod help_force;
 mod hook_disclosure;
 mod hook_results;
@@ -73,6 +74,7 @@ mod review_ignore;
 mod review_profiles;
 mod review_workflows;
 mod scan_hardening;
+mod source_case;
 mod source_lobes;
 mod storage;
 mod sync;
@@ -96,7 +98,7 @@ use std::sync::atomic::Ordering;
 
 #[path = "../common/mod.rs"]
 mod common;
-use common::{COUNTER, git, write};
+use common::{COUNTER, git, git_out, write};
 
 /// A throwaway environment: a source git repo plus isolated MIND_HOME/CLAUDE_HOME.
 struct Sandbox {

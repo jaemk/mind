@@ -106,7 +106,7 @@ pub fn hash_path_ignoring(path: &Path, ignore: &crate::ignore::IgnoreSet) -> Res
         let target_bytes = os_bytes(target.as_os_str());
         h.write(b"S");
         h.write(&(target_bytes.len() as u64).to_le_bytes());
-        h.write(&target_bytes);
+        h.write(target_bytes);
     } else if meta.is_dir() {
         let mut files = Vec::new();
         collect_files(path, path, &mut files, ignore)?;
@@ -152,8 +152,7 @@ pub(crate) fn stat_fingerprint(path: &Path) -> Result<String> {
 
 /// A cheap change-detection fingerprint for the same tree [`hash_path_ignoring`]
 /// hashes: the identical walk, but reading each entry's stat fields -- `mtime`,
-/// `size`, and, under `cfg(unix)`, `ctime` and inode number -- instead of its
-/// contents. Symlinks are still not followed and still contribute their target
+/// `size`, `ctime` and inode number -- instead of its contents. Symlinks are still not followed and still contribute their target
 /// string (which is cheap and catches a retarget).
 ///
 /// This is NOT a content hash and must never be compared against a recorded
@@ -163,7 +162,7 @@ pub(crate) fn stat_fingerprint(path: &Path) -> Result<String> {
 /// granularity: it is any mtime-PRESERVING replacement at unchanged size --
 /// `cp -p`, `rsync -a`, `tar -p`, `touch -r`, some FUSE/network mounts -- which
 /// leaves `(mtime, size)` alone regardless of granularity. Folding in `ctime`
-/// and the inode number under `cfg(unix)` closes this for the realistic cases:
+/// and the inode number closes this for the realistic cases:
 /// `ctime` cannot be set from userland and changes on every write (even one
 /// that deliberately preserves `mtime`), and those tools' usual "preserve
 /// mtime" replace (write a new file, then rename it over the old path) swaps
@@ -188,7 +187,7 @@ pub(crate) fn stat_fingerprint_ignoring(
         let target_bytes = os_bytes(target.as_os_str());
         h.write(b"S");
         h.write(&(target_bytes.len() as u64).to_le_bytes());
-        h.write(&target_bytes);
+        h.write(target_bytes);
     } else if meta.is_dir() {
         let mut entries = Vec::new();
         collect_stats(path, path, &mut entries, 0, ignore)?;
@@ -213,23 +212,14 @@ pub(crate) fn stat_fingerprint_ignoring(
     Ok(h.finish_hex())
 }
 
-/// `(inode, ctime_nanos)` for a stat entry, under `cfg(unix)`
-/// (`std::os::unix::fs::MetadataExt`). `ctime` cannot be set from userland --
-/// it is bumped by the kernel on any inode metadata change, including a write
+/// `(inode, ctime_nanos)` for a stat entry. `ctime` cannot be set from userland
+/// -- it is bumped by the kernel on any inode metadata change, including a write
 /// that deliberately preserves `mtime` -- so it closes `stat_fingerprint`'s
-/// realistic blind spot (see its doc). Always `(0, 0)` on a non-unix target, so
-/// the fingerprint still compiles and functions there, just without this extra
-/// coverage.
-#[cfg(unix)]
+/// realistic blind spot (see its doc).
 fn unix_stat_fields(meta: &std::fs::Metadata) -> (u64, i128) {
     use std::os::unix::fs::MetadataExt;
     let ctime_nanos = meta.ctime() as i128 * 1_000_000_000 + meta.ctime_nsec() as i128;
     (meta.ino(), ctime_nanos)
-}
-
-#[cfg(not(unix))]
-fn unix_stat_fields(_meta: &std::fs::Metadata) -> (u64, i128) {
-    (0, 0)
 }
 
 /// Modification time as signed nanoseconds since the epoch. Signed (not the
@@ -280,13 +270,13 @@ fn collect_stats(
         if ignore.is_ignored(rel_path, ft.is_dir()) {
             continue;
         }
-        let rel = os_bytes(rel_path.as_os_str()).into_owned();
+        let rel = os_bytes(rel_path.as_os_str()).to_vec();
         if ft.is_symlink() {
             // Hash the target string, not a stat: a retarget changes it even when
             // the link's own mtime does not.
             let target = std::fs::read_link(&path).map_err(|e| MindError::io(&path, e))?;
             let mut th = Fnv::new();
-            th.write(&os_bytes(target.as_os_str()));
+            th.write(os_bytes(target.as_os_str()));
             out.push((b'S', rel, 0, th.value(), 0, 0));
         } else if ft.is_dir() {
             collect_stats(root, &path, out, depth + 1, ignore)?;
@@ -317,26 +307,19 @@ enum Content {
 type Entry = (u8, Vec<u8>, Content);
 
 /// The bytes a path or symlink target contributes to a hash (LIFE-35): the raw
-/// OS bytes on unix, so two names differing only in invalid UTF-8 (`a\xff`,
-/// `a\xfe`) stay distinct. Off unix, the lossy UTF-8 form. For a valid UTF-8
-/// name both are the UTF-8 bytes, the value hashed before this existed.
-fn os_bytes(s: &std::ffi::OsStr) -> std::borrow::Cow<'_, [u8]> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        std::borrow::Cow::Borrowed(s.as_bytes())
-    }
-    #[cfg(not(unix))]
-    {
-        std::borrow::Cow::Owned(s.to_string_lossy().into_owned().into_bytes())
-    }
+/// OS bytes, so two names differing only in invalid UTF-8 (`a\xff`, `a\xfe`)
+/// stay distinct. For a valid UTF-8 name they are the UTF-8 bytes, the value
+/// hashed before this existed.
+fn os_bytes(s: &std::ffi::OsStr) -> &[u8] {
+    use std::os::unix::ffi::OsStrExt;
+    s.as_bytes()
 }
 
 /// The order entries are hashed in: by type tag (`F` files, then `S` symlinks,
 /// then `X` executable files), then relative path bytes. For valid UTF-8
 /// paths, byte order is `String` order, so hash values match those recorded
-/// when the path was a lossy `String`. On unix two entries never share a path,
-/// so the order is total and never depends on `read_dir` order.
+/// when the path was a lossy `String`. Two entries never share a path, so the
+/// order is total and never depends on `read_dir` order.
 fn entry_order(a: &Entry, b: &Entry) -> std::cmp::Ordering {
     (a.0, &a.1).cmp(&(b.0, &b.1))
 }
@@ -454,11 +437,11 @@ fn collect_files_at(
         if ft.is_symlink() {
             // spec: LIFE-34 LIFE-35
             let target = std::fs::read_link(&path).map_err(|e| MindError::io(&path, e))?;
-            let rel = os_bytes(rel_path.as_os_str()).into_owned();
+            let rel = os_bytes(rel_path.as_os_str()).to_vec();
             out.push((
                 b'S',
                 rel,
-                Content::Link(os_bytes(target.as_os_str()).into_owned()),
+                Content::Link(os_bytes(target.as_os_str()).to_vec()),
             ));
         } else if ft.is_dir() {
             collect_files_at(root, &path, out, depth + 1, ignore)?;
@@ -467,7 +450,7 @@ fn collect_files_at(
             if !ft.is_file() {
                 return Err(crate::install::not_regular_file(&path));
             }
-            let rel = os_bytes(rel_path.as_os_str()).into_owned();
+            let rel = os_bytes(rel_path.as_os_str()).to_vec();
             out.push((file_tag(&meta), rel, Content::File(path)));
         }
     }
@@ -479,18 +462,14 @@ fn collect_files_at(
 /// the store (spec/tooling.md), so an upstream `chmod +x` is a change the
 /// installed item must pick up; folding the bit into the tag makes it one. A
 /// non-executable file keeps the `b'F'` tag, so its hash is the value earlier
-/// releases recorded. Always `b'F'` off unix, where there is no execute bit.
+/// releases recorded.
 fn file_tag(meta: &std::fs::Metadata) -> u8 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 != 0 {
-            return b'X';
-        }
+    use std::os::unix::fs::PermissionsExt;
+    if meta.permissions().mode() & 0o111 != 0 {
+        b'X'
+    } else {
+        b'F'
     }
-    #[cfg(not(unix))]
-    let _ = meta;
-    b'F'
 }
 
 #[cfg(test)]

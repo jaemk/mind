@@ -61,10 +61,12 @@ mind learn https://github.com/owner/repo/tree/main/skills/foo --pin
 ```
 
 The ref counts when the link is first registered. The same link with another ref
-changes nothing, and `mind` prints the command that moves it:
+changes nothing, and `mind` prints the command that moves it. A URL does not say
+whether its ref is a branch or a tag, so the command says `branch=`; for a tag,
+write `tag=` instead:
 
 ```
-mind meld 'github.com/owner/repo#skills/foo' --pin tag=v1.2.0
+mind meld 'github.com/owner/repo#skills/foo' --pin branch=next
 ```
 
 `--dry-run` shows what the link would install without registering it.

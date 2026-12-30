@@ -27,7 +27,7 @@ hook-log-keep = "all"
 | `source-homes` | mind homes `mind` recorded for sources while `mind-homes` and `MIND_HOMES` are unset | [Mind homes](#mind-homes) |
 | `known-lobes` | lobes of sources in other homes that `mind` linked items into; recovery trusts them | [Mind homes](#mind-homes) |
 
-The legacy spelling `absorb_to` is still read.
+A key spelled with `_` for `-` (`absorb_to`) is still read.
 
 ## Environment variables
 
@@ -135,7 +135,9 @@ Override the roots with `MIND_HOME` (the `~/.mind` tree) and `MIND_DEFAULT_LOBE`
 
 With neither set, a first run takes the default lobe from `CLAUDE_CONFIG_DIR`
 and writes it to `config.toml`. A config that already names `~/.claude` is left
-as it is. Add the other directory to link items into both:
+as it is. One without `lobes` follows the variable in each session, so name a
+lobe if only some sessions set it. Add the other directory to link items into
+both:
 
 ```bash
 mind config lobes add ~/.claude-work
@@ -256,14 +258,16 @@ link). See [spec/source-lobes.md](https://github.com/jaemk/mind/blob/main/spec/s
 
 ## Concurrency
 
-A global advisory lock (`~/.mind/.lock`, plus each extra mind home's `.lock`) is held by every mutating command
-(`meld`, `unmeld`, `learn`, `forget`, `sync`, `upgrade`, `introspect --fix`,
-`config lobes add|remove`, `config auto-update`). A second concurrent `mind`
-invocation blocks until the first finishes, except `auto-update run`, which
-exits without doing anything when the lock is held. The lock is released when the holding process exits, even on
-crash, so an aborted run never wedges the next one. Read-only commands (`recall`,
-`probe`, `introspect`, `config show`) take a shared lock and proceed concurrently
-with each other, but never observe a writer mid-update.
+A global advisory lock (`~/.mind/.lock`, plus each extra mind home's `.lock`) is
+held by every mutating command (`meld`, `unmeld`, `learn`, `forget`, `prune`,
+`sync`, `upgrade`, `curate`, `absorb`, `hooks run`, `introspect --fix`,
+`link-project`, `config lobes add|remove|detect`, `config auto-update`). A second
+concurrent `mind` invocation blocks until the first finishes, except
+`auto-update run`, which exits without doing anything when the lock is held. The
+lock is released when the holding process exits, even on crash, so an aborted run
+never wedges the next one. Read-only commands (`recall`, `probe`, `introspect`,
+`review`, `dump`, `config show`) and `--dry-run` take a shared lock and proceed
+concurrently with each other, but never observe a writer mid-update.
 
 A command holding the lock exclusively records itself in `.lock.holder` next
 to the lock (pid, command line with any URL credentials removed, working

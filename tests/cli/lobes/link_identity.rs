@@ -59,7 +59,12 @@ fn a_respelled_lobes_links_are_not_unmanaged() {
     assert!(!recall.stdout.contains("unmanaged"), "{}", recall.stdout);
 
     let forget = sb.mind(&["forget", "--unmanaged", "--yes"]);
-    assert!(!forget.success, "nothing to forget: {}", forget.stdout);
+    assert!(
+        forget.stdout.contains("no unmanaged items"),
+        "{} {}",
+        forget.stdout,
+        forget.stderr
+    );
     assert!(sb.claude_home.join("skills/review/SKILL.md").exists());
 }
 

@@ -353,8 +353,8 @@ manifest, and store.
   on-screen installed item about once a second (TUI-87), its content hash is memoized on the pair
   (item path, cheap stat fingerprint), the fingerprint coming from
   `hash::stat_fingerprint_ignoring`: the same tree walk [`hash_path`] uses, but
-  reading each entry's `mtime`, `size`, and -- under `cfg(unix)` -- `ctime` and
-  inode number, plus a symlink's target string, instead of its content. Content
+  reading each entry's `mtime`, `size`, `ctime`, and inode number, plus a
+  symlink's target string, instead of its content. Content
   is re-read only when that fingerprint changes.
   `ctime` cannot be set from userland and changes on every write, closing the
   fingerprint's realistic blind spot: an mtime-PRESERVING replacement at

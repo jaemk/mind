@@ -43,7 +43,7 @@ fn a_policy_auto_meld_entry_takes_a_version_range() {
         &policy,
         &format!(
             "[sources]\npinned = true\nallow-version-ranges = true\n\n\
-             [[sources.auto_meld]]\nrepo = \"{}\"\nversion = \"^1\"\n",
+             [[sources.auto-meld]]\nrepo = \"{}\"\nversion = \"^1\"\n",
             sb.spec()
         ),
     );
@@ -81,7 +81,7 @@ fn a_policy_auto_meld_entry_takes_a_version_range() {
         &policy,
         &format!(
             "[sources]\npinned = true\nallow-version-ranges = true\n\n\
-             [[sources.auto_meld]]\nrepo = \"{}\"\nversion = \"^2\"\n",
+             [[sources.auto-meld]]\nrepo = \"{}\"\nversion = \"^2\"\n",
             sb.spec()
         ),
     );

@@ -35,6 +35,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   a required subcommand with no arguments is a clap usage error: 0 bytes on
   stdout, a usage string on stderr, exit 2, which is a poor first command for a
   new install to type.
+- `CLI-315` `-h` describes each command, argument, and option in one line of at
+  most 170 characters, which is also what a shell completion shows. `--help` and
+  the man page have the full text.
 
 ## Item refs
 
@@ -141,6 +144,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   place of `git` (`org-12@github.com:owner/repo`), made of ASCII letters,
   digits, `.`, `-`, `_`, and `+` and not starting with `-`; it stays in the
   recorded url and never joins the identity.
+- `CLI-310` The owner of the `owner/repo` shorthand holds no `:`
+  (`InvalidRepoSpec`), so a prefix other than `github:` (`gh:acme/lib`) is
+  refused, not read as the GitHub owner `gh:acme`.
 - `CLI-298` A network spec's host may not be `local` (`UnsafeRepoSpec`):
   `local/<owner>/<repo>` is the identity of a repo on disk (STO-13), and a
   remote one would be read, and allowed by the managed policy (POL-56), as one.
@@ -305,7 +311,9 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   once (the matches of a `--learn`, a profile's members, and what they depend
   on); a `--pin`, `--home`, `--lobe`, or `--auto-update` given with it has been
   applied by then. `--no-default-profile` alone offers nothing to install
-  (PROF-10), so it asks nothing.
+  (PROF-10), so it asks nothing: the items a curator's list would install
+  (DSC-54) are left with a note that counts them. With `--recursive` it is
+  refused like any other.
 - `CLI-236` `meld <repo> --learn <NAME|GLOB>` replaces the CLI-23 install-all
   offer with a subset install: only the source's items matching the patterns are
   installed. The flag is repeatable, and each value may be an exact name
@@ -948,7 +956,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   also previews unmanaged entries, including an exact unmanaged fallback;
   `--profile` reports the profile disable plan, retained dependents, and the
   profiles that would remain. `unmeld` uses the same source selection and
-  hook plan as removal and honors `--keep-items`. The JSON document has the
+  hook plan as removal and honors `--keep-items`. With nothing to remove the
+  text is the line the removal itself prints. The JSON document has the
   outcome `dry-run` (CLI-153). A JSON hook row here and in
   `upgrade --dry-run` (CLI-263) carries the hook's `label` (HOOK-51) and its
   `command`, shown as HOOK-199 shows it. The normal shared-lock
@@ -1077,7 +1086,8 @@ The `mind` command surface. Verbs use a knowledge metaphor.
 - `CLI-228` `mind hooks run --rerun` is a visible alias for `--force` (CLI-195):
   same flag, same field, just a name that reads as "re-run recorded hooks"
   rather than the borrowed `meld --force` clobber sense. Both spellings are
-  interchangeable in `--help` and on the command line.
+  interchangeable in `--help` and on the command line. `-f` is its short form, as
+  for every other `--force`.
 - `CLI-196` `mind hooks list <target>` lists the hooks in effect for a source
   and its installed items -- each hook's event, required/optional flag,
   command, and, for a recorded source install or update hook, whether it is
@@ -1086,7 +1096,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   behind the `recall --sources` hook marker (HOOK-58). Under `--json` it
   answers with a document instead of this text listing (CLI-220).
 - `CLI-220` `mind hooks list --json` answers with one JSON document instead of
-  the CLI-196 text listing:
+  the CLI-196 text listing, no part of which is written to stderr:
 
   ```json
   {
@@ -1224,6 +1234,20 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   source list. Array
   outputs (default view, `--sources`) are wrapped in the envelope introduced by
   CLI-167. An empty registry emits `{"schema": 1, "items": []}`.
+- `CLI-312` A source's entry in `recall --json`, with or without `--sources`,
+  has the source's namespace under `namespace`, null when it has none.
+  `sources.json` keeps it under `alias` (STO-106), and its `as_alias` is not
+  shown: `name` has it as the `@<alias>` suffix (STO-58).
+- `CLI-317` `recall --json`, in all three forms, leaves out what `mind` records
+  for its own use: a source's `install_hooks`, `items_hooks`,
+  `profile_snapshot`, and `whole_snapshot`, and an item's `install_hooks`.
+  `hooks list --json` has the hooks.
+- `CLI-313` `recall <item> --json` has the item's store copy under `store` as an
+  absolute path, in whichever home it is, as `forget --dry-run` and `unmeld
+  --dry-run` do. `manifest.json` keeps it relative for the default home.
+- `CLI-314` The `commit` of a source without one (HOOK-208), and of an item
+  installed from it, is null in `recall --json`, in all three forms. The text
+  output shows `-`; `unsynced` is for a source that has a commit to fetch.
 - `CLI-74` In the default status view, each item line marks its install state
   inline: an installed item shows that it is installed and its short commit; a
   not-installed item is marked available. Items are grouped under their source, so
@@ -1233,7 +1257,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   source name each records, with a header that says the source is not melded and
   names `mind prune`. With no source melded they follow the CLI-187 line. Under
   `--json` each such source is an entry with `"melded": false`, a null `url`,
-  `commit`, and `alias`, and its items marked `"orphaned": true`; a melded
+  `commit`, and `namespace`, and its items marked `"orphaned": true`; a melded
   source's entry has no `melded` field. `--kind` and `--source` filter them as
   they do other items.
 - `CLI-75` The status view marks an installed item out of date exactly when
@@ -1307,7 +1331,8 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-130` `review <target>` validates a source for publishing. `<target>` is a
   local path, a repo spec (the forms accepted by `meld`, CLI-11; cloned to a temp
   area for the check), or the selector of an already-melded source (matched like
-  `unmeld`, CLI-20).
+  `unmeld`, CLI-20). A melded source is reviewed as it is registered: with its
+  scan roots, and only the item (LNK-7) or the plugin (MKT-19, MKT-27) it is.
 - `CLI-214` Between the registry-selector match and repo-spec parsing, `review`
   checks whether `<target>` names an EXISTING directory (resolved against the
   cwd) and, if so, reviews it as that local path regardless of what the string
@@ -1377,11 +1402,11 @@ only appear at meld or install time. It is read-only and installs nothing.
 - `CLI-295` `review` reports each item the scan does not offer although the
   source ships or declares it (an unsafe name, DSC-96; an unreadable item
   manifest, DSC-98; a declared path that is not the item, DSC-108, DSC-129; a
-  plugin's component path with no component, or a `plugin.json` that does not
-  load, MKT-26; an invalid marketplace entry, MKT-29) as a hard
-  `item-not-offered` finding, in place of the warning other verbs print. A
-  `[discover]` `include` pattern that matches no item is an advisory
-  `empty-glob` finding, which says what a glob of that kind matches.
+  plugin's component path with no component, a component key with a map it cannot
+  have, or a `plugin.json` that does not load, MKT-26; an invalid marketplace
+  entry, MKT-29) as a hard `item-not-offered` finding, in place of the warning
+  other verbs print. A `[discover]` `include` pattern that matches no item is an
+  advisory `empty-glob` finding, which says what a glob of that kind matches.
 - `CLI-132` `review`'s exit status: a hard error (malformed `mind.toml`, an unknown
   item kind, a conflicting `[source]` pin, or an unresolved `{{ns:}}` / path token
   in a markdown item file) exits 4 (CLI-308); advisory findings only (unguarded
@@ -1406,7 +1431,8 @@ only appear at meld or install time. It is read-only and installs nothing.
   changes, so not an agent's (NS-42).
 - `CLI-134` Supplying both `<target>` and `--policy` to `review` is a usage
   error: clap rejects the combination before any logic runs, exits non-zero, and
-  prints a conflict diagnostic to stderr.
+  prints a conflict diagnostic to stderr. So is `--policy` with `--namespace` or
+  `--fix`, which are for a source.
 - `CLI-135` `review` validates an item's path-reference tokens the same way it
   validates `{{ns:}}` (CLI-131): a `{{self}}` / `{{tools:name}}` / `{{path:ref}}`
   token whose referent does not resolve in this source (a `{{tools:}}` naming a
@@ -1606,6 +1632,13 @@ only appear at meld or install time. It is read-only and installs nothing.
   `build` (HOOK-70) or install hook (HOOK-81), or the source has an install hook
   (HOOK-50), nor for a path the item ignores (IGN-11). It applies to every
   target, local or not.
+- `CLI-316` `mind` does not fetch submodules: a clone it makes has an empty
+  directory for each, so an item in one is not offered, and an item that holds
+  one installs without its files. `review` reports each such item as an advisory
+  `submodule` finding that names the submodule. A nested repository added to the
+  index without a `.gitmodules` entry is the same to a clone, and is reported the
+  same. A submodule the item ignores (IGN-11) is not. Local working-tree git
+  target only, as CLI-190.
 - `CLI-268` Every `git` child `mind` runs has `core.fsmonitor` turned off, so a
   local working tree given to `review` (or any repo `mind` runs git in) cannot
   make a read-only call such as `ls-files` run a command named in that repo's
@@ -1873,11 +1906,17 @@ release artifacts as the install script and the Homebrew formula.
 - `CLI-111` `config lobes list` lists the configured agent homes, or the default
   home when none are configured. `target` was formerly a visible alias of `lobes`;
   as of CLI-172 it is removed and `config target` is a usage error.
+- `CLI-318` With `--json`, each entry of `lobes` in `config show` and `config
+  lobes list` is an object with the lobe's `path` and `kinds` (HARN-1), which is
+  null for a lobe without the filter. `config.toml` has such a lobe as a string.
 - `CLI-112` `config lobes add <path>` appends an agent home to `config.toml`,
   creating the file if needed; adding one already present is a no-op.
 - `CLI-113` `config lobes remove <path>` drops a configured agent home; a path
   that is not configured is an error (`UnknownLobe`). Removing the last one leaves
   the default home in effect (STO-14), and a note says so.
+- `CLI-311` An empty path given to `config lobes add`, `config lobes remove`,
+  `link-project`, or `review` is a usage error (exit 2). It is what an unset
+  shell variable gives, and is not read as the current directory.
 
 `config lobes add` also accepts `--preset <name>` to add a non-Claude harness
 home with its canonical path and `kinds` filter in one step, and `config lobes
@@ -2229,7 +2268,9 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   then the one written into a fresh config, STO-15), or names that directory and
   not `~/.claude`. Any other config keeps `~/.claude` as the default, so setting
   the variable for some sessions does not move an existing setup's items;
-  `introspect` notes the difference (HARN-35).
+  `introspect` notes the difference (HARN-35). A config that names no lobe
+  (`mind` writes none) has nothing to keep it by: its default is the one of each
+  session.
 
 - `CLI-171` The `absorb-to` config key in `~/.mind/config.toml` is the canonical
   (kebab-case) spelling. The underscore form `absorb_to` is accepted as a

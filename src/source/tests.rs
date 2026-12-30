@@ -465,6 +465,7 @@ fn a_remote_host_named_local_is_refused() {
         "ssh://git@local/o/r",
         "git@local:o/r",
         "https://local/o/r/tree/main/skills/x",
+        "https://Local/o/r",
     ] {
         match parse_spec(spec) {
             Err(MindError::UnsafeRepoSpec { part: "host", .. }) => {}
@@ -472,6 +473,125 @@ fn a_remote_host_named_local_is_refused() {
         }
     }
     assert!(parse_spec("https://local.example/o/r").is_ok());
+}
+
+// spec: STO-104
+#[test]
+fn the_host_of_an_identity_is_lowercase() {
+    for spec in [
+        "https://GitHub.com/Acme/Lib",
+        "GitHub.com/Acme/Lib",
+        "git@GITHUB.com:Acme/Lib.git",
+        "ssh://git@GitHub.com/Acme/Lib",
+    ] {
+        let s = parse_spec(spec).unwrap();
+        assert_eq!(s.name, "github.com/Acme/Lib", "{spec}");
+        assert_eq!(s.host, "github.com", "{spec}");
+    }
+    let s = parse_spec("https://GitHub.com/acme/lib/tree/main/skills/Foo").unwrap();
+    assert_eq!(s.name, "github.com/acme/lib#skills/Foo");
+    assert_eq!(s.url, "https://GitHub.com/acme/lib");
+}
+
+// spec: STO-105
+#[test]
+fn a_source_is_the_same_in_another_letter_case() {
+    let source = |spec: &str| parse_spec(spec).unwrap();
+    let aliased = |spec: &str, alias: &str| {
+        let mut s = source(spec);
+        s.apply_alias(Some(alias.to_string()));
+        s
+    };
+    let lib = source("acme/lib");
+    assert!(lib.is_same_source(&source("Acme/LIB")));
+    assert!(!lib.is_same_source(&source("acme/lib2")));
+    assert!(!lib.is_same_source(&source("https://git.corp/acme/lib")));
+    assert!(!lib.is_same_source(&aliased("Acme/lib", "jk")));
+    assert!(aliased("acme/lib", "jk").is_same_source(&aliased("Acme/lib", "jk")));
+    // The path of an item link, and a local path, are names on a file system.
+    let link = |path: &str| source(&format!("https://github.com/acme/lib/tree/main/{path}"));
+    assert!(!link("skills/a").is_same_source(&link("skills/A")));
+    assert!(!source("/src/acme/lib").is_same_source(&source("/src/Acme/lib")));
+
+    let registry = Registry {
+        sources: vec![source("Acme/Lib"), source("acme/lib")],
+    };
+    assert_eq!(registry.as_registered(lib).name, "github.com/acme/lib");
+    let other = registry.as_registered(source("ACME/lib"));
+    assert_eq!(other.name, "github.com/Acme/Lib");
+    assert_eq!(other.base_identity(), other.name);
+}
+
+// spec: STO-105
+#[test]
+fn a_source_takes_the_letter_case_a_record_has_it_in() {
+    let link = "https://github.com/acme/lib/tree/main/skills/Foo";
+    let mut source = parse_spec(link).unwrap();
+    source.apply_alias(Some("jk".to_string()));
+    let recorded = "GitHub.com/Acme/LIB#skills/Foo@jk";
+    assert!(source.is_named(&source.name) && source.is_named(recorded));
+    for other in [
+        "GitHub.com/Acme/LIB#skills/foo@jk",
+        "GitHub.com/Acme/LIB#skills/Foo@JK",
+        "GitHub.com/Acme/LIB#skills/Foo",
+        "GitHub.com/Acme/LIB",
+        "GitHub.com",
+        "",
+    ] {
+        assert!(!source.is_named(other), "{other}");
+    }
+    source.respell(recorded);
+    assert_eq!(source.name, recorded);
+    assert_eq!(source.base_identity(), "GitHub.com/Acme/LIB");
+
+    let local = parse_spec("/src/acme/lib").unwrap();
+    assert!(local.is_named("local/acme/lib"));
+    assert!(!local.is_named("local/Acme/lib"));
+}
+
+// spec: STO-105
+#[test]
+fn an_entry_names_the_spelling_its_own_curator_manages() {
+    let source = |name: &str, curator: Option<&str>| {
+        let mut s = parse_spec("acme/lib").unwrap();
+        s.respell(name);
+        s.curated_by = curator.map(str::to_string);
+        s
+    };
+    let (lower, upper, third) = (
+        "github.com/acme/lib",
+        "github.com/ACME/lib",
+        "GitHub.com/acme/lib",
+    );
+    let registry = Registry {
+        sources: vec![
+            source(lower, None),
+            source(upper, Some("a")),
+            source(third, Some("a")),
+        ],
+    };
+    let named = |curator: &str, entry: &str| {
+        let found = registry.listed_by(curator, &source(entry, None));
+        found.unwrap().name.clone()
+    };
+    assert_eq!(named("a", lower), upper, "the first this curator manages");
+    assert_eq!(named("a", third), third, "or the one in the entry's case");
+    assert_eq!(named("b", lower), lower);
+    assert_eq!(named("b", "github.com/Acme/Lib"), lower);
+    let other = parse_spec("acme/other").unwrap();
+    assert!(registry.listed_by("a", &other).is_none());
+}
+
+// spec: CLI-310
+#[test]
+fn a_shorthand_prefix_mind_does_not_know_is_refused() {
+    for spec in ["gh:acme/lib", "gitlab:acme/lib", "github:gh:acme/lib"] {
+        assert!(
+            matches!(parse_spec(spec), Err(MindError::InvalidRepoSpec { .. })),
+            "{spec}"
+        );
+    }
+    assert_eq!(parse_spec("github:acme/lib").unwrap().owner, "acme");
 }
 
 // spec: CLI-19
@@ -1600,8 +1720,7 @@ fn an_old_format_record_with_no_event_loads_as_an_install_record() {
     // provided the clone still declares it.
     let declared = vec!["make setup".to_string()];
     assert_eq!(
-        src.pending_install_hooks(Some("bbb"), &declared, true)
-            .len(),
+        src.pending_install_hooks(&declared, true).len(),
         1,
         "a legacy record that advanced past its run-commit is pending"
     );
@@ -1753,6 +1872,7 @@ fn pending_install_hooks_returns_unrun_and_advanced() {
     // spec: HOOK-55
     // pending_install_hooks returns entries whose ran_at differs from current.
     let mut src = parse_spec("acme/tools").unwrap();
+    src.commit = Some("bbb".into());
     src.install_hooks = vec![
         // Never run (ran_at=None) -> pending regardless of current.
         RecordedSourceHook::install("hook-a", None),
@@ -1767,30 +1887,52 @@ fn pending_install_hooks_returns_unrun_and_advanced() {
         "hook-b".to_string(),
         "hook-c".to_string(),
     ];
-    let pending = src.pending_install_hooks(Some("bbb"), &declared, true);
+    let pending = src.pending_install_hooks(&declared, true);
     assert_eq!(pending.len(), 2);
     assert_eq!(pending[0].command, "hook-a");
     assert_eq!(pending[1].command, "hook-b");
 }
 
 #[test]
-fn pending_install_hooks_all_pending_when_no_current_commit() {
-    // spec: HOOK-55
-    // When current is None (commitless source), hooks with ran_at=None are
-    // pending (a null run-commit must always be re-offered), and hooks with
-    // ran_at=Some(_) are also pending (they differ from current=None).
+fn a_source_without_a_commit_settles_a_hook_that_ran() {
+    // spec: HOOK-55 HOOK-208
     let mut src = parse_spec("acme/tools").unwrap();
     src.install_hooks = vec![
-        RecordedSourceHook::install("hook-a", None),
-        RecordedSourceHook::install("hook-b", Some("aaa".into())),
+        RecordedSourceHook::install("never-ran", None),
+        RecordedSourceHook::install("ran-at-a-commit", Some("aaa".into())),
+        RecordedSourceHook::install("ran", Some(src.run_commit().into())),
     ];
-    let declared = vec!["hook-a".to_string(), "hook-b".to_string()];
-    let pending = src.pending_install_hooks(None, &declared, true);
-    // hook-a: ran_at=None -> is_none() -> always pending.
-    // hook-b: ran_at=Some("aaa") != current=None -> pending.
-    assert_eq!(pending.len(), 2);
-    assert_eq!(pending[0].command, "hook-a");
-    assert_eq!(pending[1].command, "hook-b");
+    let declared: Vec<String> = src
+        .install_hooks
+        .iter()
+        .map(|h| h.command.clone())
+        .collect();
+    let pending = |src: &Source| -> Vec<String> {
+        src.pending_install_hooks(&declared, true)
+            .into_iter()
+            .map(|h| h.command.clone())
+            .collect()
+    };
+    assert_eq!(pending(&src), ["never-ran", "ran-at-a-commit"]);
+
+    // The first commit is news to a hook that ran without one.
+    src.commit = Some("bbb".into());
+    assert_eq!(pending(&src), ["never-ran", "ran-at-a-commit", "ran"]);
+}
+
+/// A `sync` by an older `mind` wrote an empty commit for a linked directory
+/// that has none.
+// spec: STO-107
+#[test]
+fn an_empty_commit_is_read_as_null() {
+    let mut src = parse_spec("acme/tools").unwrap();
+    src.commit = Some(String::new());
+    src.migrate_empty_commit();
+    assert_eq!(src.commit, None);
+
+    src.commit = Some("aaa".into());
+    src.migrate_empty_commit();
+    assert_eq!(src.commit.as_deref(), Some("aaa"));
 }
 
 /// A recorded install hook the clone no longer declares is NOT re-offered:
@@ -1815,7 +1957,7 @@ fn pending_install_hooks_drops_records_the_clone_no_longer_declares() {
 
     let declared = vec!["still-declared".to_string()];
     let pending: Vec<&str> = src
-        .pending_install_hooks(Some("bbb"), &declared, true)
+        .pending_install_hooks(&declared, true)
         .into_iter()
         .map(|h| h.command.as_str())
         .collect();
@@ -1825,7 +1967,7 @@ fn pending_install_hooks_drops_records_the_clone_no_longer_declares() {
     // discovery or hooks): the
     // curated record stops applying, the override does not.
     let pending: Vec<&str> = src
-        .pending_install_hooks(Some("bbb"), &declared, false)
+        .pending_install_hooks(&declared, false)
         .into_iter()
         .map(|h| h.command.as_str())
         .collect();
@@ -1838,6 +1980,7 @@ fn pending_install_hooks_drops_records_the_clone_no_longer_declares() {
 #[test]
 fn a_command_recorded_for_two_events_keeps_two_independent_records() {
     let mut src = parse_spec("acme/tools").unwrap();
+    src.commit = Some("bbb".into());
     let mut update = RecordedSourceHook::install("make setup", None);
     update.event = Some(RecordedEvent::Update);
     src.install_hooks = vec![
@@ -1847,8 +1990,7 @@ fn a_command_recorded_for_two_events_keeps_two_independent_records() {
 
     let declared = vec!["make setup".to_string()];
     assert!(
-        src.pending_install_hooks(Some("bbb"), &declared, true)
-            .is_empty(),
+        src.pending_install_hooks(&declared, true).is_empty(),
         "the install record ran at the current commit, so nothing pends"
     );
     let update_rec = src
@@ -1857,7 +1999,7 @@ fn a_command_recorded_for_two_events_keeps_two_independent_records() {
         .find(|h| h.is("make setup", RecordedEvent::Update))
         .expect("the update record is addressable by (command, event)");
     assert!(
-        update_rec.pending(Some("bbb")),
+        update_rec.pending("bbb"),
         "the update record is untouched by the install record's run"
     );
 }

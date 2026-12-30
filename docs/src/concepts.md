@@ -50,7 +50,8 @@ into a lobe.
 
 ## What each step puts on disk
 
-`mind meld jaemk/mind` clones the source. Nothing is linked yet:
+`mind meld jaemk/mind --register-only` clones the source and installs nothing
+(without the flag, `meld` goes on to offer the source's items):
 
 ```text
 ~/.mind/
