@@ -78,13 +78,22 @@ pub(crate) fn refuse_pending(paths: &Paths) -> Result<()> {
     crate::manifest::refuse_pending_recovery(paths)
 }
 
-/// Recover every unfinished journal. The caller holds the exclusive state
+/// Recover every unfinished journal, then delete the copies an interrupted
+/// command staged and did not install. The caller holds the exclusive state
 /// lock. Per-home manifest journals go first, so the manifests the command
 /// journal's validation reads are whole.
 pub(crate) fn recover(paths: &Paths) -> Result<()> {
     crate::manifest::recover_manifest_journal(paths)?;
     for file in journal_files(paths) {
         recover_command_journal(paths, &file)?;
+    }
+    // spec: LIFE-76 -- the process can end before a journal names its staged
+    // copy. A copy that cannot be deleted is left for the next install.
+    for home in homes(paths) {
+        let staging = home.join(".tmp").join("staging");
+        if ancestors_confined(&staging, &home) {
+            let _ = remove_any(&staging);
+        }
     }
     Ok(())
 }

@@ -394,6 +394,10 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-74` What a command replaced and cannot delete after its commit decision,
   e.g. because a hook made files as another user, is left in the trash with a
   warning that names it. The command succeeds, and the journal is removed.
+- `LIFE-76` Undoing an install deletes its staged copy, so a failed one, e.g. for
+  an install hook that fails, leaves nothing under `.tmp/staging`. A mutating
+  command first deletes what an interrupted one left there, in every configured
+  home.
 - `LIFE-60` A manifest save inside a transaction is its commit point: every
   changed home's manifest is recorded in the journal, then the commit decision,
   then each manifest is published and the trash is emptied. Before the

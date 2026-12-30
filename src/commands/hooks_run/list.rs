@@ -166,15 +166,8 @@ pub(super) fn list_source_hooks(paths: &Paths, target: &str, selector: &str) -> 
     let manifest = Manifest::load(paths)?;
     let history = load_history(paths);
 
-    let matching: Vec<&Source> = registry
-        .sources
-        .iter()
-        .filter(|s| source_matches_glob(&s.name, selector))
-        .collect();
-
-    if matching.is_empty() {
-        return Err(registry.not_found(selector));
-    }
+    let selected = registry.select(selector)?;
+    let matching: Vec<&Source> = selected.iter().map(|i| &registry.sources[*i]).collect();
 
     let has_items = |s: &Source| manifest.items.values().any(|it| it.source == s.name);
     let (matching, unread) = read_sources(paths, matching, has_items)?;

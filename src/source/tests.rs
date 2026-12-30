@@ -549,6 +549,50 @@ fn a_source_takes_the_letter_case_a_record_has_it_in() {
     assert!(!local.is_named("local/Acme/lib"));
 }
 
+/// A registry of sources with these identities.
+fn registry_of(names: &[&str]) -> Registry {
+    let mut sources = Vec::new();
+    for name in names {
+        let mut source = parse_spec("owner/repo").unwrap();
+        source.name = (*name).to_string();
+        sources.push(source);
+    }
+    Registry { sources }
+}
+
+#[test]
+fn a_source_argument_names_one_source_by_its_full_name() {
+    // spec: CLI-320 CLI-20 CLI-231
+    let mirror = "gitlab.com/github.com/a/tools";
+    let link = "local/t/repo#skills/pdf[x]";
+    let reg = registry_of(&["github.com/a/tools", mirror, "github.com/b/tools", link]);
+
+    // A full name wins over the suffix of another source that it also is.
+    assert_eq!(reg.select("github.com/a/tools").unwrap(), [0]);
+    assert_eq!(reg.select_one("github.com/a/tools").unwrap(), 0);
+    // One with a glob character of its own is not read as a glob.
+    assert_eq!(reg.select(link).unwrap(), [3]);
+    assert!(crate::resolve::source_matches_glob(link, link));
+
+    // Anything shorter is a suffix: a filter takes each match, a ref none.
+    assert_eq!(reg.select("a/tools").unwrap(), [0, 1]);
+    assert_eq!(reg.select("*/b/*").unwrap(), [2]);
+    match reg.select_one("tools").unwrap_err() {
+        MindError::AmbiguousSource { query, candidates } => {
+            assert_eq!(query, "tools");
+            assert_eq!(candidates.len(), 3, "{candidates:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    for err in [reg.select("nope"), reg.select_one("nope").map(|i| vec![i])] {
+        assert!(matches!(err, Err(MindError::SourceNotFound { .. })));
+    }
+    assert!(matches!(
+        reg.select("[bad"),
+        Err(MindError::InvalidPattern { .. })
+    ));
+}
+
 // spec: STO-105
 #[test]
 fn an_entry_names_the_spelling_its_own_curator_manages() {

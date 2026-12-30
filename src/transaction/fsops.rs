@@ -7,30 +7,40 @@ use super::*;
 /// before nor the after of the step fails closed.
 pub(super) fn undo(intent: &Intent) -> io::Result<()> {
     match intent {
-        Intent::Move { from, to, identity } => match (path_present(from)?, path_present(to)?) {
-            (true, false) => Ok(()), // Not started, or already undone.
-            (false, true) => {
-                if let (Some(want), Some(found)) = (identity, identity_of(to))
-                    && *want != found
-                {
+        Intent::Move { from, to, identity } => {
+            match (path_present(from)?, path_present(to)?) {
+                (true, false) => {} // Not started, or already undone.
+                (false, false) if is_staged(from, to) => return Ok(()), // Undone and deleted.
+                (false, true) => {
+                    if let (Some(want), Some(found)) = (identity, identity_of(to))
+                        && *want != found
+                    {
+                        return Err(ambiguous(format!(
+                            "'{}' is no longer what this transaction moved there (another mind may have changed it)",
+                            to.display()
+                        )));
+                    }
+                    crate::paths::rename_tree(to, from)?;
+                    sync_parent(from)?;
+                    if from.parent() != to.parent() {
+                        sync_parent(to)?;
+                    }
+                    crash_point();
+                }
+                _ => {
                     return Err(ambiguous(format!(
-                        "'{}' is no longer what this transaction moved there (another mind may have changed it)",
+                        "cannot tell whether '{}' was moved to '{}'",
+                        from.display(),
                         to.display()
                     )));
                 }
-                crate::paths::rename_tree(to, from)?;
-                sync_parent(from)?;
-                if from.parent() != to.parent() {
-                    sync_parent(to)?;
-                }
-                Ok(())
             }
-            _ => Err(ambiguous(format!(
-                "cannot tell whether '{}' was moved to '{}'",
-                from.display(),
-                to.display()
-            ))),
-        },
+            // spec: LIFE-76
+            if is_staged(from, to) {
+                discard(from);
+            }
+            Ok(())
+        }
         Intent::CreateLink { path, target } => match fs::symlink_metadata(path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
@@ -125,6 +135,30 @@ pub(super) fn is_trash(path: &Path) -> bool {
         .is_some_and(|p| p.ends_with(Path::new(".tmp").join("tx")))
 }
 
+/// Whether a move from `from` to `to` put a staged copy
+/// (`<home>/.tmp/staging/<kind>/<name>`, `Paths::staging_path_of`) in place.
+/// What went to the trash is somebody's, wherever it was.
+pub(super) fn is_staged(from: &Path, to: &Path) -> bool {
+    !is_trash(to)
+        && from
+            .parent()
+            .and_then(Path::parent)
+            .is_some_and(|p| p.ends_with(Path::new(".tmp").join("staging")))
+}
+
+/// Delete a copy that nothing needs anymore, or warn. Returns whether it is
+/// gone.
+fn discard(path: &Path) -> bool {
+    let removed = remove_any(path);
+    if let Err(e) = &removed {
+        crate::render::warn(format!(
+            "could not delete '{}', a copy that is no longer used: {e}; delete it yourself",
+            crate::sanitize::display_path(path)
+        ));
+    }
+    removed.is_ok()
+}
+
 /// Delete what a settled transaction moved to trash, then the emptied
 /// per-transaction trash directories. The change is committed, so an entry that
 /// cannot be deleted (a hook run as another user made it) is left with a
@@ -136,19 +170,11 @@ pub(super) fn empty_trash(intents: &[Intent]) {
     for intent in intents {
         if let Intent::Move { to, .. } = intent
             && is_trash(to)
+            && discard(to)
+            && let Some(dir) = to.parent()
+            && !dirs.iter().any(|d| d == dir)
         {
-            if let Err(e) = remove_any(to) {
-                crate::render::warn(format!(
-                    "could not delete '{}', an old copy that is no longer used: {e}; delete it yourself",
-                    crate::sanitize::display_path(to)
-                ));
-                continue;
-            }
-            if let Some(dir) = to.parent()
-                && !dirs.iter().any(|d| d == dir)
-            {
-                dirs.push(dir.to_path_buf());
-            }
+            dirs.push(dir.to_path_buf());
         }
     }
     for dir in dirs {

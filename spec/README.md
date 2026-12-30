@@ -17,7 +17,7 @@ and verified.
 |---------|--------|------|
 | Upgrade preview using current checkouts | done | CLI-263 |
 | Removal previews | done | CLI-264 |
-| Recovery after interrupted installs | done | LIFE-59, LIFE-60, LIFE-61, LIFE-62, LIFE-63, LIFE-64, LIFE-72 |
+| Recovery after interrupted installs | done | LIFE-59, LIFE-60, LIFE-61, LIFE-62, LIFE-63, LIFE-64, LIFE-72, LIFE-76 |
 | Read-only directories and files in an item: installed, replaced, and removed; what cannot be deleted is left with a warning | done | LIFE-73, LIFE-74, LIFE-75 |
 | Recovery after interrupted manifest publication | done | STO-87 |
 | Home and lobe variables: `~` expanded, relative values made absolute, blank values unset | done | STO-98 |
@@ -32,6 +32,7 @@ and verified.
 | Convention discovery + frontmatter descriptions | done | [discovery.md](discovery.md) |
 | Frontmatter reader interprets folded/literal block scalars (`>-`, `\|-`) | done | DSC-22 |
 | `recall`/`probe` mark an item out of date on source-content hash drift (local dirs, manual edits) | done | CLI-75 |
+| `--json` of `recall` and `probe` says which installed items are out of date, and what a renamed one is installed as | done | CLI-319 |
 | `recall` uses a distinct left-edge marker (stale `^`/`↑`) for an installed-but-out-of-date item | done | CLI-155 |
 | `mind.toml`: `[source]`, `[[items]]`, `[discover]` item globs | done | [discovery.md](discovery.md) |
 | Discover `include`/`exclude` per kind | done | DSC-37 |
@@ -108,6 +109,7 @@ and verified.
 | `review` finding messages are sanitized (`strip_ansi`) at construction, so both the text and `--json` output inherit it | done | CLI-224 |
 | `review`/`init-source` flag helper scripts duplicated across items (`duplicate-tooling`) | done | CLI-144, INIT-7 |
 | An unknown source error suggests the repo's other instances; an empty `probe` or `recall` listing says why | done | CLI-291, CLI-292 |
+| A source's full name selects that source alone | done | CLI-320 |
 | `evolve` verb: in-place upgrade of the `mind` binary | done | CLI-140, CLI-141, CLI-142, CLI-143 |
 | Managed policy (enterprise): trusted-source allowlist, require-pinned, auto-meld, lobe lock; `mind review --policy` | done | [policy.md](policy.md) |
 | Install hooks: `[[hooks]]` / `meld --install-hook`, safety prompt, `--accept-hooks` | done | [install-hooks.md](install-hooks.md) |

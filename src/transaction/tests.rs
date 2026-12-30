@@ -295,6 +295,52 @@ fn rollback_handles_overlapping_moves_after_restart() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// An item installed twice in one transaction: undoing the second install must
+/// not leave its staged copy where the first one's goes back to.
+// spec: LIFE-76
+#[test]
+fn undoing_an_install_deletes_its_staged_copy() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let staged = dir.join(".tmp/staging/skill/a");
+    let store = dir.join("store");
+    let trash = dir.join(".tmp/tx/1-2");
+    fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    fs::create_dir_all(&trash).unwrap();
+    fs::write(&store, b"old").unwrap();
+    let mut journal = Journal::begin(&file).unwrap();
+    for (n, body) in ["first", "second"].into_iter().enumerate() {
+        fs::write(&staged, body).unwrap();
+        moved(&mut journal, &store, &trash.join(n.to_string()));
+        moved(&mut journal, &staged, &store);
+    }
+    // Interrupted after the last step was undone, before the journal shrank.
+    undo(&journal.intents[3]).unwrap();
+    assert!(!staged.exists());
+    Journal::load(&file).unwrap().undo_to(0).unwrap();
+    assert_eq!(fs::read(&store).unwrap(), b"old");
+    assert!(!staged.exists());
+    assert!(fs::read_dir(&trash).unwrap().next().is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A lobe may be anywhere, also in a directory named like the staging one.
+// spec: LIFE-76
+#[test]
+fn a_foreign_target_is_restored_wherever_its_lobe_is() {
+    let dir = dir();
+    let target = dir.join(".tmp/staging/skills/a");
+    let trash = dir.join("home/.tmp/tx/1-2/1");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::create_dir_all(trash.parent().unwrap()).unwrap();
+    fs::write(&target, b"the user's").unwrap();
+    let mut journal = Journal::begin(&dir.join("journal.json")).unwrap();
+    moved(&mut journal, &target, &trash);
+    journal.undo_to(0).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"the user's");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 // spec: LIFE-59
 #[test]
 fn link_intents_undo_to_the_prior_link() {

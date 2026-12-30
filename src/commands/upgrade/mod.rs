@@ -108,7 +108,6 @@ pub fn upgrade_target(
     crate::resolve::validate_source_selector(target)?;
     let registry = Registry::load(paths)?;
     if let Some(filter) = source.as_deref() {
-        crate::resolve::validate_source_selector(filter)?;
         let sources = select_sources(&registry, filter)?;
         let parsed = parse_item_ref(target)?;
         let matched = Manifest::load(paths)?.items.values().any(|it| {

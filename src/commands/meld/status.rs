@@ -1,6 +1,7 @@
 //! The meld JSON result, `source status`, and setting a source's namespace.
 
 use super::*;
+use crate::commands::recall::{lags, outdated_note};
 
 /// The one `--json` result of a fresh meld (CLI-156), before anything installs.
 // spec: CLI-153 CLI-156
@@ -64,9 +65,9 @@ pub(in crate::commands) fn source_status(paths: &Paths, source_name: &str) -> Re
         match manifest.install_of(it) {
             Some(m) => {
                 // spec: CLI-75
-                let stale = crate::commands::recall::lags(paths, it, m);
+                let stale = lags(paths, it, m);
                 let lag = if stale {
-                    out.yellow(" (outdated; run `mind upgrade`)")
+                    format!("  {}", out.yellow(&outdated_note(it, m)))
                 } else {
                     String::new()
                 };

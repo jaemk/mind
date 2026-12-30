@@ -5,7 +5,7 @@ use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
 use crate::paths::Paths;
-use crate::resolve::{is_glob, source_matches, source_matches_glob};
+use crate::resolve::is_glob;
 use crate::sanitize::{display_path, strip_ansi};
 use crate::source::Registry;
 
@@ -164,49 +164,15 @@ pub fn unmeld_preview(
     preview_matched(paths, &registry, name, &matched, &opts)
 }
 
-/// The indices of the registry sources `name` selects.
+/// The indices of the registry sources `name` selects: every match of a glob,
+/// else exactly one source.
+// spec: CLI-20 CLI-28 CLI-320
 fn matching_sources(registry: &Registry, name: &str) -> Result<Vec<usize>> {
-    // CLI-28: a glob selector permits a multi-source match; every matching source
-    // is unmelded. A non-glob selector keeps the exact/unambiguous-suffix
-    // semantics of CLI-20 (an ambiguous suffix is still `AmbiguousSource`). A
-    // malformed glob (`[bad`) reports `InvalidPattern` here rather than silently
-    // matching nothing and surfacing as `SourceNotFound`.
-    crate::resolve::validate_source_selector(name)?;
-    let matched: Vec<usize> = if is_glob(name) {
-        registry
-            .sources
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| source_matches_glob(&s.name, name))
-            .map(|(i, _)| i)
-            .collect()
+    if is_glob(name) {
+        registry.select(name)
     } else {
-        let exact: Vec<usize> = registry
-            .sources
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| source_matches(&s.name, name))
-            .map(|(i, _)| i)
-            .collect();
-        match exact.as_slice() {
-            [] => return Err(registry.not_found(name)),
-            [only] => vec![*only],
-            many => {
-                return Err(MindError::AmbiguousSource {
-                    query: name.to_string(),
-                    candidates: many
-                        .iter()
-                        .map(|i| registry.sources[*i].name.clone())
-                        .collect(),
-                });
-            }
-        }
-    };
-
-    if matched.is_empty() {
-        return Err(registry.not_found(name));
+        Ok(vec![registry.select_one(name)?])
     }
-    Ok(matched)
 }
 
 /// One installed item in an unmeld preview.

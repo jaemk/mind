@@ -10,7 +10,7 @@ use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
 use crate::paths::Paths;
-use crate::resolve::{is_glob, parse_item_ref, resolve, select_by_bare_refs, source_matches};
+use crate::resolve::{is_glob, parse_item_ref, resolve, select_by_bare_refs};
 use crate::sanitize::strip_ansi;
 use crate::source::Registry;
 

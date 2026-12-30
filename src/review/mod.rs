@@ -20,7 +20,6 @@ use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::git;
 use crate::paths::{self, Paths};
-use crate::resolve::source_matches;
 use crate::source::{Registry, Source, parse_spec};
 
 /// A single finding from a review run.
@@ -471,19 +470,10 @@ fn shadow_note(target: &str) -> Option<String> {
 /// Look up `target` as a registry selector.
 fn try_registry_match(paths: &Paths, target: &str) -> Result<Option<Source>> {
     let registry = Registry::load(paths)?;
-    let matches: Vec<&Source> = registry
-        .sources
-        .iter()
-        .filter(|s| source_matches(&s.name, target))
-        .collect();
-
-    match matches.as_slice() {
-        [] => Ok(None),
-        [only] => Ok(Some((*only).clone())),
-        many => Err(MindError::AmbiguousSource {
-            query: target.to_string(),
-            candidates: many.iter().map(|s| s.name.clone()).collect(),
-        }),
+    match registry.select_one(target) {
+        Ok(only) => Ok(Some(registry.sources[only].clone())),
+        Err(MindError::SourceNotFound { .. }) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 

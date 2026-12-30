@@ -62,7 +62,8 @@ pub(crate) const TX_JOURNAL: &str = ".tx-journal.json";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum Intent {
-    /// A rename. Undo moves it back. `identity` is the moved entry's
+    /// A rename. Undo moves it back, and then deletes a staged copy (LIFE-76).
+    /// `identity` is the moved entry's
     /// (device, inode) where the platform has one, so undo never moves an
     /// entry this transaction did not put there (LIFE-64).
     Move {
@@ -75,9 +76,9 @@ pub(crate) enum Intent {
     CreateLink { path: PathBuf, target: PathBuf },
     /// mind's own symlink at `path` (to `target`) was removed. Undo recreates it.
     RemoveLink { path: PathBuf, target: PathBuf },
-    /// The intended manifest bytes are retained in the journal so replay can
-    /// verify a destination even if a completed rename consumed the stage.
-    /// `prior` is the destination before this transaction: publishing never
+    /// A manifest to publish at `destination`, with its whole contents, so that
+    /// recovery can write it again. `staged` is not read, and is kept because
+    /// an older mind requires it. `prior` is the destination before this transaction: publishing never
     /// overwrites a file that changed since (LIFE-64).
     Manifest {
         staged: PathBuf,

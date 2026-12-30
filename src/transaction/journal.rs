@@ -200,8 +200,7 @@ impl Journal {
 
     /// Publish the exact intended manifest bytes after a commit decision. The
     /// caller must validate destinations and hold the exclusive state lock.
-    /// Bytes are retained in the journal, so retry works after a completed
-    /// rename consumed a staging file.
+    /// The journal has the bytes, so an interrupted publication can be retried.
     pub(crate) fn finish_prevalidated_manifests(&self) -> io::Result<()> {
         if self.decision != Decision::Commit {
             return Err(io::Error::new(
@@ -257,8 +256,11 @@ impl Journal {
         for intent in self.intents[start..].iter().rev() {
             match intent {
                 Intent::Move { from, to, identity } => {
+                    // A staged copy is deleted once it is moved back.
+                    let staged = is_staged(from, to);
                     match (state(&view, from)?.0, state(&view, to)?.0) {
                         (Some(_), None) => {}
+                        (None, None) if staged => {}
                         (None, Some(found)) => {
                             if let (Some(want), Some(found)) = (identity, found)
                                 && *want != found
@@ -278,6 +280,9 @@ impl Journal {
                                 to.display()
                             )));
                         }
+                    }
+                    if staged {
+                        view.insert(from.clone(), None);
                     }
                 }
                 Intent::CreateLink { path, target } => {

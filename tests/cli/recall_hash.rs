@@ -361,12 +361,12 @@ fn remeld_source_status_flags_outdated_when_source_unhashable() {
 // SourceNotFound.
 // ---------------------------------------------------------------------------
 
-/// `unmeld '[bad'` carries glob metacharacters but is not a valid pattern. It
-/// must report a clear invalid-pattern error rather than silently matching
-/// nothing and surfacing as `SourceNotFound`.
-/// spec: CLI-28
+/// `[bad` carries glob metacharacters but is not a valid pattern. A verb must
+/// report a clear invalid-pattern error rather than silently matching nothing
+/// and surfacing as `SourceNotFound`.
+/// spec: CLI-28 CLI-320
 #[test]
-fn unmeld_malformed_glob_reports_invalid_pattern_not_source_not_found() {
+fn a_malformed_source_glob_reports_invalid_pattern_not_source_not_found() {
     let sb = Sandbox::new("agents");
     write(
         &sb.source.join("agents/dev.md"),
@@ -379,19 +379,25 @@ fn unmeld_malformed_glob_reports_invalid_pattern_not_source_not_found() {
         "meld failed"
     );
 
-    let r = sb.mind(&["unmeld", "[bad", "--yes"]);
-    assert!(!r.success, "malformed glob must fail: {}", r.stdout);
-    assert!(
-        r.stderr.contains("not a valid glob selector"),
-        "expected invalid-pattern error, got stderr={} stdout={}",
-        r.stderr,
-        r.stdout
-    );
-    assert!(
-        !r.stderr.contains("no source named"),
-        "malformed glob must NOT surface as SourceNotFound: {}",
-        r.stderr
-    );
+    for args in [
+        &["unmeld", "[bad", "--yes"][..],
+        &["hooks", "run", "[bad"],
+        &["hooks", "run", "[bad", "--event", "items"],
+        &["hooks", "list", "[bad"],
+    ] {
+        let r = sb.mind(args);
+        assert!(!r.success, "{args:?} must fail: {}", r.stdout);
+        assert!(
+            r.stderr.contains("not a valid glob selector"),
+            "{args:?}: {}",
+            r.stderr
+        );
+        assert!(
+            !r.stderr.contains("no source named"),
+            "{args:?}: {}",
+            r.stderr
+        );
+    }
 }
 
 /// The `recall --source '[bad'` filter shares the glob matcher, so a malformed

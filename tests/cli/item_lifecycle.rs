@@ -751,6 +751,8 @@ fn item_install_hook_failure_rolls_back_the_item_install() {
         !sb.mind_home.join("store/skill/greet").exists(),
         "the failed item install must be rolled back (store copy removed)"
     );
+    // spec: LIFE-76
+    assert!(!sb.mind_home.join(".tmp/staging/skill/greet").exists());
     // It is not recorded in the installed manifest (keyed `kind:name`).
     let manifest = std::fs::read_to_string(sb.mind_home.join("manifest.json")).unwrap_or_default();
     assert!(

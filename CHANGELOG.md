@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `recall --json`, `recall <item> --json`, and `probe --json` mark an installed item that is out of date with `"outdated": true`, and a listing has the name it is installed under in `installed_as` when a namespace changed it. Only the text output said so.
+
 ### Changed
 
 - `recall --json` and `recall --sources --json` have a source's namespace under `namespace`. It was `alias`; a script that reads `.alias` now reads `.namespace`. `recall --sources --json` no longer has `as_alias`, which repeated the `@<namespace>` at the end of `name`.
@@ -47,6 +51,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The `confirmation-required` error under `--json` names `--yes` alone. It also suggested an interactive terminal, where `--json` does not ask either.
 - `meld --auto-update=<level>` records the level also when an item then fails to install, or when there is nobody to confirm the install. `--auto-update=off` was dropped, and the source kept updating.
 - A melded directory without a commit (not a git repository) runs its update hook once, as `hooks list` then says. The hook ran again on each `upgrade --no-sync`, and a hook that ran at `meld` was listed as never run. After a `sync`, `recall --json` had an empty `commit` for the source and `dump` wrote `pin-ref = ""`; the commit is null, and `dump` writes no pin.
+- An install that fails, or is interrupted, no longer leaves a copy of the item in `.tmp/staging`.
+- `hooks run` and `hooks list` say that a malformed glob (`[bad`) is one. They said there is no source with that name.
+- A source's full name always selects that source. When it was also the end of a longer name (`github.com/a/tools` and its mirror `gitlab.com/github.com/a/tools`), `unmeld` and `review` called it ambiguous and `sync` fetched both, and an item link whose path has a glob character (`skills/pdf[x]`) could only be named with the character escaped.
 
 ## [0.60.0] - 2026-12-25
 

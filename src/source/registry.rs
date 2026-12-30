@@ -232,6 +232,48 @@ impl Registry {
         source
     }
 
+    /// The indices of the sources a `selector` names as a filter: the one with
+    /// exactly that name, else each one it matches by trailing suffix or as a
+    /// glob. Naming none is an error.
+    // spec: CLI-231 CLI-320
+    pub fn select(&self, selector: &str) -> Result<Vec<usize>> {
+        if let Some(i) = self.sources.iter().position(|s| s.name == selector) {
+            return Ok(vec![i]);
+        }
+        crate::resolve::validate_source_selector(selector)?;
+        let matched = self.positions(|s| crate::resolve::source_matches_glob(&s.name, selector));
+        if matched.is_empty() {
+            return Err(self.not_found(selector));
+        }
+        Ok(matched)
+    }
+
+    /// The index of the one source `name` names as a ref: the one with exactly
+    /// that name, else the only one with that trailing suffix.
+    // spec: CLI-20 CLI-320
+    pub fn select_one(&self, name: &str) -> Result<usize> {
+        if let Some(i) = self.sources.iter().position(|s| s.name == name) {
+            return Ok(i);
+        }
+        let matched = self.positions(|s| crate::resolve::source_matches(&s.name, name));
+        match matched.as_slice() {
+            [] => Err(self.not_found(name)),
+            [only] => Ok(*only),
+            many => Err(MindError::AmbiguousSource {
+                query: name.to_string(),
+                candidates: many
+                    .iter()
+                    .map(|i| crate::sanitize::strip_ansi(&self.sources[*i].name))
+                    .collect(),
+            }),
+        }
+    }
+
+    fn positions(&self, matches: impl Fn(&Source) -> bool) -> Vec<usize> {
+        let matching = self.sources.iter().enumerate().filter(|(_, s)| matches(s));
+        matching.map(|(i, _)| i).collect()
+    }
+
     /// The error for a `selector` that matches no source. It suggests the
     /// sources whose repo it matches, melded under a namespace or as an item
     /// link: `agents` for `github.com/owner/agents@jk`.

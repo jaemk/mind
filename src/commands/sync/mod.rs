@@ -70,21 +70,13 @@ pub fn sync(
     sync_with_selector(paths, None, then_upgrade, yes, accept)
 }
 
-/// Resolve a `[source]` filter (CLI-231) to the names of every melded source it
-/// matches: exactly, by trailing suffix, or by glob. A filter that matches
-/// nothing is a `SourceNotFound`, so a typo is reported rather than silently
-/// selecting nothing. Shared by `sync <source>` and `upgrade --source` (CLI-244).
+/// The names of the melded sources a `[source]` filter selects
+/// ([`Registry::select`]). Shared by `sync <source>` and `upgrade --source`
+/// (CLI-244).
 pub(super) fn select_sources(registry: &Registry, sel: &str) -> Result<Vec<String>> {
-    let names: Vec<String> = registry
-        .sources
-        .iter()
-        .filter(|s| crate::resolve::source_matches_glob(&s.name, sel))
-        .map(|s| s.name.clone())
-        .collect();
-    if names.is_empty() {
-        return Err(registry.not_found(sel));
-    }
-    Ok(names)
+    let selected = registry.select(sel)?;
+    let names = selected.iter().map(|i| registry.sources[*i].name.clone());
+    Ok(names.collect())
 }
 
 /// `mind sync [source]` — refresh melded source clones and catalogs. With a
@@ -103,12 +95,6 @@ pub fn sync_with_selector(
     let out = crate::render::ctx();
     // spec: CLI-153
     let target = source_selector.unwrap_or("*");
-    // spec: CLI-231 -- a `[source]` selector narrows the sync to matching
-    // sources; validate a glob selector up front so a malformed pattern reports
-    // cleanly rather than silently matching nothing.
-    if let Some(sel) = source_selector {
-        crate::resolve::validate_source_selector(sel)?;
-    }
     // POL-3: load the managed policy once (fail closed on Err; None = inert).
     let policy = paths.settings().policy()?;
     // CLI-19: auto-meld honors the user's SSH preference too.

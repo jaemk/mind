@@ -216,18 +216,6 @@ pub(super) fn resolve_profile_source(paths: &Paths, source_ref: &str) -> Result<
         });
     }
     let registry = Registry::load(paths)?;
-    let matching: Vec<String> = registry
-        .sources
-        .iter()
-        .filter(|s| source_matches(&s.name, source_ref))
-        .map(|s| s.name.clone())
-        .collect();
-    match matching.as_slice() {
-        [] => Err(registry.not_found(source_ref)),
-        [only] => Ok(only.clone()),
-        many => Err(MindError::AmbiguousSource {
-            query: source_ref.to_string(),
-            candidates: many.iter().map(|n| strip_ansi(n)).collect(),
-        }),
-    }
+    let only = registry.select_one(source_ref)?;
+    Ok(registry.sources[only].name.clone())
 }

@@ -16,6 +16,7 @@ use crate::unmanaged::UnmanagedItem;
 
 use super::init_source::read_item_text;
 use super::profiles::{insert_profile_json, print_profile_block};
+use super::recall::{installed_as, lags_from, outdated_note};
 use super::shared::{
     note_unknown_source, nothing_listed, print_json_envelope_with, short, summary,
 };
@@ -157,12 +158,18 @@ impl<'a> Listing<'a> {
                 .iter()
                 .map(|k| strip_ansi(k))
                 .collect();
+            let hash = it.content_hash().ok();
+            let installed = self.installed(it);
+            let stale = installed.filter(|m| lags_from(self.paths, it, hash.as_deref(), m));
             ProbeRow {
-                installed: self.installed(it).is_some(),
+                installed: installed.is_some(),
+                // spec: CLI-319
+                outdated: stale.is_some(),
+                installed_as: stale.and_then(|m| installed_as(it, m)),
                 kind: it.kind.as_str(),
                 name: it.display_effective_name(),
                 source: Some(strip_ansi(&it.source)),
-                hash: it.content_hash().ok(),
+                hash,
                 // spec: WF-62 -- the JSON carries the pair separately; the
                 // `<description> - <whenToUse>` join (WF-51) is human output
                 // only.
@@ -182,6 +189,8 @@ impl<'a> Listing<'a> {
         });
         let unmanaged = self.unmanaged.iter().map(|u| ProbeRow {
             installed: false,
+            outdated: false,
+            installed_as: None,
             kind: u.kind.as_str(),
             name: strip_ansi(&u.name),
             source: None,
@@ -263,18 +272,6 @@ impl<'a> Listing<'a> {
         // The matched installed item, if any, for the install marker and the
         // out-of-date check (CLI-75).
         let m = self.installed(it);
-        // CLI-75 / LIFE-11: mark out of date exactly when `upgrade` would
-        // act -- source-content hash changed, effective name changed
-        // (rename), or the store copy is gone (CLI-271). Commit advance alone
-        // does not trigger this.
-        let outdated = m.is_some_and(|m| {
-            // CLI-75: a hash error (cur == None) counts as drift; the marker
-            // errs toward flagging rather than reading "cannot hash" as up to
-            // date, consistent with the other three marker sites.
-            let hash_drift = cur.as_deref().is_none_or(|h| h != m.hash);
-            let rename_drift = it.effective_name() != m.name;
-            hash_drift || rename_drift || self.paths.store_copy_missing(m)
-        });
         // CLI-81: a leading `*` marks an installed item (greened when color is
         // on). Not-installed rows have an empty marker cell so the row does not
         // start with `*`.
@@ -285,8 +282,8 @@ impl<'a> Listing<'a> {
         };
         // spec: WF-51
         let mut desc = summary(it.display_description().as_deref(), 60);
-        if outdated {
-            desc = format!("{desc} {}", out.yellow("(outdated; run `mind upgrade`)"));
+        if let Some(m) = m.filter(|m| lags_from(self.paths, it, cur.as_deref(), m)) {
+            desc = format!("{desc}  {}", out.yellow(&outdated_note(it, m)));
         }
         vec![
             marker,
@@ -305,6 +302,13 @@ impl<'a> Listing<'a> {
 #[derive(Serialize)]
 struct ProbeRow<'a> {
     pub(super) installed: bool,
+    /// Whether `upgrade` would change the installed item (CLI-319). Omitted
+    /// when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) outdated: bool,
+    /// The key it is installed under, when that is not its `kind` and `name`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) installed_as: Option<String>,
     pub(super) kind: &'a str,
     pub(super) name: String,
     // spec: DSC-95 -- owned and sanitized (not `&'a str` borrowed

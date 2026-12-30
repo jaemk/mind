@@ -181,7 +181,7 @@ impl Sandbox {
         Some(body)
     }
 
-    /// No journal or trash is left after a recovery.
+    /// No journal, trash, or staged copy is left after a recovery.
     fn settled(&self) {
         for home in [&self.default_home, &self.extra] {
             assert!(
@@ -202,6 +202,10 @@ impl Sandbox {
                     );
                 }
             }
+            let staged = home.join(".tmp/staging/skill");
+            if let Ok(mut entries) = fs::read_dir(&staged) {
+                assert!(entries.next().is_none(), "a copy left in {staged:?}");
+            }
         }
     }
 }
@@ -216,7 +220,7 @@ fn body_is(body: &Option<String>, text: &str) -> bool {
     body.as_deref().is_some_and(|b| b.contains(text))
 }
 
-// spec: LIFE-59 LIFE-61 LIFE-63
+// spec: LIFE-59 LIFE-61 LIFE-63 LIFE-76
 #[test]
 fn an_upgrade_killed_at_any_step_recovers_whole() {
     let mut n = 1;
@@ -499,6 +503,27 @@ fn recovery_refuses_to_overwrite_a_manifest_another_mind_changed() {
     );
     assert_eq!(fs::read_to_string(&manifest).unwrap(), theirs);
     assert!(journal.exists(), "the journal is kept for diagnosis");
+}
+
+/// A process killed while it staged an item has no journal yet.
+// spec: LIFE-76
+#[test]
+fn a_mutating_command_deletes_what_an_interrupted_one_staged() {
+    let sb = Sandbox::new();
+    let src = sb.source("src", "alpha", "v1");
+    let outside = sb.base.join("outside");
+    write(&outside.join("staging/skill/keep/SKILL.md"), "not mind's");
+    sb.ok(&["--yes", "meld", src.to_str().unwrap()]);
+    let left = sb.default_home.join(".tmp/staging/skill/half/refs/part.md");
+    write(&left, "half a copy");
+    // A home whose `.tmp` leads elsewhere is not followed.
+    fs::create_dir_all(&sb.extra).unwrap();
+    std::os::unix::fs::symlink(&outside, sb.extra.join(".tmp")).unwrap();
+    sb.ok(&["recall"]);
+    assert!(left.exists(), "a read-only command changes nothing");
+    sb.ok(&["--yes", "forget", "alpha"]);
+    assert!(!left.exists());
+    assert!(outside.join("staging/skill/keep/SKILL.md").exists());
 }
 
 // spec: LIFE-61

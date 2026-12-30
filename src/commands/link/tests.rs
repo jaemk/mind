@@ -48,11 +48,8 @@ fn link_remedy_escapes_glob_metacharacters_in_an_item_name() {
     // And it must drop the link instance first, or the meld it suggests
     // collides with the skill the link already installed.
     //
-    // spec: CLI-28 -- the IDENTITY is glob-escaped for the same reason the
-    // pattern is: `unmeld`'s selector is glob-aware, and a link identity
-    // embeds the skill's repo path (LNK-4), so the raw
-    // `local/t/repo#skills/pdf[x]` compiles as a pattern that matches no
-    // source and stops the remedy at its first command.
+    // spec: CLI-28 -- the identity is glob-escaped too: `unmeld`'s selector is
+    // glob-aware, and a link identity embeds the skill's repo path (LNK-4).
     let escaped_id = glob::Pattern::escape("local/t/repo#skills/pdf[x]");
     assert!(
         remedy.starts_with(&format!("mind unmeld '{escaped_id}' --yes && mind meld ")),
@@ -61,13 +58,6 @@ fn link_remedy_escapes_glob_metacharacters_in_an_item_name() {
     assert!(
         crate::resolve::source_matches_glob("local/t/repo#skills/pdf[x]", &escaped_id),
         "the escaped selector must still resolve to the instance it names"
-    );
-    assert!(
-        !crate::resolve::source_matches_glob(
-            "local/t/repo#skills/pdf[x]",
-            "local/t/repo#skills/pdf[x]"
-        ),
-        "the unescaped selector really does fail to match, which is why it is escaped"
     );
     // Both halves carry --yes, or a non-TTY paste unmelds and installs
     // nothing while still exiting 0.

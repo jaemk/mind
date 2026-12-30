@@ -628,6 +628,15 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   per source, in the order they were unmelded. `outcome` is that of the sources
   (CLI-153), or `"aborted"` when one of them was. A glob that matched one source
   answers as its full name does.
+- `CLI-320` A source argument that is the full name of a melded source names that
+  source alone, whether the verb takes a ref (CLI-20) or a filter (CLI-231):
+  `unmeld`, `sync`, `upgrade` and its `--source`, `hooks run` and `hooks list`
+  (CLI-194), `learn` and `forget` with `--profile`, and `review`. That it is also
+  the trailing suffix of a longer name (a GitLab mirror
+  `gitlab.com/github.com/a/tools` of `github.com/a/tools`) does not make it
+  ambiguous or select both, and a glob character in the name itself (an item link
+  to `skills/pdf[x]`) does not make it a pattern. A malformed glob that is not
+  such a name is `InvalidPattern` in each of them that takes a glob.
 - `CLI-291` The `SourceNotFound` error suggests the sources whose repo the
   selector matches but whose name it does not, because they were melded under a
   namespace or as an item link: `did you mean 'github.com/owner/agents@jk'?` for
@@ -1272,10 +1281,15 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   content not). The marker points to `mind upgrade` and matches `introspect`'s
   `drifted` finding (CLI-90) and `upgrade`'s pending condition (LIFE-11). It applies
   to `recall` (the default status view and a single-item lookup, CLI-70/71/74) and
-  the `probe` non-interactive listing (CLI-80, CLI-81). The status view lists a
+  the `probe` non-interactive listing (CLI-80, CLI-81). The listings have a
   renamed item under its new name, and the marker names the one it is installed
-  as, which `forget` and `recall <item>` take. The marker is a human-view
-  concern; the JSON outputs are unchanged.
+  as, which `forget` and `recall <item>` take.
+- `CLI-319` With `--json`, an installed item that is out of date (CLI-75) has
+  `"outdated": true` in `recall`, `recall <item>`, and `probe`. In the two
+  listings, one that the next `upgrade` renames also has `installed_as`, the
+  `kind:name` key it is installed under, since the listing has it under the new
+  name. An item that is up to date, or whose source could not be scanned, has
+  neither.
 
 ## probe
 
@@ -2139,8 +2153,7 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   than the installed glyph (Unicode `✓` in green, ASCII `+`). This marks a third
   state between installed-and-current and not-installed, so the out-of-date
   condition is visible from the marker alone and not only from the trailing
-  `(outdated)` text. The marker is a human-view concern; the JSON output is
-  unchanged.
+  `(outdated)` text.
 
 - `CLI-162` `--verbose` (short `-v`) is a global flag accepted before or after the
   verb, resolved at the top level like `--json`, `--yes`, and `--ascii` (CLI-150).
