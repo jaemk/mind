@@ -40,7 +40,7 @@ pub(crate) fn learn_selected(
     let order = resolution.install_order();
     let closure: Vec<&CatalogItem> = order.iter().map(|&i| &items[i]).collect();
 
-    note_other_sources(paths, resolution.roots().iter().map(|&i| &items[i]))?;
+    note_not_installed_as_named(paths, &items, &resolution)?;
 
     // CLI-157: empty closure means every requested item is already installed.
     // Treat as a distinct no-op rather than being silent or claiming "installed".
@@ -164,16 +164,20 @@ pub(in crate::commands) fn report_left_out(left_out: &[LeftOut]) -> Vec<SkippedE
     skipped
 }
 
-/// Name on stderr each selected item whose name an item of another source is
-/// installed under. It counts as installed (DEP-23), so `learn` skips it.
-// spec: CLI-275
-fn note_other_sources<'a>(
+/// Name on stderr what counts as installed (DEP-23), so that `learn` leaves it
+/// alone, without being installed under its name: a selected item with an item
+/// of another source installed in its place, and an item of the closure
+/// installed under an older name.
+// spec: CLI-275 CLI-321
+fn note_not_installed_as_named(
     paths: &Paths,
-    selected: impl Iterator<Item = &'a CatalogItem>,
+    items: &[CatalogItem],
+    resolution: &crate::deps::Resolution,
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    for item in selected {
-        if let Some(installed) = manifest.items.get(item.key().as_str())
+    let index = InstalledIndex::new(&manifest);
+    for item in resolution.roots().iter().map(|&i| &items[i]) {
+        if let Some(installed) = index.holder(item)
             && installed.source != item.source
         {
             // spec: DSC-95 CLI-225
@@ -184,6 +188,36 @@ fn note_other_sources<'a>(
                 strip_ansi(&installed.source),
                 strip_ansi(&item.source),
                 crate::sanitize::shell_quote(&key)
+            );
+        }
+    }
+    let mut renamed: BTreeMap<&str, Vec<(&CatalogItem, &InstalledItem)>> = BTreeMap::new();
+    for item in resolution.already_installed().iter().map(|&i| &items[i]) {
+        if let Some(installed) = index.get(item)
+            && installed.name != item.effective_name()
+        {
+            renamed
+                .entry(&item.source)
+                .or_default()
+                .push((item, installed));
+        }
+    }
+    for (source, renamed) in renamed {
+        // spec: DSC-95 CLI-225
+        if let [(item, installed)] = renamed.as_slice() {
+            let old = installed.display_key();
+            eprintln!(
+                "note: {} is installed as {old}; run `mind upgrade {}` to rename it",
+                item.display_key(),
+                crate::sanitize::shell_quote(&old)
+            );
+        } else {
+            let source = strip_ansi(source);
+            eprintln!(
+                "note: {} items of {source} are installed under older names; run `mind upgrade \
+                 --source {}` to rename them",
+                renamed.len(),
+                crate::sanitize::shell_quote(&source)
             );
         }
     }
@@ -198,8 +232,9 @@ fn note_missing_store<'a>(
     selected: impl Iterator<Item = &'a CatalogItem>,
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
+    let index = InstalledIndex::new(&manifest);
     for item in selected {
-        if let Some(installed) = manifest.items.get(item.key().as_str())
+        if let Some(installed) = index.holder(item)
             && paths.store_copy_missing(installed)
         {
             // spec: DSC-95 CLI-225
@@ -260,15 +295,16 @@ pub(in crate::commands) fn learn_unmelded_preview(
     items: &[CatalogItem],
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
+    let index = InstalledIndex::new(&manifest);
+    let installed = |it: &CatalogItem| index.holder(it).is_some();
     let all: Vec<usize> = (0..items.len()).collect();
-    let resolution = crate::deps::resolve(items, &all, &installed, catalog::read_item_text);
+    let resolution = crate::deps::resolve(items, &all, installed, catalog::read_item_text);
     let closure: Vec<&CatalogItem> = resolution
         .install_order()
         .iter()
         .map(|&i| &items[i])
         .collect();
-    note_other_sources(paths, items.iter())?;
+    note_not_installed_as_named(paths, items, &resolution)?;
     check_closure(paths, &closure)?;
     warn_forged_namespaces(closure.iter().copied());
     report_dry_run(item_ref, &closure, &resolution, items, Vec::new())

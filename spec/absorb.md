@@ -99,9 +99,10 @@ Unmanaged items, their detection, and single-ref resolution are defined in
 - `ABS-17` What would keep the `learn` step from installing the item is refused
   before anything is changed: a destination the locked managed policy does not
   allow (`SourceNotAllowed`, POL-11, POL-12), and an item whose name from the
-  destination is installed already, from whatever source (`AbsorbNameTaken`,
-  naming that source and the `mind forget` that clears the way), since `learn`
-  leaves an installed item alone (CLI-275).
+  destination is installed already, from whatever source, or that the destination
+  has installed under an older name (`AbsorbNameTaken`, naming the installed item,
+  its source, and the `mind forget` that clears the way), since `learn` leaves an
+  installed item alone (CLI-275, CLI-321).
 - `ABS-18` The first scan root (ABS-1) has to be one a scan accepts (DSC-52): an
   absolute root, and one that leads out of the destination by `..` or through a
   symlink, is `InvalidRoot`, and nothing is changed. A root that does not exist

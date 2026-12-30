@@ -294,6 +294,7 @@ impl<'a> CatalogIndex<'a> {
 /// The installed items by identity, for looking up many catalog items in them
 /// ([`Manifest::install_of`]).
 pub struct InstalledIndex<'a> {
+    manifest: &'a Manifest,
     by_identity: HashMap<Identity<'a>, Vec<&'a InstalledItem>>,
 }
 
@@ -306,7 +307,10 @@ impl<'a> InstalledIndex<'a> {
                 .or_default()
                 .push(m);
         }
-        InstalledIndex { by_identity }
+        InstalledIndex {
+            manifest,
+            by_identity,
+        }
     }
 
     /// The install of `item`, under whatever name.
@@ -322,6 +326,14 @@ impl<'a> InstalledIndex<'a> {
                 .filter(|m| m.is_install_of(item)),
             |m| m.name == item.effective_name(),
         )
+    }
+
+    /// The install that makes `item` count as installed for `learn`: its own,
+    /// under whatever name, else the one of another source that has its name.
+    // spec: DEP-23 CLI-275 CLI-321
+    pub fn holder(&self, item: &CatalogItem) -> Option<&'a InstalledItem> {
+        self.get(item)
+            .or_else(|| self.manifest.items.get(item.key().as_str()))
     }
 }
 
@@ -698,6 +710,42 @@ mod tests {
             ..offered(None, None)
         };
         assert!(!installed(None, "setup").is_install_of(&elsewhere));
+    }
+
+    #[test]
+    fn an_item_is_held_by_its_own_install_or_by_its_name() {
+        // spec: DEP-23 CLI-275 CLI-321
+        let mut manifest = Manifest::default();
+        let item = offered(None, Some("new"));
+        assert!(InstalledIndex::new(&manifest).holder(&item).is_none());
+
+        // Another source's item under the name.
+        let other = InstalledItem {
+            source: "local/other".to_string(),
+            ..installed(None, "new:setup")
+        };
+        manifest.insert(other);
+        let held = |m: &Manifest| {
+            let index = InstalledIndex::new(m);
+            index
+                .holder(&item)
+                .map(|m| (m.source.clone(), m.name.clone()))
+        };
+        assert_eq!(held(&manifest).unwrap().0, "local/other");
+
+        // Its own, under an older name, comes first.
+        manifest.insert(installed(None, "old:setup"));
+        assert_eq!(
+            held(&manifest).unwrap(),
+            (item.source.clone(), "old:setup".to_string())
+        );
+
+        // The older name does not hold an item of another source that has it now.
+        let elsewhere = CatalogItem {
+            source: "local/third".to_string(),
+            ..offered(None, None)
+        };
+        assert!(InstalledIndex::new(&manifest).holder(&elsewhere).is_none());
     }
 
     #[test]

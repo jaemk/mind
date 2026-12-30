@@ -230,7 +230,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         .collect();
     // spec: PROF-39 -- computed before the tracking so the departures it reports
     // can say they are being pruned.
-    let leftover_keys = pruned_leftover_keys(paths, &tracked, &manifest, &catalog)?;
+    let leftover_keys = pruned_leftover_keys(paths, &tracked, &manifest, &catalog, mode)?;
     let tracking = track_profiles_for_upgrade(
         paths,
         &profile_sources,
@@ -416,6 +416,7 @@ fn pruned_leftover_keys(
     tracked: &[&Source],
     manifest: &Manifest,
     catalog: &[CatalogItem],
+    mode: NewItems,
 ) -> Result<Vec<String>> {
     let candidates: Vec<&Source> = tracked
         .iter()
@@ -431,9 +432,9 @@ fn pruned_leftover_keys(
         .collect();
     let mut keys: Vec<String> = Vec::new();
     if !candidates.is_empty() {
-        let graph = manifest_graph(catalog, manifest);
+        let graph = crate::deps::manifest_graph(catalog, manifest);
         for s in candidates {
-            match profile_leftovers(paths, catalog, manifest, &graph, s) {
+            match profile_leftovers(paths, catalog, manifest, &graph, s, mode) {
                 Ok(found) => keys.extend(found),
                 // spec: PROF-43 -- the tracking warns about it.
                 Err(MindError::BadReference { .. }) => {}

@@ -18,7 +18,7 @@ use crate::commands::{self, InstallFlow, ListedSource, PinRequest, SkippedEntry}
 use crate::discovery::catalog;
 use crate::discovery::mindfile::NestedSource;
 use crate::error::{MindError, Result};
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledIndex, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use crate::source::{Pin, Registry, Source};

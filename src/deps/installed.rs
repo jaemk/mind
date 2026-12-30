@@ -18,8 +18,8 @@ use super::*;
 /// `render_subtree` (DEP-63, DEP-64).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DepNode {
-    /// The `kind:effective_name` key for this node, identical to the key used
-    /// in the human rendering and the manifest.
+    /// The `kind:name` key for this node, identical to the key used in the
+    /// human rendering and the manifest.
     pub key: String,
 
     /// Present and `true` only for a cycle back-edge (a reference back to an
@@ -113,6 +113,9 @@ pub struct InstalledGraph {
     /// The installed catalog items that are nodes in this graph, in stable
     /// index order (index == position in this vec).
     pub(super) nodes: Vec<CatalogItem>,
+    /// The key each node is installed under: an older one than the item's own
+    /// while a rename is pending.
+    pub(super) keys: Vec<String>,
     /// Adjacency list: `edges[i]` = indices of the direct installed dependencies
     /// of `nodes[i]`, in discovery order.
     pub(super) edges: Vec<Vec<usize>>,
@@ -120,15 +123,25 @@ pub struct InstalledGraph {
     pub(super) key_to_idx: HashMap<String, usize>,
 }
 
-/// Build an [`InstalledGraph`] from a catalog and an installed-membership
-/// predicate.
+/// The [`InstalledGraph`] of what `manifest` records, with the edges `catalog`
+/// gives. Items are matched by stable identity: two melded sources can both
+/// offer an unprefixed `skill:review`, and an item whose rename is pending is
+/// installed under its older name.
+// spec: DEP-61
+pub fn manifest_graph(items: &[CatalogItem], manifest: &Manifest) -> InstalledGraph {
+    let installed = InstalledIndex::new(manifest);
+    installed_graph(
+        items,
+        |it| installed.get(it).map(|m| m.key().into()),
+        crate::discovery::catalog::read_item_text,
+    )
+}
+
+/// Build an [`InstalledGraph`] from a catalog and what is installed of it.
 ///
 /// - `items`: the full catalog (scanned from all melded sources).
-/// - `installed`: whether a catalog item is in the installed set. Callers
-///   matching against the manifest must compare the SOURCE as well as the
-///   `kind:effective_name` key (the stable identity the upgrade loop uses):
-///   two melded sources can both offer an unprefixed `skill:review`, and a
-///   key-only match would add the uninstalled twin as a duplicate node.
+/// - `installed_as`: the key a catalog item is installed under, `None` when it
+///   is not. [`manifest_graph`] answers it from the manifest.
 /// - `read`: item text reader, same contract as [`resolve`].
 ///
 /// Edges are each installed item's direct dependency set restricted to other
@@ -136,14 +149,18 @@ pub struct InstalledGraph {
 /// graph edges, though they may be warned about separately at `forget` time).
 pub fn installed_graph(
     items: &[CatalogItem],
-    installed: impl Fn(&CatalogItem) -> bool,
+    installed_as: impl Fn(&CatalogItem) -> Option<String>,
     read: impl Fn(&CatalogItem) -> String,
 ) -> InstalledGraph {
     // The full-catalog index of each node, and its inverse. Nodes are tracked
     // by catalog index, not by `kind:name`: `probe` makes every catalog item a
     // node (DEP-62), and two sources can both offer an unprefixed
     // `skill:review`, so a key alone would merge them.
-    let node_full: Vec<usize> = (0..items.len()).filter(|&i| installed(&items[i])).collect();
+    let (node_full, keys): (Vec<usize>, Vec<String>) = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, it)| installed_as(it).map(|key| (i, key)))
+        .unzip();
     let full_to_node: HashMap<usize, usize> =
         node_full.iter().enumerate().map(|(n, &f)| (f, n)).collect();
     let nodes: Vec<CatalogItem> = node_full.iter().map(|&i| items[i].clone()).collect();
@@ -151,8 +168,8 @@ pub fn installed_graph(
     // Key -> node index for the key-based queries (`dependents`,
     // `render_subtree`); the first node with a key wins.
     let mut key_to_idx: HashMap<String, usize> = HashMap::new();
-    for (i, it) in nodes.iter().enumerate() {
-        key_to_idx.entry(it.key().as_str().to_string()).or_insert(i);
+    for (i, key) in keys.iter().enumerate() {
+        key_to_idx.entry(key.clone()).or_insert(i);
     }
 
     let by_name = make_by_name(items);
@@ -177,18 +194,19 @@ pub fn installed_graph(
 
     InstalledGraph {
         nodes,
+        keys,
         edges,
         key_to_idx,
     }
 }
 
 impl InstalledGraph {
-    /// Whether the graph contains the installed item with this effective key.
+    /// Whether the graph contains the item installed under this key.
     pub fn contains_key(&self, key: &str) -> bool {
         self.key_to_idx.contains_key(key)
     }
 
-    /// Return the `kind:effective_name` keys of installed items that directly
+    /// Return the `kind:name` keys of installed items that directly
     /// depend on `target_key` (i.e. items whose dependency set includes the
     /// target). This is the "who would break if I remove this?" query for
     /// `forget` (DEP-60).
@@ -203,13 +221,18 @@ impl InstalledGraph {
         let mut out = Vec::new();
         for (i, dep_list) in self.edges.iter().enumerate() {
             if dep_list.contains(&target_idx) {
-                let key = self.nodes[i].key().as_str().to_string();
-                if !out.contains(&key) {
-                    out.push(key);
+                let key = &self.keys[i];
+                if !out.contains(key) {
+                    out.push(key.clone());
                 }
             }
         }
         out
+    }
+
+    // spec: DSC-95
+    fn display_key(&self, node: usize) -> String {
+        crate::sanitize::strip_ansi(&self.keys[node])
     }
 
     /// Render installed items as a dependency forest (DEP-61).
@@ -348,7 +371,7 @@ impl InstalledGraph {
         // note on `Resolution::render_node`): an unterminated escape in the
         // name must not be able to consume the " (cycle)"/"(seen)"/
         // indentation of whatever follows.
-        out.push_str(&self.nodes[node].display_key());
+        out.push_str(&self.display_key(node));
 
         if path.contains(&node) {
             // Back-edge to a live ancestor: do not expand again (DEP-22).
@@ -451,7 +474,7 @@ impl InstalledGraph {
         rendered: &mut HashSet<usize>,
     ) -> DepNode {
         // spec: DSC-95
-        let key = self.nodes[node].display_key();
+        let key = self.display_key(node);
 
         if path.contains(&node) {
             // Back-edge to a live ancestor: cycle leaf, not expanded (DEP-22).

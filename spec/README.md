@@ -17,7 +17,8 @@ and verified.
 |---------|--------|------|
 | Upgrade preview using current checkouts | done | CLI-263 |
 | Removal previews | done | CLI-264 |
-| Recovery after interrupted installs | done | LIFE-59, LIFE-60, LIFE-61, LIFE-62, LIFE-63, LIFE-64, LIFE-72, LIFE-76 |
+| Recovery after interrupted installs | done | LIFE-59, LIFE-60, LIFE-61, LIFE-62, LIFE-63, LIFE-64, LIFE-72, LIFE-76, LIFE-78 |
+| An upgrade whose install or update hook fails leaves the previous version | done | LIFE-77 |
 | Read-only directories and files in an item: installed, replaced, and removed; what cannot be deleted is left with a warning | done | LIFE-73, LIFE-74, LIFE-75 |
 | Recovery after interrupted manifest publication | done | STO-87 |
 | Home and lobe variables: `~` expanded, relative values made absolute, blank values unset | done | STO-98 |
@@ -69,6 +70,7 @@ and verified.
 | An item ref that matches nothing is named in full in the error, qualifiers included | done | CLI-273 |
 | A pin on a local directory that is not a git repository root is refused by name | done | CLI-274 |
 | `learn` notes a selected item whose name is installed from another source | done | CLI-275 |
+| An item installed under an older namespace is not installed a second time | done | CLI-321 |
 | `recall` lists the installed items of a source that is not melded | done | CLI-276 |
 | `introspect` tells a dropped item, an item of a source that is not melded, and an unscannable source apart | done | CLI-277 |
 | `recall` shows a source's tag, branch, or commit pin next to its commit | done | CLI-278 |

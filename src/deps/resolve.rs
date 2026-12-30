@@ -109,19 +109,17 @@ pub struct Resolution {
 ///
 /// - `items`: the full catalog.
 /// - `selected`: indices into `items` the user explicitly chose (the roots).
-/// - `installed`: manifest keys already installed (`CatalogItem::key()` form,
-///   `kind:effective_name`).
+/// - `installed`: whether an item counts as installed (DEP-23).
 /// - `read`: returns the concatenated text of an item's files; references are
 ///   read from this (tests pass synthetic strings).
 pub fn resolve(
     items: &[CatalogItem],
     selected: &[usize],
-    installed: &HashSet<String>,
+    installed: impl Fn(&CatalogItem) -> bool,
     read: impl Fn(&CatalogItem) -> String,
 ) -> Resolution {
-    let installed_idx: HashSet<usize> = (0..items.len())
-        .filter(|&i| installed.contains(items[i].key().as_str()))
-        .collect();
+    let installed_idx: HashSet<usize> =
+        (0..items.len()).filter(|&i| installed(&items[i])).collect();
 
     // DEP-10: per source, decide whether to expand. A source is expanded only
     // when the selection is a *proper* subset of that source's items. When the
@@ -276,6 +274,17 @@ impl Resolution {
     /// The explicitly selected items, installed or not.
     pub fn roots(&self) -> &[usize] {
         &self.roots
+    }
+
+    /// The items of the closure that are installed already (DEP-23), in catalog
+    /// order.
+    pub fn already_installed(&self) -> BTreeSet<usize> {
+        self.roots
+            .iter()
+            .chain(&self.pulled)
+            .copied()
+            .filter(|i| self.installed.contains(i))
+            .collect()
     }
 
     /// True iff the closure pulls in any item beyond the explicit selection,

@@ -111,6 +111,12 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-14` Applying a rename installs the new effective name first, then removes
   the old item via its file registry and re-keys the manifest entry. The old
   version is not removed until the new install succeeds.
+- `LIFE-77` An upgrade whose install or update hook fails (HOOK-81, HOOK-125)
+  leaves the version it was replacing as it was: the store copy, the links, and
+  the manifest entry. This holds for a rename (LIFE-14) too, where the new
+  version may have taken over the old one's link (an agent, NS-40). A foreign
+  target replaced under force is put back as well (LIFE-43). What the hook
+  itself put in place of a link is left there.
 - `LIFE-15` The hash recorded and compared is of the source content, not the
   expanded store copy, so detection compares source with source.
 - `LIFE-46` Before applying a rename (LIFE-14), `upgrade` looks up the rename's
@@ -447,3 +453,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   transaction did not put there stops it before anything changes. Either
   check failing leaves the journal in place and reports `transaction-journal`
   (`manifest-journal` for a per-home manifest journal).
+- `LIFE-78` What a hook changed is not another mind's change (LIFE-64). When a
+  hook ends, the transaction takes a file the hook put in place of a store copy
+  (`sed -i`) for that copy, and forgets the steps at a link the hook put
+  something else in place of, so a rollback, or a recovery after a later
+  interruption, undoes the rest and leaves what the hook put there.

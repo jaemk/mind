@@ -55,6 +55,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The `confirmation-required` error under `--json` names `--yes` alone. It also suggested an interactive terminal, where `--json` does not ask either.
 - `meld --auto-update=<level>` records the level also when an item then fails to install, or when there is nobody to confirm the install. `--auto-update=off` was dropped, and the source kept updating.
 - A melded directory without a commit (not a git repository) runs its update hook once, as `hooks list` then says. The hook ran again on each `upgrade --no-sync`, and a hook that ran at `meld` was listed as never run. After a `sync`, `recall --json` had an empty `commit` for the source and `dump` wrote `pin-ref = ""`; the commit is null, and `dump` writes no pin.
+- An `upgrade` whose install or update hook fails leaves the version that was installed. When another item had been upgraded in the same run, it removed that version, and the item stayed listed as installed.
+- A hook that replaces its item's link, or an agent's own file (`sed -i`), and then fails no longer makes every later command fail with `transaction-journal`.
 - An install that fails, or is interrupted, no longer leaves a copy of the item in `.tmp/staging`.
 - `hooks run` and `hooks list` say that a malformed glob (`[bad`) is one. They said there is no source with that name.
 - The TUI acts on exactly the item, or the source, that is selected. Forgetting an installed item could take an unmanaged one with the same name, or the other way around, and a name with a glob character selected the items it matches.
@@ -70,6 +72,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `absorb` takes a destination spelled through a symlink when the scan root its `mind.toml` declares does not exist yet. It said the root was invalid. An absolute scan root, or one that leaves the destination through a symlink, is refused before anything changes.
 - A `{{ns:name}}` in a file over 16 MiB makes no dependency. Installing leaves such a file as it is, but `learn` still pulled the item in.
 - A source's full name always selects that source. When it was also the end of a longer name (`github.com/a/tools` and its mirror `gitlab.com/github.com/a/tools`), `unmeld` and `review` called it ambiguous and `sync` fetched both, and an item link whose path has a glob character (`skills/pdf[x]`) could only be named with the character escaped.
+- An item installed under an older namespace, whose rename `upgrade` has not applied yet, is not installed a second time under its new name by `learn`, a curator's `install`, a profile, or `auto-meld`. `learn` names the `mind upgrade` that renames it. `recall --profiles` counts such an item as installed.
+- `forget`, `prune`, and `recall --tree` know the dependencies of such an item too. `forget` did not name what depends on the item it removes, and `prune`, `forget --profile`, or an `upgrade` of a source that declares `prune` could remove what the item needs.
+- `upgrade --ignore-new` prunes what only the ignored items need in the same run, for a source that declares `prune`. It took a second `upgrade`.
+- `unmeld`, `forget`, and `prune` do not read the manifest again for each item they remove, which took seconds for a source with many items.
+- `cargo test` passes in an unpacked `.crate` again. The crate had left out the docs and the workflows that some tests read.
+- Enabling a profile no longer records its name on an item of another source that has the name of one of its members.
 
 ## [0.60.0] - 2026-12-25
 

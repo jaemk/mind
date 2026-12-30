@@ -324,6 +324,76 @@ fn undoing_an_install_deletes_its_staged_copy() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// `sed -i` in an item's own hook renames a new file over the store copy.
+// spec: LIFE-78 LIFE-64
+#[test]
+fn a_store_copy_its_hook_replaced_can_still_be_undone() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let staged = dir.join(".tmp/staging/agent/a");
+    let store = dir.join("store");
+    let trash = dir.join(".tmp/tx/1-2");
+    fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    fs::create_dir_all(&trash).unwrap();
+    fs::write(&store, b"old").unwrap();
+    let replace = |body: &[u8]| {
+        fs::write(dir.join("new"), body).unwrap();
+        fs::rename(dir.join("new"), &store).unwrap();
+    };
+    let mut journal = Journal::begin(&file).unwrap();
+    // Twice in one transaction: the store path holds the second copy only.
+    for (n, body) in ["first", "second"].into_iter().enumerate() {
+        fs::write(&staged, body).unwrap();
+        moved(&mut journal, &store, &trash.join(n.to_string()));
+        moved(&mut journal, &staged, &store);
+        replace(b"by the hook");
+        journal.adopt_changes();
+        journal.record(Intent::HookDone).unwrap();
+        assert_eq!(Journal::load(&file).unwrap(), journal);
+    }
+    // Anything that replaces it later is not the hook's.
+    let read = Journal::load(&file).unwrap();
+    replace(b"by another mind");
+    assert!(read.check_undo(0).is_err());
+    journal.adopt_changes();
+    journal.undo_to(0).unwrap();
+    assert_eq!(fs::read(&store).unwrap(), b"old");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// spec: LIFE-78
+#[test]
+fn what_a_hook_put_in_place_of_a_link_stays_and_the_rest_is_undone() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let (old, new) = (dir.join("old-store"), dir.join("new-store"));
+    let links = [dir.join("replaced"), dir.join("deleted"), dir.join("kept")];
+    let mut journal = Journal::begin(&file).unwrap();
+    for link in &links {
+        make_symlink(&old, link).unwrap();
+        let (path, target) = (link.clone(), old.clone());
+        journal.record(Intent::RemoveLink { path, target }).unwrap();
+        fs::remove_file(link).unwrap();
+        let (path, target) = (link.clone(), new.clone());
+        journal.record(Intent::CreateLink { path, target }).unwrap();
+        make_symlink(&new, link).unwrap();
+    }
+    fs::remove_file(&links[0]).unwrap();
+    fs::write(&links[0], b"by the hook").unwrap();
+    fs::remove_file(&links[1]).unwrap();
+    let count = journal.intents.len();
+    journal.adopt_changes();
+    assert_eq!(journal.intents.len(), count, "a scope counts them");
+    journal.record(Intent::HookDone).unwrap();
+    let mut read = Journal::load(&file).unwrap();
+    assert_eq!(read, journal);
+    read.undo_to(0).unwrap();
+    assert_eq!(fs::read(&links[0]).unwrap(), b"by the hook");
+    assert_eq!(fs::read_link(&links[1]).unwrap(), old);
+    assert_eq!(fs::read_link(&links[2]).unwrap(), old);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// A lobe may be anywhere, also in a directory named like the staging one.
 // spec: LIFE-76
 #[test]

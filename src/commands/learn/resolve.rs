@@ -38,9 +38,9 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     };
     catalog::warn_unread(&unread);
 
-    // What is already installed (manifest keys are `CatalogItem::key()` form).
     let manifest = Manifest::load(paths)?;
-    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
+    let index = InstalledIndex::new(&manifest);
+    let installed = |it: &CatalogItem| index.holder(it).is_some();
 
     // spec: POL-12 -- dependencies never leave a source (DEP-2), so leaving a
     // source's selected items out leaves out everything of it.
@@ -51,7 +51,7 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     let mut left_out: Vec<LeftOut> = refused
         .into_iter()
         .map(|i| &items[i])
-        .filter(|it| !installed.contains(it.key().as_str()))
+        .filter(|it| !installed(it))
         .map(|it| LeftOut::NotAllowed {
             item: it.display_key(),
             source: strip_ansi(&it.source),
@@ -61,8 +61,7 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     // `read_item_text` feeds each item's concatenated UTF-8 text to the
     // resolver so it can scan for `{{ns:}}` tokens (DEP-1): only the files
     // install expands, read in full, through the same regular-file guard.
-    let mut resolution =
-        crate::deps::resolve(&items, &allowed, &installed, catalog::read_item_text);
+    let mut resolution = crate::deps::resolve(&items, &allowed, installed, catalog::read_item_text);
     left_out.extend(leave_out_agents(
         paths,
         &mut AgentLinks::new(&manifest),
@@ -201,7 +200,8 @@ pub(in crate::commands) fn learn_plans(
         .retain(|s| targets.iter().any(|t| t.source == s.name));
     let items = catalog::scan(paths, &registry)?;
     let manifest = Manifest::load(paths)?;
-    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
+    let index = InstalledIndex::new(&manifest);
+    let installed = |it: &CatalogItem| index.holder(it).is_some();
     let mut links = AgentLinks::new(&manifest);
     let texts: std::cell::RefCell<std::collections::HashMap<(String, String), String>> =
         Default::default();
@@ -220,7 +220,7 @@ pub(in crate::commands) fn learn_plans(
                 query: target.display(),
                 sources,
             })?;
-            let mut resolution = crate::deps::resolve(&items, &[idx], &installed, read);
+            let mut resolution = crate::deps::resolve(&items, &[idx], installed, read);
             // The targets install as one batch, so none of them is named itself.
             let left_out = leave_out_agents(paths, &mut links, &items, &mut resolution, false)?;
             Ok(LearnPlan::new(&items, &resolution, left_out))

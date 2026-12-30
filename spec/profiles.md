@@ -151,7 +151,9 @@ mind forget owner/repo --profile full       # disable it again
   confirmed prompt, or nothing left to install, in which case it is recorded
   without a prompt). A declined or refused `meld` records nothing and leaves the
   source untracked. Only keys that actually installed enter the snapshot, so a
-  member that failed, or that managed policy skipped, is offered again later.
+  member that failed, that managed policy skipped, or whose name an item of
+  another source has (CLI-275) is offered again later. A member installed under
+  an older name (CLI-321) is one that installed.
 - `PROF-20` A manifest entry installed by a profile (as a member or as a closure
   item, PROF-6) records the profile names it was installed for. A `learn` of the
   item by an exact (non-glob, non-`--all`) ref marks it explicit, keeping the
@@ -228,12 +230,13 @@ items only the old set wanted are then leftovers, which `prune` removes.
   depends on is not a leftover (DEP-60), so a closure item of a member that
   stays enabled is kept. Neither is a candidate a member of that expansion
   requires (DEP-1, DEP-4), even a member not installed yet (a PROF-21
-  addition), since installing that member would bring it back; a member the
-  consumer forgot (PROF-23) requires nothing here. An item the source no longer offers is a dropped item
-  (CLI-245), not a leftover. A source whose root `mind.toml` no longer
-  declares any profile has no leftovers, since dropping the table says
-  nothing about which items a consumer wants. When the enabled set does not
-  expand (an exact member naming no item, PROF-5), the source has no
+  addition), since installing that member would bring it back. A member the
+  consumer forgot (PROF-23) requires nothing here, and neither does an addition
+  that the pass records with `--ignore-new` (LIFE-55). An item the source no
+  longer offers is a dropped item (CLI-245), not a leftover. A source whose root
+  `mind.toml` no longer declares any profile has no leftovers, since dropping the
+  table says nothing about which items a consumer wants. When the enabled set
+  does not expand (an exact member naming no item, PROF-5), the source has no
   leftovers either.
 - `PROF-38` `prune [<source>]` removes each matched source's profile leftovers
   alongside its dropped items (CLI-261), under the same confirmation. A

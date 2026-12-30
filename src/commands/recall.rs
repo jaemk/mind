@@ -82,18 +82,7 @@ fn recall_tree(paths: &Paths, item: Option<&str>, json: bool) -> Result<()> {
     let registry = Registry::load(paths)?;
     // spec: CLI-283
     let (catalog, unread) = catalog::scan_melded(paths, &registry);
-    // Match by stable identity (source as well as key), so two sources both
-    // offering an unprefixed name do not render duplicate nodes.
-    let graph = crate::deps::installed_graph(
-        &catalog,
-        |it| {
-            manifest
-                .items
-                .get(it.key().as_str())
-                .is_some_and(|m| m.source == it.source)
-        },
-        catalog::read_item_text,
-    );
+    let graph = crate::deps::manifest_graph(&catalog, &manifest);
     // The manifest still knows what is installed when an item is absent from its
     // source's current catalog.
     let missing_items = || {

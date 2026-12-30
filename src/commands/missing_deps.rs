@@ -44,9 +44,7 @@ pub(super) fn missing_dependencies<'a>(
         for dependency in index.direct(node, &catalog::read_item_text) {
             // An item of another source under the same key is what the
             // reference reaches at runtime, so it counts.
-            let present = installed.get(dependency).is_some()
-                || manifest.items.contains_key(dependency.key().as_str());
-            if !present {
+            if installed.holder(dependency).is_none() {
                 missing.push(MissingDependency { item, dependency });
             }
         }

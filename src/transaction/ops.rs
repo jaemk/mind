@@ -101,15 +101,20 @@ pub(crate) fn hook_started(label: &str, site: &Path) {
     }
 }
 
-/// Record that the hook [`hook_started`] announced has finished.
+/// Record that the hook [`hook_started`] announced has finished. What it
+/// changed in the store is part of the transaction from here on.
 pub(crate) fn hook_finished() {
     let mut guard = active();
-    if let Some(tx) = guard.as_mut()
-        && tx.durable.is_some()
-        && tx.journal.is_some()
-        && !tx.poisoned
-        && tx.record(Intent::HookDone, None).is_err()
-    {
+    let Some(tx) = guard.as_mut() else { return };
+    if tx.poisoned {
+        return;
+    }
+    let Some(journal) = tx.journal.as_mut() else {
+        return;
+    };
+    // spec: LIFE-78
+    journal.adopt_changes();
+    if tx.durable.is_some() && tx.record(Intent::HookDone, None).is_err() {
         tx.poisoned = true;
     }
 }

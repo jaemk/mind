@@ -191,3 +191,46 @@ fn abs17_a_name_installed_from_another_source_is_refused_up_front() {
     assert_eq!(std::fs::read_to_string(&mine).unwrap(), "# mine\n");
     assert!(is_symlink(&lobe2.join("skills/review")));
 }
+
+#[test]
+fn abs17_an_item_the_destination_has_under_an_older_name_is_refused_up_front() {
+    // spec: ABS-17 CLI-321 -- `learn` leaves it alone until `upgrade` renames it.
+    let sb = Sandbox::new();
+    write_file(&sb.dest.join("skills/review/SKILL.md"), "# older\n");
+    write_file(
+        &sb.dest.join("mind.toml"),
+        "[source]\nnamespace = \"old\"\n",
+    );
+    git(&sb.dest, &["add", "-A"]);
+    git(&sb.dest, &["commit", "-qm", "add review"]);
+    let r = sb.mind(&["meld", &sb.dest_spec(), "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    write_file(&sb.dest.join("mind.toml"), "");
+    git(&sb.dest, &["commit", "-qam", "drop the namespace"]);
+
+    let lobe = sb.place_unmanaged_skill("review");
+    let args = [
+        "absorb",
+        "review",
+        "--to",
+        &sb.dest_spec(),
+        "--force",
+        "--yes",
+    ];
+    let r = sb.mind(&args);
+    assert!(!r.success, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("skill:old:review is installed from")
+            && r.stderr.contains("`mind forget 'skill:old:review'`"),
+        "{}",
+        r.stderr
+    );
+    assert!(lobe.join("SKILL.md").is_file() && !is_symlink(&lobe));
+    assert_eq!(last_commit_msg(&sb.dest), "drop the namespace");
+
+    let r = sb.mind(&["forget", "skill:old:review", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let r = sb.mind(&args);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(is_symlink(&lobe));
+}

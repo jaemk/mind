@@ -56,6 +56,30 @@ fn no_installed() -> HashSet<String> {
     HashSet::new()
 }
 
+/// [`super::installed_graph`] with each item installed under its own name.
+fn installed_graph(
+    items: &[CatalogItem],
+    installed: impl Fn(&CatalogItem) -> bool,
+    read: impl Fn(&CatalogItem) -> String,
+) -> InstalledGraph {
+    super::installed_graph(items, |it| installed(it).then(|| it.key().into()), read)
+}
+
+/// [`super::resolve`] with what is installed as `kind:name` keys.
+fn resolve(
+    items: &[CatalogItem],
+    selected: &[usize],
+    installed: &HashSet<String>,
+    read: impl Fn(&CatalogItem) -> String,
+) -> Resolution {
+    super::resolve(
+        items,
+        selected,
+        |it| installed.contains(it.key().as_str()),
+        read,
+    )
+}
+
 /// Build a literal `{{ns:name}}` reference token without fighting
 /// `format!`'s brace-escaping rules.
 fn ns_token(name: &str) -> String {

@@ -21,11 +21,12 @@
 //! it can be unit-tested with synthetic content (no filesystem).
 //!
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::Serialize;
 
 use crate::discovery::catalog::CatalogItem;
+use crate::manifest::{InstalledIndex, Manifest};
 use crate::namespace;
 
 // ---------------------------------------------------------------------------

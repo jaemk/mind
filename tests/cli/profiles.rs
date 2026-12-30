@@ -901,6 +901,72 @@ fn enabling_a_profile_over_a_hand_installed_item_keeps_it_explicit() {
     assert!(style.get("explicit").is_none(), "{style}");
 }
 
+#[test]
+fn a_member_installed_under_an_older_name_is_tagged_not_reinstalled() {
+    // spec: PROF-19 PROF-20 CLI-321
+    let sb = Sandbox::with_toml("src", &format!("[source]\nnamespace = \"old\"\n{PROFILES}"));
+    assert!(sb.mind(&["meld", &sb.spec(), "--register-only"]).success);
+    assert!(sb.mind(&["learn", "old:review"]).success);
+    write_file(&sb.source.join("mind.toml"), PROFILES);
+
+    let r = sb.mind(&["learn", "src", "--profile", "basic", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(sb.installed(), svec(&["rule:style", "skill:old:review"]));
+    assert_eq!(sb.reasons("skill:old:review"), svec(&["basic"]));
+    assert_eq!(
+        sb.recorded_snapshot(),
+        Some(svec(&["rule:style", "skill:review"]))
+    );
+    // spec: PROF-31 -- and counted.
+    let doc = json_doc(&sb.mind(&["recall", "--profiles", "--json"]));
+    let basic = &doc["items"][0]["profiles"][0];
+    assert_eq!(basic["name"], "basic", "{doc}");
+    assert_eq!(basic["installed"], 2, "{doc}");
+
+    // spec: PROF-20 -- naming one marks it, under the name it has.
+    let r = sb.mind(&["learn", "rule:style"]);
+    assert!(r.success, "{}", r.stderr);
+    write_file(
+        &sb.source.join("mind.toml"),
+        &format!("[source]\nnamespace = \"new\"\n{PROFILES}"),
+    );
+    let r = sb.mind(&["learn", "new:review"]);
+    assert!(r.success, "{}", r.stderr);
+    for key in ["rule:style", "skill:old:review"] {
+        assert_eq!(sb.manifest_item(key).unwrap()["explicit"], true, "{key}");
+    }
+}
+
+#[test]
+fn a_member_whose_name_another_source_has_is_not_recorded() {
+    // spec: PROF-19 CLI-275 -- the other source's item was tagged with the
+    // profile, and the member snapshotted as if installed.
+    let sb = Sandbox::new("src");
+    let other = Sandbox::with_toml("other", "");
+    for spec in [sb.spec(), other.spec()] {
+        assert!(sb.mind(&["meld", &spec, "--register-only"]).success);
+    }
+    assert!(sb.mind(&["learn", "other#skill:review"]).success);
+    let r = sb.mind(&["learn", "src", "--profile", "default", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(sb.installed(), svec(&["rule:style", "skill:review"]));
+    let item = sb.manifest_item("skill:review").unwrap();
+    assert_eq!(item["source"], other.identity().as_str(), "{item}");
+    assert!(sb.reasons("skill:review").is_empty(), "{item}");
+    assert_eq!(sb.recorded_snapshot(), Some(svec(&["rule:style"])));
+
+    // Nothing is proposed while the name is taken, and it is once it is free.
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("up to date"), "{}", r.stdout);
+    assert!(sb.mind(&["forget", "skill:review", "--yes"]).success);
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let item = sb.manifest_item("skill:review").unwrap();
+    assert_eq!(item["source"], sb.identity().as_str(), "{item}");
+    assert_eq!(sb.reasons("skill:review"), svec(&["default"]));
+}
+
 // ----- Curators -----
 
 /// A curator repo whose mind.toml lists `nested` with `entry` (the inline

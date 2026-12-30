@@ -92,6 +92,7 @@ pub(super) fn source_profile_listing(
     let table = display_profile_table(paths, source)?;
     let enabled = source.profiles.clone().unwrap_or_default();
     let items = catalog::scan_one_strict(paths, source);
+    let index = InstalledIndex::new(manifest);
     let profiles = table
         .iter()
         .map(|(name, members)| {
@@ -111,28 +112,20 @@ pub(super) fn source_profile_listing(
             });
             match expansion {
                 Ok((x, items)) => {
-                    let keys: Vec<String> = x
+                    // spec: MKT-23 -- two plugins of a marketplace can each have one.
+                    let members: Vec<&CatalogItem> = x
                         .keys
                         .keys()
-                        .filter_map(|bare| {
-                            items
-                                .iter()
-                                .find(|it| format!("{}:{}", it.kind.as_str(), it.name) == *bare)
-                                .map(|it| it.key().as_str().to_string())
+                        .flat_map(|bare| {
+                            items.iter().filter(move |it| {
+                                format!("{}:{}", it.kind.as_str(), it.name) == *bare
+                            })
                         })
                         .collect();
-                    let installed = keys
-                        .iter()
-                        .filter(|k| {
-                            manifest
-                                .items
-                                .get(*k)
-                                .is_some_and(|m| m.source == source.name)
-                        })
-                        .count();
-                    row.total = Some(keys.len());
-                    row.installed = Some(installed);
-                    row.items = Some(keys.iter().map(|k| strip_ansi(k)).collect());
+                    let installed = members.iter().filter(|it| index.get(it).is_some());
+                    row.total = Some(members.len());
+                    row.installed = Some(installed.count());
+                    row.items = Some(members.iter().map(|it| it.display_key()).collect());
                 }
                 Err(e) => row.error = Some(strip_ansi(&e)),
             }

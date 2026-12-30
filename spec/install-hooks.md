@@ -575,9 +575,9 @@ the item is in place and is for host side effects.
   re-runs whenever the item is reinstalled or upgraded (`upgrade`), so the side
   effect tracks the item's content, mirroring the build hook's re-run rule
   (HOOK-73). A non-zero exit is a `HookFailed` hard stop that rolls back that
-  item's install (its store copy and links are removed, leaving it not
-  installed); host side effects the hook already performed are outside `mind`'s
-  state and are not rolled back (HOOK-30).
+  item's install: a first install is left not installed, and an upgrade leaves
+  the previous version (LIFE-77). Host side effects the hook already performed
+  are outside `mind`'s state and are not rolled back (HOOK-30).
 - `HOOK-82` An item's uninstall hook runs when the item is removed: at `forget`
   and `prune`, at `unmeld` (which removes the source's items), in an `upgrade`'s
   prune pass (PROF-39), and for the OLD item when an `upgrade` renames it (a
@@ -1020,8 +1020,8 @@ outside the surrounding verb, under the same consent model.
   applied its side effect. This applies only where the item stays installed
   regardless of the batch's outcome, i.e. `hooks run`; on the `learn`/
   `upgrade` install path a hook's failure rolls the whole just-installed item
-  back (HOOK-81), so there is no manifest entry left to attach a partial
-  record to and nothing is persisted for that path.
+  back (HOOK-81), so there is no manifest entry of the new version to attach a
+  partial record to and nothing is persisted for that path.
 - `HOOK-109` The interactive-terminal test (HOOK-22's gate, `hook::is_tty`)
   reads `$MIND_TTY` before falling back to inspecting stdin. When the variable
   is set, its value alone decides: `0`, `false`, `no`, `off`, and the empty

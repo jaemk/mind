@@ -700,6 +700,15 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   in a note on stderr, naming both sources and the `mind forget` that makes room
   for it, with `--dry-run` and `--json` too. The outcome and exit code do not
   change.
+- `CLI-321` An item is installed under whatever name its source's namespace gave
+  it. When the namespace has changed since and `upgrade` has not renamed the item
+  yet (LIFE-14), nothing that installs items (`learn`, `meld`, `curate`, a
+  profile, `auto-meld`) installs it a second time under the new name. `learn`
+  says so in a note on stderr for each such item of the closure, a dependency
+  too, naming both names and the `mind upgrade` that renames it, or for several
+  of one source their number and the `mind upgrade --source`. It does so with
+  `--dry-run` and `--json` too, and the outcome and exit code do not change. An
+  item marked explicit by its `learn` (PROF-20) is marked under the name it has.
 - `CLI-179` When `learn <name>` finds no item matching the query and at least one
   source is melded (`sources > 0`), the error directs the user to `mind probe
   <query>` to search the available catalog. `probe` searches for a plain

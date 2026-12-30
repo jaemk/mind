@@ -1030,10 +1030,11 @@ pub enum MindError {
     )]
     AbsorbManaged { item: String, in_source: String },
 
-    /// ABS-17: the name the item gets from the destination is installed already.
-    /// Every field is sanitized.
+    /// ABS-17: the name the item gets from the destination is installed already,
+    /// or the destination's item of its name is, under an older name. Every
+    /// field is sanitized.
     #[error(
-        "absorbing {item} would install it as {key}, which is installed from '{in_source}'; run \
+        "absorbing {item} would not install it, since {key} is installed from '{in_source}'; run \
          `mind forget {}` first to replace it",
         crate::sanitize::shell_quote(key)
     )]

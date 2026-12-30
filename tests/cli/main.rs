@@ -90,6 +90,7 @@ mod upgrade;
 mod upgrade_new_items;
 mod upgrade_preview;
 mod versions;
+mod walk;
 mod workflows;
 mod workflows_suite;
 mod workflows_upgrade;
@@ -388,6 +389,24 @@ fn copy_dir(src: &Path, dst: &Path) {
             std::fs::copy(&from, &to).unwrap();
         }
     }
+}
+
+/// Every entry under `dir` with a file's text or a link's target.
+fn tree(dir: &Path) -> std::collections::BTreeMap<PathBuf, String> {
+    let mut found = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        let text = match std::fs::read_link(&path) {
+            Ok(target) => format!("-> {}", target.display()),
+            Err(_) if path.is_dir() => {
+                found.extend(tree(&path));
+                "directory".to_string()
+            }
+            Err(_) => String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned(),
+        };
+        found.insert(path, text);
+    }
+    found
 }
 
 /// Assert no `review-*` scratch dir survives under `<mind_home>/.tmp` (the

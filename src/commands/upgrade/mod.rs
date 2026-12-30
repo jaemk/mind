@@ -28,7 +28,7 @@ use super::pin::{
     BreakingMoveJson, SourceVersionJson, pin_description, release_version, settle_breaking_moves,
     source_versions,
 };
-use super::profiles::{apply_profile_plan, manifest_graph, profile_leftovers};
+use super::profiles::{apply_profile_plan, profile_leftovers};
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, item_install_plan,
     item_uninstall_plan, multi_source_upgrade_note, print_json, short,

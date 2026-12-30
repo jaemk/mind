@@ -385,11 +385,8 @@ pub fn mark_learned_explicit(paths: &Paths, item_ref: &str) -> Result<()> {
         return Ok(());
     }
     // Nothing carries a profile reason: nothing to mark, so skip the scan.
-    if Manifest::load(paths)?
-        .items
-        .values()
-        .all(|i| i.profiles.is_empty())
-    {
+    let manifest = Manifest::load(paths)?;
+    if manifest.items.values().all(|i| i.profiles.is_empty()) {
         return Ok(());
     }
     let registry = Registry::load(paths)?;
@@ -397,17 +394,20 @@ pub fn mark_learned_explicit(paths: &Paths, item_ref: &str) -> Result<()> {
     let Ok(item) = resolve(&items, &parsed, registry.sources.len()) else {
         return Ok(());
     };
-    mark_item_explicit(
-        paths,
-        &LearnTarget {
-            source: item.source.clone(),
-            key: item.key().into(),
-        },
-    )
+    match manifest.install_of(item) {
+        Some(installed) => mark_item_explicit(
+            paths,
+            &LearnTarget {
+                source: item.source.clone(),
+                key: installed.key().into(),
+            },
+        ),
+        None => Ok(()),
+    }
 }
 
-/// [`mark_learned_explicit`] for an item already resolved. An item of another
-/// source that is installed under its name stays as it is.
+/// [`mark_learned_explicit`] for the installed item `item.key`. One of another
+/// source stays as it is.
 // spec: PROF-20
 pub(crate) fn mark_item_explicit(paths: &Paths, item: &LearnTarget) -> Result<()> {
     let mut manifest = Manifest::load(paths)?;

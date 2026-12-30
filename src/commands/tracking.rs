@@ -183,7 +183,7 @@ fn track_additions(
         replace,
     } = plan;
     let (present, fresh): (Vec<ProfileMember>, Vec<ProfileMember>) =
-        members.into_iter().partition(|m| m.installed);
+        members.into_iter().partition(|m| m.is_installed());
     if !present.is_empty() && !preview {
         // An addition already installed is snapshotted and tagged, not
         // proposed (PROF-21).

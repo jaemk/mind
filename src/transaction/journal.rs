@@ -123,6 +123,45 @@ impl Journal {
         Ok(())
     }
 
+    /// Take over what a hook that just ended changed, so that a rollback does
+    /// not stop at it (LIFE-78). A file renamed over a store copy (`sed -i`) is
+    /// that copy now. What took the place of a link is not the transaction's:
+    /// the steps at that path are forgotten. The next append writes the change
+    /// to the file.
+    pub(super) fn adopt_changes(&mut self) {
+        // The last step at a path is the one that left what a hook then found.
+        let mut later: BTreeSet<PathBuf> = BTreeSet::new();
+        let mut taken: BTreeSet<PathBuf> = BTreeSet::new();
+        for intent in self.intents.iter_mut().rev() {
+            match intent {
+                Intent::Move { from, to, identity } => {
+                    if !later.contains(to)
+                        && let Some(now) = identity_of(to)
+                        && *identity != Some(now)
+                    {
+                        *identity = Some(now);
+                        self.len = None;
+                    }
+                    later.extend([from.clone(), to.clone()]);
+                }
+                Intent::CreateLink { path, target } | Intent::RemoveLink { path, target } => {
+                    if later.insert(path.clone())
+                        && fs::read_link(&path).ok().as_ref() != Some(target)
+                        && fs::symlink_metadata(&path).is_ok()
+                    {
+                        taken.insert(path.clone());
+                    }
+                    if taken.contains(path) {
+                        // Nothing to undo. Not removed: a scope counts intents.
+                        *intent = Intent::HookDone;
+                        self.len = None;
+                    }
+                }
+                Intent::Manifest { .. } | Intent::Hook { .. } | Intent::HookDone => {}
+            }
+        }
+    }
+
     /// Append one entry and sync it, leaving `reserve` bytes under the limit.
     fn append(&mut self, entry: &Entry, reserve: usize) -> io::Result<()> {
         let Some(file) = &self.file else {

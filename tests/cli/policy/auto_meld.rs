@@ -883,6 +883,32 @@ fn auto_meld_install_true_second_sync_is_idempotent() {
 }
 
 #[test]
+fn auto_meld_install_leaves_an_item_installed_under_an_older_name() {
+    // spec: POL-58 CLI-321
+    let sb = Sandbox::named("am-install-old-name");
+    let spec = sb.source_spec();
+    let body = format!("[[sources.auto-meld]]\nrepo = {spec:?}\ninstall = true\n");
+    let policy = write_policy(&sb, &body);
+    let env = [("MIND_POLICY_FILE", policy.as_str())];
+    let names = || {
+        let r = sb.mind_env(&["recall", "--json"], &env);
+        let raw = std::fs::read_to_string(sb.mind_home.join("manifest.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let keys: Vec<String> = v["items"].as_object().unwrap().keys().cloned().collect();
+        assert!(r.success && !keys.is_empty(), "{} {}", r.stdout, r.stderr);
+        keys
+    };
+    let r = sb.mind_env(&["sync"], &env);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    let before = names();
+
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"new\"\n");
+    let r = sb.mind_env(&["sync"], &env);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert_eq!(names(), before, "{}", r.stdout);
+}
+
+#[test]
 fn auto_meld_register_only_then_install_true_converges() {
     // spec: POL-58
     // Regression for the defect where the install pass was only reached on a fresh

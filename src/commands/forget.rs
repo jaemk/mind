@@ -15,10 +15,11 @@ use crate::source::Registry;
 use super::homes::clone_dir_checked;
 use super::learn::uninstall_item;
 use super::missing_deps::missing_dependencies;
-use super::profiles::{manifest_graph, profile_leftovers};
+use super::profiles::profile_leftovers;
 use super::shared::{
     MutationResult, confirm, item_uninstall_plan, print_json, warn_manifest_save_also_failed,
 };
+use super::upgrade::NewItems;
 
 /// What a removal reports under and how it was confirmed: the verb that
 /// names it in the output, what it was asked to remove, and the flags.
@@ -340,16 +341,7 @@ pub(super) fn preview_removals(
     let (catalog, unread) = catalog::scan_readable(paths, &registry);
     let catalog_complete = unread.is_empty();
     warn_unread_items(paths, &registry, manifest, &keys, &unread);
-    let graph = crate::deps::installed_graph(
-        &catalog,
-        |it| {
-            manifest
-                .items
-                .get(it.key().as_str())
-                .is_some_and(|m| m.source == it.source)
-        },
-        catalog::read_item_text,
-    );
+    let graph = crate::deps::manifest_graph(&catalog, manifest);
     let gates = crate::hook::Gates::load(paths, &registry)?;
     let mut hooks = Vec::new();
     let mut sources = BTreeSet::new();
@@ -520,13 +512,13 @@ fn all_profile_leftovers(
         return Ok(Vec::new());
     }
     let (catalog, unread) = catalog::scan_melded(paths, &registry);
-    let graph = manifest_graph(&catalog, manifest);
+    let graph = crate::deps::manifest_graph(&catalog, manifest);
     let mut keys: Vec<String> = Vec::new();
     for s in sources {
         if unread.iter().any(|(name, _)| *name == s.name) {
             continue;
         }
-        match profile_leftovers(paths, &catalog, manifest, &graph, s) {
+        match profile_leftovers(paths, &catalog, manifest, &graph, s, NewItems::Install) {
             Ok(found) => keys.extend(found),
             Err(e) => crate::render::warn(format!(
                 "could not expand the enabled profiles of {}: {}; keeping its items",
@@ -712,18 +704,7 @@ fn forget_keys(
     let mut confirmed_broken = false;
     if keys.len() == 1 {
         let removed_key = &keys[0];
-        // Match by stable identity (source as well as key): a key-only match
-        // would pick up an uninstalled same-key twin from another source.
-        let graph = crate::deps::installed_graph(
-            &catalog,
-            |it| {
-                manifest
-                    .items
-                    .get(it.key().as_str())
-                    .is_some_and(|m| m.source == it.source)
-            },
-            catalog::read_item_text,
-        );
+        let graph = crate::deps::manifest_graph(&catalog, manifest);
         let dependents = graph.dependents(removed_key);
         if !dependents.is_empty() && !yes && !force {
             // spec: DSC-95 -- sanitize each field before composing, not

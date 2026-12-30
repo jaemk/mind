@@ -712,17 +712,15 @@ fn the_self_update_dependency_trusts_the_machines_certificate_store() {
     // exactly the kind of regression worth a guard.
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
     let manifest = std::fs::read_to_string(&path).expect("Cargo.toml must be readable");
-    let dep = manifest
-        .split_once("self_update = {")
-        .expect("Cargo.toml must declare the self_update dependency")
-        .1
-        .split_once('}')
-        .expect("the self_update dependency table must be closed")
-        .0;
+    // Parsed, since a packaged crate's Cargo.toml spells the tables out.
+    let manifest: toml::Table = manifest.parse().expect("Cargo.toml must parse");
+    let features = manifest["dependencies"]["self_update"]["features"]
+        .as_array()
+        .expect("self_update must list its features");
     assert!(
-        dep.contains("\"native-certs\""),
+        features.iter().any(|f| f.as_str() == Some("native-certs")),
         "self_update must enable `native-certs` so evolve verifies against the \
-             machine's certificate store (STO-78); got: {dep}"
+             machine's certificate store (STO-78); got: {features:?}"
     );
 }
 

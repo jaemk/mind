@@ -66,7 +66,7 @@ pub fn install_provisioned_items(
         Ok(m) => m,
         Err(e) => return (vec![], vec![(source_name.to_string(), e)]),
     };
-    let installed: std::collections::HashSet<String> = manifest.items.keys().cloned().collect();
+    let installed = InstalledIndex::new(&manifest);
 
     // Install each not-yet-installed item independently so a failure on one
     // does not block the rest (POL-60).
@@ -74,10 +74,10 @@ pub fn install_provisioned_items(
     let mut failures = Vec::new();
     let mut installed_keys: Vec<String> = Vec::new();
     for item in &source_items {
-        let key = item.key();
-        if installed.contains(key.as_str()) {
+        if installed.holder(item).is_some() {
             continue; // already installed; no-op
         }
+        let key = item.key();
         // spec: CLI-236 -- by identity: a name may hold glob characters or `#`.
         let target = LearnTarget {
             source: source_name.to_string(),
@@ -150,10 +150,9 @@ pub(in crate::commands) struct InstallOpts<'a> {
 }
 
 /// Install one item, then run its install hook (HOOK-81) as the final step. On a
-/// hook failure, roll the just-installed item back (remove its links and store
-/// copy via the file registry) so it is left not installed, then propagate the
-/// error. `accept` names the item hook events (HOOK-83) and the build hook
-/// (HOOK-74) that run unattended.
+/// hook failure, undo the install, which leaves the version it replaced, if any,
+/// then propagate the error. `accept` names the item hook events (HOOK-83) and
+/// the build hook (HOOK-74) that run unattended.
 ///
 /// `is_update` says this install replaces an existing install of the same
 /// effective name, in which case the item's update hooks run in place of its
@@ -184,6 +183,7 @@ pub(in crate::commands) fn install_item(
     } else {
         crate::hook::HookEnv::default()
     };
+    let scope = crate::transaction::scope();
     let mut installed = install::install(
         paths,
         item,
@@ -194,29 +194,23 @@ pub(in crate::commands) fn install_item(
         &hook_env,
     )?;
     // HOOK-86: run every resolved install hook in declaration order (the scalar
-    // shorthand is folded in as the first required hook). On a hook failure, roll
-    // the just-installed item back.
+    // shorthand is folded in as the first required hook).
     if !install_hooks.is_empty() {
         let store = paths.mind_home.join(&installed.store);
-        match install::run_item_install_hooks(
+        // spec: HOOK-110 -- persist the ran/skipped outcome on the item's
+        // manifest record so a later `hooks run` (HOOK-102) does not treat an
+        // already-run (or already-offered) hook as never having been offered.
+        // spec: LIFE-77 -- a failure ends `scope`, which undoes the install.
+        installed.install_hooks = install::run_item_install_hooks(
             item,
             &install_hooks,
             &store,
             commit,
             accept,
             &hook_env,
-        ) {
-            // spec: HOOK-110 -- persist the ran/skipped outcome on the item's
-            // manifest record so a later `hooks run` (HOOK-102) does not treat
-            // an already-run (or already-offered) hook as never having been
-            // offered.
-            Ok(recorded) => installed.install_hooks = recorded,
-            Err(e) => {
-                let _ = install::uninstall(paths, &installed);
-                return Err(e);
-            }
-        }
+        )?;
     }
+    scope.done()?;
     Ok(installed)
 }
 

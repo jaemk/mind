@@ -328,13 +328,20 @@ fn dest_key(paths: &Paths, dest: &Dest, item: &UnmanagedItem) -> Result<(String,
     Ok((name, key))
 }
 
-/// Refuse an item whose name from the destination is installed already: `learn`
-/// leaves an installed item alone (CLI-275, DEP-23), so nothing would take the
-/// place of the lobe entry.
+/// Refuse an item whose name from the destination is installed already, or that
+/// the destination has installed under an older name: `learn` leaves an installed
+/// item alone (CLI-275, CLI-321), so nothing would take the place of the lobe
+/// entry.
 // spec: ABS-17
 fn check_not_installed(paths: &Paths, dest: &Dest, item: &UnmanagedItem) -> Result<()> {
     let (_, key) = dest_key(paths, dest, item)?;
-    match Manifest::load(paths)?.items.get(&key) {
+    let source = parse_spec(&dest.spec)?.name;
+    let manifest = Manifest::load(paths)?;
+    let own = manifest
+        .items
+        .values()
+        .find(|m| m.source == source && m.kind == item.kind && m.bare_name == item.name);
+    match own.or_else(|| manifest.items.get(&key)) {
         Some(held) => Err(MindError::AbsorbNameTaken {
             item: item.key().display(),
             key: held.display_key(),

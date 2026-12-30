@@ -39,6 +39,8 @@ pub(in crate::commands) fn plan_profile_install(
     };
     let bare = |it: &CatalogItem| format!("{}:{}", it.kind.as_str(), it.name);
     let manifest = Manifest::load(paths)?;
+    let index = InstalledIndex::new(&manifest);
+    let installed_as = |it: &CatalogItem| index.holder(it).map(|m| m.key().into());
     let mut members: Vec<ProfileMember> = Vec::new();
     for (key, profiles) in &expansion.keys {
         if snapshot.contains(key) {
@@ -51,7 +53,7 @@ pub(in crate::commands) fn plan_profile_install(
                 key: it.key().as_str().to_string(),
             };
             members.push(ProfileMember {
-                installed: manifest.items.contains_key(&target.key),
+                installed_as: installed_as(it),
                 target,
                 bare_key: Some(key.clone()),
                 profiles: profiles.clone(),
@@ -70,7 +72,7 @@ pub(in crate::commands) fn plan_profile_install(
                 continue;
             }
             members.push(ProfileMember {
-                installed: manifest.items.contains_key(&t.key),
+                installed_as: exact_index(&items, &t).and_then(|i| installed_as(&items[i])),
                 target: t,
                 bare_key: None,
                 profiles: BTreeSet::new(),
@@ -82,7 +84,7 @@ pub(in crate::commands) fn plan_profile_install(
         std::collections::BTreeMap::new();
     let mut pending: Vec<String> = Vec::new();
     let mut trees: Vec<String> = Vec::new();
-    let fresh: Vec<&ProfileMember> = members.iter().filter(|m| !m.installed).collect();
+    let fresh: Vec<&ProfileMember> = members.iter().filter(|m| !m.is_installed()).collect();
     // spec: PROF-6 -- each member resolves through the ordinary learn path,
     // so its closure is DEP-30's. spec: PROF-35 -- one catalog scan serves
     // every member.
@@ -184,10 +186,16 @@ pub(in crate::commands) fn apply_profile_plan(
     }
     let mut applied_keys: Vec<String> = Vec::new();
     for m in &plan.members {
-        let Some(entry) = manifest.items.get_mut(&m.target.key) else {
-            continue; // not installed (failed, or skipped by policy)
+        // Not there: it failed, or policy skipped it. An item of another source
+        // may have its name.
+        let Some(entry) = manifest
+            .items
+            .get_mut(m.manifest_key())
+            .filter(|entry| entry.source == source_name)
+        else {
+            continue;
         };
-        if m.installed {
+        if m.is_installed() {
             crate::profile::tag_reasons(entry, &m.profiles, true);
         }
         if m.by_name {

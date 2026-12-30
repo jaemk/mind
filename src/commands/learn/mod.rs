@@ -1,13 +1,13 @@
 //! `mind learn` and the item install path shared by meld, sync, and curate.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{LinkConflict, MindError, Result};
 use crate::hook::consent::PlannedHook;
 use crate::install;
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledIndex, InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::resolve::{
     is_glob, parse_item_ref, resolve, select, select_by_bare_refs, source_matches,

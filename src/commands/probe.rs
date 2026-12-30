@@ -208,10 +208,13 @@ impl<'a> Listing<'a> {
     // spec: DEP-62
     fn print(&self) {
         let out = crate::render::ctx();
-        // Build a graph over all catalog items (an always-true membership makes
-        // every item a node), then render a subtree for each hit.
-        let catalog_graph =
-            crate::deps::installed_graph(self.items, |_| true, catalog::read_item_text);
+        // A graph with every catalog item as a node, to render a subtree of each
+        // hit from.
+        let catalog_graph = crate::deps::installed_graph(
+            self.items,
+            |it| Some(it.key().into()),
+            catalog::read_item_text,
+        );
 
         let mut rows = Vec::new();
         for (_, it) in self.hits {
