@@ -108,11 +108,12 @@ fn melded_in_both_cases(sb: &Sandbox) -> String {
     doc["sources"].as_array_mut().unwrap().insert(0, direct);
     std::fs::write(&state, doc.to_string()).unwrap();
     let owner = sb.mind_home.join("sources/git.example.test/acme");
-    std::fs::create_dir_all(&owner).unwrap();
-    git(
-        &owner,
-        &["clone", "-q", &sb.source.to_string_lossy(), "agents"],
-    );
+    // The two share one clone where the file system ignores letter case.
+    if !owner.join("agents").exists() {
+        std::fs::create_dir_all(&owner).unwrap();
+        let lib = sb.source.to_string_lossy();
+        git(&owner, &["clone", "-q", &lib, "agents"]);
+    }
     curator
 }
 
