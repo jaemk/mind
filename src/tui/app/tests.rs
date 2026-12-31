@@ -31,6 +31,7 @@ fn make_snapshot() -> Snapshot {
             description: Some("Dev agent".to_string()),
             path: std::path::PathBuf::from("/fake/path"),
             deps: vec![],
+            held: None,
         }],
         unmanaged: vec![],
         source_names: vec!["local/agents".to_string()],
@@ -44,6 +45,7 @@ fn make_snapshot() -> Snapshot {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     }
 }
 
@@ -555,8 +557,8 @@ fn forget_initiates_a_confirm_gated_pending_action() {
 fn forget_on_unmanaged_item_sets_confirm_gated_forget() {
     // spec: UNM-6 - the forget action is available from the unmanaged group:
     // selecting an unmanaged item and forgetting it opens a confirm modal with
-    // a Forget action keyed by `kind:name` (the ref commands::forget resolves
-    // to the unmanaged item per UNM-4), so nothing mutates without confirmation.
+    // a Forget of the unmanaged item with that `kind:name`, so nothing mutates
+    // without confirmation.
     let mut app = App::new(String::new(), None, None);
     let mut snap = make_snapshot();
     snap.unmanaged = vec![crate::tui::data::SnapshotUnmanaged {
@@ -580,8 +582,8 @@ fn forget_on_unmanaged_item_sets_confirm_gated_forget() {
         .as_ref()
         .expect("forget must set a pending action");
     assert!(
-        matches!(&pending.kind, ActionKind::Forget { item_key } if item_key == "skill:hand-written"),
-        "pending action should be Forget keyed by the unmanaged item's kind:name"
+        matches!(&pending.kind, ActionKind::ForgetUnmanaged { item_key } if item_key == "skill:hand-written"),
+        "pending action should be the unmanaged item's Forget, by its kind:name"
     );
     assert!(
         pending.description.contains("NOT managed by mind"),
@@ -593,10 +595,9 @@ fn forget_on_unmanaged_item_sets_confirm_gated_forget() {
 #[test]
 fn forget_on_unmanaged_collision_keys_unmanaged_node_with_warning() {
     // spec: UNM-6 - when an unmanaged item shares its kind:name with a managed
-    // installed item, selecting the UNMANAGED node and forgetting must build a
-    // Forget keyed by that kind:name AND carry the not-mind-managed warning
-    // (the unmanaged branch), proving the action is driven by the selected
-    // node, not by a name lookup that could hit the managed item first.
+    // installed item, forgetting the UNMANAGED node must not be an action that
+    // a name lookup could turn into the managed item's, and must carry the
+    // not-mind-managed warning.
     let mut app = App::new(String::new(), None, None);
     let mut snap = make_snapshot(); // installs managed skill:review
     snap.unmanaged = vec![crate::tui::data::SnapshotUnmanaged {
@@ -620,8 +621,9 @@ fn forget_on_unmanaged_collision_keys_unmanaged_node_with_warning() {
         .as_ref()
         .expect("forget must set a pending action");
     assert!(
-        matches!(&pending.kind, ActionKind::Forget { item_key } if item_key == "skill:review"),
-        "Forget must be keyed by the unmanaged item's kind:name"
+        matches!(&pending.kind, ActionKind::ForgetUnmanaged { item_key } if item_key == "skill:review"),
+        "the action must be the unmanaged item's Forget: {:?}",
+        pending.kind
     );
     assert!(
         pending.description.contains("NOT managed by mind"),
@@ -783,16 +785,16 @@ fn unmanaged_forget_description_sanitizes_hostile_key_but_action_keeps_raw() {
     );
 
     // Half 2: the queued action's item_key is BYTE-IDENTICAL to the raw
-    // hostile key -- dispatch (commands::forget) must resolve the exact
-    // item, not a sanitized lookalike.
+    // hostile key -- dispatch must resolve the exact item, not a sanitized
+    // lookalike.
     match &pending.kind {
-        ActionKind::Forget { item_key } => {
+        ActionKind::ForgetUnmanaged { item_key } => {
             assert_eq!(
                 item_key, &hostile_key,
                 "the queued Forget action must carry the RAW key unchanged"
             );
         }
-        other => panic!("expected ActionKind::Forget, got {other:?}"),
+        other => panic!("expected ActionKind::ForgetUnmanaged, got {other:?}"),
     }
 }
 
@@ -811,6 +813,7 @@ fn install_description_sanitizes_hostile_key_but_action_keeps_raw() {
         description: None,
         path: std::path::PathBuf::from("/fake/hostile"),
         deps: vec![],
+        held: None,
     });
     let mut app = App::new(String::new(), None, None);
     app.apply_snapshot(snap);
@@ -933,63 +936,181 @@ fn quit_intent_sets_quit_flag() {
     assert!(app.should_quit());
 }
 
-#[test]
-fn learn_on_a_source_node_installs_all_from_that_source() {
-    // spec: TUI-20 - pressing install (`i`) on a Source node queues a glob
-    // learn of the whole source (`<source>#*`), so the user need not select
-    // each item. The glob flows through the same confirm/closure path and
-    // `learn` skips anything already installed.
-    let mut app = App::new(String::new(), None, None);
-    app.visible = vec![FlatNode {
-        id: "s".into(),
-        label: "agents".into(),
-        depth: 1,
-        expandable: true,
-        expanded: false,
-        node: TreeNode::Source(crate::tui::tree::SourceInfo {
-            name: "local/agents".into(),
-        }),
-    }];
-    app.selected = 0;
-    app.apply_intent(Intent::ActionLearn);
-    assert_eq!(
-        app.pending_learn_ref.as_deref(),
-        Some("local/agents#*"),
-        "a Source install must queue the whole-source glob"
-    );
-    match &app.pending_action.as_ref().expect("a pending Learn").kind {
-        ActionKind::Learn { item_key, source } => {
-            assert_eq!(item_key, "*");
-            assert_eq!(source, "local/agents");
+/// Available items of `source`, one per name, on top of [`make_snapshot`].
+fn with_available(names: &[(&str, ItemKind, &str)]) -> Snapshot {
+    let mut snap = make_snapshot();
+    for (source, kind, name) in names {
+        let mut it = snap.available[0].clone();
+        it.key = format!("{kind}:{name}");
+        it.display_key = it.key.clone();
+        it.name = name.to_string();
+        it.source = source.to_string();
+        it.kind = *kind;
+        it.description = None;
+        if !snap.source_names.contains(&it.source) {
+            snap.source_names.push(it.source.clone());
         }
-        other => panic!("expected Learn, got {other:?}"),
+        snap.available.push(it);
     }
-    assert!(app.modal_visible, "the confirm modal opens");
+    snap
+}
+
+/// What `i` arms on the row `pred` picks: the confirm's description and the
+/// items it installs, or the status or error shown instead.
+fn install_at(
+    app: &mut App,
+    pred: impl Fn(&TreeNode) -> bool,
+) -> Result<(String, Vec<String>), String> {
+    app.apply_intent(Intent::CancelAction);
+    select_node(app, pred);
+    app.apply_intent(Intent::ActionLearn);
+    match app.pending_action.clone() {
+        Some(p) => {
+            assert!(app.modal_visible && app.pending_learn_preview);
+            let ActionKind::LearnMany { targets } = p.kind else {
+                panic!("expected LearnMany, got {:?}", p.kind)
+            };
+            let targets = targets.iter().map(|t| format!("{} {}", t.source, t.key));
+            Ok((p.description, targets.collect()))
+        }
+        None => {
+            assert!(!app.modal_visible && !app.pending_learn_preview);
+            Err(app
+                .status
+                .clone()
+                .or(app.error.clone())
+                .expect("it says why"))
+        }
+    }
 }
 
 #[test]
-fn learn_on_the_available_group_installs_everything() {
-    // spec: TUI-20 - installing on the Available group queues a learn of every
-    // available item (`*`), with no single source.
+fn a_bulk_install_covers_the_items_shown_at_its_row() {
+    // spec: TUI-20 - `i` on a source, a kind bucket, or the Available group
+    // installs what the group shows there, each by its source and exact key.
+    use ItemKind::{Agent, Skill};
     let mut app = App::new(String::new(), None, None);
-    app.visible = vec![FlatNode {
-        id: "avail".into(),
-        label: "Available".into(),
-        depth: 0,
-        expandable: true,
-        expanded: true,
-        node: TreeNode::AvailableGroup,
-    }];
-    app.selected = 0;
-    app.apply_intent(Intent::ActionLearn);
-    assert_eq!(app.pending_learn_ref.as_deref(), Some("*"));
-    match &app.pending_action.as_ref().expect("a pending Learn").kind {
-        ActionKind::Learn { item_key, source } => {
-            assert_eq!(item_key, "*");
-            assert!(source.is_empty(), "a group install has no single source");
-        }
-        other => panic!("expected Learn, got {other:?}"),
+    app.apply_snapshot(with_available(&[
+        ("local/agents", Skill, "lint"),
+        ("local/agents", Skill, "list*"),
+        ("local/b", Skill, "lint"),
+    ]));
+    let source = |n: &TreeNode| matches!(n, TreeNode::Source(s) if s.name == "local/agents");
+    let bucket = |n: &TreeNode| matches!(n, TreeNode::KindBucket { source, kind: Skill } if source == "local/b");
+    let group = |n: &TreeNode| matches!(n, TreeNode::AvailableGroup);
+
+    assert_eq!(
+        install_at(&mut app, source).unwrap(),
+        (
+            "Install all available items from local/agents (3)?".to_string(),
+            vec![
+                "local/agents agent:dev".to_string(),
+                "local/agents skill:lint".to_string(),
+                "local/agents skill:list*".to_string(),
+            ]
+        )
+    );
+    assert_eq!(
+        install_at(&mut app, bucket).unwrap(),
+        (
+            "Install all available skill items from local/b (1)?".to_string(),
+            vec!["local/b skill:lint".to_string()]
+        )
+    );
+    let (all, targets) = install_at(&mut app, group).unwrap();
+    assert_eq!(all, "Install all available items (4)?");
+    assert_eq!(targets.len(), 4);
+
+    // A search leaves out what it hides, and the confirm says so.
+    app.apply_intent(Intent::CancelAction);
+    app.search_focused = true;
+    for c in "lint".chars() {
+        app.apply_intent(Intent::SearchChar(c));
     }
+    assert_eq!(
+        install_at(&mut app, source).unwrap(),
+        (
+            "Install the available items shown from local/agents (1 of 3)?".to_string(),
+            vec!["local/agents skill:lint".to_string()]
+        )
+    );
+    let (some, targets) = install_at(&mut app, group).unwrap();
+    assert_eq!(some, "Install the available items shown (2 of 4)?");
+    assert_eq!(targets.len(), 2);
+
+    // So does a filter given on the command line.
+    let mut app = App::new(String::new(), Some(Agent), None);
+    app.apply_snapshot(with_available(&[("local/agents", Skill, "lint")]));
+    assert_eq!(
+        install_at(&mut app, source).unwrap(),
+        (
+            "Install the available items shown from local/agents (1 of 2)?".to_string(),
+            vec!["local/agents agent:dev".to_string()]
+        )
+    );
+}
+
+#[test]
+fn a_bulk_install_with_nothing_to_install_says_so() {
+    // spec: TUI-20
+    let source = |n: &TreeNode| matches!(n, TreeNode::Source(s) if s.name == "local/agents");
+    let mut app = App::new(String::new(), None, None);
+    app.apply_snapshot(snapshot_installed_only());
+    assert_eq!(
+        install_at(&mut app, source).unwrap_err(),
+        "There are no available items from local/agents left to install."
+    );
+
+    // `review` is installed, so the search shows the source without `dev`.
+    let mut app = App::new("review".to_string(), None, None);
+    app.apply_snapshot(make_snapshot());
+    assert_eq!(
+        install_at(&mut app, source).unwrap_err(),
+        "The search or a filter hides the available items from local/agents (1)."
+    );
+}
+
+#[test]
+fn an_item_whose_name_is_taken_cannot_be_installed() {
+    // spec: TUI-94 - another source's installed item has its name: the row and
+    // the dialog say from which source, `i` refuses, and a bulk install leaves
+    // it out.
+    let mut snap = with_available(&[
+        ("local/b", ItemKind::Skill, "review"),
+        ("local/b", ItemKind::Skill, "lint"),
+    ]);
+    snap.available[1].held = Some(crate::tui::data::Held::NameTaken(
+        "local/agents".to_string(),
+    ));
+    let taken = |n: &TreeNode| matches!(n, TreeNode::AvailableItem(i) if i.key == "skill:review");
+    let mut app = App::new(String::new(), None, None);
+    app.apply_snapshot(snap);
+
+    select_node(&mut app, taken);
+    let row = &app.visible[app.selected].label;
+    assert!(row.contains("[name taken by local/agents]"), "{row}");
+    assert_eq!(
+        install_at(&mut app, taken).unwrap_err(),
+        "skill:review is installed from local/agents; forget that one to install this one"
+    );
+
+    select_node(&mut app, taken);
+    app.apply_intent(Intent::OpenDialog);
+    let dialog = app.dialog.take().expect("its dialog opens");
+    assert!(dialog.actions.is_empty(), "{:?}", dialog.actions);
+    assert_eq!(
+        dialog.detail[2],
+        "status: its name is installed from local/agents"
+    );
+
+    let source = |n: &TreeNode| matches!(n, TreeNode::Source(s) if s.name == "local/b");
+    assert_eq!(
+        install_at(&mut app, source).unwrap(),
+        (
+            "Install all available items from local/b (1)?".to_string(),
+            vec!["local/b skill:lint".to_string()]
+        )
+    );
 }
 
 #[test]
@@ -1002,6 +1123,68 @@ fn set_error_clears_status_and_resets_mutating() {
     assert_eq!(app.error, Some("something went wrong".to_string()));
     assert!(app.status.is_none());
     assert!(!app.mutating);
+}
+
+#[test]
+fn a_refresh_failure_is_shown_until_a_refresh_works() {
+    // spec: TUI-97
+    let mut app = App::new(String::new(), None, None);
+    app.refresh_failed("Refresh failed: x".to_string());
+    assert_eq!(app.error.as_deref(), Some("Refresh failed: x"));
+
+    // The same one again does not hide what was said since.
+    app.set_status("Installed skill:a".to_string());
+    app.refresh_failed("Refresh failed: x".to_string());
+    assert_eq!(app.status.as_deref(), Some("Installed skill:a"));
+    assert!(app.error.is_none());
+
+    // With nothing else to say it comes back, and another one shows at once.
+    app.status = None;
+    app.refresh_failed("Refresh failed: x".to_string());
+    assert_eq!(app.error.as_deref(), Some("Refresh failed: x"));
+    app.set_status("Installed skill:b".to_string());
+    app.refresh_failed("Refresh failed: y".to_string());
+    assert_eq!(app.error.as_deref(), Some("Refresh failed: y"));
+
+    app.refresh_worked();
+    assert!(app.error.is_none() && app.refresh_error.is_none());
+
+    // It clears its own error only.
+    app.refresh_failed("Refresh failed: x".to_string());
+    app.set_error("no such item".to_string());
+    app.refresh_worked();
+    assert_eq!(app.error.as_deref(), Some("no such item"));
+}
+
+#[test]
+fn a_snapshot_reports_what_was_recovered() {
+    // spec: TUI-95 - a poll that found the leftovers of a command that died
+    // says what became of them in the status line.
+    let mut app = App::new(String::new(), None, None);
+    let mut snap = make_snapshot();
+    snap.recovered = vec!["undid an interrupted learn".to_string()];
+    app.apply_snapshot_if_changed(snap);
+    assert_eq!(app.status.as_deref(), Some("undid an interrupted learn"));
+    app.apply_intent(Intent::MoveDown);
+    app.apply_snapshot_if_changed(make_snapshot());
+    assert!(app.status.is_none(), "{:?}", app.status);
+}
+
+#[test]
+fn a_source_that_is_not_melded_offers_no_unmeld() {
+    // spec: TUI-21 TUI-26 - `unmeld --keep-items` leaves a source's row.
+    let mut app = App::new(String::new(), None, None);
+    let mut snap = snapshot_installed_only();
+    snap.source_names.clear();
+    app.apply_snapshot(snap);
+    select_node(&mut app, |n| matches!(n, TreeNode::Source(_)));
+    app.apply_intent(Intent::ActionUnmeld);
+    assert!(app.pending_action.is_none() && !app.modal_visible);
+
+    app.apply_intent(Intent::OpenDialog);
+    let actions = app.dialog.expect("its dialog opens").actions;
+    let labels: Vec<&str> = actions.iter().map(|a| a.label.as_str()).collect();
+    assert_eq!(labels, ["Uninstall all installed (1)"]);
 }
 
 #[test]
@@ -1371,42 +1554,19 @@ fn action_upgrade_with_stale_items_lists_them_in_the_confirm() {
 }
 
 #[test]
-fn action_upgrade_with_nothing_stale_says_so_instead_of_listing() {
-    // spec: TUI-63 TUI-73 - when nothing is out of date, the confirm must
-    // say so rather than silently listing nothing (which would look
-    // identical to the old blind "Upgrade all pending items?" prompt), AND
-    // must qualify that against the last sync/poll: `u` itself never
-    // fetches (a `no_sync` upgrade, TUI-73), so a bare "nothing is out of
-    // date" would misleadingly read as "you are current" even when
-    // upstream has moved and the user has not pressed `s` yet.
+fn action_upgrade_with_nothing_stale_says_so_and_asks_nothing() {
+    // spec: TUI-76 - there is nothing to confirm, and since `u` never fetches
+    // the message is about the last sync and names the key that syncs.
     let mut app = App::new(String::new(), None, None);
-    let snap = make_snapshot(); // no item marked stale
-    app.apply_snapshot(snap);
+    app.apply_snapshot(make_snapshot()); // no item marked stale
 
     app.apply_intent(Intent::ActionUpgrade);
-    let desc = app
-        .pending_action
-        .as_ref()
-        .expect("ActionUpgrade must arm a pending confirm even with nothing stale")
-        .description
-        .clone();
-    assert!(
-        desc.to_lowercase().contains("nothing is out of date"),
-        "confirm must say nothing is out of date: {desc:?}"
-    );
-    assert!(
-        desc.to_lowercase().contains("since the last sync"),
-        "confirm must qualify against the last sync/poll, not imply full \
-             currency: {desc:?}"
-    );
-    assert!(
-        desc.contains("`s`"),
-        "confirm must name the sync remedy key: {desc:?}"
-    );
-    // spec: TUI-73 - nothing confirmed means nothing to scope the apply to.
-    assert!(
-        app.pending_action.as_ref().unwrap().upgrade_keys.is_empty(),
-        "no stale items means the confirmed key set must be empty"
+    assert!(app.pending_action.is_none() && !app.modal_visible);
+    assert_eq!(
+        app.status.as_deref(),
+        Some(
+            "Nothing is out of date since the last sync. Press `s` to sync and check for updates."
+        )
     );
 }
 
@@ -1643,20 +1803,11 @@ fn is_actually_stale_does_not_report_permanent_drift_for_a_root_path_item() {
     app.apply_snapshot(snap);
     app.apply_intent(Intent::ActionUpgrade);
 
-    let desc = app
-        .pending_action
-        .as_ref()
-        .expect("ActionUpgrade must arm a pending confirm")
-        .description
-        .clone();
     assert!(
-        desc.to_lowercase().contains("nothing is out of date"),
+        app.pending_action.is_none(),
         "the authoritative recompute must NOT report the root-path item as \
-             pending forever (H1): {desc:?}"
-    );
-    assert!(
-        app.pending_action.as_ref().unwrap().upgrade_keys.is_empty(),
-        "no item should be confirmed for upgrade when nothing has drifted"
+             pending forever (H1): {:?}",
+        app.pending_action
     );
 
     let _ = std::fs::remove_dir_all(&base);
@@ -1993,6 +2144,7 @@ fn snapshot_with_namespace(prefix: Option<&str>) -> Snapshot {
             description: Some("Dev agent".to_string()),
             path: std::path::PathBuf::from("/fake/path"),
             deps: vec![],
+            held: None,
         }],
         unmanaged: vec![],
         source_names: vec!["local/agents".to_string()],
@@ -2006,6 +2158,7 @@ fn snapshot_with_namespace(prefix: Option<&str>) -> Snapshot {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     }
 }
 
@@ -2187,6 +2340,7 @@ fn source_dialog_shows_namespace_read_only_when_items_installed() {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     });
 
     let src_idx = app
@@ -2247,7 +2401,6 @@ fn activate_dialog_set_namespace_opens_input_mode() {
                 source: "local/agents".to_string(),
             },
             description: "Set namespace prefix for local/agents".to_string(),
-            learn_ref: None,
         }],
         selected: 0,
     });
@@ -2328,23 +2481,10 @@ fn cancel_while_namespace_input_active_clears_input_mode() {
 // --- DEP-40: dependency tree surfaced in the Learn confirm ---
 
 #[test]
-fn learn_ref_qualifies_with_source() {
-    // spec: DEP-40 - the previewed ref must match what action::execute installs
-    // (`{source}#{item_key}`), so the tree shown is the tree that gets applied.
-    // A bare key is used only when no source is recorded.
-    assert_eq!(
-        learn_ref("skill:review", "local/agents"),
-        "local/agents#skill:review"
-    );
-    assert_eq!(learn_ref("skill:review", ""), "skill:review");
-}
-
-#[test]
 fn initiate_learn_queues_a_learn_preview_request() {
     // spec: DEP-40 - choosing to install an Available item stages the Learn
-    // confirm AND queues a learn-preview request (the source-qualified ref) for
-    // the I/O layer to resolve the dependency tree. Without this the confirm
-    // could never carry a tree.
+    // confirm AND queues a learn-preview request for the I/O layer to resolve
+    // the dependency tree. Without this the confirm could never carry a tree.
     let mut app = App::new(String::new(), None, None);
     app.apply_snapshot(make_snapshot());
     let idx = app
@@ -2359,16 +2499,12 @@ fn initiate_learn_queues_a_learn_preview_request() {
     assert!(
         matches!(
             app.pending_action.as_ref().map(|p| &p.kind),
-            Some(ActionKind::Learn { .. })
+            Some(ActionKind::Learn { item_key, source })
+                if item_key == "agent:dev" && source == "local/agents"
         ),
-        "a Learn action must be pending"
+        "the item's Learn must be pending"
     );
-    // The fixture's available item is `agent:dev` from `local/agents`.
-    assert_eq!(
-        app.pending_learn_ref.as_deref(),
-        Some("local/agents#agent:dev"),
-        "initiate_learn must queue the source-qualified learn ref for preview"
-    );
+    assert!(app.pending_learn_preview, "its preview must be queued");
     // The tree is not computed yet (that is the I/O layer's job).
     assert!(
         app.pending_action.as_ref().unwrap().dep_tree.is_none(),
@@ -2412,7 +2548,7 @@ fn decline_clears_queued_learn_preview() {
         .expect("an available item should be visible");
     app.selected = idx;
     app.apply_intent(Intent::ActionLearn);
-    assert!(app.pending_learn_ref.is_some(), "learn queued a preview");
+    assert!(app.pending_learn_preview, "learn queued a preview");
 
     app.apply_intent(Intent::CancelAction);
     assert!(
@@ -2420,18 +2556,17 @@ fn decline_clears_queued_learn_preview() {
         "decline clears the pending Learn"
     );
     assert!(
-        app.pending_learn_ref.is_none(),
+        !app.pending_learn_preview,
         "decline drops the queued learn-preview request (nothing installed)"
     );
 }
 
 #[test]
-fn pending_learn_ref_survives_a_non_confirm_intent_without_panic() {
-    // spec: DEP-40 - the event loop consumes `pending_learn_ref` (.take()) only
-    // AFTER routing the intent. If a different, non-confirm intent (e.g. a cursor
-    // move) is applied while a learn-preview is still queued, the pure model must
-    // not panic and must leave the queued ref intact for the I/O layer to drain
-    // on the next pass. This pins that movement does not disturb the queued ref.
+fn a_queued_learn_preview_survives_a_non_confirm_intent() {
+    // spec: DEP-40 - the event loop consumes `pending_learn_preview` only AFTER
+    // routing the intent. If a different, non-confirm intent (e.g. a cursor move)
+    // is applied while a preview is still queued, it must stay queued for the I/O
+    // layer to compute on the next pass.
     let mut app = App::new(String::new(), None, None);
     app.apply_snapshot(make_snapshot());
     let idx = app
@@ -2441,16 +2576,12 @@ fn pending_learn_ref_survives_a_non_confirm_intent_without_panic() {
         .expect("an available item should be visible");
     app.selected = idx;
     app.apply_intent(Intent::ActionLearn);
-    let queued = app
-        .pending_learn_ref
-        .clone()
-        .expect("learn must queue a preview ref");
+    assert!(app.pending_learn_preview);
 
-    // A movement intent fires before the event loop drains the queued ref.
+    // A movement intent fires before the event loop computes the preview.
     app.apply_intent(Intent::MoveUp);
     app.apply_intent(Intent::MoveDown);
 
-    // State stays sane: the Learn is still pending and the queued ref is intact.
     assert!(
         matches!(
             app.pending_action.as_ref().map(|p| &p.kind),
@@ -2458,11 +2589,7 @@ fn pending_learn_ref_survives_a_non_confirm_intent_without_panic() {
         ),
         "the pending Learn must survive an interleaved movement intent"
     );
-    assert_eq!(
-        app.pending_learn_ref.as_deref(),
-        Some(queued.as_str()),
-        "the queued learn-preview ref must NOT be disturbed by a non-confirm intent"
-    );
+    assert!(app.pending_learn_preview, "the preview stays queued");
     assert!(app.modal_visible, "the confirm modal stays open");
 }
 
@@ -2764,19 +2891,8 @@ fn initiate_unmeld_produces_forget_true_and_opens_modal() {
     // destructive Unmeld{forget:true} action and shows the confirm modal.
     // The action must NOT execute until confirmed (gated by take_pending_action).
     let mut app = App::new(String::new(), None, None);
-    // Wire a Source node directly into visible (simpler than seeding a full
-    // snapshot since initiate_unmeld only inspects the selected node).
-    app.visible = vec![FlatNode {
-        id: "installed-source:local/agents".into(),
-        label: "local/agents".into(),
-        depth: 1,
-        expandable: false,
-        expanded: true,
-        node: crate::tui::tree::TreeNode::Source(crate::tui::tree::SourceInfo {
-            name: "local/agents".into(),
-        }),
-    }];
-    app.selected = 0;
+    app.apply_snapshot(make_snapshot());
+    select_node(&mut app, |n| matches!(n, TreeNode::Source(_)));
     app.apply_intent(Intent::ActionUnmeld);
 
     assert!(
@@ -2812,17 +2928,8 @@ fn initiate_unmeld_forget_true_survives_confirmation() {
     // confirm modal (take_pending_action). A bug that reset forget to false
     // or dropped it would leave installed items behind after unmeld.
     let mut app = App::new(String::new(), None, None);
-    app.visible = vec![FlatNode {
-        id: "installed-source:test-source".into(),
-        label: "test-source".into(),
-        depth: 1,
-        expandable: false,
-        expanded: true,
-        node: crate::tui::tree::TreeNode::Source(crate::tui::tree::SourceInfo {
-            name: "test-source".into(),
-        }),
-    }];
-    app.selected = 0;
+    app.apply_snapshot(make_snapshot());
+    select_node(&mut app, |n| matches!(n, TreeNode::Source(_)));
     app.apply_intent(Intent::ActionUnmeld);
 
     let taken = app
@@ -2862,8 +2969,6 @@ fn enter_on_available_item_opens_install_dialog() {
         &d.actions[0].kind,
         ActionKind::Learn { item_key, .. } if item_key == "agent:dev"
     ));
-    // An Install action carries the learn-ref so the closure preview fires.
-    assert!(d.actions[0].learn_ref.is_some());
 }
 
 #[test]
@@ -3476,13 +3581,13 @@ fn enter_on_source_offers_bulk_actions_and_unmeld() {
     assert!(
         kinds
             .iter()
-            .any(|k| matches!(k, ActionKind::Learn { item_key, .. } if item_key == "*")),
+            .any(|k| matches!(k, ActionKind::LearnMany { targets } if targets.len() == 1)),
         "install-all action present: {kinds:?}"
     );
     assert!(
         kinds
             .iter()
-            .any(|k| matches!(k, ActionKind::Forget { item_key } if item_key == "local/agents#*")),
+            .any(|k| matches!(k, ActionKind::ForgetSource { source } if source == "local/agents")),
         "uninstall-all action present: {kinds:?}"
     );
     assert!(
@@ -3527,15 +3632,14 @@ fn activate_dialog_sets_confirm_gated_pending_action() {
 #[test]
 fn activate_install_dialog_arms_learn_preview() {
     // spec: TUI-26 DEP-40 - activating an Install action arms the dependency
-    // closure preview (pending_learn_ref) the event loop consumes.
+    // closure preview (pending_learn_preview) the event loop consumes.
     let mut app = App::new(String::new(), None, None);
     app.apply_snapshot(make_snapshot());
     select_node(&mut app, |n| matches!(n, TreeNode::AvailableItem(_)));
     app.apply_intent(Intent::OpenDialog);
     app.activate_dialog();
-    assert_eq!(
-        app.pending_learn_ref.as_deref(),
-        Some("local/agents#agent:dev"),
+    assert!(
+        app.pending_learn_preview,
         "install must arm the closure preview"
     );
 }
@@ -3573,6 +3677,7 @@ fn snapshot_installed_only() -> Snapshot {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     }
 }
 
@@ -3590,6 +3695,7 @@ fn snapshot_available_only() -> Snapshot {
             description: Some("Dev agent".to_string()),
             path: std::path::PathBuf::from("/fake/path"),
             deps: vec![],
+            held: None,
         }],
         unmanaged: vec![],
         source_names: vec!["local/agents".to_string()],
@@ -3603,6 +3709,7 @@ fn snapshot_available_only() -> Snapshot {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     }
 }
 
@@ -3629,7 +3736,7 @@ fn enter_on_unmanaged_item_opens_forget_dialog_with_warning() {
     assert_eq!(d.actions[0].label, "Forget");
     assert!(matches!(
         &d.actions[0].kind,
-        ActionKind::Forget { item_key } if item_key == "skill:hand-written"
+        ActionKind::ForgetUnmanaged { item_key } if item_key == "skill:hand-written"
     ));
     assert!(
         d.actions[0].description.contains("NOT managed by mind"),
@@ -3642,11 +3749,6 @@ fn enter_on_unmanaged_item_opens_forget_dialog_with_warning() {
         "detail must note the item is not mind-managed: {:?}",
         d.detail
     );
-    // An unmanaged Forget is not an install, so no closure preview is armed.
-    assert!(
-        d.actions[0].learn_ref.is_none(),
-        "a Forget action carries no learn-ref"
-    );
 }
 
 #[test]
@@ -3655,9 +3757,7 @@ fn direct_install_key_and_dialog_install_produce_identical_action() {
     // node_actions) and the Enter dialog Install (open_dialog -> node_actions ->
     // activate_dialog) now build from the single node_actions source. For the
     // SAME selected AvailableItem they MUST queue an identical pending action:
-    // same ActionKind, same confirm description string, and same learn_ref.
-    // A divergence (e.g. one path qualifying the ref differently) regresses the
-    // consolidation the refactor promised.
+    // same ActionKind, same confirm description string, and a closure preview.
     let avail_idx = |app: &App| {
         app.visible
             .iter()
@@ -3671,7 +3771,6 @@ fn direct_install_key_and_dialog_install_produce_identical_action() {
     a1.selected = avail_idx(&a1);
     a1.apply_intent(Intent::ActionLearn);
     let p1 = a1.pending_action.clone().expect("direct path pending");
-    let ref1 = a1.pending_learn_ref.clone();
 
     // Dialog (Enter -> activate) path.
     let mut a2 = App::new(String::new(), None, None);
@@ -3680,7 +3779,6 @@ fn direct_install_key_and_dialog_install_produce_identical_action() {
     a2.apply_intent(Intent::OpenDialog);
     a2.activate_dialog();
     let p2 = a2.pending_action.clone().expect("dialog path pending");
-    let ref2 = a2.pending_learn_ref.clone();
 
     assert_eq!(
         p1.kind, p2.kind,
@@ -3690,9 +3788,9 @@ fn direct_install_key_and_dialog_install_produce_identical_action() {
         p1.description, p2.description,
         "direct and dialog Install must produce the same confirm description"
     );
-    assert_eq!(
-        ref1, ref2,
-        "direct and dialog Install must arm the same learn_ref for the closure preview"
+    assert!(
+        a1.pending_learn_preview && a2.pending_learn_preview,
+        "direct and dialog Install must both arm the closure preview"
     );
     // And the shared values are the expected ones for the fixture's `agent:dev`.
     assert!(matches!(
@@ -3700,7 +3798,6 @@ fn direct_install_key_and_dialog_install_produce_identical_action() {
         ActionKind::Learn { item_key, source }
             if item_key == "agent:dev" && source == "local/agents"
     ));
-    assert_eq!(ref1.as_deref(), Some("local/agents#agent:dev"));
 }
 
 #[test]
@@ -3738,7 +3835,7 @@ fn direct_forget_key_and_dialog_forget_produce_identical_action() {
         "Forget description must match across paths"
     );
     // Neither path arms a learn preview for a Forget.
-    assert!(a1.pending_learn_ref.is_none() && a2.pending_learn_ref.is_none());
+    assert!(!a1.pending_learn_preview && !a2.pending_learn_preview);
 }
 
 #[test]
@@ -3765,6 +3862,7 @@ fn toggle_expand_on_non_expandable_non_auto_node_rebuilds_without_panic() {
             source: "local/agents".into(),
             kind: ItemKind::Agent,
             description: None,
+            name_taken_by: None,
         }),
     }];
     app.selected = 0;
@@ -3795,13 +3893,13 @@ fn source_dialog_omits_install_all_when_nothing_available() {
     assert!(
         !kinds
             .iter()
-            .any(|k| matches!(k, ActionKind::Learn { item_key, .. } if item_key == "*")),
+            .any(|k| matches!(k, ActionKind::LearnMany { targets } if targets.len() == 1)),
         "install-all must be omitted with nothing available: {kinds:?}"
     );
     assert!(
         kinds
             .iter()
-            .any(|k| matches!(k, ActionKind::Forget { item_key } if item_key == "local/agents#*")),
+            .any(|k| matches!(k, ActionKind::ForgetSource { source } if source == "local/agents")),
         "uninstall-all must still be present: {kinds:?}"
     );
     assert!(
@@ -3822,13 +3920,15 @@ fn source_dialog_omits_uninstall_all_when_nothing_installed() {
     let d = app.dialog.as_ref().expect("a source dialog must open");
     let kinds: Vec<&ActionKind> = d.actions.iter().map(|a| &a.kind).collect();
     assert!(
-        !kinds.iter().any(|k| matches!(k, ActionKind::Forget { .. })),
+        !kinds
+            .iter()
+            .any(|k| matches!(k, ActionKind::ForgetSource { .. })),
         "uninstall-all must be omitted with nothing installed: {kinds:?}"
     );
     assert!(
         kinds
             .iter()
-            .any(|k| matches!(k, ActionKind::Learn { item_key, .. } if item_key == "*")),
+            .any(|k| matches!(k, ActionKind::LearnMany { targets } if targets.len() == 1)),
         "install-all must still be present: {kinds:?}"
     );
     assert!(
@@ -3857,7 +3957,7 @@ fn open_dialog_does_not_mutate_pending_action_or_modal() {
         "opening a dialog must not show the confirm modal"
     );
     assert!(
-        app.pending_learn_ref.is_none(),
+        !app.pending_learn_preview,
         "opening a dialog must not arm the closure preview (only activate does)"
     );
 }
@@ -3882,7 +3982,7 @@ fn close_dialog_clears_dialog_without_arming_an_action() {
         "dismissing must not show the confirm modal"
     );
     assert!(
-        app.pending_learn_ref.is_none(),
+        !app.pending_learn_preview,
         "dismissing must not arm a learn preview"
     );
 }
@@ -3988,6 +4088,7 @@ fn make_dep_snapshot() -> Snapshot {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     }
 }
 
@@ -4187,6 +4288,7 @@ fn enter_on_dep_child_stays_in_its_own_source() {
         description: None,
         path: std::path::PathBuf::from("/fake/dev"),
         deps: vec![],
+        held: None,
     };
     snap.installed.clear();
     snap.available.push(dev("a/first"));
@@ -4246,6 +4348,7 @@ fn make_cross_group_dep_snapshot() -> Snapshot {
             description: None,
             path: std::path::PathBuf::from("/fake/review"),
             deps: vec!["agent:dev".to_string()],
+            held: None,
         }],
         unmanaged: vec![],
         source_names: vec!["local/agents".to_string()],
@@ -4259,6 +4362,7 @@ fn make_cross_group_dep_snapshot() -> Snapshot {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     }
 }
 
@@ -4355,6 +4459,7 @@ fn make_transitive_dep_snapshot() -> Snapshot {
         source_homes: std::collections::HashMap::new(),
         source_profiles: std::collections::HashMap::new(),
         hook_results: Vec::new(),
+        recovered: Vec::new(),
     }
 }
 

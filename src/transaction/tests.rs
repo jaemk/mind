@@ -295,6 +295,171 @@ fn rollback_handles_overlapping_moves_after_restart() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// An item installed twice in one transaction: undoing the second install must
+/// not leave its staged copy where the first one's goes back to.
+// spec: LIFE-76
+#[test]
+fn undoing_an_install_deletes_its_staged_copy() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let staged = dir.join(".tmp/staging/skill/a");
+    let store = dir.join("store");
+    let trash = dir.join(".tmp/tx/1-2");
+    fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    fs::create_dir_all(&trash).unwrap();
+    fs::write(&store, b"old").unwrap();
+    let mut journal = Journal::begin(&file).unwrap();
+    for (n, body) in ["first", "second"].into_iter().enumerate() {
+        fs::write(&staged, body).unwrap();
+        moved(&mut journal, &store, &trash.join(n.to_string()));
+        moved(&mut journal, &staged, &store);
+    }
+    // Interrupted after the last step was undone, before the journal shrank.
+    undo(&journal.intents[3]).unwrap();
+    assert!(!staged.exists());
+    Journal::load(&file).unwrap().undo_to(0).unwrap();
+    assert_eq!(fs::read(&store).unwrap(), b"old");
+    assert!(!staged.exists());
+    assert!(fs::read_dir(&trash).unwrap().next().is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// `sed -i` in an item's own hook renames a new file over the store copy.
+// spec: LIFE-78 LIFE-64
+#[test]
+fn a_store_copy_its_hook_replaced_can_still_be_undone() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let staged = dir.join(".tmp/staging/agent/a");
+    let store = dir.join("store");
+    let trash = dir.join(".tmp/tx/1-2");
+    fs::create_dir_all(staged.parent().unwrap()).unwrap();
+    fs::create_dir_all(&trash).unwrap();
+    fs::write(&store, b"old").unwrap();
+    let replace = |body: &[u8]| {
+        fs::write(dir.join("new"), body).unwrap();
+        fs::rename(dir.join("new"), &store).unwrap();
+    };
+    let mut journal = Journal::begin(&file).unwrap();
+    // Twice in one transaction: the store path holds the second copy only.
+    for (n, body) in ["first", "second"].into_iter().enumerate() {
+        fs::write(&staged, body).unwrap();
+        moved(&mut journal, &store, &trash.join(n.to_string()));
+        moved(&mut journal, &staged, &store);
+        replace(b"by the hook");
+        journal.adopt_changes();
+        journal.record(Intent::HookDone).unwrap();
+        assert_eq!(Journal::load(&file).unwrap(), journal);
+    }
+    // Anything that replaces it later is not the hook's.
+    let read = Journal::load(&file).unwrap();
+    replace(b"by another mind");
+    assert!(read.check_undo(0).is_err());
+    journal.adopt_changes();
+    journal.undo_to(0).unwrap();
+    assert_eq!(fs::read(&store).unwrap(), b"old");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+// spec: LIFE-78
+#[test]
+fn what_a_hook_put_in_place_of_a_link_stays_and_the_rest_is_undone() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let (old, new) = (dir.join("old-store"), dir.join("new-store"));
+    let links = [dir.join("replaced"), dir.join("deleted"), dir.join("kept")];
+    let mut journal = Journal::begin(&file).unwrap();
+    for link in &links {
+        make_symlink(&old, link).unwrap();
+        let (path, target) = (link.clone(), old.clone());
+        journal.record(Intent::RemoveLink { path, target }).unwrap();
+        fs::remove_file(link).unwrap();
+        let (path, target) = (link.clone(), new.clone());
+        journal.record(Intent::CreateLink { path, target }).unwrap();
+        make_symlink(&new, link).unwrap();
+    }
+    fs::remove_file(&links[0]).unwrap();
+    fs::write(&links[0], b"by the hook").unwrap();
+    fs::remove_file(&links[1]).unwrap();
+    let count = journal.intents.len();
+    journal.adopt_changes();
+    assert_eq!(journal.intents.len(), count, "a scope counts them");
+    journal.record(Intent::HookDone).unwrap();
+    let mut read = Journal::load(&file).unwrap();
+    assert_eq!(read, journal);
+    read.undo_to(0).unwrap();
+    assert_eq!(fs::read(&links[0]).unwrap(), b"by the hook");
+    assert_eq!(fs::read_link(&links[1]).unwrap(), old);
+    assert_eq!(fs::read_link(&links[2]).unwrap(), old);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A forced install put its link in place of the user's entry, and its hook put
+/// something else there. Twice in one transaction.
+// spec: LIFE-78 LIFE-43
+#[test]
+fn what_a_hook_put_where_the_users_entry_was_makes_way_for_it() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let store = dir.join("store");
+    let link = dir.join("lobe/x");
+    let trash = dir.join(".tmp/tx/1-2");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    fs::create_dir_all(&trash).unwrap();
+    // The first of the two finds a link of mind's there, which it leaves as is.
+    make_symlink(&store, &link).unwrap();
+    let linked = |journal: &mut Journal| {
+        let (path, target) = (link.clone(), store.clone());
+        journal.record(Intent::CreateLink { path, target }).unwrap();
+    };
+    let mut journal = Journal::begin(&file).unwrap();
+    linked(&mut journal);
+    fs::remove_file(&link).unwrap();
+    fs::write(&link, b"the user's").unwrap();
+    for n in ["1", "2"] {
+        moved(&mut journal, &link, &trash.join(n));
+        linked(&mut journal);
+        make_symlink(&store, &link).unwrap();
+        fs::remove_file(&link).unwrap();
+        fs::create_dir(&link).unwrap();
+        fs::write(link.join("by-the-hook"), n).unwrap();
+        journal.adopt_changes();
+        journal.record(Intent::HookDone).unwrap();
+    }
+    assert!(matches!(journal.intents[0], Intent::CreateLink { .. }));
+    // A journal read back does not say who put it there, so it is not touched.
+    let mut read = Journal::load(&file).unwrap();
+    assert_eq!(read.intents, journal.intents);
+    assert!(read.undo_to(1).is_err());
+    assert_eq!(fs::read(link.join("by-the-hook")).unwrap(), b"2");
+
+    journal.undo_to(4).unwrap();
+    assert_eq!(fs::read(link.join("by-the-hook")).unwrap(), b"1");
+    journal.undo_to(1).unwrap();
+    assert_eq!(fs::read(&link).unwrap(), b"the user's");
+    assert!(fs::read_dir(&trash).unwrap().next().is_none());
+    let staging = dir.join(".tmp/staging/1-2");
+    assert!(fs::read_dir(staging).unwrap().next().is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A lobe may be anywhere, also in a directory named like the staging one.
+// spec: LIFE-76
+#[test]
+fn a_foreign_target_is_restored_wherever_its_lobe_is() {
+    let dir = dir();
+    let target = dir.join(".tmp/staging/skills/a");
+    let trash = dir.join("home/.tmp/tx/1-2/1");
+    fs::create_dir_all(target.parent().unwrap()).unwrap();
+    fs::create_dir_all(trash.parent().unwrap()).unwrap();
+    fs::write(&target, b"the user's").unwrap();
+    let mut journal = Journal::begin(&dir.join("journal.json")).unwrap();
+    moved(&mut journal, &target, &trash);
+    journal.undo_to(0).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"the user's");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 // spec: LIFE-59
 #[test]
 fn link_intents_undo_to_the_prior_link() {
@@ -414,7 +579,6 @@ fn a_manifest_changed_since_the_commit_is_not_overwritten() {
 }
 
 // spec: LIFE-64
-#[cfg(unix)]
 #[test]
 fn a_rollback_stops_before_moving_an_entry_it_did_not_put_there() {
     let dir = dir();
@@ -490,7 +654,6 @@ fn lexical_guard_rejects_escape_and_root_itself() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_symlinked_ancestor_escapes_its_root() {
     let dir = dir();
@@ -604,7 +767,6 @@ fn the_journal_size_limit_is_exact() {
 }
 
 // spec: LIFE-64
-#[cfg(unix)]
 #[test]
 fn load_refuses_a_symlinked_or_non_regular_journal() {
     let dir = dir();
@@ -672,7 +834,6 @@ fn a_rollback_checks_every_link_before_changing_any() {
     assert_eq!(fs::read_link(&foreign).unwrap(), other);
     assert_eq!(fs::read(&file).unwrap(), b"user");
     // An unreadable path is an error too, not an absent one.
-    #[cfg(unix)]
     for (i, bad) in [create(&below_file), remove(&below_file)]
         .into_iter()
         .enumerate()
@@ -778,7 +939,6 @@ fn undo_leaves_an_entry_that_is_not_its_own() {
     })
     .unwrap();
     assert_eq!(fs::read_link(&ours).unwrap(), target, "already restored");
-    #[cfg(unix)]
     for intent in [
         Intent::CreateLink {
             path: file.join("child"),
@@ -808,7 +968,6 @@ fn remove_any_removes_files_trees_and_links_only() {
     fs::write(tree.join("sub/f"), b"x").unwrap();
     remove_any(&tree).unwrap();
     assert!(!tree.exists());
-    #[cfg(unix)]
     {
         let real = dir.join("real");
         fs::create_dir(&real).unwrap();
@@ -918,7 +1077,6 @@ fn pending_and_recovery_see_a_journal_and_report_unreadable_homes() {
     assert!(!file.exists(), "recovery settles and removes the journal");
     assert!(!pending(&paths).unwrap());
     // A journal that is a symlink is refused, not followed.
-    #[cfg(unix)]
     {
         let real = dir.join("real.json");
         Journal::begin(&real).unwrap();
@@ -1072,7 +1230,6 @@ fn path_checks_distinguish_absent_from_unreadable() {
         Prior::of(&file).unwrap(),
         Prior::Contents(crate::hash::fingerprint_bytes(b"x"))
     );
-    #[cfg(unix)]
     {
         let dangling = dir.join("dangling");
         make_symlink(&dir.join("nowhere"), &dangling).unwrap();
@@ -1087,7 +1244,6 @@ fn path_checks_distinguish_absent_from_unreadable() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn publish_does_not_rewrite_identical_contents() {
     use std::os::unix::fs::MetadataExt;
@@ -1167,7 +1323,6 @@ fn a_commit_syncs_the_contents_of_what_it_moved_into_place() {
 /// An item that is one file is synced itself. A file or directory this user
 /// cannot read (a hook can leave one) does not stop the commit.
 // spec: LIFE-72
-#[cfg(unix)]
 #[test]
 fn a_commit_syncs_a_single_file_and_passes_over_what_it_cannot_read() {
     use std::os::unix::fs::PermissionsExt;
@@ -1211,7 +1366,6 @@ fn a_commit_syncs_a_single_file_and_passes_over_what_it_cannot_read() {
 
 /// One failed sync among many is the result, whichever thread it is on.
 // spec: LIFE-72
-#[cfg(unix)]
 #[test]
 fn a_failed_sync_is_reported() {
     let dir = dir();

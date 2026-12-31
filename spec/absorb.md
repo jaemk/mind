@@ -34,7 +34,7 @@ Unmanaged items, their detection, and single-ref resolution are defined in
   manifest keyed `kind:effective-name` with the destination source as its source
   and its file registry (storage.md), and it participates in `sync`, `upgrade`,
   and `forget` like any installed item. Its effective name follows the
-  destination source's prefix (`as` or `[source].namespace`, namespacing.md) when one
+  destination source's prefix (namespacing.md) when one
   is in effect.
 
 ## Choosing the destination
@@ -99,9 +99,14 @@ Unmanaged items, their detection, and single-ref resolution are defined in
 - `ABS-17` What would keep the `learn` step from installing the item is refused
   before anything is changed: a destination the locked managed policy does not
   allow (`SourceNotAllowed`, POL-11, POL-12), and an item whose name from the
-  destination is installed already, from whatever source (`AbsorbNameTaken`,
-  naming that source and the `mind forget` that clears the way), since `learn`
-  leaves an installed item alone (CLI-275).
+  destination is installed already, from whatever source, or that the destination
+  has installed under an older name (`AbsorbNameTaken`, naming the installed item,
+  its source, and the `mind forget` that clears the way), since `learn` leaves an
+  installed item alone (CLI-275, CLI-321).
+- `ABS-18` The first scan root (ABS-1) has to be one a scan accepts (DSC-52): an
+  absolute root, and one that leads out of the destination by `..` or through a
+  symlink, is `InvalidRoot`, and nothing is changed. A root that does not exist
+  yet is created. The destination itself may be spelled through a symlink.
 - `ABS-10` `absorb` is transactional in spirit: a failure before the `learn`
   completes (a bad destination, a collision without `--force`, a declined prompt,
   a commit or meld error) leaves the original lobe entry in place and the manifest

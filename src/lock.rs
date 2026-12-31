@@ -170,7 +170,8 @@ pub struct Holder {
     pub started: u64,
 }
 
-fn now_secs() -> u64 {
+/// Seconds since the Unix epoch.
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -203,8 +204,13 @@ impl Holder {
             "{WAITING}: {} (pid {}, running {})",
             self.command,
             self.pid,
-            elapsed(now.saturating_sub(self.started))
+            self.running(now)
         )
+    }
+
+    /// How long it has had the lock.
+    fn running(&self, now: u64) -> String {
+        elapsed(now.saturating_sub(self.started))
     }
 }
 
@@ -327,6 +333,33 @@ fn wait_while_busy(lock_path: &std::path::Path, mut busy: impl FnMut() -> bool) 
     }
 }
 
+/// The error for a lock its holder kept for too long.
+fn busy_error(lock_path: &std::path::Path) -> MindError {
+    let holder = read_holder(lock_path).map(|h| {
+        let command = crate::sanitize::strip_ansi(&h.command);
+        format!(" ({command}, pid {}, for {})", h.pid, h.running(now_secs()))
+    });
+    MindError::LockBusy {
+        holder: holder.unwrap_or_default(),
+    }
+}
+
+/// The error for a lock that a non-blocking attempt did not get.
+fn not_locked(lock_path: &std::path::Path, error: std::io::Error) -> MindError {
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        busy_error(lock_path)
+    } else {
+        MindError::io(lock_path, error)
+    }
+}
+
+/// Poll until `busy` reports the lock free or `deadline` passes.
+fn wait_until(deadline: std::time::Instant, mut busy: impl FnMut() -> bool) {
+    while busy() && std::time::Instant::now() < deadline {
+        std::thread::sleep(POLL);
+    }
+}
+
 /// Refuse to wait on a busy lock from inside a hook (HOOK-144): the holder is
 /// the `mind` that ran the hook, which waits for the hook in turn.
 // spec: HOOK-144
@@ -372,6 +405,36 @@ impl MindLock {
         for l in &self.files {
             wait_while_busy(&l.path, || contended(l.inner.try_read()));
             guards.push(l.inner.read().map_err(|e| MindError::io(&l.path, e))?);
+        }
+        Ok(ReadGuard { _guards: guards })
+    }
+
+    /// [`MindLock::write`] for a caller that cannot wait for as long as it
+    /// takes: [`MindError::LockBusy`] when `patience` runs out.
+    // spec: TUI-95
+    pub fn write_within(&mut self, patience: std::time::Duration) -> Result<WriteGuard<'_>> {
+        let deadline = std::time::Instant::now() + patience;
+        let records = holder_paths(&self.files);
+        let mut guards = Vec::new();
+        for l in self.files.iter_mut() {
+            let path = l.path.clone();
+            wait_until(deadline, || contended(l.inner.try_write()));
+            guards.push(l.inner.try_write().map_err(|e| not_locked(&path, e))?);
+        }
+        Ok(WriteGuard {
+            holders: write_holders(records),
+            _guards: guards,
+        })
+    }
+
+    /// [`MindLock::write_within`] for the shared lock.
+    // spec: TUI-95
+    pub fn read_within(&self, patience: std::time::Duration) -> Result<ReadGuard<'_>> {
+        let deadline = std::time::Instant::now() + patience;
+        let mut guards = Vec::new();
+        for l in &self.files {
+            wait_until(deadline, || contended(l.inner.try_read()));
+            guards.push(l.inner.try_read().map_err(|e| not_locked(&l.path, e))?);
         }
         Ok(ReadGuard { _guards: guards })
     }

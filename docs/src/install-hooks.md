@@ -436,7 +436,11 @@ command) has no directory of its own: its hook runs in the shared kind
 directory (`~/.mind/store/agent/`, `~/.mind/store/rule/`,
 `~/.mind/store/command/`), and the item ships no scripts, so its hook must be
 a command on `PATH` or an absolute path. A relative script there fails the
-hook (`hook-failed`), which rolls the install back.
+hook.
+
+An item's install or update hook that exits non-zero (`hook-failed`) stops the
+command and rolls back that item: a new item is not installed, and an upgrade
+leaves the version that was there. What the hook did outside the item stays.
 
 An item manifest is part of the item's content: it is copied into the store and
 hashed like any other file, so editing it upstream is drift `upgrade` picks up.

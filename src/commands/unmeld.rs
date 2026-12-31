@@ -5,11 +5,10 @@ use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
 use crate::paths::Paths;
-use crate::resolve::{is_glob, source_matches, source_matches_glob};
+use crate::resolve::is_glob;
 use crate::sanitize::{display_path, strip_ansi};
 use crate::source::Registry;
 
-use super::absorb::item_catalog_match;
 use super::homes::clone_dir_checked;
 use super::hooks::{run_uninstall_hooks, source_uninstall_plan};
 use super::learn::uninstall_item;
@@ -35,18 +34,17 @@ fn unmeld_plan(
     let mut plan = Vec::new();
     if !keep_items {
         let manifest = Manifest::load(paths)?;
-        let mut item_catalog: Vec<CatalogItem> = Vec::new();
-        let _ = catalog::scan_source(paths, source, &mut item_catalog);
+        let item_catalog = readable_items(paths, source);
         let commit = source.commit.clone().unwrap_or_default();
         for item in manifest
             .items
             .values()
             .filter(|it| it.source == source_name)
         {
-            let hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
-                item_catalog_match(&item_catalog, item)
-                    .map(|c| c.uninstall_hooks())
-                    .unwrap_or_default();
+            let hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = item
+                .in_catalog(&item_catalog)
+                .map(|c| c.uninstall_hooks())
+                .unwrap_or_default();
             plan.extend(item_uninstall_plan(
                 paths, &gates, item, &hooks, &commit, accept,
             ));
@@ -71,6 +69,13 @@ fn unmeld_plan(
     Ok(plan)
 }
 
+/// The items `source` offers, for their uninstall hooks. None when it cannot be
+/// scanned: [`warn_unread_hooks`] has said that no hook of theirs runs.
+// spec: HOOK-202
+fn readable_items(paths: &Paths, source: &crate::source::Source) -> Vec<CatalogItem> {
+    catalog::scan_one_strict(paths, source).unwrap_or_default()
+}
+
 /// Warn when `source`'s uninstall hooks, or its items', cannot be read, so the
 /// unmeld runs without them. A directory that is gone has nothing to run them
 /// in and gets no warning.
@@ -86,11 +91,8 @@ fn warn_unread_hooks(paths: &Paths, source: &crate::source::Source, keep_items: 
         None if keep_items => return,
         None => {
             // The plan and the removal scan again and print any warnings.
-            let was_quiet = crate::render::scan_quiet();
-            crate::render::set_scan_quiet(true);
-            let scanned = catalog::scan_source(paths, source, &mut Vec::new());
-            crate::render::set_scan_quiet(was_quiet);
-            match scanned {
+            let _quiet = crate::render::ScanQuiet::set(true);
+            match catalog::scan_one_strict(paths, source) {
                 Ok(_) => return,
                 Err(e) => ("'s items", e),
             }
@@ -164,49 +166,15 @@ pub fn unmeld_preview(
     preview_matched(paths, &registry, name, &matched, &opts)
 }
 
-/// The indices of the registry sources `name` selects.
+/// The indices of the registry sources `name` selects: every match of a glob,
+/// else exactly one source.
+// spec: CLI-20 CLI-28 CLI-320
 fn matching_sources(registry: &Registry, name: &str) -> Result<Vec<usize>> {
-    // CLI-28: a glob selector permits a multi-source match; every matching source
-    // is unmelded. A non-glob selector keeps the exact/unambiguous-suffix
-    // semantics of CLI-20 (an ambiguous suffix is still `AmbiguousSource`). A
-    // malformed glob (`[bad`) reports `InvalidPattern` here rather than silently
-    // matching nothing and surfacing as `SourceNotFound`.
-    crate::resolve::validate_source_selector(name)?;
-    let matched: Vec<usize> = if is_glob(name) {
-        registry
-            .sources
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| source_matches_glob(&s.name, name))
-            .map(|(i, _)| i)
-            .collect()
+    if is_glob(name) {
+        registry.select(name)
     } else {
-        let exact: Vec<usize> = registry
-            .sources
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| source_matches(&s.name, name))
-            .map(|(i, _)| i)
-            .collect();
-        match exact.as_slice() {
-            [] => return Err(registry.not_found(name)),
-            [only] => vec![*only],
-            many => {
-                return Err(MindError::AmbiguousSource {
-                    query: name.to_string(),
-                    candidates: many
-                        .iter()
-                        .map(|i| registry.sources[*i].name.clone())
-                        .collect(),
-                });
-            }
-        }
-    };
-
-    if matched.is_empty() {
-        return Err(registry.not_found(name));
+        Ok(vec![registry.select_one(name)?])
     }
-    Ok(matched)
 }
 
 /// One installed item in an unmeld preview.
@@ -744,16 +712,15 @@ impl Teardown<'_> {
     // supplies the commands.
     fn uninstall_items(&self, mut manifest: Manifest, item_keys: &[String]) -> Result<usize> {
         let source = &self.registry.sources[self.idx];
-        let mut item_catalog: Vec<CatalogItem> = Vec::new();
-        let _ = catalog::scan_source(self.paths, source, &mut item_catalog);
+        let item_catalog = readable_items(self.paths, source);
         let commit = source.commit.clone().unwrap_or_default();
         let mut forgotten = 0;
         for key in item_keys {
             if let Some(item) = manifest.items.remove(key) {
-                let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
-                    item_catalog_match(&item_catalog, &item)
-                        .map(|c| c.uninstall_hooks())
-                        .unwrap_or_default();
+                let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = item
+                    .in_catalog(&item_catalog)
+                    .map(|c| c.uninstall_hooks())
+                    .unwrap_or_default();
                 if let Err(e) = uninstall_item(
                     self.paths,
                     &item,

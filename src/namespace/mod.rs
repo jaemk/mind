@@ -45,7 +45,7 @@ pub fn is_markdown(path: &std::path::Path) -> bool {
 ///
 /// The single chokepoint for "does a token expand here" (NS-53): all five token
 /// families (`{{ns:}}`, `{{path:}}`, `{{tools:}}`, `{{resources:}}`, `{{self}}`)
-/// expand only in a file this returns `true` for. `install.rs` skips any other file before
+/// expand only in a file this returns `true` for. `install/` skips any other file before
 /// expansion. Every caller that needs this question answered goes through here
 /// rather than repeating an extension check.
 ///
@@ -73,7 +73,7 @@ pub fn expands_tokens(path: &std::path::Path, kind: crate::kind::ItemKind) -> bo
 /// always false for one.
 ///
 /// `root` is the directory the item's files are laid out under -- `item.path`
-/// for a source-side caller, the staging directory for `install.rs` -- since
+/// for a source-side caller, the staging directory for `install/` -- since
 /// the list is written relative to the item's own root.
 ///
 /// spec: NS-57
@@ -94,7 +94,7 @@ pub fn item_lists_file(
 /// when the file has a markdown extension, or the item is of the `workflow`
 /// kind, or the file is on the item's NS-57 `expand:` list. The gate takes the
 /// item, not just the path, so a caller asking the question answers it in one
-/// place -- `install.rs` (which decides what to expand), `review` (which
+/// place -- `install/` (which decides what to expand), `review` (which
 /// decides whether an unresolved token is a hard failure or dead text), and the
 /// dependency scan (which reads a `{{ns:}}` as an edge only where install would
 /// expand it) all read the same rule.
@@ -374,7 +374,7 @@ pub(crate) fn is_safe_prefix_component(prefix: &str) -> bool {
 /// handled by [`apply`].
 ///
 /// This is the single chokepoint: every code path that accepts a user-supplied
-/// prefix (`meld --namespace`, `[source].namespace`, a curator's `as`) must call
+/// prefix (`meld --namespace`, `[source].namespace`, a curator's `namespace`) must call
 /// this before persisting the value.
 pub fn validate_prefix(prefix: &str) -> crate::error::Result<()> {
     if prefix.is_empty() {

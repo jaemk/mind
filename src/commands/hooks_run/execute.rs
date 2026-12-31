@@ -99,10 +99,9 @@ pub(super) fn refuse_by_policy(
     let registry = Registry::load(paths)?;
     let sources: Vec<String> = match target {
         HookTarget::Source(selector) => registry
-            .sources
-            .iter()
-            .filter(|s| source_matches_glob(&s.name, selector))
-            .map(|s| s.name.clone())
+            .select(selector)?
+            .into_iter()
+            .map(|i| registry.sources[i].name.clone())
             .collect(),
         HookTarget::Item(item_ref) => select_installed(&Manifest::load(paths)?.items, item_ref)
             .iter()
@@ -146,10 +145,9 @@ fn forbidden_supplier(source: &Source) -> String {
 // spec: HOOK-204
 pub(super) fn refuse_unreadable(paths: &Paths, target: &HookTarget) -> Result<()> {
     if let HookTarget::Source(selector) = target {
-        for source in &Registry::load(paths)?.sources {
-            if source_matches_glob(&source.name, selector) {
-                crate::discovery::catalog::check_mindfile(paths, source)?;
-            }
+        let registry = Registry::load(paths)?;
+        for i in registry.select(selector)? {
+            crate::discovery::catalog::check_mindfile(paths, &registry.sources[i])?;
         }
     }
     Ok(())
@@ -195,21 +193,6 @@ struct SourceProgress {
     /// considered hook, for the HooksNotRun remedy (paste-able only when this
     /// holds exactly one entry; see `hooks_not_run_message`).
     contributors: Vec<String>,
-}
-
-/// The indices of the registered sources `selector` matches.
-fn matching_source_indices(registry: &Registry, selector: &str) -> Result<Vec<usize>> {
-    let indices: Vec<usize> = registry
-        .sources
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| source_matches_glob(&s.name, selector))
-        .map(|(i, _)| i)
-        .collect();
-    if indices.is_empty() {
-        return Err(registry.not_found(selector));
-    }
-    Ok(indices)
 }
 
 /// A source's resolved hooks with the consumer's recorded override applied for
@@ -285,9 +268,9 @@ fn offer_source_hook(
             // progress announcement, so it stays a `println!`: stdout in
             // text mode, unreachable from `--json` stdout because the
             // run's fd 1 points at stderr (main.rs's `json_stdout`).
-            // Same for install.rs's `running build hook for ...` and
+            // Same for install/'s `running build hook for ...` and
             // commands/hooks.rs's `running install hook '...' for ...`. See
-            // `tests/cli/hooks_run.rs::hooks_run_running_hook_note_is_one_document`.
+            // `tests/cli/hooks_run::hooks_run_running_hook_note_is_one_document`.
             // spec: CLI-217
             println!(
                 "running {event_name} hook '{}' for {}",
@@ -496,7 +479,7 @@ pub(super) fn run_source_hooks(
         return run_items_hooks(paths, selector, force, accept);
     }
     let mut registry = Registry::load(paths)?;
-    let indices = matching_source_indices(&registry, selector)?;
+    let indices = registry.select(selector)?;
 
     // spec: HOOK-107 -- count hooks that existed (were actually considered: not
     // already-up-to-date and not "no hooks declared"), how many of those ran,
@@ -559,20 +542,12 @@ pub(super) fn run_items_hooks(
     accept: crate::hook::Accept,
 ) -> Result<HookTally> {
     let registry = Registry::load(paths)?;
-    let names: Vec<String> = registry
-        .sources
-        .iter()
-        .filter(|s| source_matches_glob(&s.name, selector))
-        .map(|s| s.name.clone())
-        .collect();
-    if names.is_empty() {
-        return Err(registry.not_found(selector));
-    }
+    let selected = registry.select(selector)?;
     let mut tally = HookTally::default();
     let mut contributors: Vec<String> = Vec::new();
     let mut forbidden: Option<String> = None;
-    for name in &names {
-        let source = registry.find(name).expect("matched above");
+    for source in selected.iter().map(|i| &registry.sources[*i]) {
+        let name = &source.name;
         if crate::hook::items::effective_hooks(paths, source).is_empty() {
             // spec: CLI-217, DSC-95
             crate::render::note(format!(
@@ -638,7 +613,7 @@ impl HookTally {
     /// they will be decided (HOOK-108).
     ///
     /// Every item lifecycle hook goes through the same ladder as a source hook
-    /// (`install.rs::run_item_hook`), mirrored here in the same order: the
+    /// (`install::run_item_hook`), mirrored here in the same order: the
     /// bypass flag or the managed policy runs it unattended (HOOK-83, POL-77;
     /// one the policy forbids never gets here), a non-TTY run skips it
     /// outright (HOOK-22), and only a terminal prompts. So the outcome for the
@@ -777,8 +752,7 @@ pub(super) fn run_item_build(
             near: Vec::new(),
         })?;
 
-    let mut catalog_items = Vec::new();
-    crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
+    let catalog_items = catalog::scan_one_strict(paths, source)?;
 
     let catalog_item = installed
         .in_catalog(&catalog_items)
@@ -800,7 +774,7 @@ pub(super) fn run_item_build(
     // A progress line, not an aside, so it stays a `println!`: stdout in text
     // mode, and unreachable from `--json` stdout because the run's fd 1 points
     // at stderr (main.rs's `json_stdout`). See
-    // `tests/cli/hooks_run.rs::hooks_run_build_rebuilding_note_is_one_document`.
+    // `tests/cli/hooks_run::hooks_run_build_rebuilding_note_is_one_document`.
     // spec: CLI-217
     println!(
         "rebuilding {} via transactional reinstall",
@@ -862,8 +836,7 @@ pub(super) fn run_item_lifecycle_hooks(
             near: Vec::new(),
         })?;
 
-    let mut catalog_items: Vec<CatalogItem> = Vec::new();
-    crate::discovery::catalog::scan_source(paths, source, &mut catalog_items)?;
+    let catalog_items = catalog::scan_one_strict(paths, source)?;
 
     let catalog_item = installed
         .in_catalog(&catalog_items)

@@ -66,7 +66,7 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-75` A file of the item that its owner may not write to installs, and
   keeps its mode, when tokens in it are expanded.
 - `LIFE-52` The recursive item-tree walks (`copy_recursive` and
-  `collect_files` in `install.rs`, and the `hash_path` walk in `hash.rs`,
+  `collect_files` in `install/`, and the `hash_path` walk in `hash.rs`,
   LIFE-34) are depth-capped at 128 nested directories, far above any real
   item layout. A deeper tree (a pathological or crafted source) fails with a
   structured `Io` error naming the offending path instead of overflowing the
@@ -111,6 +111,13 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-14` Applying a rename installs the new effective name first, then removes
   the old item via its file registry and re-keys the manifest entry. The old
   version is not removed until the new install succeeds.
+- `LIFE-77` An upgrade whose install or update hook fails (HOOK-81, HOOK-125)
+  leaves the version it was replacing as it was: the store copy, the links, and
+  the manifest entry. This holds for a rename (LIFE-14) too, where the new
+  version may have taken over the old one's link (an agent, NS-40). A foreign
+  target replaced under force is put back as well (LIFE-43). What the hook
+  itself put in place of a link is left there, unless such a target goes back
+  to that path.
 - `LIFE-15` The hash recorded and compared is of the source content, not the
   expanded store copy, so detection compares source with source.
 - `LIFE-46` Before applying a rename (LIFE-14), `upgrade` looks up the rename's
@@ -394,6 +401,10 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
 - `LIFE-74` What a command replaced and cannot delete after its commit decision,
   e.g. because a hook made files as another user, is left in the trash with a
   warning that names it. The command succeeds, and the journal is removed.
+- `LIFE-76` Undoing an install deletes its staged copy, so a failed one, e.g. for
+  an install hook that fails, leaves nothing under `.tmp/staging`. A mutating
+  command first deletes what an interrupted one left there, in every configured
+  home.
 - `LIFE-60` A manifest save inside a transaction is its commit point: every
   changed home's manifest is recorded in the journal, then the commit decision,
   then each manifest is published and the trash is emptied. Before the
@@ -443,3 +454,12 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   transaction did not put there stops it before anything changes. Either
   check failing leaves the journal in place and reports `transaction-journal`
   (`manifest-journal` for a per-home manifest journal).
+- `LIFE-78` What a hook changed is not another mind's change (LIFE-64). When a
+  hook ends, the transaction takes a file the hook put in place of a store copy
+  (`sed -i`) for that copy, and forgets the steps at a link the hook put
+  something else in place of, so a rollback, or a recovery after a later
+  interruption, undoes the rest and leaves what the hook put there. Where the
+  link had itself replaced a foreign target (LIFE-43), a rollback deletes what
+  the hook put there and puts the target back. The journal does not record those
+  paths, since a crafted one could then have a lobe entry deleted (LIFE-61): a
+  recovery stops at such a path, as at any it cannot account for (LIFE-64).

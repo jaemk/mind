@@ -373,7 +373,6 @@ fn upgrade_yes_applies_and_is_then_idempotent() {
     assert!(idem.stdout.contains("up to date"), "{}", idem.stdout);
 }
 
-#[cfg(unix)]
 #[test]
 fn upgrade_picks_up_an_upstream_chmod_with_unchanged_content() {
     // spec: LIFE-66 -- an upstream `chmod +x` on a skill's helper is a change:

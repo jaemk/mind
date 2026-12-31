@@ -283,6 +283,29 @@ fn learn_pulls_dependency_referenced_in_non_skill_md_file() {
 }
 
 #[test]
+fn a_file_too_large_to_expand_makes_no_dependency() {
+    // spec: DSC-125
+    // Install copies a file over 16 MiB with its tokens unexpanded, so a token
+    // in it pulls nothing in.
+    let sb = Sandbox::bare("large-deps");
+    sb.write_and_commit("skills/review/SKILL.md", "---\nname: review\n---\n");
+    sb.write_and_commit("agents/reviewer.md", "---\nname: reviewer\n---\n");
+    let large = sb.source.join("skills/review/large.md");
+    std::fs::write(&large, "see {{ns:reviewer}}\n").unwrap();
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let plan = || sb.mind(&["learn", "skill:review", "--dry-run"]).stdout;
+    assert!(plan().contains("agent:reviewer"), "{}", plan());
+
+    let file = std::fs::File::options().write(true).open(&large).unwrap();
+    file.set_len(16 * 1024 * 1024 + 1).unwrap();
+    assert!(plan().contains("skill:review"), "{}", plan());
+    assert!(!plan().contains("agent:reviewer"), "{}", plan());
+}
+
+#[test]
 fn learn_ignores_ns_token_in_a_non_markdown_file_within_the_skill() {
     // spec: DEP-1
     // A `{{ns:reviewer}}` token in a non-markdown sibling file (a shell script)
@@ -899,6 +922,59 @@ fn forget_glob_path_uses_existing_cli42_confirmation_not_dep60() {
     assert!(
         sb.mind(&["recall", "skill:review"]).success,
         "review still installed"
+    );
+}
+
+/// A source that changed its namespace has its items installed under their
+/// older names until `upgrade` renames them. They depend on each other as
+/// before.
+#[test]
+fn items_with_a_pending_rename_keep_their_dependencies() {
+    // spec: DEP-60 DEP-61 DEP-63
+    let sb = Sandbox::bare("dep60-renamed");
+    let namespace =
+        |ns: &str| sb.write_and_commit("mind.toml", &format!("[source]\nnamespace = \"{ns}\"\n"));
+    sb.write_and_commit(
+        "skills/review/SKILL.md",
+        "---\nname: review\ndescription: Review\n---\nAsk {{ns:reviewer}}.\n",
+    );
+    sb.write_and_commit(
+        "agents/reviewer.md",
+        "---\nname: reviewer\ndescription: Reviewer agent\n---\n# reviewer\n",
+    );
+    namespace("old");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    namespace("new");
+    assert!(sb.mind(&["sync"]).success);
+
+    let r = sb.mind(&["recall", "--tree"]);
+    assert_eq!(
+        r.stdout, "- skill:old:review\n  - agent:old:reviewer\n",
+        "{}",
+        r.stderr
+    );
+    let r = sb.mind(&["recall", "skill:old:review", "--tree", "--json"]);
+    let doc = parse_json(&r.stdout);
+    assert_eq!(doc["key"], "skill:old:review", "{doc:#}");
+    assert_eq!(
+        doc["dependencies"][0]["key"], "agent:old:reviewer",
+        "{doc:#}"
+    );
+
+    let r = sb.mind(&["forget", "agent:old:reviewer"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stdout.contains("skill:old:review"), "{}", r.stdout);
+    assert!(r.stderr.contains("needs confirmation"), "{}", r.stderr);
+
+    // After the rename they are listed under the new names.
+    let r = sb.mind(&["upgrade", "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    let r = sb.mind(&["recall", "--tree"]);
+    assert_eq!(
+        r.stdout, "- skill:new:review\n  - agent:new:reviewer\n",
+        "{}",
+        r.stderr
     );
 }
 

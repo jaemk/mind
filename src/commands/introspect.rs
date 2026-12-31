@@ -147,22 +147,21 @@ impl Offered {
     // "source-scan-failed" issue, and keep going with a partial catalog built
     // from the sources that DID scan successfully.
     fn scan(paths: &Paths, registry: &Registry, found: &mut Findings) -> Self {
-        let mut catalog: Vec<CatalogItem> = Vec::new();
-        let mut unscanned = HashSet::new();
-        for s in &registry.sources {
-            if let Err(e) = catalog::scan_source(paths, s, &mut catalog) {
-                // `check_clones` reports a missing clone.
-                if !matches!(e, MindError::NoClone { .. }) {
-                    found.issue(
-                        "source-scan-failed",
-                        &s.name,
-                        format!("source '{}' could not be scanned: {e}", s.name),
-                    );
-                }
-                unscanned.insert(s.name.clone());
+        let (catalog, unread) = catalog::scan_each(paths, registry);
+        for (name, e) in &unread {
+            // `check_clones` reports a missing clone.
+            if !matches!(e, MindError::NoClone { .. }) {
+                found.issue(
+                    "source-scan-failed",
+                    name,
+                    format!("source '{name}' could not be scanned: {e}"),
+                );
             }
         }
-        Self { catalog, unscanned }
+        Self {
+            catalog,
+            unscanned: unread.into_iter().map(|(name, _)| name).collect(),
+        }
     }
 
     /// The catalog entry an item was installed from.

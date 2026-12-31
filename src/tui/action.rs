@@ -11,6 +11,8 @@
 //! No verb logic is reimplemented here; we call the existing command functions
 //! directly (TUI-20..23).
 
+use std::sync::atomic::{AtomicI32, Ordering};
+
 use crate::commands;
 use crate::error::Result;
 use crate::lock;
@@ -41,6 +43,25 @@ pub fn execute_interactive(paths: &Paths, action: PendingAction) -> Result<(Snap
     execute_inner(paths, action, false)
 }
 
+/// The real stdout and stderr while an action's output is captured, else -1.
+static REAL_FDS: [AtomicI32; 2] = [AtomicI32::new(-1), AtomicI32::new(-1)];
+
+/// Point stdout and stderr at the terminal again, for a panic inside an action
+/// whose output is captured. The capture still ends as usual when it unwinds.
+// spec: TUI-40
+pub fn release_stdout() {
+    for (real, fd) in REAL_FDS
+        .iter()
+        .zip([libc::STDOUT_FILENO, libc::STDERR_FILENO])
+    {
+        let real = real.load(Ordering::SeqCst);
+        if real >= 0 {
+            // SAFETY: both are open while the capture runs.
+            unsafe { libc::dup2(real, fd) };
+        }
+    }
+}
+
 /// Run `f` with whatever it prints kept off the alternate screen (TUI-24).
 pub fn captured<R>(f: impl FnOnce() -> R) -> R {
     with_captured_stdout(f).0
@@ -55,11 +76,21 @@ fn execute_inner(
     action: PendingAction,
     capture: bool,
 ) -> Result<(Snapshot, String)> {
-    // Acquire the exclusive lock for the duration of the action (TUI-25).
-    // spec: STO-40 STO-41 TUI-25
+    // Acquire the exclusive lock for the duration of the action (TUI-25). A
+    // suspended one waits for it as the CLI does, with Ctrl-C at hand.
+    // spec: STO-40 STO-41 TUI-25 TUI-95
     let mut lock = lock::open(paths)?;
-    let _guard = lock.write()?;
-    crate::transaction::recover(paths)?;
+    let _guard = if capture {
+        lock.write_within(super::LOCK_PATIENCE)?
+    } else {
+        lock.write()?
+    };
+    let mut notes = Vec::new();
+    if capture {
+        crate::transaction::recover_noting(paths, &mut notes)?;
+    } else {
+        crate::transaction::recover(paths)?;
+    }
     // spec: LIFE-62 -- a TUI action is one transaction, like a CLI verb.
     let tx = crate::transaction::begin(paths);
 
@@ -73,6 +104,9 @@ fn execute_inner(
         r
     } else {
         // Interactive: the TUI is suspended, so let the verb own the terminal.
+        // spec: DSC-102 -- its scan warnings too. The poll cannot scan now, as
+        // this holds the lock.
+        let _loud = crate::render::scan_quiet().then(|| crate::render::ScanQuiet::set(false));
         (
             dispatch_settled(paths, action.kind, &action.upgrade_keys),
             String::new(),
@@ -81,12 +115,10 @@ fn execute_inner(
     tx.settle(&result)?;
     result?;
 
-    // Drop the exclusive lock BEFORE calling data::load. data::load acquires
-    // its own shared lock on a separate fd; holding the exclusive flock here
-    // while it tries to take a shared lock on the same file would self-deadlock.
-    drop(_guard);
-    let snapshot = data::load(paths)?;
-    Ok((snapshot, summary_line(&captured)))
+    // Still under the exclusive lock, so no other command can come in between.
+    let snapshot = data::load_locked(paths)?;
+    notes.extend(Some(summary_line(&captured)).filter(|line| !line.is_empty()));
+    Ok((snapshot, notes.join("\n")))
 }
 
 /// [`dispatch`], then offer the items hooks the action made pending, as the
@@ -95,6 +127,11 @@ fn execute_inner(
 // spec: HOOK-191 HOOK-198
 fn dispatch_settled(paths: &Paths, kind: ActionKind, upgrade_keys: &[String]) -> Result<()> {
     let verb = items_verb(&kind);
+    // spec: TUI-77 -- `--accept-hooks` in the meld line covers these too.
+    let accept = match &kind {
+        ActionKind::Meld { args } => args.accept.accept(),
+        _ => crate::hook::Accept::default(),
+    };
     let _answers = crate::hook::consent::scope();
     let before = verb.map(|_| crate::hook::items::snapshot(paths));
     dispatch(paths, kind, upgrade_keys, false)?;
@@ -104,7 +141,7 @@ fn dispatch_settled(paths: &Paths, kind: ActionKind, upgrade_keys: &[String]) ->
             &before,
             verb,
             &crate::hook::items::Scope::Touched,
-            crate::hook::Accept::default(),
+            accept,
         )?;
     }
     Ok(())
@@ -115,14 +152,18 @@ fn dispatch_settled(paths: &Paths, kind: ActionKind, upgrade_keys: &[String]) ->
 fn items_verb(kind: &ActionKind) -> Option<&'static str> {
     match kind {
         ActionKind::Learn { .. }
+        | ActionKind::LearnMany { .. }
         | ActionKind::EnableProfile { .. }
         | ActionKind::InstallProfiles { .. } => Some("learn"),
-        ActionKind::Forget { .. } | ActionKind::DisableProfile { .. } => Some("forget"),
+        ActionKind::Forget { .. }
+        | ActionKind::ForgetSource { .. }
+        | ActionKind::DisableProfile { .. } => Some("forget"),
         ActionKind::Meld { .. } => Some("meld"),
         ActionKind::Sync => Some("sync"),
         ActionKind::Upgrade => Some("upgrade"),
         ActionKind::Forced(inner) => items_verb(inner),
         ActionKind::Unmeld { .. }
+        | ActionKind::ForgetUnmanaged { .. }
         | ActionKind::LobeAdd { .. }
         | ActionKind::LobeRemove { .. }
         | ActionKind::SetNamespace { .. } => None,
@@ -142,53 +183,58 @@ fn dispatch(paths: &Paths, kind: ActionKind, upgrade_keys: &[String], force: boo
         commands::Clobber::Error
     };
     match kind {
-        ActionKind::Learn { item_key, source } => {
-            // When the user picked an item from a specific source (captured at
-            // action-construction time), qualify the ref as `{source}#{item_key}`
-            // so resolve pins the exact source and avoids AmbiguousItem when two
-            // sources expose the same bare name.  Fall back to the bare key when
-            // no source was recorded (e.g. item is unique across all sources).
-            // spec: TUI-20
-            let item_ref = crate::tui::app::learn_ref(&item_key, &source);
+        ActionKind::Learn { .. } | ActionKind::LearnMany { .. } => {
             // `yes = true`: the TUI confirms in its own UI before dispatching;
             // never block on the CLI's stdin [y/N]
             // prompt from inside raw mode. `Clobber::Error` surfaces a clobber as
             // an error in the UI rather than reading a terminal prompt; the
             // TUI-80 retry passes `Force`.
-            commands::learn(
-                paths,
-                &item_ref,
-                false,
-                commands::InstallFlow {
-                    yes: true,
-                    clobber,
-                    accept: crate::hook::Accept::default(),
-                },
-            )?;
+            // spec: TUI-20
+            let flow = commands::InstallFlow {
+                yes: true,
+                clobber,
+                accept: crate::hook::Accept::default(),
+            };
+            with_selection(&kind, |items| {
+                commands::learn_selected(paths, items, false, flow)
+            })?;
             // spec: TUI-78 PROF-20 -- installing one item from the browser
             // names it, like `learn <exact ref>`, so it is marked explicit and
-            // survives disabling its profiles. A glob (the bulk installs) is
-            // skipped by the helper itself.
-            commands::mark_learned_explicit(paths, &item_ref)?;
+            // survives disabling its profiles. A bulk install names none.
+            if let ActionKind::Learn { item_key, source } = kind {
+                let item = commands::LearnTarget {
+                    source,
+                    key: item_key,
+                };
+                commands::mark_item_explicit(paths, &item)?;
+            }
         }
+        // The TUI confirms destructive actions in its own UI (TUI-24), so none of
+        // these reads a CLI prompt.
         // spec: TUI-20
-        // `yes = true`: the TUI confirms destructive actions in its own UI
-        // (TUI-24) and acts on a single resolved item, so never read a CLI prompt.
-        ActionKind::Forget { item_key } => commands::forget(
-            paths,
-            Some(&item_key),
-            false,
-            false,
-            true,
-            true,
-            crate::hook::Accept::default(),
-        )?,
+        ActionKind::Forget { item_key } => {
+            commands::forget_item(paths, &item_key, crate::hook::Accept::default())?
+        }
+        // spec: TUI-26
+        ActionKind::ForgetSource { source } => {
+            commands::forget_source_items(paths, &source, crate::hook::Accept::default())?
+        }
+        // spec: UNM-6
+        ActionKind::ForgetUnmanaged { item_key } => {
+            commands::forget_unmanaged_item(paths, &item_key)?
+        }
         // spec: TUI-21 TUI-30 TUI-77 -- the same end-to-end verb `mind meld`
         // runs, with the flags typed into the meld input (`--pin`,
         // `--profile`, `--kind`, ...). `yes: false`: a meld always runs with
         // the TUI suspended (TUI-44), so its install offer, the PROF-13
         // profile picker, and the hook prompts read the real terminal.
-        ActionKind::Meld { args } => commands::meld_verb(paths, *args, false, false)?,
+        ActionKind::Meld { args } => {
+            // spec: TUI-77 POL-79
+            if args.accept.accept() != crate::hook::Accept::default() {
+                commands::refuse_accept_hooks(paths)?;
+            }
+            commands::meld_verb(paths, *args, false, false)?
+        }
         // spec: TUI-78 PROF-17 -- `learn <source> --profile <name>`. Runs like
         // the browser's other installs (TUI-20): `yes` because the confirm
         // modal, which lists what installs, was the confirmation, and
@@ -239,27 +285,13 @@ fn dispatch(paths: &Paths, kind: ActionKind, upgrade_keys: &[String], force: boo
         // sync-first apply could pull new upstream commits between confirm and
         // apply and act on an item the modal never named; the TUI offers `s`
         // (Sync) separately and re-polls ~1s, so refreshing drift is not this
-        // call's job.
-        //
-        // M2: an EMPTY `upgrade_keys` is exactly `initiate_upgrade`'s
-        // "nothing is out of date since the last sync ... Proceed with upgrade
-        // anyway?" case (a non-empty confirm always names at least one key).
-        // The key-scoped call with an empty key set is a no-op by definition
-        // (`key_scope = Some(<empty set>)` makes every item `OutOfScope`), so
-        // routing it there would make "anyway" a guaranteed no-op -- silently
-        // different from what it meant before TUI-72/73 (a plain
-        // no-sync `upgrade` with no `keys`, which re-derives staleness at apply
-        // time and so COULD catch a drift the snapshot had missed). Route the
-        // empty case through that unscoped call instead, restoring "anyway"'s
-        // actual meaning; keep the key-scoped call for the named, non-empty set.
-        // spec: TUI-76
-        // Never fetches: the TUI offers `s` (Sync) and a ~1s re-poll
-        // separately, so refreshing drift is not this call's job.
+        // call's job. An upgrade without `keys` would also install, prune, and
+        // rename what no confirm named (TUI-76).
         ActionKind::Upgrade => commands::upgrade(
             paths,
             commands::UpgradeOpts {
                 no_sync: true,
-                keys: (!upgrade_keys.is_empty()).then_some(upgrade_keys),
+                keys: Some(upgrade_keys),
                 ..commands::UpgradeOpts::new(true, crate::hook::Accept::default())
             },
         )?,
@@ -278,6 +310,26 @@ fn dispatch(paths: &Paths, kind: ActionKind, upgrade_keys: &[String], force: boo
         }
     }
     Ok(())
+}
+
+/// Run `f` on the items an install names, by exact identity. `None` for any
+/// other action.
+// spec: TUI-20 DEP-41
+pub fn with_selection<R>(
+    kind: &ActionKind,
+    f: impl FnOnce(commands::Selection<'_>) -> Result<R>,
+) -> Result<Option<R>> {
+    match kind {
+        ActionKind::Learn { item_key, source } => {
+            let item = commands::LearnTarget {
+                source: source.clone(),
+                key: item_key.clone(),
+            };
+            f(commands::Selection::Exact(&item)).map(Some)
+        }
+        ActionKind::LearnMany { targets } => f(commands::Selection::ExactMany(targets)).map(Some),
+        _ => Ok(None),
+    }
 }
 
 /// `learn <source> --profile <each of profiles>` (PROF-17) for the browser:
@@ -395,6 +447,9 @@ fn with_captured_stdout<R>(f: impl FnOnce() -> R) -> (R, String) {
         fn drop(&mut self) {
             let _ = std::io::stdout().flush();
             let _ = std::io::stderr().flush();
+            REAL_FDS
+                .iter()
+                .for_each(|fd| fd.store(-1, Ordering::SeqCst));
             unsafe {
                 libc::dup2(self.0, libc::STDOUT_FILENO);
                 libc::close(self.0);
@@ -434,6 +489,8 @@ fn with_captured_stdout<R>(f: impl FnOnce() -> R) -> (R, String) {
             libc::dup2(file.as_raw_fd(), libc::STDERR_FILENO);
         }
         let _restore = FdRestore(saved_out, saved_err); // restores on drop (incl. panic)
+        REAL_FDS[0].store(saved_out, Ordering::SeqCst);
+        REAL_FDS[1].store(saved_err, Ordering::SeqCst);
         f()
     };
 

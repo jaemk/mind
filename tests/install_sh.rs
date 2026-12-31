@@ -68,13 +68,35 @@ fn release_yml_path() -> PathBuf {
 
 /// A fresh, uniquely-named scratch directory under the system temp dir,
 /// mirroring the `mind-it-<pid>-<n>` convention `tests/cli/` uses.
-fn scratch_dir(tag: &str) -> PathBuf {
+/// Deleted when dropped.
+struct ScratchDir(PathBuf);
+
+fn scratch_dir(tag: &str) -> ScratchDir {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir =
         std::env::temp_dir().join(format!("mind-install-sh-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create scratch dir");
-    dir
+    ScratchDir(dir)
+}
+
+impl std::ops::Deref for ScratchDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for ScratchDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn write_exec(path: &Path, content: &str) {
@@ -104,12 +126,11 @@ fn build_asset_tarball(out_path: &Path, content: &[u8]) {
         .arg("-czf")
         .arg(out_path)
         .arg("-C")
-        .arg(&staging)
+        .arg(&*staging)
         .arg("mind")
         .locked_output()
         .expect("spawn tar");
     assert!(out.status.success(), "tar packaging must succeed");
-    let _ = std::fs::remove_dir_all(&staging);
 }
 
 /// The SHA-256 utility this platform provides: GNU `sha256sum` on Linux, BSD
@@ -371,7 +392,7 @@ const REAL_TOOLS: &[&str] = &[
 /// A per-test fixture: a scratch dir with `bin/`, `assets/`, a request log, and
 /// a canned `release.json` naming `version`.
 struct Fixture {
-    dir: PathBuf,
+    dir: ScratchDir,
     bin_dir: PathBuf,
     assets_dir: PathBuf,
     log_path: PathBuf,
@@ -1850,7 +1871,7 @@ fn publish_release_expects_exactly_the_release_matrix_targets() {
 /// and `notes` of the release, `assets/` its files).
 #[cfg(target_os = "linux")]
 struct ReleaseHost {
-    dir: PathBuf,
+    dir: ScratchDir,
 }
 
 #[cfg(target_os = "linux")]
@@ -2094,7 +2115,6 @@ fn update_formula_regenerates_the_committed_formula() {
             assert!(matrix.contains(target), "{target} is not built");
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -2118,7 +2138,7 @@ fn formula_installs_the_completions_and_man_page_the_binary_generates() {
         Command::new(env!("CARGO_BIN_EXE_mind"))
             .args(args)
             .env_clear()
-            .env("HOME", &home)
+            .env("HOME", &*home)
             .locked_output()
             .unwrap()
     };
@@ -2146,7 +2166,6 @@ fn formula_installs_the_completions_and_man_page_the_binary_generates() {
     );
     let left: Vec<_> = std::fs::read_dir(&home).unwrap().collect();
     assert!(left.is_empty(), "wrote to the home: {left:?}");
-    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -2176,5 +2195,4 @@ fn changelog_section_prints_only_the_named_version() {
     let missing = run("1.3.0");
     assert!(!missing.status.success());
     assert!(missing.stdout.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }

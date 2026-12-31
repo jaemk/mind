@@ -151,7 +151,7 @@ fn remeld_json_of_a_curator_emits_one_document_not_two() {
     //                                      //    -> learn's own print_json
     //     ...
     //     if out.json { return print_json(already-melded) }   // a SECOND doc
-    // (src/commands/meld.rs, `remeld`, the `!link_only` block). `meld`'s fresh-meld
+    // (src/commands/meld/, `remeld`, the `!link_only` block). `meld`'s fresh-meld
     // branch avoids this by installing silently under `--json` (CLI-156); the re-meld branch has now been given the same
     // treatment, so `mind meld <curator> --yes --json | jq .` no longer trips
     // over a trailing object.

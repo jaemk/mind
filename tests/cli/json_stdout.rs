@@ -401,7 +401,7 @@ fn unmeld_running_uninstall_hook_is_one_document() {
     );
 }
 
-/// `install.rs` (`run_item_build_hook`, reached by `learn`):
+/// `install/` (`run_item_build_hook`, reached by `learn`):
 /// `println!("running build hook for {}", ...)`.
 #[test]
 fn learn_running_build_hook_is_one_document() {
@@ -434,7 +434,7 @@ fn learn_running_build_hook_is_one_document() {
     );
 }
 
-/// `install.rs` (`run_item_hook`, reached by `learn`):
+/// `install/` (`run_item_hook`, reached by `learn`):
 /// `println!("running {event} hook for {key}", ...)` for an item's own
 /// install hook (distinct from the source-level hook in `commands/`).
 #[test]
@@ -474,9 +474,9 @@ fn learn_running_item_install_hook_is_one_document() {
     );
 }
 
-/// `src/commands/hooks_run.rs`'s `println!("running {event} hook '{}' for {}", ...)`
+/// `src/commands/hooks_run/`'s `println!("running {event} hook '{}' for {}", ...)`
 /// (in `run_source_hooks`), demonstrated end-to-end here too (see
-/// `tests/cli/hooks_run.rs::hooks_run_running_hook_note_is_one_document` for the
+/// `tests/cli/hooks_run::hooks_run_running_hook_note_is_one_document` for the
 /// canonical, more detailed version of this same site).
 #[test]
 fn hooks_run_running_hook_is_one_document() {
@@ -777,7 +777,7 @@ fn review_policy_json_hard_finding_is_folded_into_the_error_envelope_details() {
 
 /// `mind hooks list <target> --json` answers with the CLI-220 document
 /// (schema/action/target/sources), the same shape asserted end to end in
-/// `tests/cli/hooks_run.rs::hooks_list_json_answers_with_the_cli_220_document`;
+/// `tests/cli/hooks_run::hooks_list_json_answers_with_the_cli_220_document`;
 /// this one just pins that it is exactly ONE document under this file's
 /// generic CLI-217 assertion, alongside every other verb here.
 #[test]

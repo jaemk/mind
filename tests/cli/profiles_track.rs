@@ -1912,6 +1912,149 @@ fn an_item_a_new_member_requires_is_not_a_leftover() {
 }
 
 #[test]
+fn what_an_ignored_member_requires_is_pruned_in_the_same_pass() {
+    // spec: PROF-37 PROF-39 LIFE-55 -- `test` requires `deploy`, which leaves
+    // `full`. `--skip-new` offers `test` again, so `deploy` stays;
+    // `--ignore-new` does not, so the same pass prunes it and what it requires,
+    // and the next one has nothing to do.
+    let sb = Sandbox::with_toml("src", PRUNING_PROFILES);
+    sb.ok(&["meld", &sb.spec(), "--profile", "full", "--yes"]);
+    sb.commit_file(
+        "skills/test/SKILL.md",
+        "---\nname: test\ndescription: test skill\n---\n# test\nUses {{ns:deploy}}.\n",
+    );
+    sb.commit_toml(
+        "[source]\nprune = true\n\n[profiles]\n\
+         default = [\"basic\"]\n\
+         basic = [\"skill:review\", \"rule:style\"]\n\
+         full = [\"basic\", \"agent:*\", \"skill:test\"]\n",
+    );
+    let r = sb.ok(&["upgrade", "--yes", "--skip-new"]);
+    assert!(!r.stdout.contains("pruned"), "{}", r.all());
+
+    let r = sb.ok(&["upgrade", "--yes", "--ignore-new"]);
+    assert!(r.stdout.contains("pruned skill:deploy"), "{}", r.all());
+    assert!(r.stdout.contains("pruned skill:helper"), "{}", r.all());
+    let left = svec(&["agent:planner", "rule:style", "skill:review"]);
+    assert_eq!(sb.installed(), left);
+
+    let r = sb.ok(&["upgrade", "--yes", "--ignore-new"]);
+    assert!(r.stdout.contains("up to date"), "{}", r.all());
+    assert_eq!(sb.installed(), left);
+}
+
+#[test]
+fn what_a_member_with_a_taken_name_requires_is_kept_by_ignore_new() {
+    // spec: PROF-19 PROF-37 PROF-39 LIFE-55 -- another source has a skill
+    // `test`, so `--ignore-new` does not record the member: it installs once the
+    // name is free, and what it requires is no leftover meanwhile.
+    let sb = Sandbox::with_toml("src", PRUNING_PROFILES);
+    let other = Sandbox::with_toml(
+        "other",
+        "[[items]]\nkind = \"skill\"\nname = \"test\"\npath = \"skills/test\"\n",
+    );
+    sb.ok(&["meld", &sb.spec(), "--profile", "full", "--yes"]);
+    sb.ok(&["meld", &other.spec(), "--register-only"]);
+    sb.ok(&["learn", "other#skill:test"]);
+    sb.commit_file(
+        "skills/test/SKILL.md",
+        "---\nname: test\ndescription: test skill\n---\n# test\nUses {{ns:deploy}}.\n",
+    );
+    sb.commit_toml(
+        "[source]\nprune = true\n\n[profiles]\n\
+         default = [\"basic\"]\n\
+         basic = [\"skill:review\", \"rule:style\"]\n\
+         full = [\"basic\", \"agent:*\", \"skill:test\"]\n",
+    );
+    let before = sb.installed();
+    for _ in 0..2 {
+        let r = sb.ok(&["upgrade", "--yes", "--ignore-new"]);
+        assert!(!r.stdout.contains("pruned"), "{}", r.all());
+        assert_eq!(sb.installed(), before);
+    }
+    sb.ok(&["forget", "skill:test", "--yes"]);
+    let r = sb.ok(&["upgrade", "--yes"]);
+    assert!(!r.stdout.contains("pruned"), "{}", r.all());
+    assert_eq!(sb.installed(), before);
+}
+
+/// `toml` with a namespace, and `prune` declared.
+fn pruning_in(namespace: &str, toml: &str) -> String {
+    format!("[source]\nnamespace = \"{namespace}\"\nprune = true\n\n{toml}")
+}
+
+#[test]
+fn what_an_item_with_a_pending_rename_needs_is_not_a_leftover() {
+    // spec: PROF-37 PROF-38 PROF-39 DEP-60 DEP-61 -- the source changed its
+    // namespace, so until `upgrade` applies it the member `deploy` and what it
+    // requires are installed under their older names.
+    let sb = Sandbox::with_toml("src", &pruning_in("old", PROFILES));
+    sb.ok(&["meld", &sb.spec(), "--profile", "full", "--yes"]);
+    let under = |ns: &str| {
+        [
+            ("agent", "planner"),
+            ("rule", "style"),
+            ("skill", "deploy"),
+            ("skill", "helper"),
+            ("skill", "review"),
+        ]
+        .map(|(kind, name)| format!("{kind}:{ns}:{name}"))
+        .to_vec()
+    };
+    assert_eq!(sb.installed(), under("old"));
+
+    sb.commit_toml(&pruning_in("new", PROFILES));
+    sb.ok(&["sync"]);
+    let r = sb.ok(&["prune", "--yes"]);
+    assert!(r.stdout.contains("nothing to prune"), "{}", r.all());
+    assert_eq!(sb.installed(), under("old"));
+
+    let r = sb.ok(&["upgrade", "--yes"]);
+    assert!(!r.stdout.contains("pruned"), "{}", r.all());
+    assert_eq!(sb.installed(), under("new"));
+}
+
+#[test]
+fn an_explicit_item_with_a_pending_rename_keeps_what_it_needs() {
+    // spec: PROF-25 PROF-37 PROF-38 DEP-60 DEP-61 -- `deploy` was learned by
+    // name, so it stays when its profile is left or disabled, and so does the
+    // `helper` it requires, whatever names they are installed under.
+    for disable in [false, true] {
+        let sb = Sandbox::with_toml("src", &pruning_in("old", PROFILES));
+        sb.ok(&["meld", &sb.spec(), "--profile", "full", "--yes"]);
+        sb.ok(&["learn", "skill:old:deploy", "--yes"]);
+        assert!(sb.explicit("skill:old:deploy"));
+
+        if disable {
+            sb.commit_toml(&pruning_in("new", PROFILES));
+            sb.ok(&["sync"]);
+            let r = sb.ok(&["forget", &sb.identity(), "--profile", "full", "--yes"]);
+            assert!(r.all().contains("skill:old:helper"), "{}", r.all());
+        } else {
+            sb.commit_toml(&pruning_in(
+                "new",
+                "[profiles]\n\
+                 default = [\"basic\"]\n\
+                 basic = [\"skill:review\", \"rule:style\"]\n\
+                 full = [\"basic\"]\n",
+            ));
+            sb.ok(&["sync"]);
+            sb.ok(&["prune", "--yes"]);
+        }
+        assert_eq!(
+            sb.installed(),
+            svec(&[
+                "rule:old:style",
+                "skill:old:deploy",
+                "skill:old:helper",
+                "skill:old:review",
+            ]),
+            "disable: {disable}"
+        );
+    }
+}
+
+#[test]
 fn remeld_retags_a_closure_item_with_its_members_current_profiles() {
     // spec: PROF-40 PROF-6 PROF-20 -- `helper` was pulled in by `deploy`
     // under `full`; after the re-meld `deploy` is only in `extra`, and so is

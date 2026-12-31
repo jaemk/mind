@@ -110,6 +110,50 @@ fn declared_items_that_are_not_installed_are_offered() {
 }
 
 #[test]
+fn an_item_installed_under_an_older_name_is_not_offered() {
+    // spec: CUR-4 CLI-321
+    for entry in [", install = true", ", install-items = [\"skill:review\"]"] {
+        let env = Env::new();
+        let (lib, curator) = lib_and_curator(&env, entry);
+        lib.write_and_commit("mind.toml", "[source]\nnamespace = \"old\"\n");
+        let m = env.mind(&["meld", &curator.spec(), "--yes"]);
+        assert!(m.success, "{entry}: {} {}", m.stdout, m.stderr);
+        assert!(env.claude_home.join("skills/old:review").exists());
+
+        lib.write_and_commit("mind.toml", "");
+        let plan = env.mind(&["curate", "--check", "--json"]);
+        assert!(plan.success, "{entry}: {}", plan.stderr);
+        assert!(
+            !plan.stdout.contains("\"install\""),
+            "{entry}: {}",
+            plan.stdout
+        );
+        // Melding the curator again installs nothing next to it either.
+        for args in [&["meld", &curator.spec(), "--yes"][..], &["sync"]] {
+            let r = env.mind(args);
+            assert!(r.success, "{entry}: {} {}", r.stdout, r.stderr);
+            assert!(
+                env.claude_home.join("skills/old:review").exists()
+                    && !env.claude_home.join("skills/review").exists(),
+                "{entry} {args:?}: {} {}",
+                r.stdout,
+                r.stderr
+            );
+        }
+        // The pass renames it.
+        let r = env.mind(&["curate", "--yes"]);
+        assert!(r.success, "{entry}: {} {}", r.stdout, r.stderr);
+        assert!(
+            !env.claude_home.join("skills/old:review").exists()
+                && env.claude_home.join("skills/review").exists(),
+            "{entry}: {} {}",
+            r.stdout,
+            r.stderr
+        );
+    }
+}
+
+#[test]
 fn a_register_only_entry_proposes_no_install() {
     // spec: CUR-4 CUR-12
     // An entry declaring neither `install` nor `install-items` is register-only

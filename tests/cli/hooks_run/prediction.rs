@@ -4,7 +4,7 @@ use super::*;
 // ---------------------------------------------------------------------------
 // HOOK-108: does the tally's PREDICTION match what actually happened?
 //
-// `HookTally::offered` mirrors install.rs's decision ladder rather than
+// `HookTally::offered` mirrors install/'s decision ladder rather than
 // observing it, so these tests pin the cases where a mirror could drift: the
 // count is of hooks (not items), a hard failure outranks the tally, and a
 // bypassed run really did run.

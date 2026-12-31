@@ -135,7 +135,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
     let blocked: HashSet<String> = registry
         .sources
         .iter()
-        .filter(|s| !policy_admits(policy.as_ref(), s))
+        .filter(|s| !crate::policy::admits(policy.as_ref(), s))
         .map(|s| s.name.clone())
         .collect();
     // spec: CLI-263 -- a preview lists them, unapplied.
@@ -159,7 +159,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
     if whole_pass {
         let admits = |s: &Source| {
             source_scope.as_ref().is_none_or(|sc| sc.contains(&s.name))
-                && policy_admits(policy.as_ref(), s)
+                && crate::policy::admits(policy.as_ref(), s)
         };
         // spec: CLI-263 -- a preview reports the moves instead.
         let (moved, predicted) = follow_declared_homes(paths, &registry, &admits, accept, preview)?;
@@ -211,7 +211,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
             whole_pass
                 && source_scope.as_ref().is_none_or(|sc| sc.contains(&s.name))
                 && !unscannable.contains(&s.name)
-                && policy_admits(policy.as_ref(), s)
+                && crate::policy::admits(policy.as_ref(), s)
         })
         .collect();
     // spec: PROF-21 PROF-22 PROF-23 PROF-24 -- re-expand each profile-tracked
@@ -230,7 +230,7 @@ pub(super) fn plan_upgrade(paths: &Paths, opts: &UpgradeOpts<'_>) -> Result<Upgr
         .collect();
     // spec: PROF-39 -- computed before the tracking so the departures it reports
     // can say they are being pruned.
-    let leftover_keys = pruned_leftover_keys(paths, &tracked, &manifest, &catalog)?;
+    let leftover_keys = pruned_leftover_keys(paths, &tracked, &manifest, &catalog, mode)?;
     let tracking = track_profiles_for_upgrade(
         paths,
         &profile_sources,
@@ -387,21 +387,23 @@ fn scan_for_upgrade(
     for s in &registry.sources {
         // spec: LOBE-2 -- a lobe that is refused holds its source back like a
         // scan failure, so one source's lobe cannot stop the others' upgrades.
-        let checked = catalog::scan_source(paths, s, &mut catalog)
-            .and_then(|()| paths.source_lobe(&s.name).map(drop));
-        if let Err(e) = checked {
-            catalog.retain(|c| c.source != s.name);
-            if preview && hook_scope.is_some_and(|scope| !scope.contains(&s.name)) {
-                continue;
+        let checked = catalog::scan_one_strict(paths, s)
+            .and_then(|items| paths.source_lobe(&s.name).map(|_| items));
+        match checked {
+            Ok(items) => catalog.extend(items),
+            Err(e) => {
+                if preview && hook_scope.is_some_and(|scope| !scope.contains(&s.name)) {
+                    continue;
+                }
+                unscannable.push(s.name.clone());
+                // spec: CLI-279 DSC-95
+                eprintln!(
+                    "{} could not check {}: {}\n  run `mind sync` or `mind introspect` to diagnose",
+                    out.warn(),
+                    strip_ansi(&s.name),
+                    crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
+                );
             }
-            unscannable.push(s.name.clone());
-            // spec: CLI-279 DSC-95
-            eprintln!(
-                "{} could not check {}: {}\n  run `mind sync` or `mind introspect` to diagnose",
-                out.warn(),
-                strip_ansi(&s.name),
-                crate::sanitize::strip_ansi_lines(e.to_string().trim_end())
-            );
         }
     }
     (catalog, unscannable)
@@ -414,6 +416,7 @@ fn pruned_leftover_keys(
     tracked: &[&Source],
     manifest: &Manifest,
     catalog: &[CatalogItem],
+    mode: NewItems,
 ) -> Result<Vec<String>> {
     let candidates: Vec<&Source> = tracked
         .iter()
@@ -429,9 +432,9 @@ fn pruned_leftover_keys(
         .collect();
     let mut keys: Vec<String> = Vec::new();
     if !candidates.is_empty() {
-        let graph = manifest_graph(catalog, manifest);
+        let graph = crate::deps::manifest_graph(catalog, manifest);
         for s in candidates {
-            match profile_leftovers(paths, catalog, manifest, &graph, s) {
+            match profile_leftovers(paths, catalog, manifest, &graph, s, mode) {
                 Ok(found) => keys.extend(found),
                 // spec: PROF-43 -- the tracking warns about it.
                 Err(MindError::BadReference { .. }) => {}

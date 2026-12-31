@@ -106,7 +106,6 @@ fn git(repo: &Path, args: &[&str]) {
 }
 
 // spec: DSC-108
-#[cfg(unix)]
 #[test]
 fn a_symlinked_skill_anchor_is_not_a_discovery_oracle() {
     // The flat kinds are not the only classification the scan makes. A skill is
@@ -153,7 +152,6 @@ fn a_symlinked_skill_anchor_is_not_a_discovery_oracle() {
 }
 
 // spec: DSC-108
-#[cfg(unix)]
 #[test]
 fn a_symlinked_skill_directory_is_not_an_item() {
     // The other half of the skill shape: the DIRECTORY entry itself is a link,
@@ -189,7 +187,6 @@ fn a_symlinked_skill_directory_is_not_an_item() {
 }
 
 // spec: DSC-108
-#[cfg(unix)]
 #[test]
 fn a_symlinked_kind_container_is_not_listed() {
     // The per-entry no-follow check runs only after the container is listed, so
@@ -219,7 +216,6 @@ fn a_symlinked_kind_container_is_not_listed() {
 }
 
 // spec: DSC-108
-#[cfg(unix)]
 #[test]
 fn a_symlinked_tool_directory_is_not_an_item() {
     // A tool needs no anchor file at all: the directory IS the item, so the
@@ -253,7 +249,6 @@ fn a_symlinked_tool_directory_is_not_an_item() {
 }
 
 // spec: DSC-108
-#[cfg(unix)]
 #[test]
 fn a_discover_glob_does_not_reach_a_symlinked_entry_either() {
     // `[discover]` globs never pass through the flat scan, so the no-follow
@@ -308,7 +303,6 @@ fn a_discover_glob_does_not_reach_a_symlinked_entry_either() {
 }
 
 // spec: DSC-81
-#[cfg(unix)]
 #[test]
 fn a_discover_glob_matching_an_escaping_symlink_is_still_a_hard_refusal() {
     // The DSC-108 filter must not soften DSC-81: a glob match whose link
@@ -345,7 +339,6 @@ fn a_discover_glob_matching_an_escaping_symlink_is_still_a_hard_refusal() {
 }
 
 // spec: DSC-108
-#[cfg(unix)]
 #[test]
 fn a_symlinked_workflow_pointing_outside_the_source_is_not_an_item() {
     // The scan runs over a tree the source controls entirely. Classifying an
@@ -408,7 +401,6 @@ fn a_symlinked_workflow_pointing_outside_the_source_is_not_an_item() {
 }
 
 // spec: DSC-108
-#[cfg(unix)]
 #[test]
 fn a_symlinked_workflow_with_a_dangling_target_is_not_an_item_either() {
     // The existence oracle is the point: whether the link resolves must not
@@ -518,7 +510,6 @@ fn a_declared_workflow_whose_path_is_a_file_still_works() {
 }
 
 // spec: DSC-108 DSC-109
-#[cfg(unix)]
 #[test]
 fn a_declared_workflow_symlinked_to_a_directory_is_dropped_at_scan() {
     // DSC-109 classifies no-follow, so a symlink is NOT a directory to it. The
@@ -561,7 +552,6 @@ fn a_declared_workflow_symlinked_to_a_directory_is_dropped_at_scan() {
 }
 
 // spec: DSC-108
-#[cfg(unix)]
 #[test]
 fn a_declared_workflow_symlinked_to_an_outside_file_is_dropped_unread() {
     // `[[items]]` names a path by hand, so without a no-follow check it is a
@@ -624,7 +614,6 @@ fn a_declared_workflow_symlinked_to_an_outside_file_is_dropped_unread() {
 }
 
 // spec: DSC-73
-#[cfg(unix)]
 #[test]
 fn a_declared_path_through_a_symlinked_parent_dir_is_a_hard_error() {
     // The final component is a regular file, so the no-follow check passes it;
@@ -664,7 +653,6 @@ fn a_declared_path_through_a_symlinked_parent_dir_is_a_hard_error() {
 }
 
 // spec: DSC-108 DSC-84
-#[cfg(unix)]
 #[test]
 fn an_add_root_skills_container_classifies_symlinks_no_follow() {
     // The `--add-root` containered `skills/` pass is its own loop, separate

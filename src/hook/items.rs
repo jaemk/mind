@@ -513,7 +513,7 @@ pub fn planned<S: AsRef<str>>(
     for source in registry.sources.iter().filter(|s| wanted.contains(&s.name)) {
         let name = source.name.as_str();
         // The settle skips it (POL-12), so the plan does not list it.
-        if !policy_permits(policy.as_ref(), source) {
+        if !crate::policy::admits(policy.as_ref(), source) {
             continue;
         }
         let current = match (when, &manifest) {
@@ -554,12 +554,6 @@ pub fn planned<S: AsRef<str>>(
         }
     }
     plan
-}
-
-/// Whether the managed policy lets `source`'s hooks run: a locked allowlist
-/// that no longer matches it does not (POL-12).
-fn policy_permits(policy: Option<&crate::policy::Policy>, source: &Source) -> bool {
-    policy.is_none_or(|p| p.admits(&source.base_identity()))
 }
 
 /// Which sources an end-of-command settle considers (HOOK-191).
@@ -606,7 +600,7 @@ pub fn settle(
         if !touched && !in_scope && !listed() {
             continue;
         }
-        if !policy_permits(policy.as_ref(), source) {
+        if !crate::policy::admits(policy.as_ref(), source) {
             continue;
         }
         if effective_hooks(paths, source).is_empty() {

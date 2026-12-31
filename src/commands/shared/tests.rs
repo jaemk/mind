@@ -68,7 +68,7 @@ fn expand_tilde_handles_home_prefix() {
     );
 }
 
-/// `scan_one` is the non-degrading counterpart of
+/// `catalog::scan_one_strict` is the non-degrading counterpart of
 /// `catalog::scan(paths, &single(src))`, and the difference between the two
 /// is the whole point of every site that moved onto it. The DSC-80 curator
 /// guard in `meld_recursive` is the one such site that cannot be driven into
@@ -99,7 +99,8 @@ fn scan_one_hard_fails_where_the_registry_walk_degrades() {
              no items, which is exactly why a single-source caller cannot use it"
     );
 
-    let err = scan_one(&paths, &src).expect_err("a single-source scan must not degrade");
+    let err =
+        catalog::scan_one_strict(&paths, &src).expect_err("a single-source scan must not degrade");
     assert!(
         matches!(err, MindError::LinkedSourceGone { .. }),
         "the vanished working tree must surface as LinkedSourceGone (with its \

@@ -170,8 +170,13 @@ fn source_suffix_forms(full_name: &str) -> Vec<&str> {
 /// against the full identity or any trailing-suffix form, so `*` spans any run
 /// including `/` (`*agents` matches `github.com/jaemk/agents`). Otherwise it
 /// falls back to the exact/unambiguous-suffix semantics of [`source_matches`].
+/// The full name always matches, also when it has a glob character of its own
+/// (an item link's path may).
+// spec: CLI-28 CLI-86 CLI-320
 pub fn source_matches_glob(full_name: &str, selector: &str) -> bool {
-    if is_glob(selector) {
+    if full_name == selector {
+        true
+    } else if is_glob(selector) {
         match glob::Pattern::new(selector) {
             Ok(pattern) => source_suffix_forms(full_name)
                 .iter()

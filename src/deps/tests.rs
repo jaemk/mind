@@ -56,6 +56,30 @@ fn no_installed() -> HashSet<String> {
     HashSet::new()
 }
 
+/// [`super::installed_graph`] with each item installed under its own name.
+fn installed_graph(
+    items: &[CatalogItem],
+    installed: impl Fn(&CatalogItem) -> bool,
+    read: impl Fn(&CatalogItem) -> String,
+) -> InstalledGraph {
+    super::installed_graph(items, |it| installed(it).then(|| it.key().into()), read)
+}
+
+/// [`super::resolve`] with what is installed as `kind:name` keys.
+fn resolve(
+    items: &[CatalogItem],
+    selected: &[usize],
+    installed: &HashSet<String>,
+    read: impl Fn(&CatalogItem) -> String,
+) -> Resolution {
+    super::resolve(
+        items,
+        selected,
+        |it| installed.contains(it.key().as_str()),
+        read,
+    )
+}
+
 /// Build a literal `{{ns:name}}` reference token without fighting
 /// `format!`'s brace-escaping rules.
 fn ns_token(name: &str) -> String {
@@ -660,7 +684,7 @@ fn requires_ambiguous_bare_name_emits_no_edge() {
     // spec: DEP-5 DEP-6
     // A bare `name` in `requires` that matches MORE THAN ONE kind is
     // ambiguous. DEP-6 mandates this is a BadReference at install time
-    // (install.rs: `matches.len() > 1 && r.kind.is_none()`). The resolver
+    // (install/: `matches.len() > 1 && r.kind.is_none()`). The resolver
     // must NOT silently fan out to all matching kinds for requires entries;
     // it skips the ambiguous entry and emits NO edge. Only {{ns:name}} tokens
     // legitimately match all kinds (DEP-3). An item with such an ambiguous
@@ -2401,7 +2425,7 @@ fn direct_dependency_keys_ambiguous_bare_requires_emits_no_key() {
     // consumer (the DEP-62 probe --json adjacency primitive), not only inside
     // resolve(). A bare `requires` name matching >1 kind is ambiguous and must
     // yield NO key: neither same-named sibling is reported as a dependency.
-    // (install.rs makes this a hard BadReference, so it can never actually
+    // (install/ makes this a hard BadReference, so it can never actually
     // install; the adjacency view must agree by emitting nothing.)
     let mut skill = item(ItemKind::Skill, "root", "s");
     skill.requires = vec!["shared".to_string()];

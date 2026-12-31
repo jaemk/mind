@@ -6,7 +6,7 @@ use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
-use crate::manifest::{InstalledItem, Manifest};
+use crate::manifest::{InstalledIndex, InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::resolve::{parse_item_ref, source_matches_glob};
 use crate::sanitize::{display_path, strip_ansi};
@@ -16,7 +16,6 @@ use super::auto_update::{
     auto_update_cap, auto_update_json, auto_update_token, policy_for_display,
 };
 use super::hooks::hook_token;
-use super::init_source::read_item_text;
 use super::pin::{pin_token, version_json, version_marks, version_pin_hint};
 use super::profiles::{insert_profile_json, print_profile_block};
 use super::shared::{
@@ -83,18 +82,7 @@ fn recall_tree(paths: &Paths, item: Option<&str>, json: bool) -> Result<()> {
     let registry = Registry::load(paths)?;
     // spec: CLI-283
     let (catalog, unread) = catalog::scan_melded(paths, &registry);
-    // Match by stable identity (source as well as key), so two sources both
-    // offering an unprefixed name do not render duplicate nodes.
-    let graph = crate::deps::installed_graph(
-        &catalog,
-        |it| {
-            manifest
-                .items
-                .get(it.key().as_str())
-                .is_some_and(|m| m.source == it.source)
-        },
-        read_item_text,
-    );
+    let graph = crate::deps::manifest_graph(&catalog, &manifest);
     // The manifest still knows what is installed when an item is absent from its
     // source's current catalog.
     let missing_items = || {
@@ -339,10 +327,6 @@ fn recall_item(paths: &Paths, item_ref: &str, json: bool) -> Result<()> {
     let manifest = Manifest::load(paths)?;
     let parsed = parse_item_ref(item_ref)?;
     let found = crate::resolve::resolve_installed(&manifest.items, &parsed)?;
-    if json {
-        return print_json(&item_doc(paths, &manifest, found)?);
-    }
-    print_item(paths, &manifest, found);
     // CLI-75 / LIFE-11: mark out of date exactly when `upgrade` would act --
     // source-content hash changed, or effective name changed (rename).
     // spec: CLI-283 -- only the item's own source says anything about it.
@@ -351,9 +335,19 @@ fn recall_item(paths: &Paths, item_ref: &str, json: bool) -> Result<()> {
         Some(source) => catalog::scan_melded(paths, &single(source)).0,
         None => Vec::new(),
     };
-    if let Some(cat) = found.in_catalog(&catalog)
-        && lags(paths, cat, found)
-    {
+    let outdated = found
+        .in_catalog(&catalog)
+        .is_some_and(|cat| lags(paths, cat, found));
+    if json {
+        let mut doc = item_doc(paths, &manifest, found)?;
+        // spec: CLI-319
+        if outdated {
+            doc["outdated"] = true.into();
+        }
+        return print_json(&doc);
+    }
+    print_item(paths, &manifest, found);
+    if outdated {
         let out = crate::render::ctx();
         println!(
             "  {}{}",
@@ -374,8 +368,39 @@ pub(in crate::commands) fn lags(
     cat: &CatalogItem,
     installed: &InstalledItem,
 ) -> bool {
-    let hash_lag = cat.content_hash().map_or(true, |h| h != installed.hash);
-    hash_lag || cat.effective_name() != installed.name || paths.store_copy_missing(installed)
+    lags_from(paths, cat, cat.content_hash().ok().as_deref(), installed)
+}
+
+/// [`lags`], with the source's content hash already computed (`None` when it
+/// could not be).
+pub(in crate::commands) fn lags_from(
+    paths: &Paths,
+    cat: &CatalogItem,
+    hash: Option<&str>,
+    installed: &InstalledItem,
+) -> bool {
+    hash != Some(installed.hash.as_str())
+        || cat.effective_name() != installed.name
+        || paths.store_copy_missing(installed)
+}
+
+/// The key an item is installed under, when `upgrade` would give it another.
+/// The listings have the item under the key it gets, which `forget` and
+/// `recall <item>` do not take yet.
+pub(in crate::commands) fn installed_as(
+    cat: &CatalogItem,
+    installed: &InstalledItem,
+) -> Option<String> {
+    (cat.effective_name() != installed.name).then(|| installed.display_key())
+}
+
+/// What a text listing says beside an item that [`lags`].
+// spec: CLI-75
+pub(in crate::commands) fn outdated_note(cat: &CatalogItem, installed: &InstalledItem) -> String {
+    match installed_as(cat, installed) {
+        Some(key) => format!("(outdated, installed as {key}; run mind upgrade)"),
+        None => "(outdated; run mind upgrade)".to_string(),
+    }
 }
 
 /// An installed item's commit for `--json`: null when it was installed from a
@@ -528,6 +553,7 @@ struct Status<'a> {
     paths: &'a Paths,
     manifest: &'a Manifest,
     catalog: &'a [CatalogItem],
+    installed: InstalledIndex<'a>,
     unread: &'a [catalog::Unread],
     kind: Option<ItemKind>,
 }
@@ -645,7 +671,7 @@ impl<'a> Status<'a> {
     /// The manifest entry of a catalog item, matched by stable identity (source,
     /// kind, bare_name), so a pure namespace/prefix rename still resolves to it.
     fn installed(&self, it: &CatalogItem) -> Option<&'a InstalledItem> {
-        self.manifest.install_of(it)
+        self.installed.get(it)
     }
 
     /// One source's entry in the `recall --json` document.
@@ -662,6 +688,13 @@ impl<'a> Status<'a> {
                     "installed": inst.is_some(),
                     "commit": inst.and_then(item_commit),
                 });
+                // spec: CLI-319
+                if let Some(m) = inst.filter(|m| lags(self.paths, it, m)) {
+                    row["outdated"] = true.into();
+                    if let Some(key) = installed_as(it, m) {
+                        row["installed_as"] = key.into();
+                    }
+                }
                 // spec: WF-62 -- an installed workflow's `whenToUse` comes from
                 // the store copy (what the harness reads); an available one's
                 // from the catalog.
@@ -746,15 +779,8 @@ impl<'a> Status<'a> {
                 Some(m) => {
                     // A commit advance alone does not mark an item outdated.
                     let lag = lags(self.paths, it, m);
-                    let outdated = if lag && it.effective_name() != m.name {
-                        // The row is keyed by the name the upgrade gives it.
-                        let note = format!(
-                            "(outdated, installed as {}; run mind upgrade)",
-                            m.display_key()
-                        );
-                        format!("  {}", out.yellow(&note))
-                    } else if lag {
-                        format!("  {}", out.yellow("(outdated; run mind upgrade)"))
+                    let outdated = if lag {
+                        format!("  {}", out.yellow(&outdated_note(it, m)))
                     } else {
                         String::new()
                     };
@@ -841,6 +867,7 @@ fn recall_status(
         paths,
         manifest: &manifest,
         catalog: &catalog,
+        installed: InstalledIndex::new(&manifest, &catalog),
         unread: &unread,
         kind,
     };

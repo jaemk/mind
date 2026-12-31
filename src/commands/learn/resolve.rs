@@ -38,9 +38,9 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     };
     catalog::warn_unread(&unread);
 
-    // What is already installed (manifest keys are `CatalogItem::key()` form).
     let manifest = Manifest::load(paths)?;
-    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
+    let index = InstalledIndex::new(&manifest, &items);
+    let installed = |it: &CatalogItem| index.holder(it).is_some();
 
     // spec: POL-12 -- dependencies never leave a source (DEP-2), so leaving a
     // source's selected items out leaves out everything of it.
@@ -51,7 +51,7 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     let mut left_out: Vec<LeftOut> = refused
         .into_iter()
         .map(|i| &items[i])
-        .filter(|it| !installed.contains(it.key().as_str()))
+        .filter(|it| !installed(it))
         .map(|it| LeftOut::NotAllowed {
             item: it.display_key(),
             source: strip_ansi(&it.source),
@@ -61,10 +61,10 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     // `read_item_text` feeds each item's concatenated UTF-8 text to the
     // resolver so it can scan for `{{ns:}}` tokens (DEP-1): only the files
     // install expands, read in full, through the same regular-file guard.
-    let mut resolution = crate::deps::resolve(&items, &allowed, &installed, read_item_text);
+    let mut resolution = crate::deps::resolve(&items, &allowed, installed, catalog::read_item_text);
     left_out.extend(leave_out_agents(
         paths,
-        &mut AgentLinks::new(&manifest),
+        &mut AgentLinks::new(&manifest, &items),
         &items,
         &mut resolution,
         selection.names_its_item(),
@@ -165,34 +165,21 @@ fn selected_indices(
     })
 }
 
-/// Resolve a `learn` selection's dependency closure without installing it
-/// (DEP-21). Used by the CLI dry-run/prompt path and by the interactive TUI's
-/// confirm step so both compute identical trees.
+/// Resolve a `learn` ref's dependency closure without installing it (DEP-21).
 pub fn learn_preview(paths: &Paths, item_ref: &str) -> Result<LearnPlan> {
     learn_plan(paths, Selection::Ref(item_ref))
 }
 
-/// [`learn_preview`] for any selection form, including an exact one composed by
-/// mind itself (CLI-236).
-pub(super) fn learn_plan(paths: &Paths, selection: Selection<'_>) -> Result<LearnPlan> {
+/// [`learn_preview`] for any selection form. The TUI's confirm step uses it, so
+/// what it shows is what [`learn_selected`] installs.
+pub(crate) fn learn_plan(paths: &Paths, selection: Selection<'_>) -> Result<LearnPlan> {
     let Resolved {
         items,
         resolution,
         left_out,
         ..
     } = resolve_learn(paths, selection)?;
-    let order = resolution.install_order();
-    Ok(LearnPlan {
-        tree: resolution.render_tree(&items),
-        adds_dependencies: resolution.adds_dependencies(),
-        install_count: order.len(),
-        keys: order
-            .iter()
-            .map(|&i| items[i].key().as_str().to_string())
-            .collect(),
-        items: order.iter().map(|&i| items[i].clone()).collect(),
-        left_out,
-    })
+    Ok(LearnPlan::new(&items, &resolution, left_out))
 }
 
 /// [`learn_plan`] for each of `targets`, resolved separately but against one
@@ -213,8 +200,9 @@ pub(in crate::commands) fn learn_plans(
         .retain(|s| targets.iter().any(|t| t.source == s.name));
     let items = catalog::scan(paths, &registry)?;
     let manifest = Manifest::load(paths)?;
-    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
-    let mut links = AgentLinks::new(&manifest);
+    let index = InstalledIndex::new(&manifest, &items);
+    let installed = |it: &CatalogItem| index.holder(it).is_some();
+    let mut links = AgentLinks::new(&manifest, &items);
     let texts: std::cell::RefCell<std::collections::HashMap<(String, String), String>> =
         Default::default();
     let read = |it: &CatalogItem| {
@@ -222,7 +210,7 @@ pub(in crate::commands) fn learn_plans(
         texts
             .borrow_mut()
             .entry(id)
-            .or_insert_with(|| read_item_text(it))
+            .or_insert_with(|| catalog::read_item_text(it))
             .clone()
     };
     targets
@@ -232,21 +220,10 @@ pub(in crate::commands) fn learn_plans(
                 query: target.display(),
                 sources,
             })?;
-            let mut resolution = crate::deps::resolve(&items, &[idx], &installed, read);
+            let mut resolution = crate::deps::resolve(&items, &[idx], installed, read);
             // The targets install as one batch, so none of them is named itself.
             let left_out = leave_out_agents(paths, &mut links, &items, &mut resolution, false)?;
-            let order = resolution.install_order();
-            Ok(LearnPlan {
-                tree: resolution.render_tree(&items),
-                adds_dependencies: resolution.adds_dependencies(),
-                install_count: order.len(),
-                keys: order
-                    .iter()
-                    .map(|&i| items[i].key().as_str().to_string())
-                    .collect(),
-                items: order.iter().map(|&i| items[i].clone()).collect(),
-                left_out,
-            })
+            Ok(LearnPlan::new(&items, &resolution, left_out))
         })
         .collect()
 }

@@ -8,26 +8,24 @@ use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledIndex, Manifest};
 use crate::paths::Paths;
-use crate::resolve::{is_glob, parse_item_ref, resolve, select_by_bare_refs, source_matches};
+use crate::resolve::{is_glob, parse_item_ref, resolve, select_by_bare_refs};
 use crate::sanitize::strip_ansi;
 use crate::source::Registry;
 
-use super::absorb::item_catalog_match;
 use super::forget::{KeptRow, ProfilePreview, preview_removals};
 use super::hooks::meld_hook_env;
-use super::init_source::read_item_text;
 use super::learn::{
-    InstallFlow, LearnTarget, Selection, learn_collecting, learn_plans, learn_selected,
-    learn_targets, meld_can_ask, uninstall_item,
+    InstallFlow, LearnTarget, Selection, exact_index, learn_collecting, learn_plans,
+    learn_selected, learn_targets, meld_can_ask, uninstall_item,
 };
 use super::shared::{
     MutationResult, NOT_ALLOWED, PlanItems, PlanOutcome, SkippedEntry, ask_plan, confirm,
-    item_install_plan, json_mode, policy_admits, print_json, print_json_envelope, prompt_line,
-    scan_one, single, warn_manifest_save_also_failed,
+    item_install_plan, json_mode, print_json, print_json_envelope, prompt_line, single,
+    warn_manifest_save_also_failed,
 };
-use super::upgrade::declares_prune;
+use super::upgrade::{NewItems, declares_prune};
 
 mod forget;
 mod install;
@@ -85,8 +83,21 @@ pub(super) struct ProfileMember {
     pub(super) profiles: BTreeSet<String>,
     /// Matched a `--learn` pattern: named by the consumer (PROF-20).
     by_name: bool,
-    /// Already installed before this call (tagged, not reinstalled).
-    pub(super) installed: bool,
+    /// The key of the item that made it count as installed before this call
+    /// (tagged, not reinstalled): an older name of its own, or of an item of
+    /// another source.
+    pub(super) installed_as: Option<String>,
+}
+
+impl ProfileMember {
+    pub(super) fn is_installed(&self) -> bool {
+        self.installed_as.is_some()
+    }
+
+    /// The manifest key it has once the plan is applied.
+    pub(super) fn manifest_key(&self) -> &str {
+        self.installed_as.as_deref().unwrap_or(&self.target.key)
+    }
 }
 
 /// A resolved profile install, before any gate.
@@ -114,7 +125,7 @@ pub(super) struct ProfilePlan {
 
 impl ProfilePlan {
     pub(super) fn fresh(&self) -> impl Iterator<Item = &ProfileMember> {
-        self.members.iter().filter(|m| !m.installed)
+        self.members.iter().filter(|m| !m.is_installed())
     }
 }
 

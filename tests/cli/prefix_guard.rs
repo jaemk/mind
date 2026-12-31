@@ -116,7 +116,7 @@ fn git(repo: &Path, args: &[&str]) {
 
 /// The generic cause wording `unsafe_prefix_message` uses for the blocked
 /// Unicode class, shared by every assertion below rather than pinned to a
-/// specific code point, per the coupling with error.rs's generic ("an
+/// specific code point, per the coupling with error/'s generic ("an
 /// invisible, bidi, or zero-width character") wording.
 const BLOCKED_UNICODE_CAUSE: &str = "invisible, bidi, or zero-width character";
 
@@ -209,7 +209,7 @@ fn meld_namespace_with_variation_selector_is_refused_as_unsafe_prefix() {
 #[test]
 fn meld_declared_prefix_with_bidi_override_is_refused_on_load() {
     // A repo's own `mind.toml [source].namespace` carrying a blocked character is
-    // rejected at mind.toml load time (mindfile.rs), independent of whether
+    // rejected at mind.toml load time (mindfile/), independent of whether
     // the run is interactive -- so a non-TTY test harness still observes the
     // refusal, not a silent "no prefix" fallback.
     let sb = Sandbox::new();

@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use crate::discovery::catalog::CatalogItem;
 use crate::discovery::mindfile::{HookEvent, MindToml, ResolvedHook};
 use crate::error::Result;
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledIndex, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use crate::source::{HookOrigin, RecordedEvent, Registry};
@@ -840,14 +840,15 @@ pub(crate) fn item_hook_env(
 /// [`item_hook_env`] for a catalog item about to be installed: its reasons are
 /// those the in-flight profile install gives it plus what an existing install
 /// of the same stable identity recorded, so an upgrade (in place or a rename)
-/// keeps them (PROF-20).
+/// keeps them (PROF-20). `siblings` are the source's items.
 pub(super) fn catalog_item_hook_env(
     paths: &Paths,
     item: &CatalogItem,
+    siblings: &[CatalogItem],
 ) -> Result<crate::hook::HookEnv> {
     let manifest = Manifest::load(paths)?;
     let mut reasons = crate::hook::scoped_item_reasons(&item.source, item.key().as_str());
-    if let Some(prev) = manifest.install_of(item) {
+    if let Some(prev) = InstalledIndex::new(&manifest, siblings).get(item) {
         reasons.extend(prev.profiles.iter().cloned());
     }
     item_hook_env(paths, &item.source, reasons)

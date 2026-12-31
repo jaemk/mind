@@ -2,8 +2,8 @@
 //! semver tag parsing and precedence, and caret/exact version ranges.
 //!
 //! Pure logic only. Listing a remote's tags and checking out the selected
-//! release live in `git.rs`; reading the template from a `mind.toml` lives in
-//! `mindfile.rs`.
+//! release live in `git/`; reading the template from a `mind.toml` lives in
+//! `mindfile/`.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -103,15 +103,9 @@ impl PartialOrd for Version {
 impl Ord for Version {
     // spec: VER-11
     fn cmp(&self, other: &Self) -> Ordering {
-        self.triple().cmp(&other.triple()).then_with(|| {
-            match (self.pre.is_empty(), other.pre.is_empty()) {
-                (true, true) => Ordering::Equal,
-                // A prerelease has lower precedence than its release.
-                (true, false) => Ordering::Greater,
-                (false, true) => Ordering::Less,
-                (false, false) => pre_cmp(&self.pre, &other.pre),
-            }
-        })
+        self.triple()
+            .cmp(&other.triple())
+            .then_with(|| cmp_prerelease(&self.pre, &other.pre))
     }
 }
 
@@ -142,7 +136,7 @@ fn numeric(s: &str) -> Option<u64> {
 
 /// A dot-separated run of non-empty `[0-9A-Za-z-]` identifiers. In a
 /// prerelease, a numeric identifier may not carry a leading zero.
-fn valid_identifiers(s: &str, prerelease: bool) -> bool {
+pub(crate) fn valid_identifiers(s: &str, prerelease: bool) -> bool {
     s.split('.').all(|id| {
         !id.is_empty()
             && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
@@ -153,18 +147,23 @@ fn valid_identifiers(s: &str, prerelease: bool) -> bool {
     })
 }
 
-/// Semver precedence between two prerelease identifier lists: pairwise, a
-/// numeric identifier compares numerically and sorts below an alphanumeric
-/// one; a shorter list that is a prefix of the longer sorts first.
+/// Semver precedence between the prerelease identifiers of two versions with
+/// the same numbers. A release has none, and comes after its prereleases. Else
+/// pairwise: a numeric identifier compares numerically and sorts below an
+/// alphanumeric one, and a list that is a prefix of the longer sorts first.
 ///
 /// A numeric identifier has no size limit in semver, so it is compared as a
 /// digit string (shorter is smaller once leading zeros are dropped) rather than
 /// parsed: one past `u64::MAX` is still numeric, not alphanumeric.
-fn pre_cmp(a: &[String], b: &[String]) -> Ordering {
+// spec: VER-11
+pub(crate) fn cmp_prerelease<S: AsRef<str>>(a: &[S], b: &[S]) -> Ordering {
+    if a.is_empty() || b.is_empty() {
+        return a.is_empty().cmp(&b.is_empty());
+    }
     fn numeric_id(s: &str) -> Option<&str> {
         (!s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())).then(|| s.trim_start_matches('0'))
     }
-    for (x, y) in a.iter().zip(b) {
+    for (x, y) in a.iter().map(AsRef::as_ref).zip(b.iter().map(AsRef::as_ref)) {
         let c = match (numeric_id(x), numeric_id(y)) {
             (Some(xn), Some(yn)) => xn.len().cmp(&yn.len()).then_with(|| xn.cmp(yn)),
             (Some(_), None) => Ordering::Less,

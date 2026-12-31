@@ -229,7 +229,7 @@ pub(super) fn unsafe_prefix_message(prefix: &str) -> String {
 }
 
 /// The [`MindError::UnsafeName`] message (NS-28). The raise site
-/// (`install.rs`) fires on path-traversal characters, an embedded NUL, and an
+/// (`install/`) fires on path-traversal characters, an embedded NUL, and an
 /// empty name alike, so the cause list must cover all three rather than only
 /// naming path traversal -- otherwise an ordinary-looking name that failed for
 /// carrying a NUL (`foo\0bar`, itself stripped for display below) is paired

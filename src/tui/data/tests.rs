@@ -470,6 +470,28 @@ fn try_poll_succeeds_when_no_exclusive_lock_held() {
 }
 
 #[test]
+fn a_poll_that_recovers_says_so_in_its_snapshot() {
+    // spec: TUI-95 LIFE-61 - not on the screen the TUI draws on.
+    let (paths, base) = temp_paths();
+    crate::paths::mkdir_p(&paths.mind_home).unwrap();
+    let journal = paths.mind_home.join(".tx-journal.json");
+    std::fs::write(
+        &journal,
+        r#"{"version": 1, "decision": "Preparing", "intents": []}"#,
+    )
+    .unwrap();
+    let snap = try_poll(&paths).expect("no one holds the lock");
+    assert_eq!(
+        snap.recovered,
+        ["rolled back an interrupted change to installed items"]
+    );
+    assert!(!journal.exists());
+    let next = try_poll(&paths).expect("no one holds the lock");
+    assert!(next.recovered.is_empty());
+    cleanup(&base);
+}
+
+#[test]
 fn try_poll_returns_none_when_exclusive_lock_held() {
     // spec: TUI-25 (non-blocking poll skips while mutation holds exclusive lock)
     use fd_lock::RwLock;
@@ -674,7 +696,6 @@ fn fitting_the_memo_prunes_before_it_resizes() {
 }
 
 // spec: TUI-72
-#[cfg(unix)]
 #[test]
 fn a_failed_hash_is_not_cached_and_is_retried() {
     // The failure has to happen with the FINGERPRINT intact, or the test
@@ -1121,7 +1142,7 @@ fn available_workflow_description_is_composed_with_when_to_use() {
 /// are visible in one snapshot: the `available` row is catalog-derived and
 /// so carries the composed `<description> - <whenToUse>` pair, while the
 /// `installed` row for that same workflow is manifest-derived
-/// (`install.rs` records `item.description`, never `when_to_use`) and so
+/// (`install/` records `item.description`, never `when_to_use`) and so
 /// carries the bare description. Documented on
 /// `CatalogItem::display_description`, but nothing pinned it: the
 /// `installed` row is built from the manifest's `description` where the
@@ -1236,13 +1257,10 @@ fn an_available_workflow_with_only_when_to_use_shows_it_as_the_description() {
     cleanup(&base);
 }
 
-/// `read_item_text` must mirror `commands::read_item_text`'s item-aware
-/// gate (`namespace::item_expands_tokens`, NS-53/NS-57/WF-25): a
-/// `{{ns:sibling}}` token sitting in a non-markdown, non-`expand:`-listed
-/// bundled file draws no TUI-50 dependency edge, since install never
-/// expands it there either. A sibling skill whose SKILL.md carries the
-/// same token IS an edge, so the negative case is not just an always-empty
-/// dep list.
+/// A `{{ns:sibling}}` token in a non-markdown, non-`expand:`-listed bundled
+/// file draws no TUI-50 dependency edge, since install never expands it there
+/// (NS-53/NS-57/WF-25). A sibling skill whose SKILL.md carries the same token
+/// IS an edge, so the negative case is not just an always-empty dep list.
 // spec: TUI-50
 #[test]
 fn a_token_in_an_unlisted_bundled_file_draws_no_tui_dependency_edge() {

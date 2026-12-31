@@ -105,7 +105,6 @@ fn a_config_change_keeps_the_users_comments() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_config_change_writes_through_a_symlink() {
     // spec: STO-100

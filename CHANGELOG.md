@@ -6,11 +6,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `recall --json`, `recall <item> --json`, and `probe --json` mark an installed item that is out of date with `"outdated": true`, and a listing has the name it is installed under in `installed_as` when a namespace changed it. Only the text output said so.
+
 ### Changed
 
 - `recall --json` and `recall --sources --json` have a source's namespace under `namespace`. It was `alias`; a script that reads `.alias` now reads `.namespace`. `recall --sources --json` no longer has `as_alias`, which repeated the `@<namespace>` at the end of `name`.
 - `recall --json` no longer has what `mind` records for its own use: `install_hooks`, `items_hooks`, `profile_snapshot`, and `whole_snapshot`. `hooks list --json` has the hooks.
-- `lobes` in `config show --json` and `config lobes list --json` is a list of objects with `path` and `kinds`. A lobe without `kinds` was a plain string.
+- `lobes` and `policy_lobes` in `config show --json` and `config lobes list --json` are lists of objects with `path` and `kinds`. In `lobes`, a lobe without `kinds` was a plain string, and `policy_lobes` was a list of paths.
 - `recall <item> --json` has an absolute path in `store`, also for an item in the default home, where it was relative (`store/skill/review`).
 - An unmanaged item in `probe --json` has a null `source`. It was an empty string.
 - In `skipped` of `--json`, a source that a curator lists has the `reason` it was left alone, e.g. `source-not-allowed` when the managed policy does not allow it. It was `clone-failure` for everything. That is now only for a clone that failed.
@@ -21,6 +25,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `learn --dry-run` no longer waits for other read-only commands, or keeps them waiting.
 - `forget --unmanaged` with nothing unmanaged says so and exits 0. It was an error.
 - `forget --dropped --dry-run` and `prune --dry-run` with nothing to remove say so, as they do without `--dry-run`.
+- `u` in the TUI with nothing out of date says so on the status line. It asked to upgrade anyway, and `y` could then install a source's new items, or remove and rename items, that no confirm had listed.
+- Installing at a source, a kind, or the Available group in the TUI installs the items the search and the filters let show, and the confirm says how many. It installed the hidden ones too.
+- An action in the TUI waits up to 3 seconds for another `mind` command and then says which one is running. The TUI froze until that command was done.
+- The TUI shows the `--kind` and `--source` filters it was opened with, in the title of the search box and in an empty group.
 - `hooks list --json` no longer repeats the text listing on stderr.
 - `hooks run` takes `-f` for `--force`, as the other verbs do.
 - `-h` describes each option in one line, and so do shell completions. `--help` still has the full text. `-h` printed whole paragraphs.
@@ -47,6 +55,30 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The `confirmation-required` error under `--json` names `--yes` alone. It also suggested an interactive terminal, where `--json` does not ask either.
 - `meld --auto-update=<level>` records the level also when an item then fails to install, or when there is nobody to confirm the install. `--auto-update=off` was dropped, and the source kept updating.
 - A melded directory without a commit (not a git repository) runs its update hook once, as `hooks list` then says. The hook ran again on each `upgrade --no-sync`, and a hook that ran at `meld` was listed as never run. After a `sync`, `recall --json` had an empty `commit` for the source and `dump` wrote `pin-ref = ""`; the commit is null, and `dump` writes no pin.
+- An `upgrade` whose install or update hook fails leaves the version that was installed. When another item had been upgraded in the same run, it removed that version, and the item stayed listed as installed.
+- A hook that replaces its item's link, or an agent's own file (`sed -i`), and then fails no longer makes every later command fail with `transaction-journal`. When the link had replaced a file of yours (`--force`), your file is put back.
+- An install that fails, or is interrupted, no longer leaves a copy of the item in `.tmp/staging`.
+- `hooks run` and `hooks list` say that a malformed glob (`[bad`) is one. They said there is no source with that name.
+- The TUI acts on exactly the item, or the source, that is selected. Forgetting an installed item could take an unmanaged one with the same name, or the other way around, and a name with a glob character selected the items it matches.
+- The TUI lists an item that is installed under an older namespace once. It was also listed as available. An item with the name of another source's installed item is listed, marked `[name taken by <source>]`. It was hidden.
+- `probe --source` takes a glob (`acme/*`) in the TUI too, where it matched nothing. An invalid one is an error.
+- `--accept-hooks` in the TUI's meld input is refused when the managed policy turns it off, and otherwise covers the items hooks that run after the meld.
+- A panic in the TUI while it draws, or inside an action, no longer leaves the terminal in raw mode without a message.
+- The TUI redraws the whole screen after a `meld` or `unmeld` on a terminal that does not answer when asked where its cursor is, or answers late. Only what had changed was drawn.
+- The TUI prints what it recovered from an interrupted command, and the scan warnings of a `meld` it runs, where they can be read. They were drawn over the tree, or lost.
+- The TUI's key list fits a terminal of 24 rows, its input boxes keep the input in view on a short one, and the out-of-date marker comes before the description, where it is not cut off.
+- A dependency that shows in several places in the TUI's tree is selected and expanded only where you are. The cursor jumped to its first row.
+- `unmeld` no longer runs the uninstall hooks of a source's items after it warned that it could not read them, which it did for a source with a bad `[source].ignore`.
+- `absorb` takes a destination spelled through a symlink when the scan root its `mind.toml` declares does not exist yet. It said the root was invalid. An absolute scan root, or one that leaves the destination through a symlink, is refused before anything changes.
+- A `{{ns:name}}` in a file over 16 MiB makes no dependency. Installing leaves such a file as it is, but `learn` still pulled the item in.
+- A source's full name always selects that source. When it was also the end of a longer name (`github.com/a/tools` and its mirror `gitlab.com/github.com/a/tools`), `unmeld` and `review` called it ambiguous and `sync` fetched both, and an item link whose path has a glob character (`skills/pdf[x]`) could only be named with the character escaped.
+- An item installed under an older namespace, whose rename `upgrade` has not applied yet, is not installed a second time under its new name by `learn`, a curator's `install`, a profile, or `auto-meld`. `learn` names the `mind upgrade` that renames it. `recall --profiles` counts such an item as installed.
+- `forget`, `prune`, and `recall --tree` know the dependencies of such an item too. `forget` did not name what depends on the item it removes, and `prune`, `forget --profile`, or an `upgrade` of a source that declares `prune` could remove what the item needs.
+- `upgrade --ignore-new` prunes what only the ignored items need in the same run, for a source that declares `prune`. It took a second `upgrade`.
+- An item installed before its repo became a marketplace belongs to one plugin. When several plugins have an item with that name, `recall` and `probe` listed all of them as installed, and `learn` and `upgrade` did not install the others.
+- `unmeld`, `forget`, and `prune` do not read the manifest again for each item they remove, which took seconds for a source with many items.
+- `cargo test` passes in an unpacked `.crate` again. The crate had left out the docs and the workflows that some tests read.
+- Enabling a profile no longer records its name on an item of another source that has the name of one of its members.
 
 ## [0.60.0] - 2026-12-25
 

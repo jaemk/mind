@@ -104,10 +104,10 @@ pub fn forget_source_profile(
         let Some(item) = manifest.items.remove(key) else {
             continue;
         };
-        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
-            item_catalog_match(&catalog, &item)
-                .map(|c| c.uninstall_hooks())
-                .unwrap_or_default();
+        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = item
+            .in_catalog(&catalog)
+            .map(|c| c.uninstall_hooks())
+            .unwrap_or_default();
         let commit = source.commit.clone().unwrap_or_default();
         if let Err(e) = uninstall_item(paths, &item, &uninstall_hooks, &commit, accept) {
             manifest.items.insert(key.clone(), item);
@@ -266,7 +266,7 @@ pub(super) fn resolve_profile_disable(
         .filter(|p| *p != name)
         .cloned()
         .collect();
-    let items = scan_one(paths, source)?;
+    let items = catalog::scan_one_strict(paths, source)?;
     let (expansion, expand_failed) =
         match crate::profile::expand(&table, &remaining, &items, source_name) {
             Ok(e) => (e, false),
@@ -299,16 +299,7 @@ pub(super) fn resolve_profile_disable(
     // removed) depends on is kept and named.
     // spec: HOOK-203 -- `source` itself was scanned above.
     let (catalog, _) = catalog::scan_readable(paths, registry);
-    let graph = crate::deps::installed_graph(
-        &catalog,
-        |it| {
-            manifest
-                .items
-                .get(it.key().as_str())
-                .is_some_and(|m| m.source == it.source)
-        },
-        read_item_text,
-    );
+    let graph = crate::deps::manifest_graph(&catalog, &manifest);
     let (remove, kept) = keep_needed(&graph, plan.removable.clone());
     Ok(ProfileDisable {
         plan,
@@ -347,24 +338,6 @@ pub(super) fn keep_needed(
     (remove, kept)
 }
 
-/// The installed dependency graph over `manifest` (DEP-60), matching each
-/// catalog item by stable identity (source as well as key).
-pub(in crate::commands) fn manifest_graph(
-    catalog: &[CatalogItem],
-    manifest: &Manifest,
-) -> crate::deps::InstalledGraph {
-    crate::deps::installed_graph(
-        catalog,
-        |it| {
-            manifest
-                .items
-                .get(it.key().as_str())
-                .is_some_and(|m| m.source == it.source)
-        },
-        read_item_text,
-    )
-}
-
 /// The profile leftovers of `source` (PROF-37): its installed items that
 /// were installed for profiles, are not explicit, are still offered, and are
 /// outside the expansion of its enabled set (the recorded names the source
@@ -372,7 +345,9 @@ pub(in crate::commands) fn manifest_graph(
 /// another installed item still depends on (DEP-60). Returns manifest keys,
 /// sorted. A source that declares no profiles has none. An expansion that
 /// fails (PROF-5) is the error: what the enabled set wants is unknown, so
-/// nothing can be called a leftover.
+/// nothing can be called a leftover. `new_items` says what the caller does with
+/// a member that is not installed yet: under `Ignore` it is not going to be, so
+/// it wants nothing.
 // spec: PROF-37
 pub(in crate::commands) fn profile_leftovers(
     paths: &Paths,
@@ -380,6 +355,7 @@ pub(in crate::commands) fn profile_leftovers(
     manifest: &Manifest,
     graph: &crate::deps::InstalledGraph,
     source: &crate::source::Source,
+    new_items: NewItems,
 ) -> Result<Vec<String>> {
     let of_source: Vec<&crate::manifest::InstalledItem> = manifest
         .items
@@ -405,29 +381,30 @@ pub(in crate::commands) fn profile_leftovers(
     // including a member not installed yet (an addition this pass or a later
     // upgrade installs): pruning such an item would only have that install
     // bring it back. A member the consumer forgot (in the snapshot, not
-    // installed, PROF-23) wants nothing.
+    // installed, PROF-23) wants nothing, and neither does one this pass records
+    // in the snapshot without installing it (LIFE-55). One whose name an item of
+    // another source has is not recorded (PROF-19).
     let snapshot: BTreeSet<&String> = source.profile_snapshot.iter().flatten().collect();
+    let installed = InstalledIndex::new(manifest, catalog);
     let roots: Vec<usize> = catalog
         .iter()
         .enumerate()
         .filter(|(_, c)| c.source == source.name)
         .filter(|(_, c)| {
             let bare = format!("{}:{}", c.kind.as_str(), c.name);
-            expansion.keys.contains_key(&bare)
-                && (!snapshot.contains(&bare)
-                    || manifest
-                        .items
-                        .get(c.key().as_str())
-                        .is_some_and(|m| m.source == source.name))
+            let recorded = snapshot.contains(&bare)
+                || new_items == NewItems::Ignore && installed.holder(c).is_none();
+            expansion.keys.contains_key(&bare) && (!recorded || installed.get(c).is_some())
         })
         .map(|(i, _)| i)
         .collect();
-    let required: BTreeSet<String> = crate::deps::reachable(catalog, &roots, read_item_text)
-        .into_iter()
-        .map(|i| &catalog[i])
-        .filter(|c| c.source == source.name)
-        .map(|c| format!("{}:{}", c.kind.as_str(), c.name))
-        .collect();
+    let required: BTreeSet<String> =
+        crate::deps::reachable(catalog, &roots, catalog::read_item_text)
+            .into_iter()
+            .map(|i| &catalog[i])
+            .filter(|c| c.source == source.name)
+            .map(|c| format!("{}:{}", c.kind.as_str(), c.name))
+            .collect();
     candidates.retain(|k| {
         manifest
             .items

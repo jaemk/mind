@@ -108,7 +108,7 @@ static SCAN_QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// alternate screen every second.
 ///
 /// spec: DSC-102
-pub fn set_scan_quiet(quiet: bool) {
+fn set_scan_quiet(quiet: bool) {
     SCAN_QUIET.store(quiet, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -117,8 +117,28 @@ pub fn scan_quiet() -> bool {
     SCAN_QUIET.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Mutes (or unmutes) the scan warnings until dropped, then puts back what was
+/// in effect.
+///
+/// spec: DSC-102
+pub struct ScanQuiet(bool);
+
+impl ScanQuiet {
+    pub fn set(quiet: bool) -> Self {
+        let was = scan_quiet();
+        set_scan_quiet(quiet);
+        Self(was)
+    }
+}
+
+impl Drop for ScanQuiet {
+    fn drop(&mut self) {
+        set_scan_quiet(self.0);
+    }
+}
+
 /// Emit one degraded-state warning from the catalog scan, unless muted by
-/// [`set_scan_quiet`]. `msg` is already composed and sanitized by the caller.
+/// [`ScanQuiet`]. `msg` is already composed and sanitized by the caller.
 ///
 /// spec: DSC-102
 pub fn scan_warn(msg: impl AsRef<str>) {

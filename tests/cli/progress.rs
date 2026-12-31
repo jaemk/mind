@@ -249,7 +249,6 @@ fn parallel_sync_counts_finished_sources() {
 }
 
 /// The first `git` on `PATH`.
-#[cfg(unix)]
 fn real_git() -> PathBuf {
     std::env::split_paths(&std::env::var_os("PATH").unwrap())
         .map(|d| d.join("git"))
@@ -258,14 +257,12 @@ fn real_git() -> PathBuf {
 }
 
 // spec: PRG-10
-#[cfg(unix)]
 #[test]
 fn ctrl_c_erases_a_drawn_spinner_line() {
     erases_the_line_on(libc::SIGINT);
 }
 
 // spec: PRG-10
-#[cfg(unix)]
 #[test]
 fn sigterm_erases_a_drawn_spinner_line() {
     erases_the_line_on(libc::SIGTERM);
@@ -273,7 +270,6 @@ fn sigterm_erases_a_drawn_spinner_line() {
 
 /// Send `sig` to a `mind` whose clone step is drawn, and check it dies of
 /// the signal with the line erased.
-#[cfg(unix)]
 fn erases_the_line_on(sig: libc::c_int) {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::ExitStatusExt;

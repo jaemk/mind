@@ -8,13 +8,22 @@ version = "0.60.1-dev"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
-description = "A manager for agent tooling (skills, agents, rules, commands, workflows, tools) that melds arbitrary git repos and links items into your agent directories."
+description = "A manager for agent tooling (skills, agents, rules, commands, workflows, tools, resources) that melds arbitrary git repos and links items into your agent directories."
 repository = "https://github.com/jaemk/mind"
 documentation = "https://jaemk.github.io/mind/"
 readme = "README.md"
 keywords = ["agent", "ai", "cli", "automation", "tooling"]
 categories = ["command-line-utilities", "development-tools"]
-exclude = [".github", "docs/", ".claude", "rust-toolchain.toml", "xtask/", ".cargo/"]
+# The tests read `docs/src` and `.github/workflows`, so those are included: `cargo test`
+# passes in an unpacked crate.
+exclude = [
+    ".cargo/",
+    ".claude",
+    "docs/assets",
+    "docs/landing",
+    "rust-toolchain.toml",
+    "xtask/",
+]
 
 # `xtask` holds the release signing tasks (`cargo xtask`, see .cargo/config.toml).
 [workspace]

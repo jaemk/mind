@@ -1,25 +1,7 @@
 #![cfg(test)]
 
 use super::*;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-static COUNTER: AtomicU32 = AtomicU32::new(0);
-
-struct TmpDir(PathBuf);
-impl TmpDir {
-    fn new() -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let p = std::env::temp_dir().join(format!("mind-review-checks-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        TmpDir(p)
-    }
-}
-impl Drop for TmpDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_dir::TmpDir;
 
 const SOURCE: &str = "local/test/repo";
 
@@ -45,7 +27,7 @@ fn item(kind: ItemKind, name: &str, path: PathBuf) -> CatalogItem {
 
 /// A rule item whose file holds `body`.
 fn rule(tmp: &TmpDir, name: &str, body: &str) -> CatalogItem {
-    let path = tmp.0.join(format!("{name}.md"));
+    let path = tmp.join(format!("{name}.md"));
     std::fs::write(&path, body).unwrap();
     item(ItemKind::Rule, name, path)
 }
@@ -93,7 +75,7 @@ fn scan_error_finding_separates_unknown_kinds() {
 #[test]
 fn requires_flags_missing_and_ambiguous_siblings() {
     let tmp = TmpDir::new();
-    let mut needs = item(ItemKind::Rule, "needs", tmp.0.join("needs.md"));
+    let mut needs = item(ItemKind::Rule, "needs", tmp.join("needs.md"));
     needs.requires = vec![
         "dup".into(),       // a rule and an agent: ambiguous
         "rule:dup".into(),  // narrowed: fine
@@ -103,13 +85,13 @@ fn requires_flags_missing_and_ambiguous_siblings() {
         "absent".into(),    // no match
         "other".into(),     // only in another source: missing
     ];
-    let mut foreign = item(ItemKind::Rule, "other", tmp.0.join("other.md"));
+    let mut foreign = item(ItemKind::Rule, "other", tmp.join("other.md"));
     foreign.source = "local/test/elsewhere".into();
     let items = vec![
         needs,
-        item(ItemKind::Rule, "dup", tmp.0.join("dup.md")),
-        item(ItemKind::Agent, "dup", tmp.0.join("dup-agent.md")),
-        item(ItemKind::Rule, "solo", tmp.0.join("solo.md")),
+        item(ItemKind::Rule, "dup", tmp.join("dup.md")),
+        item(ItemKind::Agent, "dup", tmp.join("dup-agent.md")),
+        item(ItemKind::Rule, "solo", tmp.join("solo.md")),
         foreign,
     ];
     let mut f = Findings::default();
@@ -132,8 +114,8 @@ fn bare_tool_references_skip_self_and_repeat_once() {
     let tmp = TmpDir::new();
     let items = vec![
         rule(&tmp, "lint", "run fmt here, then fmt again; lint is me"),
-        item(ItemKind::Tool, "fmt", tmp.0.join("fmt")),
-        item(ItemKind::Tool, "lint", tmp.0.join("lint-tool")),
+        item(ItemKind::Tool, "fmt", tmp.join("fmt")),
+        item(ItemKind::Tool, "lint", tmp.join("lint-tool")),
     ];
     let s = scan(&items);
     let mut f = Findings::default();
@@ -157,7 +139,7 @@ fn bare_tool_references_skip_self_and_repeat_once() {
 #[test]
 fn misplaced_ns_wording_follows_whether_the_file_expands() {
     let tmp = TmpDir::new();
-    let it = item(ItemKind::Rule, "r", tmp.0.join("r.md"));
+    let it = item(ItemKind::Rule, "r", tmp.join("r.md"));
     let content = "```\n{{ns:other}}\n```\n";
 
     let mut f = Findings::default();
@@ -192,10 +174,10 @@ fn ns_tool_reference_needs_a_store_only_item_and_no_other_kind() {
             "r",
             "{{ns:onlytool}} and {{ns:shared}} and {{ns:onlytool}} and {{ns:data}}",
         ),
-        item(ItemKind::Resource, "data", tmp.0.join("data")),
-        item(ItemKind::Tool, "onlytool", tmp.0.join("onlytool")),
-        item(ItemKind::Tool, "shared", tmp.0.join("shared")),
-        item(ItemKind::Agent, "shared", tmp.0.join("shared.md")),
+        item(ItemKind::Resource, "data", tmp.join("data")),
+        item(ItemKind::Tool, "onlytool", tmp.join("onlytool")),
+        item(ItemKind::Tool, "shared", tmp.join("shared")),
+        item(ItemKind::Agent, "shared", tmp.join("shared.md")),
     ];
     let mut f = Findings::default();
     ns_tool_reference_findings(&scan(&items), &mut f);
@@ -214,7 +196,7 @@ fn unguarded_references_need_a_prefix() {
     let mut items = vec![
         rule(&tmp, "a", "see b for details, or ask helper"),
         rule(&tmp, "b", "nothing"),
-        item(ItemKind::Agent, "helper", tmp.0.join("helper.md")),
+        item(ItemKind::Agent, "helper", tmp.join("helper.md")),
     ];
     let mut f = Findings::default();
     unguarded_reference_findings(&scan(&items), &mut f);

@@ -1,35 +1,10 @@
 #![cfg(test)]
 
 use super::*;
-
-/// A temp dir that removes itself on drop, so each test self-cleans even
-/// when an assertion panics (Drop runs during unwinding). Derefs to the dir
-/// `Path` so existing `&dir` / `dir.join(..)` call sites are unchanged.
-struct TmpDir(std::path::PathBuf);
-
-impl Drop for TmpDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-impl std::ops::Deref for TmpDir {
-    type Target = std::path::Path;
-    fn deref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-fn tmp(name: &str) -> TmpDir {
-    let dir = std::env::temp_dir().join(format!("mind-hashtest-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    TmpDir(dir)
-}
+use crate::test_dir::TmpDir;
 
 /// Create a FIFO at `p`. Opening one for reading blocks until a writer
 /// appears, which is the hang LIFE-65 guards against.
-#[cfg(unix)]
 fn mkfifo(p: &Path) {
     use std::os::unix::ffi::OsStrExt;
     let c = std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
@@ -37,7 +12,6 @@ fn mkfifo(p: &Path) {
 }
 
 /// Run `f` under a deadline so a hang fails the test instead of the suite.
-#[cfg(unix)]
 fn bounded<T: Send + 'static>(what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -48,10 +22,9 @@ fn bounded<T: Send + 'static>(what: &str, f: impl FnOnce() -> T + Send + 'static
 }
 
 // spec: LIFE-65
-#[cfg(unix)]
 #[test]
 fn a_fifo_in_an_item_tree_is_refused_not_opened() {
-    let dir = tmp("fifo-tree");
+    let dir = TmpDir::new();
     std::fs::write(dir.join("SKILL.md"), b"x").unwrap();
     mkfifo(&dir.join("pipe"));
     let root = dir.to_path_buf();
@@ -72,10 +45,9 @@ fn a_fifo_in_an_item_tree_is_refused_not_opened() {
 }
 
 // spec: LIFE-65
-#[cfg(unix)]
 #[test]
 fn a_fifo_as_the_item_path_is_refused_not_opened() {
-    let dir = tmp("fifo-item");
+    let dir = TmpDir::new();
     let pipe = dir.join("rule.md");
     mkfifo(&pipe);
     let err = bounded("hashing a FIFO item", move || hash_path(&pipe))
@@ -97,7 +69,6 @@ fn golden_tree(dir: &Path) {
     std::fs::create_dir_all(dir.join("sub").join("deeper")).unwrap();
     std::fs::write(dir.join("sub").join("big.bin"), &big).unwrap();
     std::fs::write(dir.join("sub").join("deeper").join("x"), b"x").unwrap();
-    #[cfg(unix)]
     std::os::unix::fs::symlink("sub/deeper/x", dir.join("link")).unwrap();
 }
 
@@ -107,11 +78,10 @@ fn golden_tree(dir: &Path) {
 // manifest hash read as drift fails here instead.
 #[test]
 fn hash_values_are_pinned() {
-    let dir = tmp("golden");
+    let dir = TmpDir::new();
     golden_tree(&dir);
     let tree = hash_path_ignoring(&dir, &crate::ignore::IgnoreSet::builtin()).unwrap();
     let file = hash_path(&dir.join("sub").join("big.bin")).unwrap();
-    #[cfg(unix)]
     assert_eq!(tree, "34d773935e8a118f", "tree hash");
     assert_eq!(file, "18f801807acd8e9b", "single-file hash");
 }
@@ -119,11 +89,10 @@ fn hash_values_are_pinned() {
 // spec: LIFE-66 -- toggling an execute bit with unchanged content changes
 // both the tree hash and the single-file hash, and clearing it restores the
 // original value (the `F` hash `hash_values_are_pinned` pins).
-#[cfg(unix)]
 #[test]
 fn execute_bit_changes_the_hash() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = tmp("execbit");
+    let dir = TmpDir::new();
     golden_tree(&dir);
     let script = dir.join("sub").join("deeper").join("x");
     let set_mode = |mode: u32| {
@@ -187,12 +156,11 @@ fn a_file_that_changes_once_mid_hash_is_re_read() {
 // that differ only in invalid UTF-8 changes both the hash and the stat
 // fingerprint. A filesystem that refuses such names (APFS: `EILSEQ`)
 // cannot hold them, so the test has nothing to check there.
-#[cfg(unix)]
 #[test]
 fn non_utf8_rename_and_retarget_change_the_hash() {
     use std::os::unix::ffi::OsStrExt;
     let name = |raw: &'static [u8]| std::ffi::OsStr::from_bytes(raw);
-    let dir = tmp("non-utf8-rename");
+    let dir = TmpDir::new();
     if let Err(e) = std::fs::write(dir.join(name(b"a\xff")), b"same") {
         assert_eq!(e.raw_os_error(), Some(libc::EILSEQ), "{e}");
         return;
@@ -220,12 +188,11 @@ fn non_utf8_rename_and_retarget_change_the_hash() {
 // whatever order its entries were created (and so listed) in. A filesystem
 // that refuses such names (APFS: `EILSEQ`) cannot hold the tie, so the
 // test has nothing to check there.
-#[cfg(unix)]
 #[test]
 fn non_utf8_names_hash_the_same_in_any_creation_order() {
     use std::os::unix::ffi::OsStrExt;
-    let make = |label: &str, order: [&[u8]; 2]| {
-        let dir = tmp(label);
+    let make = |order: [&[u8]; 2]| {
+        let dir = TmpDir::new();
         for raw in order {
             let name = std::ffi::OsStr::from_bytes(raw);
             if let Err(e) = std::fs::write(dir.join(name), raw) {
@@ -235,10 +202,10 @@ fn non_utf8_names_hash_the_same_in_any_creation_order() {
         }
         Some(hash_path(&dir).unwrap())
     };
-    let Some(a) = make("lossy-fwd", [b"a\xff", b"a\xfe"]) else {
+    let Some(a) = make([b"a\xff", b"a\xfe"]) else {
         return;
     };
-    let b = make("lossy-rev", [b"a\xfe", b"a\xff"]).unwrap();
+    let b = make([b"a\xfe", b"a\xff"]).unwrap();
     assert_eq!(a, b);
 }
 
@@ -299,7 +266,7 @@ fn stat_fingerprint_is_stable_and_changes_with_content() {
     // stable across repeated calls over an untouched tree, and must change
     // when a file's content changes (here also changing its size, the case
     // the fingerprint is designed to catch).
-    let dir = tmp("fingerprint");
+    let dir = TmpDir::new();
     std::fs::write(dir.join("a.txt"), b"hello").unwrap();
     let f1 = stat_fingerprint(&dir).unwrap();
     let f2 = stat_fingerprint(&dir).unwrap();
@@ -326,7 +293,7 @@ fn stat_fingerprint_is_stable_and_changes_with_content() {
 fn stat_fingerprint_covers_nested_files_and_symlink_targets() {
     // A nested edit must be visible: caching on the ROOT directory's mtime
     // alone would miss this, which is why the fingerprint walks the tree.
-    let dir = tmp("fingerprint-nested");
+    let dir = TmpDir::new();
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     std::fs::write(dir.join("sub/deep.txt"), b"one").unwrap();
     let before = stat_fingerprint(&dir).unwrap();
@@ -339,7 +306,6 @@ fn stat_fingerprint_covers_nested_files_and_symlink_targets() {
 
     // A symlink retarget changes the fingerprint even though its own stat
     // need not: the target string is folded in (matching hash_path, LIFE-34).
-    #[cfg(unix)]
     {
         let link = dir.join("link");
         std::os::unix::fs::symlink("first-target", &link).unwrap();
@@ -364,7 +330,7 @@ fn stat_fingerprint_ignoring_skips_ignored_dir_and_still_sees_tracked_changes() 
     // deleted that filter would pass every existing test here while
     // reintroducing a permanent ~1 Hz full-tree rehash for any item
     // containing a `.git` dir -- the exact cost TUI-72 exists to avoid.
-    let dir = tmp("fingerprint-ignoring-git");
+    let dir = TmpDir::new();
     std::fs::write(dir.join("SKILL.md"), b"tracked v1").unwrap();
     std::fs::create_dir_all(dir.join(".git")).unwrap();
     std::fs::write(dir.join(".git").join("HEAD"), b"ref: refs/heads/main").unwrap();
@@ -397,7 +363,7 @@ fn stat_fingerprint_detects_same_size_content_change() {
     // SIZE alongside its content, so a fingerprint keyed on `size` alone
     // (with `mtime` silently dropped by a future edit) would still have
     // passed those tests. Isolate a same-size rewrite.
-    let dir = tmp("fingerprint-same-size");
+    let dir = TmpDir::new();
     std::fs::write(dir.join("a.txt"), b"aaaaa").unwrap();
     let f1 = stat_fingerprint(&dir).unwrap();
     std::fs::write(dir.join("a.txt"), b"bbbbb").unwrap();
@@ -415,7 +381,6 @@ fn stat_fingerprint_detects_same_size_content_change() {
 /// the kernel always bumps it to "now" on the `utimensat` call itself, so
 /// this helper is exactly the tool that would defeat a fingerprint keyed
 /// on `(mtime, size)` alone.
-#[cfg(unix)]
 fn force_mtime(path: &std::path::Path, seconds: i64, nanos: i64) {
     use std::ffi::CString;
     let c_path = CString::new(path.to_str().unwrap()).unwrap();
@@ -434,7 +399,6 @@ fn force_mtime(path: &std::path::Path, seconds: i64, nanos: i64) {
 }
 
 // spec: TUI-72
-#[cfg(unix)]
 #[test]
 fn stat_fingerprint_same_size_mtime_preserving_rewrite_still_changes() {
     // M3(a)/(c): the realistic blind spot is not mtime granularity, it is
@@ -443,7 +407,7 @@ fn stat_fingerprint_same_size_mtime_preserving_rewrite_still_changes() {
     // miss this entirely, regardless of clock resolution. `ctime`/inode
     // close it: this test forces mtime back to its original value after a
     // same-size content rewrite and still expects the fingerprint to move.
-    let dir = tmp("fingerprint-mtime-preserving");
+    let dir = TmpDir::new();
     let f = dir.join("a.txt");
     std::fs::write(&f, b"aaaaa").unwrap();
     let meta_before = std::fs::metadata(&f).unwrap();
@@ -470,7 +434,7 @@ fn stat_fingerprint_same_size_mtime_preserving_rewrite_still_changes() {
 
 #[test]
 fn hash_is_stable_for_same_content() {
-    let dir = tmp("stable");
+    let dir = TmpDir::new();
     std::fs::write(dir.join("a.txt"), b"hello").unwrap();
     let h1 = hash_path(&dir).unwrap();
     let h2 = hash_path(&dir).unwrap();
@@ -479,7 +443,7 @@ fn hash_is_stable_for_same_content() {
 
 #[test]
 fn hash_changes_when_content_changes() {
-    let dir = tmp("change");
+    let dir = TmpDir::new();
     let f = dir.join("a.txt");
     std::fs::write(&f, b"hello").unwrap();
     let before = hash_path(&dir).unwrap();
@@ -490,7 +454,7 @@ fn hash_changes_when_content_changes() {
 
 #[test]
 fn single_file_and_dir_both_hash() {
-    let dir = tmp("file");
+    let dir = TmpDir::new();
     let f = dir.join("only.md");
     std::fs::write(&f, b"x").unwrap();
     let file_hash = hash_path(&f).unwrap();
@@ -520,11 +484,10 @@ fn single_file_and_dir_both_hash() {
 
 /// A symlink that points to its own parent directory (a cycle) must not
 /// cause unbounded recursion or a stack overflow (LIFE-34).
-#[cfg(unix)]
 #[test]
 fn hash_path_symlink_cycle_does_not_overflow() {
     // spec: LIFE-34
-    let dir = tmp("symlink-cycle");
+    let dir = TmpDir::new();
     // Create a symlink inside the dir that points back to the dir itself.
     std::os::unix::fs::symlink(&*dir, dir.join("loop")).unwrap();
     // Before the fix this would infinite-recurse; after it must terminate.
@@ -540,7 +503,7 @@ fn hash_path_symlink_cycle_does_not_overflow() {
 #[test]
 fn hash_path_depth_caps_a_pathological_tree() {
     // spec: LIFE-52
-    let dir = tmp("deep-tree");
+    let dir = TmpDir::new();
     let mut deep = dir.to_path_buf();
     for _ in 0..(crate::install::MAX_ITEM_TREE_DEPTH + 2) {
         deep.push("d");
@@ -565,11 +528,10 @@ fn hash_path_depth_caps_a_pathological_tree() {
 
 /// A symlink's presence and its target must affect the hash so that adding,
 /// removing, or retargeting a symlink is detected as drift (LIFE-34).
-#[cfg(unix)]
 #[test]
 fn hash_path_symlink_target_affects_hash() {
     // spec: LIFE-34
-    let dir = tmp("symlink-hash");
+    let dir = TmpDir::new();
     std::fs::write(dir.join("file.txt"), b"content").unwrap();
 
     std::os::unix::fs::symlink("/target/a", dir.join("link")).unwrap();
@@ -594,15 +556,15 @@ fn hash_path_symlink_target_affects_hash() {
 #[test]
 fn hash_length_framing_prevents_path_content_split_collision() {
     // spec: LIFE-35
-    let dir_ab_c = tmp("framing-ab-c");
+    let dir_ab_c = TmpDir::new();
     std::fs::create_dir_all(dir_ab_c.join("ab")).unwrap();
     std::fs::write(dir_ab_c.join("ab").join("x"), b"c").unwrap();
     // Use a flat file named "ab" with content "c" in one dir...
-    let dir1 = tmp("framing-flat-ab-c");
+    let dir1 = TmpDir::new();
     std::fs::write(dir1.join("ab"), b"c").unwrap();
 
     // ...and a flat file named "a" with content "bc" in another dir.
-    let dir2 = tmp("framing-flat-a-bc");
+    let dir2 = TmpDir::new();
     std::fs::write(dir2.join("a"), b"bc").unwrap();
 
     let h1 = hash_path(&dir1).unwrap();
@@ -617,16 +579,15 @@ fn hash_length_framing_prevents_path_content_split_collision() {
 /// must hash differently from that symlink, so the two are not confused.
 /// The old framing used a `"symlink:"` key prefix that could be matched
 /// by a real file; the new framing uses a 1-byte type tag.
-#[cfg(unix)]
 #[test]
 fn hash_type_tag_prevents_file_symlink_collision() {
     // spec: LIFE-35
     // Dir 1: a regular file named "foo" with content = "/target".
-    let dir1 = tmp("tag-file");
+    let dir1 = TmpDir::new();
     std::fs::write(dir1.join("foo"), b"/target").unwrap();
 
     // Dir 2: a symlink named "foo" pointing to "/target".
-    let dir2 = tmp("tag-symlink");
+    let dir2 = TmpDir::new();
     std::os::unix::fs::symlink("/target", dir2.join("foo")).unwrap();
 
     let h1 = hash_path(&dir1).unwrap();
@@ -639,11 +600,10 @@ fn hash_type_tag_prevents_file_symlink_collision() {
 
 /// A single symlink hashed directly via `hash_path` must not collide with
 /// a single regular file whose raw bytes equal the symlink's target string.
-#[cfg(unix)]
 #[test]
 fn hash_single_file_vs_single_symlink_distinct() {
     // spec: LIFE-35
-    let dir = tmp("single-vs-sym");
+    let dir = TmpDir::new();
 
     let file_path = dir.join("f");
     std::fs::write(&file_path, b"/target").unwrap();
@@ -664,10 +624,10 @@ fn hash_single_file_vs_single_symlink_distinct() {
 #[test]
 fn hash_length_framing_empty_content_vs_suffix() {
     // spec: LIFE-35
-    let dir1 = tmp("framing-abc-empty");
+    let dir1 = TmpDir::new();
     std::fs::write(dir1.join("abc"), b"").unwrap();
 
-    let dir2 = tmp("framing-ab-c2");
+    let dir2 = TmpDir::new();
     std::fs::write(dir2.join("ab"), b"c").unwrap();
 
     let h1 = hash_path(&dir1).unwrap();

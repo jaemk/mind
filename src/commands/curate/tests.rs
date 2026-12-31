@@ -28,7 +28,7 @@ fn change_new_sanitizes_curator_source_and_detail() {
 
 // spec: CUR-18
 // The identity validator that gates a repo's `host`/`owner`/`repo`
-// (`validate_identity_part` in source.rs) only rejects Rust's narrow
+// (`validate_identity_part` in source/) only rejects Rust's narrow
 // `char::is_control()` set (C0/C1 controls, which is what blocks a raw
 // ANSI escape), not the wider "blocked Unicode" set `strip_ansi` also
 // removes (a bidi override, a zero-width character). So a curator/source
@@ -249,7 +249,7 @@ fn curator_pin_allows_plain_names_shas_and_refs_heads_or_tags() {
 // The strict half, and the reason the rule exists: `refs/pull/<n>/head` is
 // writable by anyone who can open a pull request, on a repo the consumer
 // otherwise trusts, and `curate` re-applies a curator's pin on EVERY run.
-// `git.rs`'s `validate_ref_value` accepts all of these (they are
+// `git/`'s `validate_ref_value` accepts all of these (they are
 // well-formed refs), which is exactly why the check lives here.
 #[test]
 fn curator_pin_rejects_pull_remotes_and_other_ref_namespaces() {

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 
 use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
 use crate::paths::Paths;
@@ -12,15 +13,14 @@ use crate::resolve::{is_glob, parse_item_ref, select_installed};
 use crate::sanitize::{display_path, strip_ansi};
 use crate::source::Registry;
 
-use super::absorb::item_catalog_match;
 use super::homes::clone_dir_checked;
-use super::init_source::read_item_text;
 use super::learn::uninstall_item;
 use super::missing_deps::missing_dependencies;
-use super::profiles::{manifest_graph, profile_leftovers};
+use super::profiles::profile_leftovers;
 use super::shared::{
     MutationResult, confirm, item_uninstall_plan, print_json, warn_manifest_save_also_failed,
 };
+use super::upgrade::NewItems;
 
 /// What a removal reports under and how it was confirmed: the verb that
 /// names it in the output, what it was asked to remove, and the flags.
@@ -33,6 +33,19 @@ struct Removal<'a> {
     yes: bool,
     force: bool,
     accept: crate::hook::Accept,
+}
+
+impl<'a> Removal<'a> {
+    /// A `forget` of what the user has already confirmed.
+    fn confirmed(target: &'a str, accept: crate::hook::Accept) -> Self {
+        Removal {
+            action: "forget",
+            target,
+            yes: true,
+            force: true,
+            accept,
+        }
+    }
 }
 
 /// `mind forget <item>` — uninstall one item, or many via a glob.
@@ -82,6 +95,56 @@ pub fn forget(
         accept,
     };
     forget_keys(paths, &mut manifest, keys, removal)
+}
+
+/// `forget` of the installed item with exactly this manifest key, without
+/// asking.
+// spec: TUI-20
+pub(crate) fn forget_item(paths: &Paths, key: &str, accept: crate::hook::Accept) -> Result<()> {
+    let mut manifest = Manifest::load(paths)?;
+    if !manifest.items.contains_key(key) {
+        return Err(MindError::NotInstalled {
+            name: strip_ansi(key),
+        });
+    }
+    let keys = vec![key.to_string()];
+    forget_keys(paths, &mut manifest, keys, Removal::confirmed(key, accept))
+}
+
+/// `forget` of every item installed from the source of exactly this name,
+/// without asking.
+// spec: TUI-26
+pub(crate) fn forget_source_items(
+    paths: &Paths,
+    source: &str,
+    accept: crate::hook::Accept,
+) -> Result<()> {
+    let mut manifest = Manifest::load(paths)?;
+    let of_source = manifest.items.iter().filter(|(_, it)| it.source == source);
+    let keys: Vec<String> = of_source.map(|(key, _)| key.clone()).collect();
+    if keys.is_empty() {
+        return Err(MindError::NotInstalled {
+            name: format!("{}#*", strip_ansi(source)),
+        });
+    }
+    forget_keys(
+        paths,
+        &mut manifest,
+        keys,
+        Removal::confirmed(source, accept),
+    )
+}
+
+/// `forget` of the unmanaged item with exactly this `kind:name` key, without
+/// asking. An installed item of the same key stays.
+// spec: UNM-6
+pub(crate) fn forget_unmanaged_item(paths: &Paths, key: &str) -> Result<()> {
+    let scanned = crate::unmanaged::scan(paths, &Manifest::load(paths)?)?;
+    let found = scanned.iter().find(|it| it.key().as_str() == key);
+    let item = found.ok_or_else(|| MindError::NotInstalled {
+        name: strip_ansi(key),
+    })?;
+    forget_unmanaged_single(item, key, true)
 }
 
 /// Preview the same managed selection as forget; an exact miss may select an
@@ -279,23 +342,15 @@ pub(super) fn preview_removals(
     let (catalog, unread) = catalog::scan_readable(paths, &registry);
     let catalog_complete = unread.is_empty();
     warn_unread_items(paths, &registry, manifest, &keys, &unread);
-    let graph = crate::deps::installed_graph(
-        &catalog,
-        |it| {
-            manifest
-                .items
-                .get(it.key().as_str())
-                .is_some_and(|m| m.source == it.source)
-        },
-        read_item_text,
-    );
+    let graph = crate::deps::manifest_graph(&catalog, manifest);
     let gates = crate::hook::Gates::load(paths, &registry)?;
     let mut hooks = Vec::new();
     let mut sources = BTreeSet::new();
     let mut rows = Vec::new();
     for key in &keys {
         let item = &manifest.items[key];
-        let resolved = item_catalog_match(&catalog, item)
+        let resolved = item
+            .in_catalog(&catalog)
             .map(|c| c.uninstall_hooks())
             .unwrap_or_default();
         let commit = registry
@@ -458,13 +513,13 @@ fn all_profile_leftovers(
         return Ok(Vec::new());
     }
     let (catalog, unread) = catalog::scan_melded(paths, &registry);
-    let graph = manifest_graph(&catalog, manifest);
+    let graph = crate::deps::manifest_graph(&catalog, manifest);
     let mut keys: Vec<String> = Vec::new();
     for s in sources {
         if unread.iter().any(|(name, _)| *name == s.name) {
             continue;
         }
-        match profile_leftovers(paths, &catalog, manifest, &graph, s) {
+        match profile_leftovers(paths, &catalog, manifest, &graph, s, NewItems::Install) {
             Ok(found) => keys.extend(found),
             Err(e) => crate::render::warn(format!(
                 "could not expand the enabled profiles of {}: {}; keeping its items",
@@ -650,18 +705,7 @@ fn forget_keys(
     let mut confirmed_broken = false;
     if keys.len() == 1 {
         let removed_key = &keys[0];
-        // Match by stable identity (source as well as key): a key-only match
-        // would pick up an uninstalled same-key twin from another source.
-        let graph = crate::deps::installed_graph(
-            &catalog,
-            |it| {
-                manifest
-                    .items
-                    .get(it.key().as_str())
-                    .is_some_and(|m| m.source == it.source)
-            },
-            read_item_text,
-        );
+        let graph = crate::deps::manifest_graph(&catalog, manifest);
         let dependents = graph.dependents(removed_key);
         if !dependents.is_empty() && !yes && !force {
             // spec: DSC-95 -- sanitize each field before composing, not
@@ -703,10 +747,10 @@ fn forget_keys(
     let mut removed_sources: BTreeSet<String> = BTreeSet::new();
     for key in keys {
         let item = manifest.items.remove(&key).expect("key from manifest");
-        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> =
-            item_catalog_match(&catalog, &item)
-                .map(|c| c.uninstall_hooks())
-                .unwrap_or_default();
+        let uninstall_hooks: Vec<&crate::discovery::mindfile::ResolvedHook> = item
+            .in_catalog(&catalog)
+            .map(|c| c.uninstall_hooks())
+            .unwrap_or_default();
         let commit = registry
             .find(&item.source)
             .and_then(|s| s.commit.clone())
@@ -740,8 +784,13 @@ fn forget_keys(
     manifest.save(paths)?;
     // spec: DEP-65 -- the prompt already listed what a confirmed removal breaks.
     if !confirmed_broken {
+        let offered = crate::manifest::CatalogIndex::new(&catalog);
+        let removed: Vec<&CatalogItem> = removed_items
+            .iter()
+            .filter_map(|i| offered.get(i))
+            .collect();
         for m in missing_dependencies(&catalog, manifest, |m| removed_sources.contains(&m.source)) {
-            if removed_items.iter().any(|i| i.is_install_of(m.dependency)) {
+            if removed.iter().any(|c| std::ptr::eq(*c, m.dependency)) {
                 eprintln!("warning: {m}");
             }
         }

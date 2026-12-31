@@ -150,13 +150,38 @@ fn dim_style_drops_fg_under_no_color() {
 }
 
 #[test]
-fn stale_suffix_ascii_and_unicode_glyphs() {
-    // spec: TUI-63 TUI-65 - a stale installed row gets a drift marker whose
-    // glyph respects the unicode capability; a non-stale row gets none.
-    assert_eq!(stale_suffix(&installed_node(true), true), Some(" \u{2191}"));
-    assert_eq!(stale_suffix(&installed_node(true), false), Some(" ^"));
-    assert_eq!(stale_suffix(&installed_node(false), true), None);
-    assert_eq!(stale_suffix(&installed_node(false), false), None);
+fn the_out_of_date_marker_comes_before_the_description() {
+    // spec: TUI-63 TUI-65 - where a narrow terminal does not cut it off; its
+    // glyph respects the unicode capability. A current row has none.
+    let row = |stale: bool, description: &str| {
+        let node = installed_node(stale);
+        let TreeNode::InstalledItem(info) = &node else {
+            unreachable!()
+        };
+        let label = format!("{}{description}", info.heading());
+        FlatNode {
+            id: "i".to_string(),
+            label,
+            depth: 3,
+            expandable: false,
+            expanded: false,
+            node,
+        }
+    };
+    let heading = row(false, "").label;
+    let described = " - Reviews code";
+    let marked = |glyph: &str| format!("{heading} {glyph}{described}");
+    assert_eq!(
+        label_with_marker(&row(true, described), true),
+        marked("\u{2191}")
+    );
+    assert_eq!(label_with_marker(&row(true, described), false), marked("^"));
+    assert_eq!(
+        label_with_marker(&row(true, ""), false),
+        format!("{heading} ^")
+    );
+    let current = row(false, described);
+    assert_eq!(label_with_marker(&current, true), current.label);
 }
 
 #[test]
@@ -183,34 +208,81 @@ fn hints_line_covers_search_collapse_paging_and_help() {
 }
 
 #[test]
-fn help_text_lists_every_normal_mode_key() {
-    // spec: TUI-64 - the help overlay must document every key that HINTS
-    // only abbreviates: navigation, every mutating action, and confirm/cancel.
-    // M-test4/L8: PgUp/PgDn and Ctrl-u/Ctrl-d were added to the overlay
-    // (render.rs) without ever being added here, so this test passed
-    // identically before and after that change. Cover them too.
-    for key in [
-        "j/k",
-        "h/l",
-        "Space",
-        "PgUp/PgDn",
-        "Ctrl-u/Ctrl-d",
-        "Enter",
-        "i ",
-        "d ",
-        "s ",
-        "u ",
-        "m ",
-        "M ",
-        "C ",
-        "y / n",
-        "Esc",
-        "q,",
-    ] {
-        assert!(
-            HELP_TEXT.contains(key),
-            "help overlay must mention {key:?}: {HELP_TEXT:?}"
-        );
+fn the_help_shows_every_key_on_a_standard_terminal() {
+    // spec: TUI-64 - whole on 80x24, with the groups apart on a taller one.
+    for h in [24, 40] {
+        let shown = drawn(80, h, |f| draw_help(f, f.area()));
+        for (group, keys) in HELP {
+            assert!(shown.contains(group), "{group:?}: {shown}");
+            for (key, does) in keys {
+                let line = format!("  {key:<16}{does}");
+                assert!(shown.contains(&line), "{line:?}: {shown}");
+            }
+        }
+    }
+    let rows: usize = HELP.iter().map(|(_, keys)| keys.len() + 1).sum();
+    assert_eq!(help_lines(rows).len(), rows);
+    assert_eq!(help_lines(38).len(), rows + HELP.len() - 1);
+}
+
+#[test]
+fn the_help_names_every_key_of_the_hint_line() {
+    // spec: TUI-64
+    let keys: Vec<&str> = HELP
+        .iter()
+        .flat_map(|(_, keys)| keys.iter().flat_map(|(k, _)| k.split([' ', ','])))
+        .collect();
+    for hint in HINTS.split('\u{b7}') {
+        let key = hint.split_whitespace().next().unwrap();
+        assert!(keys.contains(&key), "{key:?} is not in {keys:?}");
+    }
+}
+
+#[test]
+fn the_search_bar_names_the_filters_in_effect() {
+    // spec: TUI-96
+    let kind = Some(crate::kind::ItemKind::Skill);
+    let bar = |app: &App| drawn(80, 3, |f| draw_search_bar(f, app, f.area()));
+    let plain = bar(&App::new(String::new(), None, None));
+    assert!(plain.contains("Search (/) to focus"), "{plain}");
+    assert!(!plain.contains('['), "{plain}");
+
+    let mut app = App::new("lint".to_string(), kind, Some("me/*".to_string()));
+    let both = bar(&app);
+    assert!(
+        both.contains("Search (/) to focus [--kind skill --source me/*]"),
+        "{both}"
+    );
+    assert!(both.contains("lint"), "{both}");
+    app.search_focused = true;
+    let focused = bar(&app);
+    assert!(
+        focused.contains("Search (ESC to clear) [--kind skill"),
+        "{focused}"
+    );
+}
+
+#[test]
+fn a_long_search_shows_its_end() {
+    // spec: TUI-93
+    let app = App::new(format!("{}the end", "x".repeat(100)), None, None);
+    let shown = drawn(40, 3, |f| draw_search_bar(f, &app, f.area()));
+    assert!(shown.contains("xthe end"), "{shown}");
+    assert_eq!(tail_that_fits("abc", 3), "abc");
+    assert_eq!(tail_that_fits("abc", 2), "bc");
+    // A wide character does not show in half.
+    assert_eq!(tail_that_fits("a\u{4e2d}\u{6587}", 3), "\u{6587}");
+    assert_eq!(tail_that_fits("\u{4e2d}", 1), "");
+}
+
+#[test]
+fn an_input_box_on_a_short_terminal_shows_the_input() {
+    // spec: TUI-91 - the explanation is cut, not what is being typed.
+    let mut app = App::new(String::new(), None, None);
+    app.spec_input_text = "owner/repo --pin v1".to_string();
+    for h in [6, 10, 40] {
+        let shown = drawn(60, h, |f| draw_spec_input(f, &app, f.area()));
+        assert!(shown.contains("> owner/repo --pin v1"), "{h}: {shown}");
     }
 }
 
@@ -417,7 +489,6 @@ fn the_details_dialog_wraps_a_long_description() {
         label,
         kind: ActionKind::Sync,
         description: String::new(),
-        learn_ref: None,
     };
     let mut dialog = crate::tui::app::Dialog {
         title: "review".to_string(),
@@ -436,6 +507,12 @@ fn the_details_dialog_wraps_a_long_description() {
     assert!(shown.contains("Action 30."), "{shown}");
     assert!(shown.contains("kind:   skill"), "{shown}");
     assert!(shown.contains("[Enter/y] run"), "{shown}");
+
+    // With nothing to run, only the key that closes the dialog is shown.
+    dialog.actions.clear();
+    let shown = drawn(80, 24, |f| draw_dialog(f, &dialog, f.area()));
+    assert!(!shown.contains("run"), "{shown}");
+    assert!(shown.contains("[Esc/n] close"), "{shown}");
 }
 
 #[test]
@@ -447,7 +524,10 @@ fn the_lobes_window_scrolls_to_the_selected_lobe() {
     app.lobes_selected = 59;
     let end = lobes_window(&app);
     assert!(end.contains("/lobe/60."), "{end}");
-    assert!(end.contains("[a] add lobe"), "{end}");
+    assert!(end.contains("[a] add"), "{end}");
+    // The keys fit a narrow terminal too.
+    let narrow = drawn(60, 20, |f| draw_lobes_modal(f, &app, f.area()));
+    assert!(narrow.contains("[Esc/q] close"), "{narrow}");
 }
 
 #[test]
@@ -479,7 +559,7 @@ fn the_lobes_window_shows_the_policys_lobes() {
         "{added}"
     );
     assert!(added.contains(none), "{added}");
-    assert!(added.contains("[a] add lobe"), "{added}");
+    assert!(added.contains("[a] add"), "{added}");
 
     app.lobes_locked = true;
     let locked = lobes_window(&app);
@@ -488,7 +568,7 @@ fn the_lobes_window_shows_the_policys_lobes() {
         "{locked}"
     );
     assert!(!locked.contains(none), "{locked}");
-    assert!(!locked.contains("[a] add lobe"), "{locked}");
+    assert!(!locked.contains("[a] add"), "{locked}");
     assert!(
         locked.contains("set by the managed policy    [Esc/q] close"),
         "{locked}"

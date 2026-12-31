@@ -68,14 +68,34 @@ fn c5_legitimate_nested_root_is_accepted() {
     );
 }
 
-// ---- C5: escaping scan root that EXISTS on disk (canonicalize path) ---------
+/// A destination spelled through a symlink takes the item in a scan root that
+/// `absorb` has to create.
+// spec: ABS-18
+#[test]
+fn a_symlinked_destination_gets_a_scan_root_that_does_not_exist_yet() {
+    let sb = Sandbox::new();
+    let lobe_path = sb.place_unmanaged_rule("viasymlink");
+    write_file(
+        &sb.dest.join("mind.toml"),
+        "[source]\nroots = [\"library\"]\n",
+    );
+    git(&sb.dest, &["add", "-A"]);
+    git(&sb.dest, &["commit", "-qm", "declare a scan root"]);
+    let link = sb.base.join("dest-link");
+    std::os::unix::fs::symlink(&sb.dest, &link).unwrap();
 
-/// The containment check has two code paths: `canonicalize` when the candidate
-/// root exists on disk, and a logical `normalize_path` fallback when it does not.
-/// The `../../outside` test covers the non-existent (normalize_path) path. This
-/// test covers the EXISTING-on-disk (canonicalize) path: the escaping root
-/// directory is created before absorb runs, so `canonicalize` resolves it to a
-/// real path outside the repo and the containment check must still reject it.
+    let link = link.to_string_lossy().into_owned();
+    let r = sb.mind(&["absorb", "rule:viasymlink", "--to", &link, "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
+    assert!(sb.dest.join("library/rules/viasymlink.md").is_file());
+    assert!(is_symlink(&lobe_path), "the lobe entry is a managed link");
+}
+
+// ---- C5: escaping scan root that exists on disk ------------------------------
+
+/// An escaping root that exists is refused like the missing one of
+/// `c5_dest_roots_escaping_repo_is_error_nothing_moved`, and nothing is written
+/// to it.
 // spec: ABS-10
 #[test]
 fn c5_escaping_root_that_exists_on_disk_is_rejected() {
@@ -83,12 +103,11 @@ fn c5_escaping_root_that_exists_on_disk_is_rejected() {
     let lobe_path = sb.place_unmanaged_rule("escapereal");
     let dest = sb.dest_spec();
 
-    // Create the escape-target directory OUTSIDE the repo so canonicalize succeeds.
+    // Create the escape-target directory OUTSIDE the repo.
     let outside = sb.base.join("outside-real");
     std::fs::create_dir_all(&outside).unwrap();
 
-    // Point roots at it via a relative path that climbs out of the repo. Because
-    // the target exists, first_scan_root takes the canonicalize branch.
+    // Point roots at it via a relative path that climbs out of the repo.
     write_file(
         &sb.dest.join("mind.toml"),
         "[source]\nroots = [\"../outside-real\"]\n",
@@ -99,7 +118,7 @@ fn c5_escaping_root_that_exists_on_disk_is_rejected() {
     let r = sb.mind(&["absorb", "rule:escapereal", "--to", &dest, "--yes"]);
     assert!(
         !r.success,
-        "an existing escaping root (canonicalize branch) must be rejected: stdout={} stderr={}",
+        "an existing escaping root must be rejected: stdout={} stderr={}",
         r.stdout, r.stderr
     );
 

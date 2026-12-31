@@ -15,7 +15,6 @@ fn cap_tmp(label: &str) -> PathBuf {
 
 // DSC-126: a manifest symlink is read only when it resolves inside the
 // directory it describes; outside and dangling get the same refusal.
-#[cfg(unix)]
 #[test]
 fn read_capped_manifest_follows_a_link_only_inside_its_dir() {
     // spec: DSC-126

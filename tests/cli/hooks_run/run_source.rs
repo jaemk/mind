@@ -132,12 +132,12 @@ fn hooks_run_source_install_runs_with_accept_hooks() {
 }
 
 // ---------------------------------------------------------------------------
-// FORMERLY-LEAKING PROGRESS LINES in `commands/hooks_run.rs`. Two `println!` sites here
+// FORMERLY-LEAKING PROGRESS LINES in `commands/hooks_run/`. Two `println!` sites here
 // carry no `note:`/`warning:` marker and are not composed with `out.warn()`,
 // so the earlier CLI-217 conversion's decidable scope rule -- "any println!
 // whose text begins `note:` or `warning:`, or which is composed with
 // `out.warn()`" -- did not select them, for the same reason it did not select
-// `install.rs`'s `println!("running build hook for {}", ...)` or
+// `install/`'s `println!("running build hook for {}", ...)` or
 // `commands/hooks.rs`'s `println!("running install hook '{}' for {}", ...)`. That
 // marker-prefix rule is the reason this class kept shipping.
 //
@@ -148,7 +148,7 @@ fn hooks_run_source_install_runs_with_accept_hooks() {
 // `--accept-hooks=install,update,uninstall` to reach without a TTY.
 // ---------------------------------------------------------------------------
 
-/// `src/commands/hooks_run.rs:run_source_hooks`'s `println!("running {event} hook
+/// `src/commands/hooks_run/` `run_source_hooks`'s `println!("running {event} hook
 /// '{}' for {}", ...)` (the progress announcement right before a hook actually
 /// executes) polluted `--json` stdout when a later hook in the same run failed:
 /// the first hook's announcement was already on stdout before the second
@@ -204,7 +204,7 @@ fn hooks_run_running_hook_note_is_one_document() {
     );
 }
 
-/// `src/commands/hooks_run.rs:run_item_build`'s `println!("rebuilding {} via
+/// `src/commands/hooks_run/` `run_item_build`'s `println!("rebuilding {} via
 /// transactional reinstall", ...)` polluted `--json` stdout the same way, when
 /// the transactional reinstall that follows it failed.
 #[test]

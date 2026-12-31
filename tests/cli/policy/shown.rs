@@ -13,7 +13,7 @@ fn config_json(sb: &Sandbox, args: &[&str], policy: &str) -> serde_json::Value {
 
 #[test]
 fn a_lobe_lock_shows_the_policy_lobes_not_the_config_ones() {
-    // spec: POL-74 CLI-110 CLI-111
+    // spec: POL-74 CLI-110 CLI-111 CLI-318
     let sb = Sandbox::named("agents");
     let mine = sb.base.join("my-lobe").display().to_string();
     let org = sb.base.join("org-lobe").display().to_string();
@@ -59,7 +59,7 @@ fn a_lobe_lock_shows_the_policy_lobes_not_the_config_ones() {
         assert_eq!(doc["lobes_locked"], true, "{args:?}: {doc}");
         assert_eq!(
             doc["policy_lobes"],
-            serde_json::json!([org]),
+            serde_json::json!([{"path": org, "kinds": null}]),
             "{args:?}: {doc}"
         );
         // `lobes` stays the config's own list.
@@ -131,7 +131,11 @@ fn unlocked_policy_lobes_are_listed_before_the_users() {
     );
     let doc = config_json(&sb, &["show"], &policy);
     assert_eq!(doc["lobes_locked"], false, "{doc}");
-    assert_eq!(doc["policy_lobes"], serde_json::json!([org]), "{doc}");
+    assert_eq!(
+        doc["policy_lobes"],
+        serde_json::json!([{"path": org, "kinds": null}]),
+        "{doc}"
+    );
 }
 
 #[test]

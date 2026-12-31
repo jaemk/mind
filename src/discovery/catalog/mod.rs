@@ -51,7 +51,7 @@ pub(crate) use skipped::skipped_components;
 ///
 /// The catalog is source truth: `name` is the item's *bare* name exactly as it
 /// appears in the repo. The namespace prefix and `{{ns:}}` token expansion are
-/// install-time transforms, applied by `install.rs`, not baked in here. The
+/// install-time transforms, applied by `install/`, not baked in here. The
 /// stable identity of an item is therefore `(source, kind, name)`, with `plugin`
 /// for an item of a marketplace, which is what `upgrade` matches on across a
 /// prefix change ([`InstalledItem::is_install_of`]).
@@ -549,8 +549,10 @@ pub fn check_mindfile(paths: &Paths, source: &Source) -> Result<()> {
         .map_err(|e| melded_load_error(source, e))
 }
 
-/// One source's catalog, every failure an error and nothing printed: for a
-/// caller that skips a source it cannot scan without speaking for it.
+/// One source's catalog, every failure an error, a linked working tree that is
+/// gone included, and nothing printed. For a caller that acts on this one
+/// source, or that skips a source it cannot scan without speaking for it.
+// spec: CLI-212 CLI-213
 pub fn scan_one_strict(paths: &Paths, source: &Source) -> Result<Vec<CatalogItem>> {
     let mut items = Vec::new();
     scan_source(paths, source, &mut items)?;
@@ -616,11 +618,9 @@ pub(crate) fn newer_mind_warning(source_name: &str, required: &str) -> String {
     )
 }
 
-pub(crate) fn scan_source(
-    paths: &Paths,
-    source: &Source,
-    out: &mut Vec<CatalogItem>,
-) -> Result<()> {
+/// [`scan_one_strict`] appending to `out`, which a failed scan may leave with
+/// some of the source's items.
+fn scan_source(paths: &Paths, source: &Source, out: &mut Vec<CatalogItem>) -> Result<()> {
     let clone_root = source.clone_dir(paths);
     let scanned = scan_root(&clone_root, source, out)?;
     // spec: LOBE-1 -- the lobe the checked-out `mind.toml` declares, for the
@@ -802,7 +802,7 @@ fn unreferenced_resources(items: &[CatalogItem], convention_from: usize) -> Vec<
         return Vec::new();
     }
     let roots: Vec<usize> = (0..items.len()).filter(|&i| !is_candidate(i)).collect();
-    let reached = crate::deps::reachable(items, &roots, read_expanding_text);
+    let reached = crate::deps::reachable(items, &roots, read_item_text);
     (0..items.len())
         .filter(|&i| is_candidate(i) && !reached.contains(&i))
         .collect()
@@ -838,10 +838,12 @@ fn prune_unreferenced_resources(
     dropped
 }
 
-/// All of an item's token-expanding text, concatenated: the files install
-/// expands tokens in (`namespace::item_expands_tokens`, NS-53/NS-57), read
-/// no-follow (DSC-108). The input to dependency edges at scan time (RES-3).
-fn read_expanding_text(item: &CatalogItem) -> String {
+/// An item's token-expanding text, concatenated, for finding the items it
+/// references (DEP-1, RES-3): the files install expands tokens in
+/// (`namespace::item_expands_tokens`, NS-53/NS-57), read no-follow (DSC-108)
+/// and as far as install reads them.
+// spec: DSC-125
+pub(crate) fn read_item_text(item: &CatalogItem) -> String {
     let mut buf = String::new();
     for file in item_files(item) {
         if !namespace::item_expands_tokens(item, &item.path, &file) {

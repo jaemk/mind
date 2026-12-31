@@ -35,9 +35,16 @@ pub(crate) fn source_profile_leftovers(paths: &Paths, source_name: &str) -> (Vec
         };
         let manifest = Manifest::load(paths)?;
         let (catalog, _) = catalog::scan_melded(paths, &registry);
-        let graph = manifest_graph(&catalog, &manifest);
+        let graph = crate::deps::manifest_graph(&catalog, &manifest);
         Ok((
-            profile_leftovers(paths, &catalog, &manifest, &graph, source)?,
+            profile_leftovers(
+                paths,
+                &catalog,
+                &manifest,
+                &graph,
+                source,
+                NewItems::Install,
+            )?,
             declares_prune(paths, source),
         ))
     })()
@@ -216,18 +223,6 @@ pub(super) fn resolve_profile_source(paths: &Paths, source_ref: &str) -> Result<
         });
     }
     let registry = Registry::load(paths)?;
-    let matching: Vec<String> = registry
-        .sources
-        .iter()
-        .filter(|s| source_matches(&s.name, source_ref))
-        .map(|s| s.name.clone())
-        .collect();
-    match matching.as_slice() {
-        [] => Err(registry.not_found(source_ref)),
-        [only] => Ok(only.clone()),
-        many => Err(MindError::AmbiguousSource {
-            query: source_ref.to_string(),
-            candidates: many.iter().map(|n| strip_ansi(n)).collect(),
-        }),
-    }
+    let only = registry.select_one(source_ref)?;
+    Ok(registry.sources[only].name.clone())
 }

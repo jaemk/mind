@@ -286,7 +286,7 @@ fn hooks_run_item_interactive_decline_exits_zero() {
 /// `"..."` presentation frame around the resolved identity's own
 /// `shell_quote`-applied single quotes would re-expose `$`/backtick inside it
 /// when the frame's own quotes are pasted along with the command, so neither
-/// the note (`commands/hooks_run.rs`) nor the single-match error arm use one anymore.
+/// the note (`commands/hooks_run/`) nor the single-match error arm use one anymore.
 /// Any single-quoted token on that line is unescaped via [`shell_split`]
 /// before being handed back, so the returned argv is exactly what a real
 /// shell would produce, not the raw quoted text.

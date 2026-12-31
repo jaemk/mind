@@ -3,7 +3,6 @@
 use serde::Serialize;
 
 use crate::discovery::catalog;
-use crate::discovery::catalog::CatalogItem;
 use crate::discovery::mindfile::MindToml;
 use crate::error::{MindError, Result};
 use crate::git;
@@ -15,7 +14,7 @@ use crate::source::{Pin, Registry, parse_spec_quiet};
 
 use super::homes::{clone_dir_checked, home_family, move_would_skip_build};
 use super::pin::{BreakingMoveJson, recommended_for_breaking, sync_clone_to_pin};
-use super::shared::{MutationResult, confirm, confirm_default_yes, policy_admits, print_json};
+use super::shared::{MutationResult, confirm, confirm_default_yes, print_json};
 use super::upgrade::{SourceScope, UpgradeOpts, pending_update_hooks, upgrade_pass};
 
 /// The auto-update level in `recall`'s source header (AUP-11):
@@ -228,8 +227,7 @@ fn auto_update_hold_reason(
     if pending.hooks.iter().any(|h| asks(h.curated)) {
         return Ok(Some(format!("its {} hook needs consent", pending.event)));
     }
-    let mut catalog: Vec<CatalogItem> = Vec::new();
-    catalog::scan_source(paths, source, &mut catalog)?;
+    let catalog = catalog::scan_one_strict(paths, source)?;
     for installed in manifest.items.values().filter(|i| i.source == source.name) {
         let Some(cat) = installed.in_catalog(&catalog) else {
             continue;
@@ -370,7 +368,7 @@ pub fn auto_update_run(
     let every = if_stale
         .map(crate::auto_update::parse_duration)
         .transpose()?;
-    let stale = |state: &State| every.is_none_or(|e| state.is_stale(e, crate::auto_update::now()));
+    let stale = |state: &State| every.is_none_or(|e| state.is_stale(e, crate::lock::now_secs()));
     if background {
         // spec: AUP-20 -- the trigger must never hold a session up: check the
         // throttle here, then hand off to a detached child and return.
@@ -431,7 +429,7 @@ fn run_unattended(paths: &Paths, json: bool) -> Result<()> {
     let manifest = Manifest::load(paths)?;
     let mut registry = Registry::load(paths)?;
     let mut report = crate::auto_update::Report {
-        time: crate::auto_update::now(),
+        time: crate::lock::now_secs(),
         ..Default::default()
     };
     let mut breaking: Vec<BreakingMoveJson> = Vec::new();
@@ -444,7 +442,7 @@ fn run_unattended(paths: &Paths, json: bool) -> Result<()> {
         }
         allowed = true;
         // POL-12: a source the locked allowlist no longer admits is not moved.
-        if !policy_admits(policy.as_ref(), source) {
+        if !crate::policy::admits(policy.as_ref(), source) {
             continue;
         }
         let shown = strip_ansi(&source.name);
@@ -583,7 +581,7 @@ fn upgrade_moved(
 fn record_run(paths: &Paths, report: &crate::auto_update::Report) {
     crate::auto_update::append_log(paths, report);
     let mut state = crate::auto_update::State::load(paths);
-    state.last_run = Some(crate::auto_update::now());
+    state.last_run = Some(crate::lock::now_secs());
     if !report.is_empty() {
         state.unshown.push(report.clone());
     }

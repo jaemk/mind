@@ -78,7 +78,9 @@ mod source_case;
 mod source_lobes;
 mod storage;
 mod sync;
+mod terminal;
 mod tools;
+mod tui;
 mod unified_prompt;
 mod unmanaged;
 mod unmeld;
@@ -88,6 +90,7 @@ mod upgrade;
 mod upgrade_new_items;
 mod upgrade_preview;
 mod versions;
+mod walk;
 mod workflows;
 mod workflows_suite;
 mod workflows_upgrade;
@@ -108,6 +111,7 @@ struct Sandbox {
     claude_home: PathBuf,
 }
 
+#[derive(Debug)]
 struct Run {
     stdout: String,
     stderr: String,
@@ -180,7 +184,7 @@ impl Sandbox {
         // URLs so the meld runs fully offline while still exercising the
         // register-only curated chain alongside the repo's own hello-mind
         // convention discovery. The real file's discover block is validated
-        // offline by a unit test in src/discovery/mindfile.rs.
+        // offline by a unit test in src/discovery/mindfile/.
         let nested_a = base.join("anthropics-skills");
         write(
             &nested_a.join("skills/astand/SKILL.md"),
@@ -386,6 +390,24 @@ fn copy_dir(src: &Path, dst: &Path) {
             std::fs::copy(&from, &to).unwrap();
         }
     }
+}
+
+/// Every entry under `dir` with a file's text or a link's target.
+fn tree(dir: &Path) -> std::collections::BTreeMap<PathBuf, String> {
+    let mut found = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        let text = match std::fs::read_link(&path) {
+            Ok(target) => format!("-> {}", target.display()),
+            Err(_) if path.is_dir() => {
+                found.extend(tree(&path));
+                "directory".to_string()
+            }
+            Err(_) => String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned(),
+        };
+        found.insert(path, text);
+    }
+    found
 }
 
 /// Assert no `review-*` scratch dir survives under `<mind_home>/.tmp` (the

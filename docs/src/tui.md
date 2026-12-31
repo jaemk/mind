@@ -9,6 +9,7 @@ and manage agent homes. For the `probe` verb's flags, see
 mind probe                 # open it
 mind probe review          # open it with the search set to "review"
 mind probe --kind skill    # open it filtered to skills
+mind probe --source 'acme/*'  # open it filtered to acme's sources
 ```
 
 Quick keys: arrows move, `Enter` opens a details dialog with the actions for
@@ -23,8 +24,8 @@ key.
 | `Space` | collapse or expand |
 | `Enter` | open the details dialog |
 | `/` | search; `Esc` clears it |
-| `i` | install the selected item, or everything under the selected node |
-| `d` | forget the selected item |
+| `i` | install the selected item, or everything shown under the selected row |
+| `d` | forget the selected item, or all of the selected source |
 | `s` | sync every source |
 | `u` | upgrade every pending item |
 | `m` / `M` | meld a source / unmeld the selected one |
@@ -40,7 +41,7 @@ key.
   redirected).
 - The `query`, `--kind`, and `--source` arguments apply in both modes. In the
   listing they filter it; in the TUI they seed the initial search and filter
-  state.
+  state. The title of the search box shows the filters in effect.
 
 ## The browse tree
 
@@ -51,7 +52,9 @@ Two top-level groups, each an independently collapsible tree:
   reports.
 - **Available**: catalog items of melded sources that are not installed,
   not-yet-melded sources suggested by the registry, and ad-hoc sources you enter,
-  de-duplicated.
+  de-duplicated. An item marked `[name taken by <source>]` has the name of an
+  item installed from that source, and cannot be installed until you forget that
+  one.
 
 A third **Unmanaged** group appears below them when the agent home holds items
 mind did not install. See [Adopt items you placed by hand](unmanaged.md).
@@ -84,7 +87,10 @@ The TUI polls the on-disk registry (`sources.json`) and manifest
 (`manifest.json`) about once a second, so changes made by another `mind` process
 or a direct edit appear without a manual reload. A refresh preserves the current
 selection, expansion, and search state, and is skipped while a mutating action is
-running.
+running. When a refresh fails, the error stays on the status line until one works.
+
+An action waits up to 3 seconds for another `mind` command that is running, and
+then stops with an error that names it.
 
 ## Actions
 
@@ -99,8 +105,9 @@ since the hook's output went to a terminal the TUI has since redrawn.
 
 - **Install / learn**: install the selected Available item. On a higher node it
   installs in bulk: a source installs every available item from it, a kind bucket
-  every item of that kind, and the Available group everything. Already-installed
-  items are skipped.
+  every item of that kind, and the Available group everything. That is what the
+  tree shows: items a search or a filter hides are left out, and the confirm says
+  how many of the available ones it installs. Already-installed items are skipped.
 - **Forget**: uninstall the selected Installed item.
 - **Meld / unmeld**: meld the selected or entered source; unmeld a melded source.
   The TUI's unmeld uninstalls the source's installed items by default and
@@ -115,9 +122,8 @@ since the hook's output went to a terminal the TUI has since redrawn.
   deltas the CLI would and confirming before applying. Unlike the CLI's plain
   `upgrade`, this does NOT sync first: it acts on whatever the last sync or poll
   already found to be out of date. Run **Sync** first if you want to check
-  upstream before upgrading. When nothing is currently known to be out of date,
-  the confirm says so relative to the last sync, not as a claim that you are
-  fully current.
+  upstream before upgrading. When nothing is out of date since the last sync, it
+  says so and asks nothing.
 - **Config lobes**: view and manage agent homes (list / add / remove). Those a
   [managed policy](policy.md#lobe-lock) names are marked, and cannot be removed.
 
@@ -145,7 +151,8 @@ through the normal confirm-and-execute path.
   Installing a single item this way counts as asking for it by name, so
   disabling its profiles later keeps it.
 - For a source: its name and installed/available item counts, and Install all
-  available items, Uninstall all installed items, and Unmeld. While the source
+  available (or Install shown, when a search or a filter hides some), Uninstall
+  all installed, and Unmeld. While the source
   has no installed items, a **Set namespace** action is also offered: it opens
   an input for a namespace prefix, so items later install as `<prefix>:<name>`.
   It disappears once any item from the source is installed (a source's prefix

@@ -325,8 +325,9 @@ this document states the rules normatively. Source identity is
   marked `(managed policy)`, before the configured ones (CLI-110, CLI-111). A
   lobe in both is printed once. Under a lock they print only the policy's, and a
   note says that `config.toml`'s and `$MIND_AGENT_HOMES` are not used, when
-  the variable is set or the config names another lobe. With `--json` both add `policy_lobes` (an array of paths) and
-  `lobes_locked`; `lobes` stays what the config says.
+  the variable is set or the config names another lobe. With `--json` both add
+  `policy_lobes` (objects like those of `lobes`, CLI-318) and `lobes_locked`;
+  `lobes` stays what the config says.
 
 ## Hooks
 

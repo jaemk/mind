@@ -1,8 +1,8 @@
 use super::*;
 
 // ---------------------------------------------------------------------------
-// CLI-225: printed-remedy shell-quoting at commands/ and install.rs sites
-// (the error.rs remedies were already covered by HOOK-106's tests).
+// CLI-225: printed-remedy shell-quoting at commands/ and install/ sites
+// (the error/ remedies were already covered by HOOK-106's tests).
 // ---------------------------------------------------------------------------
 
 #[test]

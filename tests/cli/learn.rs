@@ -405,6 +405,84 @@ fn learn_of_a_name_installed_from_another_source_says_so() {
     );
 }
 
+/// The sorted manifest keys of `sb`.
+fn installed_keys(sb: &Sandbox) -> Vec<String> {
+    let raw = std::fs::read_to_string(sb.mind_home.join("manifest.json")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let mut keys: Vec<String> = v["items"].as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    keys
+}
+
+/// An item whose namespace changed is installed already, under its older name,
+/// until `upgrade` renames it.
+#[test]
+fn learn_leaves_an_item_installed_under_an_older_name() {
+    // spec: CLI-321 DEP-23
+    let sb = Sandbox::bare("lib");
+    let skill = |name: &str, body: &str| {
+        let text = format!("---\nname: {name}\n---\n# {name}\n{body}\n");
+        sb.write_and_commit(&format!("skills/{name}/SKILL.md"), &text);
+    };
+    skill("ship", "");
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"old\"\n");
+    let r = sb.mind(&["meld", &sb.source_spec(), "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    assert_eq!(installed_keys(&sb), ["skill:old:ship"]);
+
+    sb.write_and_commit("mind.toml", "[source]\nnamespace = \"new\"\n");
+    let note = "note: skill:new:ship is installed as skill:old:ship; run `mind upgrade \
+                'skill:old:ship'` to rename it\n";
+    for args in [
+        &["learn", "new:ship"][..],
+        &["learn", "lib#*"],
+        &["learn", "new:ship", "--dry-run"],
+        &["learn", "new:ship", "--json"],
+    ] {
+        let r = sb.mind(args);
+        assert!(r.success, "{args:?}: {}", r.stderr);
+        assert_eq!(r.stderr, note, "{args:?}");
+        if args.contains(&"--json") {
+            let v: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+            assert_eq!(v["outcome"], "up-to-date", "{v}");
+        } else {
+            assert_eq!(r.stdout, "already installed; nothing to do\n", "{args:?}");
+        }
+        assert_eq!(installed_keys(&sb), ["skill:old:ship"], "{args:?}");
+    }
+
+    // A dependency that has an older name does not come along either.
+    skill("review", "Then {{ns:ship}}.");
+    let r = sb.mind(&["learn", "new:review", "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(r.stderr.contains(note), "{}", r.stderr);
+    assert_eq!(installed_keys(&sb), ["skill:new:review", "skill:old:ship"]);
+
+    // Several are one line for their source.
+    sb.write_and_commit("mind.toml", "");
+    let r = sb.mind(&["learn", "lib#*"]);
+    assert!(r.success, "{}", r.stderr);
+    let command = "mind upgrade --source '";
+    assert!(
+        r.stderr.starts_with("note: 2 items of ")
+            && r.stderr
+                .contains("/lib are installed under older names; run `")
+            && r.stderr.contains(command)
+            && r.stderr.lines().count() == 1,
+        "{}",
+        r.stderr
+    );
+
+    // The command renames them, after which there is nothing to say.
+    let source = r.stderr.split(command).nth(1).unwrap();
+    let source = source.split('\'').next().unwrap();
+    let r = sb.mind(&["upgrade", "--source", source, "--yes"]);
+    assert!(r.success, "{}", r.stderr);
+    assert_eq!(installed_keys(&sb), ["skill:review", "skill:ship"]);
+    let r = sb.mind(&["learn", "lib#*"]);
+    assert!(r.success && r.stderr.is_empty(), "{}", r.stderr);
+}
+
 // ---- DSC-74..77 / STO-44 / CLI-158 / DUMP-10: flat skill layout -------------
 
 #[test]

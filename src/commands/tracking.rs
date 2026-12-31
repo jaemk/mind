@@ -11,7 +11,7 @@ use crate::kind::ItemKind;
 use crate::manifest::{InstalledIndex, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
-use crate::source::Registry;
+use crate::source::{Registry, Source};
 
 use super::collisions::AgentLinks;
 use super::learn::{
@@ -183,7 +183,7 @@ fn track_additions(
         replace,
     } = plan;
     let (present, fresh): (Vec<ProfileMember>, Vec<ProfileMember>) =
-        members.into_iter().partition(|m| m.installed);
+        members.into_iter().partition(|m| m.is_installed());
     if !present.is_empty() && !preview {
         // An addition already installed is snapshotted and tagged, not
         // proposed (PROF-21).
@@ -409,35 +409,35 @@ fn still_offered(snapshot: &[String], items: &[&CatalogItem]) -> BTreeSet<String
 /// profile or whole) and whose catalog items are all installed, recording
 /// their keys. An agent left out because one of another plugin has its link
 /// (MKT-23) counts as installed. `catalog` is the full catalog when the caller
-/// has one; `None` scans each candidate source, skipping one that fails to scan.
+/// has one; `None` scans each candidate source, passing over one that fails to
+/// scan (the verb's own scan reports it).
 // spec: LIFE-53
 pub(super) fn record_whole_sources(paths: &Paths, catalog: Option<&[CatalogItem]>) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    let installed = InstalledIndex::new(&manifest);
-    let links = AgentLinks::new(&manifest);
     let sources_installed: HashSet<&str> =
         manifest.items.values().map(|m| m.source.as_str()).collect();
+    let is_candidate = |s: &Source| {
+        !s.is_profile_tracked()
+            && s.whole_snapshot.is_none()
+            && sources_installed.contains(s.name.as_str())
+    };
     let mut registry = Registry::load(paths)?;
-    let mut changed = false;
-    for source in &mut registry.sources {
-        if source.is_profile_tracked()
-            || source.whole_snapshot.is_some()
-            || !sources_installed.contains(source.name.as_str())
-        {
-            continue;
+    let scanned: Vec<CatalogItem>;
+    let catalog = match catalog {
+        Some(catalog) => catalog,
+        None => {
+            let candidates = registry.sources.iter().filter(|s| is_candidate(s));
+            scanned = candidates
+                .flat_map(|s| catalog::scan_one_strict(paths, s).unwrap_or_default())
+                .collect();
+            &scanned
         }
-        let scanned: Vec<CatalogItem>;
-        let items: Vec<&CatalogItem> = match catalog {
-            Some(c) => c.iter().filter(|c| c.source == source.name).collect(),
-            None => {
-                // Quiet: the verb's own scan reports a source that fails.
-                let Ok(v) = catalog::scan_one_strict(paths, source) else {
-                    continue;
-                };
-                scanned = v;
-                scanned.iter().collect()
-            }
-        };
+    };
+    let installed = InstalledIndex::new(&manifest, catalog);
+    let links = AgentLinks::new(&manifest, catalog);
+    let mut changed = false;
+    for source in registry.sources.iter_mut().filter(|s| is_candidate(s)) {
+        let items: Vec<&CatalogItem> = catalog.iter().filter(|c| c.source == source.name).collect();
         let mut whole = !items.is_empty();
         for c in &items {
             whole = whole && (installed.get(c).is_some() || links.taken(paths, c)?.is_some());
@@ -502,8 +502,8 @@ pub(super) fn track_whole_for_upgrade(
         return Ok(tracking);
     }
     let manifest = Manifest::load(paths)?;
-    let installed = InstalledIndex::new(&manifest);
-    let mut links = AgentLinks::new(&manifest);
+    let installed = InstalledIndex::new(&manifest, catalog);
+    let mut links = AgentLinks::new(&manifest, catalog);
     let mut registry = Registry::load(paths)?;
     let mut changed = false;
     for name in sources {

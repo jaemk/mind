@@ -1,6 +1,7 @@
 //! The meld JSON result, `source status`, and setting a source's namespace.
 
 use super::*;
+use crate::commands::recall::{lags, outdated_note};
 
 /// The one `--json` result of a fresh meld (CLI-156), before anything installs.
 // spec: CLI-153 CLI-156
@@ -50,7 +51,7 @@ pub(in crate::commands) fn source_status(paths: &Paths, source_name: &str) -> Re
     // scan hard-fails on any scan error. `catalog::scan` would degrade a
     // `LinkedSourceGone` source into `Ok(vec![])` and print it as a healthy source
     // with "0 item(s)", contradicting the stderr warning next to it.
-    let items = scan_one(paths, source)?;
+    let items = catalog::scan_one_strict(paths, source)?;
     let manifest = Manifest::load(paths)?;
 
     // spec: CLI-314
@@ -60,13 +61,14 @@ pub(in crate::commands) fn source_status(paths: &Paths, source_name: &str) -> Re
         out.bullet(),
         items.len()
     );
+    let installed = InstalledIndex::new(&manifest, &items);
     for it in &items {
-        match manifest.install_of(it) {
+        match installed.get(it) {
             Some(m) => {
                 // spec: CLI-75
-                let stale = crate::commands::recall::lags(paths, it, m);
+                let stale = lags(paths, it, m);
                 let lag = if stale {
-                    out.yellow(" (outdated; run `mind upgrade`)")
+                    format!("  {}", out.yellow(&outdated_note(it, m)))
                 } else {
                     String::new()
                 };

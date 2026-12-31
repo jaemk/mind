@@ -186,7 +186,6 @@ fn failing_build_hook_rolls_back_install() {
 
 /// A tool with a build hook that leaves its whole tree read-only, as Go does
 /// with its module cache, and then runs `then`.
-#[cfg(unix)]
 fn read_only_tool(name: &str, then: &str) -> Sandbox {
     let sb = Sandbox::new(name);
     sb.write_and_commit("tools/ro/TOOL.md", "---\ndescription: ro\n---\n# ro\n");
@@ -204,7 +203,6 @@ fn read_only_tool(name: &str, then: &str) -> Sandbox {
     sb
 }
 
-#[cfg(unix)]
 impl Sandbox {
     /// No transaction is pending and none of its trash or staging is left.
     fn assert_settled(&self) {
@@ -218,7 +216,6 @@ impl Sandbox {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_tool_whose_build_left_read_only_directories_can_be_replaced_and_removed() {
     // spec: LIFE-73
@@ -249,7 +246,6 @@ fn a_tool_whose_build_left_read_only_directories_can_be_replaced_and_removed() {
     assert!(!store.exists());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_failed_build_that_left_read_only_directories_leaves_nothing() {
     // spec: LIFE-73 HOOK-71
@@ -261,7 +257,6 @@ fn a_failed_build_that_left_read_only_directories_leaves_nothing() {
     sb.assert_settled();
 }
 
-#[cfg(unix)]
 #[test]
 fn an_old_copy_that_cannot_be_deleted_does_not_block_later_commands() {
     // spec: LIFE-74

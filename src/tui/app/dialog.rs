@@ -42,15 +42,15 @@ impl App {
                     .into_iter()
                     .map(|a| DialogAction::from_item_action("Install".to_string(), a))
                     .collect();
+                let mut detail =
+                    item_detail(it.kind, &it.source, None, false, it.description.as_deref());
+                // spec: TUI-94
+                if let Some(holder) = &it.name_taken_by {
+                    detail.insert(2, format!("status: its name is installed from {holder}"));
+                }
                 Some(Dialog {
                     title: it.name.clone(),
-                    detail: item_detail(
-                        it.kind,
-                        &it.source,
-                        None,
-                        false,
-                        it.description.as_deref(),
-                    ),
+                    detail,
                     actions,
                     selected: 0,
                 })
@@ -202,7 +202,6 @@ impl App {
                     source: name.to_string(),
                 },
                 description: format!("Set namespace prefix for {name}"),
-                learn_ref: None,
             });
         }
 
@@ -212,27 +211,20 @@ impl App {
                 name: name.to_string(),
             }))
             .into_iter()
-            .filter_map(|a| {
-                let include = match &a.kind {
-                    ActionKind::Learn { .. } => available > 0,
-                    ActionKind::Forget { .. } => installed > 0,
-                    ActionKind::Unmeld { .. } => true,
-                    _ => false,
-                };
-                if !include {
-                    return None;
-                }
+            .map(|a| {
                 let label = match &a.kind {
-                    ActionKind::Learn { .. } => {
+                    ActionKind::LearnMany { targets } if targets.len() == available => {
                         format!("Install all available ({available})")
                     }
-                    ActionKind::Forget { .. } => {
+                    ActionKind::LearnMany { targets } => {
+                        format!("Install shown ({} of {available})", targets.len())
+                    }
+                    ActionKind::ForgetSource { .. } => {
                         format!("Uninstall all installed ({installed})")
                     }
-                    ActionKind::Unmeld { .. } => "Unmeld".to_string(),
-                    _ => String::new(),
+                    _ => "Unmeld".to_string(),
                 };
-                Some(DialogAction::from_item_action(label, a))
+                DialogAction::from_item_action(label, a)
             })
             .collect();
         actions.extend(standard);
@@ -256,7 +248,6 @@ impl App {
                             "Disable profile '{d}' of {name}? Items installed only for \
                              disabled profiles are forgotten."
                         ),
-                        learn_ref: None,
                     }
                 } else {
                     DialogAction {
@@ -266,7 +257,6 @@ impl App {
                             profile: d.clone(),
                         },
                         description: format!("Enable profile '{d}' of {name}?"),
-                        learn_ref: None,
                     }
                 }
             });
@@ -283,7 +273,6 @@ impl App {
                     description: format!(
                         "Install the members of {name}'s enabled profiles ({names})?"
                     ),
-                    learn_ref: None,
                 }
             });
             let tail = actions.split_off(at);
@@ -291,10 +280,7 @@ impl App {
             actions.extend(tail);
             // Ahead of Install-all: the profile-aware install comes first.
             if let Some(a) = install_enabled {
-                let first_install = actions
-                    .iter()
-                    .position(|a| matches!(a.kind, ActionKind::Learn { .. }))
-                    .unwrap_or(at);
+                let first_install = actions.iter().position(|a| a.kind.is_learn()).unwrap_or(at);
                 actions.insert(first_install, a);
             }
         }
@@ -359,19 +345,17 @@ impl App {
         Some(format!("profiles: {}{by_name}", it.profiles.join(", ")))
     }
 
-    /// Count a source's installed items and its not-yet-installed available items
+    /// Count a source's installed items and the items of it that can be installed
     /// from the last snapshot (TUI-26).
     pub(super) fn source_counts(&self, name: &str) -> (usize, usize) {
         let Some(snap) = &self.last_snapshot else {
             return (0, 0);
         };
         let installed = snap.installed.iter().filter(|i| i.source == name).count();
-        let installed_keys: std::collections::HashSet<&String> =
-            snap.installed.iter().map(|i| &i.key).collect();
         let available = snap
             .available
             .iter()
-            .filter(|a| a.source == name && !installed_keys.contains(&a.key))
+            .filter(|a| a.source == name && a.held.is_none())
             .count();
         (installed, available)
     }
@@ -401,8 +385,8 @@ impl App {
 
     /// Run the highlighted dialog action: stash it as the pending action behind
     /// the confirm modal (TUI-24) and close the dialog. For an Install it also
-    /// arms the dependency-closure preview (DEP-40) by setting `pending_learn_ref`,
-    /// which the event loop consumes exactly as it does for the direct `i` action.
+    /// arms the dependency-closure preview (DEP-40), which the event loop computes
+    /// exactly as it does for the direct `i` action.
     ///
     /// SetNamespace is intercepted here and opens the namespace-input overlay
     /// instead of the confirm modal (TUI-53).
@@ -427,9 +411,6 @@ impl App {
             return;
         }
 
-        if let Some(lr) = &action.learn_ref {
-            self.pending_learn_ref = Some(lr.clone());
-        }
         // TUI-78: a profile change arms its install/removal preview, computed
         // by the event loop (I/O) before the confirm modal is drawn.
         match &action.kind {
@@ -451,8 +432,10 @@ impl App {
             }
             _ => {}
         }
-        self.pending_action = Some(PendingAction::new(action.kind, action.description));
-        self.modal_visible = true;
+        self.arm(ItemAction {
+            kind: action.kind,
+            description: action.description,
+        });
     }
 
     /// Append a profile change's preview (TUI-78) to the pending action's

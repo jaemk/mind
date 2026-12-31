@@ -249,7 +249,7 @@ fn command_upgrades_and_forgets_like_any_item() {
 
 /// A lobe whose `kinds` filter excludes commands gets no command link (HARN-1).
 /// The harness presets' own skills-only `kinds` list is covered separately by
-/// `preset_lookup_and_resolution` in src/paths.rs, which is the actual CMD-7
+/// `preset_lookup_and_resolution` in src/paths/, which is the actual CMD-7
 /// regression test: a hand-written `kinds = ["skill"]` lobe here exercises the
 /// generic filter, not the preset table.
 #[test]

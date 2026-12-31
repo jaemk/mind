@@ -286,8 +286,9 @@ curated super-source, so it reuses that machinery.
   - The manifest records `plugin` (STO-21). An item without it matches by its
     installed name: the item of that name, else the plugin named by the last part
     of its namespace, else, for a repo that became a marketplace, the first
-    plugin's item under the namespace it has. The next `upgrade` that changes the
-    item records it.
+    plugin's item under the namespace it has. It is an install of that item
+    alone: the item another plugin has of that name is not installed. The next
+    `upgrade` that changes the item records the plugin.
   - A file that several entries reach (plugins that share a root and list their
     own `skills` all reach the root's agents and commands) is the first entry's
     item, so an entry for the repo's own plugin adds nothing to it. Another file

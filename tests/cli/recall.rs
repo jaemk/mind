@@ -473,44 +473,62 @@ fn recall_does_not_mark_item_outdated_after_commit_only_advance() {
     );
 }
 
-/// The marker is a human-view affordance only: `recall --json` output must be
-/// byte-identical before and after a content edit drifts the item.
-// spec: CLI-75
+/// The JSON says that an item is out of date, and the text views' note stays out
+/// of it. The rest of the document is what it was.
+// spec: CLI-319
 #[test]
-fn recall_json_is_unchanged_by_drift() {
+fn json_outputs_mark_an_item_that_drifted() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
-
     let r = sb.mind(&["meld", &spec, "--yes"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
+    let docs = || {
+        [
+            &["recall", "--json"][..],
+            &["recall", "skill:review", "--json"],
+            &["probe", "--json"],
+        ]
+        .map(|args| {
+            let r = sb.mind(args);
+            assert!(r.success, "{args:?}: {}", r.stderr);
+            parse_json(&r.stdout)
+        })
+    };
+    let review = |doc: &serde_json::Value, by: &str, is: &str| -> serde_json::Value {
+        let rows = doc.as_array().unwrap();
+        rows.iter().find(|r| r[by] == is).unwrap().clone()
+    };
+    let before = docs();
+    assert!(!format!("{before:?}").contains("outdated"), "{before:#?}");
 
-    let before_status = sb.mind(&["recall", "--json"]);
-    let before_detail = sb.mind(&["recall", "skill:review", "--json"]);
-    assert!(before_status.success && before_detail.success);
-
-    // Drift the item in place.
+    // Edited in place, with no new commit.
     write(
         &sb.source.join("skills/review/SKILL.md"),
         "---\nname: review\ndescription: Review the diff for bugs\n---\n# review skill\njson-drift\n",
     );
+    let [mut recall, mut detail, probe] = docs();
+    let row = review(&recall["items"][0]["items"], "key", "skill:review");
+    assert_eq!(row["outdated"], true, "{row}");
+    assert!(row.get("installed_as").is_none(), "{row}");
+    assert_eq!(detail["outdated"], true, "{detail}");
+    let row = review(&probe["items"], "name", "review");
+    assert_eq!(row["outdated"], true, "{row}");
+    for doc in [&recall, &detail, &probe] {
+        assert!(!doc.to_string().contains("mind upgrade"), "{doc}");
+    }
 
-    let after_status = sb.mind(&["recall", "--json"]);
-    let after_detail = sb.mind(&["recall", "skill:review", "--json"]);
-    assert!(after_status.success && after_detail.success);
+    // Only the item that changed is marked, and nothing else changed.
+    for row in recall["items"][0]["items"].as_array_mut().unwrap() {
+        let marked = row.as_object_mut().unwrap().remove("outdated").is_some();
+        assert_eq!(marked, row["key"] == "skill:review", "{row}");
+    }
+    detail.as_object_mut().unwrap().remove("outdated");
+    assert_eq!([&recall, &detail], [&before[0], &before[1]]);
 
-    assert_eq!(
-        before_status.stdout, after_status.stdout,
-        "recall --json status output must not change with drift"
-    );
-    assert_eq!(
-        before_detail.stdout, after_detail.stdout,
-        "recall <item> --json output must not change with drift"
-    );
-    assert!(
-        !after_status.stdout.contains("outdated") && !after_status.stdout.contains("out of date"),
-        "JSON must carry no human out-of-date marker: {}",
-        after_status.stdout
-    );
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{} {}", up.stdout, up.stderr);
+    let after = docs();
+    assert!(!format!("{after:?}").contains("outdated"), "{after:#?}");
 }
 
 /// Regression: `probe --no-tui` must not mark an installed item outdated when
@@ -783,47 +801,42 @@ fn all_four_surfaces_agree_on_hash_drift() {
     );
 }
 
-/// The "outdated; run mind upgrade" marker is a HUMAN-view concern only (CLI-75):
-/// the JSON outputs must never carry it. This complements
-/// `recall_json_is_unchanged_by_drift` (hash-drift case) by covering the rename
-/// case across `recall --json`, `recall <item> --json`, and `probe --json`.
-///
-/// Note: the JSON bytes DO legitimately change under a rename drift -- the synced
-/// commit advances and the catalog's effective keys are now prefixed -- so this
-/// asserts the real invariant (no human marker string leaks) rather than byte
-/// equality, which holds only for an in-place edit with no commit/key change.
+/// The listings have a renamed item under the name it gets, so they also say
+/// what it is installed as, which is what `forget` takes.
+// spec: CLI-319
 // spec: CLI-75
-// spec: CLI-73
-// spec: CLI-84
 #[test]
-fn json_outputs_carry_no_outdated_marker_under_rename_drift() {
+fn listings_say_what_a_renamed_item_is_installed_as() {
     let sb = Sandbox::new();
     let spec = sb.source_spec();
     let r = sb.mind(&["meld", &spec, "--yes"]);
     assert!(r.success, "meld failed: {} {}", r.stdout, r.stderr);
-
-    // Rename drift via mind.toml prefix (item content unchanged), then sync.
     sb.write_and_commit("mind.toml", "[source]\nnamespace = \"jk\"\n");
     assert!(sb.mind(&["sync"]).success, "sync failed");
 
-    let recall = sb.mind(&["recall", "--json"]);
-    let detail = sb.mind(&["recall", "skill:review", "--json"]);
-    let probe = sb.mind(&["probe", "--json"]);
-    assert!(recall.success && detail.success && probe.success);
-
-    for (label, body) in [
-        ("recall --json", &recall.stdout),
-        ("recall detail --json", &detail.stdout),
-        ("probe --json", &probe.stdout),
+    let recall = parse_json(&sb.mind(&["recall", "--json"]).stdout);
+    let probe = parse_json(&sb.mind(&["probe", "--json"]).stdout);
+    for (rows, by, name) in [
+        (&recall["items"][0]["items"], "key", "skill:jk:review"),
+        (&probe["items"], "name", "jk:review"),
     ] {
-        // The JSON must parse and must carry no human out-of-date marker text.
-        let _: serde_json::Value =
-            serde_json::from_str(body).unwrap_or_else(|e| panic!("{label} not valid JSON: {e}"));
-        assert!(
-            !body.contains("outdated") && !body.contains("out of date"),
-            "{label} must carry no human out-of-date marker: {body}"
-        );
+        let rows = rows.as_array().unwrap();
+        let row = rows.iter().find(|r| r[by] == name).unwrap();
+        assert_eq!(row["outdated"], true, "{row}");
+        assert_eq!(row["installed_as"], "skill:review", "{row}");
     }
+    let detail = parse_json(&sb.mind(&["recall", "skill:review", "--json"]).stdout);
+    assert_eq!(detail["outdated"], true, "{detail}");
+    assert_eq!(detail["name"], "review", "{detail}");
+
+    let note = "(outdated, installed as skill:review; run mind upgrade)";
+    for args in [&["recall"][..], &["probe", "--no-tui"]] {
+        let out = sb.mind(args).stdout;
+        let line = out.lines().find(|l| l.contains("skill:jk:review")).unwrap();
+        assert!(line.contains(note), "{args:?}: {line}");
+    }
+    let r = sb.mind(&["forget", "skill:review", "--yes"]);
+    assert!(r.success, "{} {}", r.stdout, r.stderr);
 }
 
 // ---------------------------------------------------------------------------

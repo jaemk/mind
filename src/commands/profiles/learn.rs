@@ -184,7 +184,7 @@ fn skip_if_not_allowed(paths: &Paths, source_name: &str) -> Result<Option<Skippe
     let registry = Registry::load(paths)?;
     if registry
         .find(source_name)
-        .is_none_or(|s| policy_admits(policy.as_ref(), s))
+        .is_none_or(|s| crate::policy::admits(policy.as_ref(), s))
     {
         return Ok(None);
     }
@@ -385,11 +385,8 @@ pub fn mark_learned_explicit(paths: &Paths, item_ref: &str) -> Result<()> {
         return Ok(());
     }
     // Nothing carries a profile reason: nothing to mark, so skip the scan.
-    if Manifest::load(paths)?
-        .items
-        .values()
-        .all(|i| i.profiles.is_empty())
-    {
+    let manifest = Manifest::load(paths)?;
+    if manifest.items.values().all(|i| i.profiles.is_empty()) {
         return Ok(());
     }
     let registry = Registry::load(paths)?;
@@ -397,8 +394,26 @@ pub fn mark_learned_explicit(paths: &Paths, item_ref: &str) -> Result<()> {
     let Ok(item) = resolve(&items, &parsed, registry.sources.len()) else {
         return Ok(());
     };
+    match InstalledIndex::new(&manifest, &items).get(item) {
+        Some(installed) => mark_item_explicit(
+            paths,
+            &LearnTarget {
+                source: item.source.clone(),
+                key: installed.key().into(),
+            },
+        ),
+        None => Ok(()),
+    }
+}
+
+/// [`mark_learned_explicit`] for the installed item `item.key`. One of another
+/// source stays as it is.
+// spec: PROF-20
+pub(crate) fn mark_item_explicit(paths: &Paths, item: &LearnTarget) -> Result<()> {
     let mut manifest = Manifest::load(paths)?;
-    if let Some(entry) = manifest.items.get_mut(item.key().as_str()) {
+    if let Some(entry) = manifest.items.get_mut(&item.key)
+        && entry.source == item.source
+    {
         let was = entry.explicit;
         crate::profile::mark_explicit(entry);
         if entry.explicit != was {

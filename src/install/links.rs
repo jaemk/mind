@@ -13,7 +13,7 @@ pub fn uninstall(paths: &Paths, item: &InstalledItem) -> Result<()> {
     // spec: HOME-7 -- the store root of the allowed home the copy was
     // installed in.
     let store_root = paths.store_root_of_item(&item.store);
-    let roots = link_roots(paths)?;
+    let roots = LinkRoots::of(paths)?;
 
     // spec: LIFE-59 -- each removal is recorded in the transaction: a link is
     // removed with its target noted, a store copy (or a non-link entry) moves
@@ -70,7 +70,7 @@ pub(super) fn remove_recorded(paths: &Paths, path: &Path, home: &Path) -> Result
     }
 }
 
-/// The canonicalized lobe roots `item`'s recorded links are confined to
+/// The canonicalized lobe roots an item's recorded links are confined to
 /// (LIFE-44): the lobes recovery trusts (LIFE-61), which are every configured
 /// lobe, a default-home source's own lobe (LOBE-3), a lobe recorded in the
 /// default home's manifest, and `known-lobes`. A lobe read only from an extra
@@ -78,18 +78,35 @@ pub(super) fn remove_recorded(paths: &Paths, path: &Path, home: &Path) -> Result
 /// directory as a lobe and have `forget` remove a file in it. Lobe paths may
 /// be stored relative to the cwd at config-load time while the manifest
 /// records absolute link paths; canonicalizing aligns the two.
-pub(super) fn link_roots(paths: &Paths) -> Result<Vec<PathBuf>> {
-    let mut roots: Vec<PathBuf> = paths.agent_homes()?.into_iter().map(|h| h.path).collect();
-    roots.extend(
-        crate::transaction::TrustedLobes::of(paths)
-            .paths()
-            .iter()
-            .cloned(),
-    );
-    Ok(roots
-        .iter()
-        .map(|p| p.canonicalize().unwrap_or_else(|_| p.clone()))
-        .collect())
+pub(super) struct LinkRoots<'a> {
+    paths: &'a Paths,
+    configured: Vec<PathBuf>,
+    /// The others. Finding them reads the registry and the manifest, so only a
+    /// link outside every configured lobe asks.
+    trusted: std::cell::OnceCell<Vec<PathBuf>>,
+}
+
+impl<'a> LinkRoots<'a> {
+    pub(super) fn of(paths: &'a Paths) -> Result<Self> {
+        let lobes = paths.agent_homes()?;
+        Ok(LinkRoots {
+            paths,
+            configured: lobes.iter().map(|h| canonical_or_same(&h.path)).collect(),
+            trusted: std::cell::OnceCell::new(),
+        })
+    }
+
+    fn hold(&self, link: &Path) -> bool {
+        let link = canonicalize_link_parent(link);
+        is_confined_under_any(&link, &self.configured)
+            || is_confined_under_any(
+                &link,
+                self.trusted.get_or_init(|| {
+                    let lobes = crate::transaction::TrustedLobes::of(self.paths);
+                    lobes.paths().iter().map(|p| canonical_or_same(p)).collect()
+                }),
+            )
+    }
 }
 
 /// Whether `item`'s recorded link `p` may be removed (LIFE-44); warns when not.
@@ -102,11 +119,10 @@ pub(super) fn link_removable(
     paths: &Paths,
     item: &InstalledItem,
     p: &Path,
-    roots: &[PathBuf],
+    roots: &LinkRoots,
 ) -> bool {
     let state = link_state(paths, item, p);
-    let root_refs: Vec<&Path> = roots.iter().map(PathBuf::as_path).collect();
-    if is_confined_under_any(&canonicalize_link_parent(p), &root_refs) {
+    if roots.hold(p) {
         // spec: LIFE-69
         if state != LinkState::Replaced {
             return true;
@@ -138,7 +154,7 @@ pub(super) fn link_removable(
 /// [`uninstall`]'s (LIFE-44). A path that fails the check is left in place
 /// with a warning, and is not an error.
 pub fn remove_recorded_link(paths: &Paths, item: &InstalledItem, link: &Path) -> Result<()> {
-    if !link_removable(paths, item, link, &link_roots(paths)?) {
+    if !link_removable(paths, item, link, &LinkRoots::of(paths)?) {
         return Ok(());
     }
     remove_journaled(paths, link, &paths.home_of_item_store(&item.store))
@@ -365,7 +381,7 @@ pub(crate) fn is_confined_under(path: &Path, root: &Path) -> bool {
 }
 
 /// True when `path` is confined under at least one of `roots`. (LIFE-44)
-pub(super) fn is_confined_under_any(path: &Path, roots: &[&Path]) -> bool {
+pub(super) fn is_confined_under_any(path: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| is_confined_under(path, root))
 }
 

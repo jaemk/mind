@@ -119,9 +119,11 @@ identified by stable identity `(source, kind, bare_name)` (see namespacing.md).
   current path is shown as a marked back-edge rather than expanded again; in the
   install order, the members of a cycle are placed in a stable order (their
   discovery order).
-- `DEP-23` A dependency that is already installed (present in the manifest) is
-  shown in the tree marked as already installed and is not re-installed; only
-  not-yet-installed items in the closure are installed.
+- `DEP-23` An item of the closure that is already installed is shown in the tree
+  marked as already installed and is not re-installed; only not-yet-installed
+  items in the closure are installed. It counts as installed when the manifest
+  has it under whatever name (CLI-321), or has an item of another source under
+  its name (CLI-275).
 
 ## `learn`
 
@@ -186,10 +188,13 @@ identified by stable identity `(source, kind, bare_name)` (see namespacing.md).
   broken with a marked back-edge rather than expanded again (DEP-22). An optional
   `recall <item> --tree` scopes the forest to one item's subtree. Items reachable
   only as a dependency appear nested under their dependents, not as their own root.
-  Installed membership is matched by stable identity (the manifest entry's source
-  as well as its `kind:effective-name` key), so when two melded sources both
-  offer the same unprefixed name and one copy is installed, the uninstalled twin
-  is not a node: the item appears once, with edges from the installed source.
+  Installed membership is matched by stable identity (source, kind, and bare
+  name), so when two melded sources both offer the same unprefixed name and one
+  copy is installed, the uninstalled twin is not a node: the item appears once,
+  with edges from the installed source. An item whose rename `upgrade` has not
+  applied yet (its source's prefix changed) is a node with its edges, shown
+  under the name it is installed under. The graph of DEP-60 and of the profile
+  leftovers (PROF-37) is the same one.
   A source whose catalog cannot be scanned produces a warning on stderr.
   The forest keeps edges from readable catalogs and includes manifest items
   absent from the graph as individual roots with no recorded dependencies.
@@ -212,7 +217,7 @@ identified by stable identity `(source, kind, bare_name)` (see namespacing.md).
   (the DEP-61 roots: installed items no other installed item depends
   on, including the promoted representative of any all-cycle component, so every
   installed item appears). Each node is an object
-  `{"key": "<kind:effective_name>", "dependencies": [<node>, ...]}` whose
+  `{"key": "<kind:installed_name>", "dependencies": [<node>, ...]}` whose
   `dependencies` are its child nodes, nested to full depth. A reference back to an
   item already on the current path (a cycle, DEP-22) is emitted as a leaf
   `{"key": "...", "cycle": true}` and not expanded again. `recall <item> --tree

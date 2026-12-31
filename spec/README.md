@@ -17,7 +17,8 @@ and verified.
 |---------|--------|------|
 | Upgrade preview using current checkouts | done | CLI-263 |
 | Removal previews | done | CLI-264 |
-| Recovery after interrupted installs | done | LIFE-59, LIFE-60, LIFE-61, LIFE-62, LIFE-63, LIFE-64, LIFE-72 |
+| Recovery after interrupted installs | done | LIFE-59, LIFE-60, LIFE-61, LIFE-62, LIFE-63, LIFE-64, LIFE-72, LIFE-76, LIFE-78 |
+| An upgrade whose install or update hook fails leaves the previous version | done | LIFE-77 |
 | Read-only directories and files in an item: installed, replaced, and removed; what cannot be deleted is left with a warning | done | LIFE-73, LIFE-74, LIFE-75 |
 | Recovery after interrupted manifest publication | done | STO-87 |
 | Home and lobe variables: `~` expanded, relative values made absolute, blank values unset | done | STO-98 |
@@ -32,6 +33,7 @@ and verified.
 | Convention discovery + frontmatter descriptions | done | [discovery.md](discovery.md) |
 | Frontmatter reader interprets folded/literal block scalars (`>-`, `\|-`) | done | DSC-22 |
 | `recall`/`probe` mark an item out of date on source-content hash drift (local dirs, manual edits) | done | CLI-75 |
+| `--json` of `recall` and `probe` says which installed items are out of date, and what a renamed one is installed as | done | CLI-319 |
 | `recall` uses a distinct left-edge marker (stale `^`/`↑`) for an installed-but-out-of-date item | done | CLI-155 |
 | `mind.toml`: `[source]`, `[[items]]`, `[discover]` item globs | done | [discovery.md](discovery.md) |
 | Discover `include`/`exclude` per kind | done | DSC-37 |
@@ -68,6 +70,7 @@ and verified.
 | An item ref that matches nothing is named in full in the error, qualifiers included | done | CLI-273 |
 | A pin on a local directory that is not a git repository root is refused by name | done | CLI-274 |
 | `learn` notes a selected item whose name is installed from another source | done | CLI-275 |
+| An item installed under an older namespace is not installed a second time | done | CLI-321 |
 | `recall` lists the installed items of a source that is not melded | done | CLI-276 |
 | `introspect` tells a dropped item, an item of a source that is not melded, and an unscannable source apart | done | CLI-277 |
 | `recall` shows a source's tag, branch, or commit pin next to its commit | done | CLI-278 |
@@ -88,7 +91,7 @@ and verified.
 | `recall --json` has a source's namespace under `namespace` | done | CLI-312 |
 | `recall <item> --json` has the store copy's absolute path | done | CLI-313 |
 | `recall --json` leaves out `mind`'s own records of hooks and offered items | done | CLI-317 |
-| `lobes` in `--json` is a list of objects | done | CLI-318 |
+| `lobes` and `policy_lobes` in `--json` are lists of objects | done | CLI-318 |
 | A linked directory without a commit has a null commit, and its hooks are settled once they ran | done | CLI-314, HOOK-208, STO-107 |
 | Shell completions + man page | done | CLI-120, CLI-121 |
 | `-h` prints a one-line summary of each option; `--help` has the full text | done | CLI-315 |
@@ -108,6 +111,7 @@ and verified.
 | `review` finding messages are sanitized (`strip_ansi`) at construction, so both the text and `--json` output inherit it | done | CLI-224 |
 | `review`/`init-source` flag helper scripts duplicated across items (`duplicate-tooling`) | done | CLI-144, INIT-7 |
 | An unknown source error suggests the repo's other instances; an empty `probe` or `recall` listing says why | done | CLI-291, CLI-292 |
+| A source's full name selects that source alone | done | CLI-320 |
 | `evolve` verb: in-place upgrade of the `mind` binary | done | CLI-140, CLI-141, CLI-142, CLI-143 |
 | Managed policy (enterprise): trusted-source allowlist, require-pinned, auto-meld, lobe lock; `mind review --policy` | done | [policy.md](policy.md) |
 | Install hooks: `[[hooks]]` / `meld --install-hook`, safety prompt, `--accept-hooks` | done | [install-hooks.md](install-hooks.md) |
@@ -322,6 +326,10 @@ and verified.
 | TUI overlays taller than the terminal keep their keys and scroll to the highlighted row | done | TUI-91 |
 | TUI redraws with a status line before it runs a confirmed action or a preview | done | TUI-92 |
 | TUI text fields: `Ctrl-u` empties the field, other modified keys are not typed | done | TUI-93 |
+| TUI: an available item whose name another source's installed item has says so, and is not installed over it | done | TUI-94 |
+| TUI waits at most 3 seconds for a busy lock, and loads for the first time before it takes over the screen | done | TUI-95 |
+| TUI shows the `--kind` and `--source` filters in effect; `--source` takes a glob | done | TUI-96 |
+| TUI shows that its refresh fails until it works again | done | TUI-97 |
 | TUI poll reads on-screen sources every tick, off-screen ones every 10s | done | TUI-87 |
 | TUI builds dependency subtrees only below expanded nodes | done | TUI-88 |
 | TUI loads with a source that cannot be scanned and shows its error | done | TUI-89 |
@@ -372,7 +380,7 @@ and verified.
 | The multi-source disclosure also fires when an `upgrade <filter>` (including the `'<suffix>#*'` form) resolves to installed items spanning more than one source | done | CLI-234 |
 | The multi-source disclosure is emitted before the install-hook re-run pass, even with nothing pending, and is not suppressed by `--yes` | done | CLI-235 |
 | TUI confirm/dialog strings render the sanitized display key; the identity key on a queued action stays raw | done | TUI-75 |
-| TUI: what `u` offers and what applying it does when the recomputed stale set is empty | done | TUI-76 |
+| TUI: `u` with nothing out of date says so and asks nothing | done | TUI-76 |
 | `evolve --to` prerelease target ordering, and the leading-`v` strip | done | STO-77 |
 | Dependency-tree rendering is bounded: each node's subtree renders once, a later occurrence is a `(seen)` leaf, with a depth/line cap and a truncation notice | done | DEP-64 |
 | `meld <repo> --learn <NAME\|GLOB>` installs only the matching subset (repeatable, matches bare or effective name, dependency closure applies, conflicts with `--register-only`) | done | CLI-236 |

@@ -85,7 +85,6 @@ fn find_marketplace_manifest_returns_some_when_present() {
 
 // DSC-126: a `.claude-plugin/` manifest linking outside its repo, or to
 // nothing, is found and then refused, never read or treated as absent.
-#[cfg(unix)]
 #[test]
 fn a_plugin_manifest_linking_outside_the_repo_is_refused() {
     // spec: DSC-126

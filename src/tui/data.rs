@@ -82,6 +82,10 @@ pub struct Snapshot {
     /// result (TUI-83). Empty when there is none or it cannot be read.
     // spec: TUI-83
     pub hook_results: Vec<crate::hook::log::HookRecord>,
+    /// What the poll rolled back of an interrupted command before it read this
+    /// (LIFE-61), for the status line.
+    // spec: TUI-95
+    pub recovered: Vec<String>,
 }
 
 /// What the lobes window lists: the config's lobes, the managed policy's, and
@@ -190,6 +194,18 @@ pub struct SnapshotAvailable {
     /// Direct dependency keys (`kind:name`) for TUI-50 dependency subtree.
     // spec: TUI-50
     pub deps: Vec<String>,
+    /// Why it is not there to install, `None` when it is.
+    pub held: Option<Held>,
+}
+
+/// Why a catalog item is not there to install.
+// spec: TUI-13 TUI-94
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Held {
+    /// It is installed, under this name or an earlier one.
+    Installed,
+    /// Another item is installed under its name, from this source (sanitized).
+    NameTaken(String),
 }
 
 /// One unmanaged lobe item in the snapshot (UNM-6). Its `key` is the
@@ -470,9 +486,8 @@ fn build_source_scan(items: Vec<catalog::CatalogItem>) -> SourceScan {
     // spec: TUI-50 TUI-60 - dep keys are catalog-derived `kind:name` keys,
     // sanitized at the model boundary like every sibling field.
     let deps: Vec<Vec<String>> = (0..items.len())
-        .map(|node| sanitize_dep_keys(dep_index.direct_keys(node, &read_item_text)))
+        .map(|node| sanitize_dep_keys(dep_index.direct_keys(node, &catalog::read_item_text)))
         .collect();
-    // De-dup vs installed happens in tree.rs.
     let available = items
         .iter()
         .zip(&deps)
@@ -488,6 +503,8 @@ fn build_source_scan(items: Vec<catalog::CatalogItem>) -> SourceScan {
             description: it.display_description().as_deref().map(strip_ansi),
             path: it.path.clone(),
             deps: deps.clone(),
+            // Not of the source: `mark_held` sets it on each load.
+            held: None,
         })
         .collect();
     SourceScan {
@@ -551,9 +568,9 @@ fn scan_catalog_with(
     (scans, unread)
 }
 
-/// Load the initial snapshot under a blocking shared lock (called once at
-/// startup). Returns an error if the lock cannot be acquired.
-// spec: TUI-25
+/// Load the initial snapshot under a blocking shared lock, before the TUI takes
+/// the terminal. Returns an error if the lock cannot be acquired.
+// spec: TUI-25 TUI-95
 pub fn load(paths: &Paths) -> Result<Snapshot> {
     let mut lock = lock::open(paths)?;
     loop {
@@ -568,11 +585,17 @@ pub fn load(paths: &Paths) -> Result<Snapshot> {
     }
 }
 
+/// [`load`] for a caller that holds the exclusive lock.
+pub fn load_locked(paths: &Paths) -> Result<Snapshot> {
+    load_inner(paths, Refresh::All)
+}
+
 /// Try to load a refreshed snapshot under a NON-BLOCKING shared lock.
 /// Returns `None` if the lock is held exclusively (e.g. a mutation is in
 /// progress). Reads everything fresh; the poll thread uses
 /// [`try_poll_focused`].
 // spec: TUI-15 TUI-25
+#[cfg(test)]
 pub fn try_poll(paths: &Paths) -> Option<Snapshot> {
     try_poll_with(paths, Refresh::All).ok().flatten()
 }
@@ -600,8 +623,14 @@ fn try_poll_with(paths: &Paths, refresh: Refresh<'_>) -> Result<Option<Snapshot>
     let Some(_guard) = lock.try_write() else {
         return Ok(None);
     };
-    crate::transaction::recover(paths)?;
-    Ok(None)
+    // The TUI has the terminal, so what is rolled back goes to its status line.
+    let mut recovered = Vec::new();
+    crate::transaction::recover_noting(paths, &mut recovered)?;
+    let snapshot = load_inner(paths, refresh)?;
+    Ok(Some(Snapshot {
+        recovered,
+        ..snapshot
+    }))
 }
 
 /// Sanitize a set of dependency keys (`kind:name`) through the same TUI-60
@@ -615,27 +644,6 @@ fn try_poll_with(paths: &Paths, refresh: Refresh<'_>) -> Result<Option<Snapshot>
 /// future dep-key source that is not name-gated the same way.
 fn sanitize_dep_keys(keys: Vec<String>) -> Vec<String> {
     keys.iter().map(|k| strip_ansi(k)).collect()
-}
-
-/// Read all of a catalog item's token-expanding text files into one buffer,
-/// for dependency detection. Mirrors `commands::read_item_text`: narrowed to
-/// the files install actually expands tokens in
-/// (`namespace::item_expands_tokens`, NS-53/NS-57/WF-25), so a `{{ns:sibling}}`
-/// token in a file install never expands does not draw a dependency edge here
-/// that install would never create either. Kept local (rather than shared with
-/// `commands/`) so data.rs stays independent of that module.
-fn read_item_text(item: &catalog::CatalogItem) -> String {
-    let mut buf = String::new();
-    for file in crate::discovery::catalog::item_files(item) {
-        if !crate::namespace::item_expands_tokens(item, &item.path, &file) {
-            continue;
-        }
-        if let Ok(content) = crate::limits::read_text_capped(&file) {
-            buf.push_str(&content);
-            buf.push('\n');
-        }
-    }
-    buf
 }
 
 /// Previous and next stale flags, as [`ScanCache::stale`] holds them.
@@ -687,6 +695,12 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
     let mut next_stale = std::collections::HashMap::with_capacity(manifest.items.len());
     let index = crate::manifest::CatalogIndex::new(catalog_items.iter().copied());
     let deps: Vec<&Vec<String>> = scans.iter().flat_map(|s| s.deps.iter()).collect();
+    // Same order as `catalog_items`.
+    let mut available: Vec<SnapshotAvailable> = scans
+        .iter()
+        .flat_map(|s| s.available.iter().cloned())
+        .collect();
+    mark_held(&mut available, &manifest, &index);
     let installed: Vec<SnapshotInstalled> = manifest
         .items
         .values()
@@ -707,12 +721,6 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
         .sources
         .iter()
         .map(|s| strip_ansi(&s.name))
-        .collect();
-
-    // Available list: all catalog items, built per source in `build_source_scan`.
-    let available: Vec<SnapshotAvailable> = scans
-        .iter()
-        .flat_map(|s| s.available.iter().cloned())
         .collect();
 
     // Build the suggested registry (TUI-31). Failures are silently ignored
@@ -764,7 +772,25 @@ fn load_inner(paths: &Paths, refresh: Refresh<'_>) -> Result<Snapshot> {
             &paths.mind_home,
         ))
         .unwrap_or_default(),
+        recovered: Vec::new(),
     })
+}
+
+/// Mark the rows of `available`, one per item of `index` in its order, that are
+/// not there to install.
+// spec: TUI-13 TUI-94
+fn mark_held(
+    available: &mut [SnapshotAvailable],
+    manifest: &Manifest,
+    index: &crate::manifest::CatalogIndex<'_>,
+) {
+    for row in available.iter_mut() {
+        let holder = manifest.items.get(&row.key);
+        row.held = holder.map(|it| Held::NameTaken(strip_ansi(&it.source)));
+    }
+    for i in manifest.items.values().filter_map(|it| index.position(it)) {
+        available[i].held = Some(Held::Installed);
+    }
 }
 
 /// A catalog item and its direct dependency keys.

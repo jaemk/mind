@@ -56,23 +56,12 @@ pub(crate) fn fingerprint_bytes(bytes: &[u8]) -> String {
     format!("{}:{}", bytes.len(), h.finish_hex())
 }
 
-/// Hash an item path: a single file, or a directory hashed recursively, with
-/// NO ignore rules applied -- not even the IGN-2 built-ins (`.git`, `.hg`,
-/// `.svn`, `.bzr`): it calls [`hash_path_ignoring`] with
-/// `IgnoreSet::default()`, which is an empty rule set and is NOT the same as
-/// [`crate::ignore::IgnoreSet::builtin()`].
+/// Hash a single file, or a directory recursively, with no ignore rules
+/// applied, not even the built-in ones (IGN-2).
 ///
-/// NEVER compare this result against a recorded manifest hash: the manifest
-/// hash was computed with the item's own effective ignore set (its declared
-/// patterns plus the IGN-2 built-ins), so a directory containing anything
-/// those rules would exclude -- most commonly `.git/`, which every
-/// `path = "."` item has -- hashes differently here forever, and the
-/// comparison reports permanent, unfixable drift (H1). Prefer
-/// [`crate::discovery::catalog::CatalogItem::content_hash`], which cannot be called
-/// without the item's own ignore set, for any comparison against a manifest
-/// hash. This is `pub(crate)`, not `pub`: the one remaining caller
-/// (`review.rs`) hashes single files it already knows carry no ignorable
-/// content, never a value compared against a recorded hash.
+/// Never compare the result with a recorded manifest hash, which leaves out
+/// what the item ignores: a directory holding a `.git/` would report drift for
+/// good. Use [`crate::discovery::catalog::CatalogItem::content_hash`] there.
 ///
 /// Symlinks are never followed (LIFE-34): a symlink entry is hashed by its
 /// relative path and link-target string, so retargeting is detected and a
@@ -408,7 +397,7 @@ fn collect_files(
     collect_files_at(root, dir, out, 0, ignore)
 }
 
-// spec: LIFE-52 -- depth-capped like install.rs's walks; the not-followed
+// spec: LIFE-52 -- depth-capped like install/'s walks; the not-followed
 // symlinks (LIFE-34) already prevent cycle recursion, the cap covers plain
 // deep nesting.
 fn collect_files_at(

@@ -113,7 +113,7 @@ fn a_curated_entry_that_shadows_a_local_directory_is_noted_exactly_once() {
     // already-decided `[discover].sources` entry purely to derive its identity,
     // and every one of them used to print:
     //   src/commands/  the DSC-68/69 auth-failure arm  (fires below)
-    //   src/commands/meld.rs  install_curated_sources' walk   (fires below)
+    //   src/commands/meld/  install_curated_sources' walk   (fires below)
     //   src/commands/  the DSC-79 clone-failure arm    (same shape)
     //   src/commands/  the DSC-63 install_items check  (same shape)
     //   src/commands/  the json twin of the walk       (same shape)
@@ -176,8 +176,8 @@ fn a_top_level_shadowing_spec_is_noted_exactly_once() {
     // own spec ran before the clone, and all four printed:
     //   main.rs   `instance_name` (for the post-meld install target)
     //   main.rs   `is_melded` -> `instance_name` (the fresh/re-meld routing)
-    //   commands/meld.rs `meld`'s identity parse (STO-58 source_name)
-    //   commands/meld.rs `meld_recursive`'s parse -- the one that actually clones
+    //   commands/meld/ `meld`'s identity parse (STO-58 source_name)
+    //   commands/meld/ `meld_recursive`'s parse -- the one that actually clones
     // Only the last decides a reading, so the first three are CLI-216
     // "answering a question" parses. Three passes over this class each looked
     // only at the curated/nested sites and missed this one, which is the one an

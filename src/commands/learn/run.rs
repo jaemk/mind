@@ -8,7 +8,8 @@ pub fn learn(paths: &Paths, item_ref: &str, dry_run: bool, flow: InstallFlow) ->
     learn_selected(paths, Selection::Ref(item_ref), dry_run, flow)
 }
 
-pub(in crate::commands) fn learn_selected(
+/// [`learn`] for any selection form.
+pub(crate) fn learn_selected(
     paths: &Paths,
     selection: Selection<'_>,
     dry_run: bool,
@@ -39,12 +40,12 @@ pub(in crate::commands) fn learn_selected(
     let order = resolution.install_order();
     let closure: Vec<&CatalogItem> = order.iter().map(|&i| &items[i]).collect();
 
-    note_other_sources(paths, resolution.roots().iter().map(|&i| &items[i]))?;
+    note_not_installed_as_named(paths, &items, &resolution)?;
 
     // CLI-157: empty closure means every requested item is already installed.
     // Treat as a distinct no-op rather than being silent or claiming "installed".
     if closure.is_empty() {
-        note_missing_store(paths, resolution.roots().iter().map(|&i| &items[i]))?;
+        note_missing_store(paths, &items, resolution.roots())?;
         if !dry_run {
             let some_left_out = !skipped.is_empty();
             if out.json {
@@ -63,7 +64,7 @@ pub(in crate::commands) fn learn_selected(
     // DEP-30: the collision check (CLI-33) runs over the FULL closure, not just
     // the explicit selection, so two items that would clobber each other abort
     // before anything is installed.
-    check_closure(paths, &closure)?;
+    check_closure(paths, &items, &closure)?;
 
     // spec: DSC-99 -- name a forged namespace over the whole closure, before the
     // dry-run report as well as the install, so it reaches the user while the
@@ -118,7 +119,7 @@ pub(in crate::commands) fn learn_selected(
 }
 
 /// The checks that refuse a closure before anything in it is installed.
-fn check_closure(paths: &Paths, closure: &[&CatalogItem]) -> Result<()> {
+fn check_closure(paths: &Paths, items: &[CatalogItem], closure: &[&CatalogItem]) -> Result<()> {
     if let Some((key, sources)) = colliding_install(closure) {
         return Err(MindError::AmbiguousItem {
             query: key,
@@ -129,6 +130,7 @@ fn check_closure(paths: &Paths, closure: &[&CatalogItem]) -> Result<()> {
     refuse_link_conflicts(
         paths,
         &Manifest::load(paths)?,
+        items,
         closure.iter().copied(),
         false,
     )?;
@@ -163,16 +165,20 @@ pub(in crate::commands) fn report_left_out(left_out: &[LeftOut]) -> Vec<SkippedE
     skipped
 }
 
-/// Name on stderr each selected item whose name an item of another source is
-/// installed under. It counts as installed (DEP-23), so `learn` skips it.
-// spec: CLI-275
-fn note_other_sources<'a>(
+/// Name on stderr what counts as installed (DEP-23), so that `learn` leaves it
+/// alone, without being installed under its name: a selected item with an item
+/// of another source installed in its place, and an item of the closure
+/// installed under an older name.
+// spec: CLI-275 CLI-321
+fn note_not_installed_as_named(
     paths: &Paths,
-    selected: impl Iterator<Item = &'a CatalogItem>,
+    items: &[CatalogItem],
+    resolution: &crate::deps::Resolution,
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    for item in selected {
-        if let Some(installed) = manifest.items.get(item.key().as_str())
+    let index = InstalledIndex::new(&manifest, items);
+    for item in resolution.roots().iter().map(|&i| &items[i]) {
+        if let Some(installed) = index.holder(item)
             && installed.source != item.source
         {
             // spec: DSC-95 CLI-225
@@ -186,19 +192,47 @@ fn note_other_sources<'a>(
             );
         }
     }
+    let mut renamed: BTreeMap<&str, Vec<(&CatalogItem, &InstalledItem)>> = BTreeMap::new();
+    for item in resolution.already_installed().iter().map(|&i| &items[i]) {
+        if let Some(installed) = index.get(item)
+            && installed.name != item.effective_name()
+        {
+            renamed
+                .entry(&item.source)
+                .or_default()
+                .push((item, installed));
+        }
+    }
+    for (source, renamed) in renamed {
+        // spec: DSC-95 CLI-225
+        if let [(item, installed)] = renamed.as_slice() {
+            let old = installed.display_key();
+            eprintln!(
+                "note: {} is installed as {old}; run `mind upgrade {}` to rename it",
+                item.display_key(),
+                crate::sanitize::shell_quote(&old)
+            );
+        } else {
+            let source = strip_ansi(source);
+            eprintln!(
+                "note: {} items of {source} are installed under older names; run `mind upgrade \
+                 --source {}` to rename them",
+                renamed.len(),
+                crate::sanitize::shell_quote(&source)
+            );
+        }
+    }
     Ok(())
 }
 
 /// Name on stderr each selected item that is installed but whose store copy is
 /// gone: `learn` leaves an installed item alone, and `upgrade` restores it.
 // spec: CLI-271
-fn note_missing_store<'a>(
-    paths: &Paths,
-    selected: impl Iterator<Item = &'a CatalogItem>,
-) -> Result<()> {
+fn note_missing_store(paths: &Paths, items: &[CatalogItem], selected: &[usize]) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    for item in selected {
-        if let Some(installed) = manifest.items.get(item.key().as_str())
+    let index = InstalledIndex::new(&manifest, items);
+    for item in selected.iter().map(|&i| &items[i]) {
+        if let Some(installed) = index.holder(item)
             && paths.store_copy_missing(installed)
         {
             // spec: DSC-95 CLI-225
@@ -259,16 +293,17 @@ pub(in crate::commands) fn learn_unmelded_preview(
     items: &[CatalogItem],
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    let installed: HashSet<String> = manifest.items.keys().cloned().collect();
+    let index = InstalledIndex::new(&manifest, items);
+    let installed = |it: &CatalogItem| index.holder(it).is_some();
     let all: Vec<usize> = (0..items.len()).collect();
-    let resolution = crate::deps::resolve(items, &all, &installed, read_item_text);
+    let resolution = crate::deps::resolve(items, &all, installed, catalog::read_item_text);
     let closure: Vec<&CatalogItem> = resolution
         .install_order()
         .iter()
         .map(|&i| &items[i])
         .collect();
-    note_other_sources(paths, items.iter())?;
-    check_closure(paths, &closure)?;
+    note_not_installed_as_named(paths, items, &resolution)?;
+    check_closure(paths, items, &closure)?;
     warn_forged_namespaces(closure.iter().copied());
     report_dry_run(item_ref, &closure, &resolution, items, Vec::new())
 }
@@ -325,20 +360,7 @@ fn confirm_plan(
     if crate::render::ctx().json {
         return Ok(PlanOutcome::Proceed);
     }
-    let gates = crate::hook::Gates::load(paths, registry)?;
-    let mut hooks: Vec<crate::hook::consent::PlannedHook> = closure
-        .iter()
-        .flat_map(|t| item_install_plan(paths, &gates, t, false, accept))
-        .collect();
-    // spec: HOOK-198 -- then the items hooks of the sources it installs into.
-    let sources: Vec<&str> = closure.iter().map(|t| t.source.as_str()).collect();
-    hooks.extend(crate::hook::items::planned(
-        paths,
-        registry,
-        &sources,
-        crate::hook::items::PlanWhen::Touched,
-        accept,
-    ));
+    let hooks = closure_hooks(paths, registry, closure, accept)?;
     let question = if asks_closure {
         "install this dependency closure?".to_string()
     } else {
@@ -516,7 +538,7 @@ pub(in crate::commands) fn learn_collecting(
     if closure.is_empty() {
         return Ok(Vec::new());
     }
-    check_closure(paths, &closure)?;
+    check_closure(paths, &items, &closure)?;
     install_closure(
         paths,
         &registry,

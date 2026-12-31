@@ -181,7 +181,7 @@ impl Sandbox {
         Some(body)
     }
 
-    /// No journal or trash is left after a recovery.
+    /// No journal, trash, or staged copy is left after a recovery.
     fn settled(&self) {
         for home in [&self.default_home, &self.extra] {
             assert!(
@@ -202,6 +202,10 @@ impl Sandbox {
                     );
                 }
             }
+            let staged = home.join(".tmp/staging/skill");
+            if let Ok(mut entries) = fs::read_dir(&staged) {
+                assert!(entries.next().is_none(), "a copy left in {staged:?}");
+            }
         }
     }
 }
@@ -216,7 +220,7 @@ fn body_is(body: &Option<String>, text: &str) -> bool {
     body.as_deref().is_some_and(|b| b.contains(text))
 }
 
-// spec: LIFE-59 LIFE-61 LIFE-63
+// spec: LIFE-59 LIFE-61 LIFE-63 LIFE-76
 #[test]
 fn an_upgrade_killed_at_any_step_recovers_whole() {
     let mut n = 1;
@@ -287,6 +291,52 @@ fn a_forced_learn_killed_at_any_step_keeps_or_replaces_the_foreign_target() {
     }
 }
 
+/// The journal does not say that a hook put something in place of the link, so
+/// recovery takes it for somebody else's: it names the path and changes nothing.
+// spec: LIFE-63 LIFE-64 LIFE-77 LIFE-78
+#[test]
+fn a_forced_learn_whose_hook_took_the_link_never_loses_the_users_file() {
+    let args = ["--yes", "learn", "alpha", "--force", "--accept-hooks"];
+    let mut stopped = 0;
+    for n in 1..MAX_STEPS {
+        let sb = Sandbox::new();
+        let link = sb.claude.join("skills/alpha");
+        let src = sb.source("src", "alpha", "v1");
+        let hook = format!("rm {0} && echo by-hook > {0}; exit 3", link.display());
+        write(
+            &src.join("skills/alpha/SKILL.md"),
+            &format!("---\ndescription: alpha\ninstall: {hook}\n---\nv1\n"),
+        );
+        git(&src, &["commit", "-qam", "hook"]);
+        sb.ok(&["meld", src.to_str().unwrap(), "--register-only"]);
+        write(&link.join("SKILL.md"), "the user's own skill\n");
+
+        let crashed = sb.mind(Some(n), &args).code == Some(CRASHED);
+        if crashed {
+            let r = sb.mind(None, &["recall"]);
+            if r.code != Some(0) {
+                stopped += 1;
+                assert!(r.stderr.contains(link.to_str().unwrap()), "{}", r.stderr);
+                assert_eq!(fs::read_to_string(&link).unwrap(), "by-hook\n");
+                fs::remove_file(&link).unwrap();
+            }
+            sb.recover();
+        }
+        sb.settled();
+        assert!(sb.installed("alpha").is_none(), "step {n}");
+        assert_eq!(
+            fs::read_to_string(link.join("SKILL.md")).unwrap(),
+            "the user's own skill\n",
+            "step {n}"
+        );
+        if !crashed {
+            assert!(stopped > 0 && stopped < n - 1, "{stopped} of {n}");
+            return;
+        }
+    }
+    panic!("learn never finished");
+}
+
 // spec: LIFE-59 LIFE-63
 #[test]
 fn a_forget_killed_at_any_step_keeps_or_removes_the_whole_item() {
@@ -333,7 +383,6 @@ fn a_forget_killed_at_any_step_keeps_or_removes_the_whole_item() {
 }
 
 // spec: LIFE-61 LIFE-63 LIFE-69
-#[cfg(unix)]
 #[test]
 fn a_forget_over_a_repointed_link_recovers_instead_of_failing_closed() {
     for target_exists in [true, false] {
@@ -341,7 +390,6 @@ fn a_forget_over_a_repointed_link_recovers_instead_of_failing_closed() {
     }
 }
 
-#[cfg(unix)]
 fn forget_over_a_repointed_link(target_exists: bool) {
     let mut n = 1;
     loop {
@@ -499,6 +547,27 @@ fn recovery_refuses_to_overwrite_a_manifest_another_mind_changed() {
     );
     assert_eq!(fs::read_to_string(&manifest).unwrap(), theirs);
     assert!(journal.exists(), "the journal is kept for diagnosis");
+}
+
+/// A process killed while it staged an item has no journal yet.
+// spec: LIFE-76
+#[test]
+fn a_mutating_command_deletes_what_an_interrupted_one_staged() {
+    let sb = Sandbox::new();
+    let src = sb.source("src", "alpha", "v1");
+    let outside = sb.base.join("outside");
+    write(&outside.join("staging/skill/keep/SKILL.md"), "not mind's");
+    sb.ok(&["--yes", "meld", src.to_str().unwrap()]);
+    let left = sb.default_home.join(".tmp/staging/skill/half/refs/part.md");
+    write(&left, "half a copy");
+    // A home whose `.tmp` leads elsewhere is not followed.
+    fs::create_dir_all(&sb.extra).unwrap();
+    std::os::unix::fs::symlink(&outside, sb.extra.join(".tmp")).unwrap();
+    sb.ok(&["recall"]);
+    assert!(left.exists(), "a read-only command changes nothing");
+    sb.ok(&["--yes", "forget", "alpha"]);
+    assert!(!left.exists());
+    assert!(outside.join("staging/skill/keep/SKILL.md").exists());
 }
 
 // spec: LIFE-61

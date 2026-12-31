@@ -334,7 +334,7 @@ pub(crate) fn has_blocked_chars(s: &str) -> bool {
 /// identically to `plain` once past the shell), so this is applied
 /// unconditionally rather than only when something "looks dangerous".
 ///
-/// `pub(crate)` so the non-error skip NOTE `commands/hooks_run.rs` prints during
+/// `pub(crate)` so the non-error skip NOTE `commands/hooks_run/` prints during
 /// the hook loop (which interpolates the same attacker-influenced identity into a
 /// pasteable `mind hooks run <id> ...` command) reuses this exact quoting rather
 /// than re-deriving it, keeping the note and the

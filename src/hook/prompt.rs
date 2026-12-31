@@ -40,7 +40,7 @@ pub fn force_non_interactive() {
 ///
 /// `$MIND_TTY` overrides the answer (HOOK-109) so the interactive branches are
 /// reachable from a headless test, following the `MIND_HOME` / `CLAUDE_HOME` /
-/// `MIND_DETECT_HOME` test-isolation precedent (`paths.rs`): the variable is
+/// `MIND_DETECT_HOME` test-isolation precedent (`paths/`): the variable is
 /// read first and, when set, decides on its own; `is_terminal()` is the
 /// fallback consulted only when the variable is absent. Values are read as a
 /// boolean by [`tty_override`].

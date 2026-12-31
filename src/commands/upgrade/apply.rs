@@ -86,7 +86,8 @@ pub(super) fn apply_upgrade(
 
     validate_upgrade_collisions(&pending, &manifest)?;
     // spec: LIFE-67
-    refuse_link_conflicts(paths, &manifest, pending.iter().map(|up| &up.cat), true)?;
+    let batch = pending.iter().map(|up| &up.cat);
+    refuse_link_conflicts(paths, &manifest, &catalog, batch, true)?;
     // spec: LIFE-68
     crate::install::refuse_item_symlinks(pending.iter().map(|up| &up.cat))?;
 
@@ -95,23 +96,17 @@ pub(super) fn apply_upgrade(
     }
     // spec: PROF-39 HOOK-180 -- a leftover is still offered, so its uninstall
     // hooks run and are planned with the rest.
-    let left: Vec<(&InstalledItem, Vec<&ResolvedHook>)> = left_prunes
-        .iter()
-        .map(|item| {
-            let hooks = item_catalog_match(&catalog, item)
-                .map(|c| c.uninstall_hooks())
-                .unwrap_or_default();
-            (item, hooks)
-        })
-        .collect();
+    let left = with_uninstall_hooks(&left_prunes, &catalog);
     let mut hooks = source_plan;
     let gates = crate::hook::Gates::load(paths, &registry)?;
     hooks.extend(item_hooks_plan(paths, &gates, &pending, &left, accept));
     hooks.extend(items_hooks_plan(
         paths,
         &registry,
-        &pending,
-        prunes.iter().chain(&left_prunes),
+        pending
+            .iter()
+            .map(|up| up.cat.source.as_str())
+            .chain(prunes.iter().chain(&left_prunes).map(|i| i.source.as_str())),
         hook_scope.as_ref(),
         accept,
     ));
@@ -264,11 +259,27 @@ fn source_commit(registry: &Registry, source: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Each of `left` with the uninstall hooks its source declares for it now.
+pub(super) fn with_uninstall_hooks<'a>(
+    left: &'a [InstalledItem],
+    catalog: &'a [CatalogItem],
+) -> Vec<(&'a InstalledItem, Vec<&'a ResolvedHook>)> {
+    left.iter()
+        .map(|item| {
+            let hooks = item
+                .in_catalog(catalog)
+                .map(|c| c.uninstall_hooks())
+                .unwrap_or_default();
+            (item, hooks)
+        })
+        .collect()
+}
+
 /// The item hooks the plan lists: each pending item's build and install (or
 /// update, HOOK-125) hooks, for a rename the old item's uninstall hooks
 /// (HOOK-82), and the uninstall hooks of each profile leftover.
 // spec: HOOK-180 HOOK-184
-fn item_hooks_plan(
+pub(super) fn item_hooks_plan(
     paths: &Paths,
     gates: &crate::hook::Gates<'_>,
     pending: &[Upgrade],
@@ -302,26 +313,21 @@ fn item_hooks_plan(
 }
 
 /// The items hooks the plan lists last, in the order the settle offers them:
-/// every one of a source this pass changes, and the pending ones of any other
-/// source in scope.
+/// every one of a source in `changed`, and the pending ones of any other source
+/// in scope.
 // spec: HOOK-198
-fn items_hooks_plan<'a>(
+pub(super) fn items_hooks_plan<'a>(
     paths: &Paths,
     registry: &Registry,
-    pending: &'a [Upgrade],
-    removed: impl Iterator<Item = &'a InstalledItem>,
+    changed: impl Iterator<Item = &'a str>,
     hook_scope: Option<&HashSet<String>>,
     accept: crate::hook::Accept,
 ) -> Vec<PlannedHook> {
-    let touched: HashSet<&str> = pending
-        .iter()
-        .map(|up| up.cat.source.as_str())
-        .chain(removed.map(|it| it.source.as_str()))
-        .collect();
+    let changed: HashSet<&str> = changed.collect();
     let scoped = sources_in_scope(registry, hook_scope);
     let mut hooks = Vec::new();
     for source in &registry.sources {
-        let when = if touched.contains(source.name.as_str()) {
+        let when = if changed.contains(source.name.as_str()) {
             crate::hook::items::PlanWhen::Touched
         } else if scoped.contains(&source.name) {
             crate::hook::items::PlanWhen::Pending

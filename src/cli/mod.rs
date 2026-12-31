@@ -168,7 +168,7 @@ impl LinkKindArg {
 #[command(
     name = "mind",
     version,
-    about = "A manager for agent tooling: skills, agents, rules, commands, workflows, and tools.",
+    about = "A manager for agent tooling: skills, agents, rules, commands, workflows, tools, and resources.",
     propagate_version = true,
     arg_required_else_help = true
 )]

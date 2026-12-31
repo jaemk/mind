@@ -4,28 +4,7 @@ use super::*;
 use crate::discovery::catalog::{collect_files, item_files};
 use crate::paths::Paths;
 use crate::source::Pin;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-static UNIT_COUNTER: AtomicU32 = AtomicU32::new(0);
-
-struct TmpDir(PathBuf);
-impl TmpDir {
-    fn new() -> Self {
-        let n = UNIT_COUNTER.fetch_add(1, Ordering::SeqCst);
-        let p = std::env::temp_dir().join(format!("mind-review-unit-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        TmpDir(p)
-    }
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-impl Drop for TmpDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+use crate::test_dir::TmpDir;
 
 fn write_file(path: &Path, contents: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -146,7 +125,6 @@ fn review_item_files_drops_only_a_workflow_strictly_over_the_cap() {
 }
 
 /// spec: DSC-124
-#[cfg(unix)]
 #[test]
 fn item_files_does_not_follow_symlinks_inside_the_item() {
     use crate::kind::ItemKind;
@@ -359,7 +337,6 @@ fn an_ignored_path_or_a_token_that_stays_as_written_is_not_reported_missing() {
 }
 
 /// spec: CLI-266
-#[cfg(unix)]
 #[test]
 fn the_missing_file_check_does_not_follow_a_symlink() {
     let tmp = TmpDir::new();

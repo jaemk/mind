@@ -7,30 +7,40 @@ use super::*;
 /// before nor the after of the step fails closed.
 pub(super) fn undo(intent: &Intent) -> io::Result<()> {
     match intent {
-        Intent::Move { from, to, identity } => match (path_present(from)?, path_present(to)?) {
-            (true, false) => Ok(()), // Not started, or already undone.
-            (false, true) => {
-                if let (Some(want), Some(found)) = (identity, identity_of(to))
-                    && *want != found
-                {
+        Intent::Move { from, to, identity } => {
+            match (path_present(from)?, path_present(to)?) {
+                (true, false) => {} // Not started, or already undone.
+                (false, false) if is_staged(from, to) => return Ok(()), // Undone and deleted.
+                (false, true) => {
+                    if let (Some(want), Some(found)) = (identity, identity_of(to))
+                        && *want != found
+                    {
+                        return Err(ambiguous(format!(
+                            "'{}' is no longer what this transaction moved there (another mind may have changed it)",
+                            to.display()
+                        )));
+                    }
+                    crate::paths::rename_tree(to, from)?;
+                    sync_parent(from)?;
+                    if from.parent() != to.parent() {
+                        sync_parent(to)?;
+                    }
+                    crash_point();
+                }
+                _ => {
                     return Err(ambiguous(format!(
-                        "'{}' is no longer what this transaction moved there (another mind may have changed it)",
+                        "cannot tell whether '{}' was moved to '{}'",
+                        from.display(),
                         to.display()
                     )));
                 }
-                crate::paths::rename_tree(to, from)?;
-                sync_parent(from)?;
-                if from.parent() != to.parent() {
-                    sync_parent(to)?;
-                }
-                Ok(())
             }
-            _ => Err(ambiguous(format!(
-                "cannot tell whether '{}' was moved to '{}'",
-                from.display(),
-                to.display()
-            ))),
-        },
+            // spec: LIFE-76
+            if is_staged(from, to) {
+                discard(from);
+            }
+            Ok(())
+        }
         Intent::CreateLink { path, target } => match fs::symlink_metadata(path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e),
@@ -125,6 +135,52 @@ pub(super) fn is_trash(path: &Path) -> bool {
         .is_some_and(|p| p.ends_with(Path::new(".tmp").join("tx")))
 }
 
+/// Whether a move from `from` to `to` put a staged copy
+/// (`<home>/.tmp/staging/<kind>/<name>`, `Paths::staging_path_of`) in place.
+/// What went to the trash is somebody's, wherever it was.
+pub(super) fn is_staged(from: &Path, to: &Path) -> bool {
+    !is_trash(to)
+        && from
+            .parent()
+            .and_then(Path::parent)
+            .is_some_and(|p| p.ends_with(Path::new(".tmp").join("staging")))
+}
+
+/// Move what a hook left at `path` out of the way of the entry `trash` holds,
+/// and return where it is now, for the caller to delete. That is in the staging
+/// directory, which the next command empties if this one ends first (LIFE-76).
+/// `None` when either is gone, so nothing is in the way.
+// spec: LIFE-78
+pub(super) fn clear(path: &Path, trash: &Path) -> io::Result<Option<PathBuf>> {
+    if !path_present(path)? || !path_present(trash)? {
+        return Ok(None);
+    }
+    // `trash` is `<home>/.tmp/tx/<id>/<n>`.
+    let mut above = trash.ancestors().skip(1);
+    let (Some(id), Some(tmp)) = (above.next().and_then(Path::file_name), above.nth(1)) else {
+        return Ok(None);
+    };
+    let dir = tmp.join("staging").join(id);
+    fs::create_dir_all(&dir)?;
+    let cleared = dir.join(trash.file_name().unwrap_or_default());
+    crate::paths::rename_tree(path, &cleared)?;
+    crash_point();
+    Ok(Some(cleared))
+}
+
+/// Delete a copy that nothing needs anymore, or warn. Returns whether it is
+/// gone.
+pub(super) fn discard(path: &Path) -> bool {
+    let removed = remove_any(path);
+    if let Err(e) = &removed {
+        crate::render::warn(format!(
+            "could not delete '{}', a copy that is no longer used: {e}; delete it yourself",
+            crate::sanitize::display_path(path)
+        ));
+    }
+    removed.is_ok()
+}
+
 /// Delete what a settled transaction moved to trash, then the emptied
 /// per-transaction trash directories. The change is committed, so an entry that
 /// cannot be deleted (a hook run as another user made it) is left with a
@@ -136,19 +192,11 @@ pub(super) fn empty_trash(intents: &[Intent]) {
     for intent in intents {
         if let Intent::Move { to, .. } = intent
             && is_trash(to)
+            && discard(to)
+            && let Some(dir) = to.parent()
+            && !dirs.iter().any(|d| d == dir)
         {
-            if let Err(e) = remove_any(to) {
-                crate::render::warn(format!(
-                    "could not delete '{}', an old copy that is no longer used: {e}; delete it yourself",
-                    crate::sanitize::display_path(to)
-                ));
-                continue;
-            }
-            if let Some(dir) = to.parent()
-                && !dirs.iter().any(|d| d == dir)
-            {
-                dirs.push(dir.to_path_buf());
-            }
+            dirs.push(dir.to_path_buf());
         }
     }
     for dir in dirs {
@@ -156,7 +204,9 @@ pub(super) fn empty_trash(intents: &[Intent]) {
     }
 }
 
-pub(super) fn remove_any(path: &Path) -> io::Result<()> {
+/// Remove a file, a symlink itself, or a directory tree; one that is not there
+/// is success.
+pub(crate) fn remove_any(path: &Path) -> io::Result<()> {
     let result = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),

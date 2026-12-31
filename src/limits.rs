@@ -177,7 +177,7 @@ pub fn format_metadata_size(bytes: u64) -> String {
 /// allocating the whole file. Reads at most `limit + 1` bytes via `Read::take`,
 /// so an oversized file's cost is bounded by the cap, not by its actual size.
 ///
-/// Shared by every metadata reader (`mindfile.rs`, `frontmatter.rs`,
+/// Shared by every metadata reader (`mindfile/`, `frontmatter.rs`,
 /// `plugin_manifest.rs`) so the limit and the error are defined exactly once.
 /// A non-UTF-8 file surfaces as a plain [`MindError::Io`] (matching
 /// `std::fs::read_to_string`'s behavior); other I/O failures (e.g. not found)

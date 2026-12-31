@@ -695,6 +695,157 @@ fn failed_upgrade_preserves_the_previous_version() {
     assert!(std::fs::symlink_metadata(sb.claude_home.join("agents/lead.md")).is_ok());
 }
 
+fn with_frontmatter(keys: &str, body: &str) -> String {
+    format!("---\nname: x\ndescription: d\n{keys}---\n# {body}\n")
+}
+
+#[test]
+fn an_upgrade_whose_hook_fails_leaves_the_previous_version() {
+    // spec: LIFE-77 HOOK-81 HOOK-125 LIFE-14
+    let upgrade = ["upgrade", "--yes", "--accept-hooks"];
+    // An agent's hook runs beside its store copy.
+    let rewrite = "printf changed > n && mv n x";
+    for (n, (file, hook, namespace)) in [
+        ("skills/x/SKILL.md", "install: exit 3\n".to_string(), None),
+        (
+            "skills/x/SKILL.md",
+            "install: exit 0\nupdate: touch made; exit 3\n".to_string(),
+            None,
+        ),
+        ("agents/x.md", "install: exit 3\n".to_string(), None),
+        ("agents/x.md", format!("install: {rewrite}; exit 3\n"), None),
+        (
+            "skills/x/SKILL.md",
+            "install: exit 3\n".to_string(),
+            Some("zz"),
+        ),
+        ("agents/x.md", "install: exit 3\n".to_string(), Some("zz")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let sb = Sandbox::bare(&format!("failhook{n}"));
+        sb.write_and_commit(file, &with_frontmatter("", "v1"));
+        // Upgraded first, so the run has something to save when `x` fails.
+        sb.write_and_commit("agents/a.md", "---\nname: a\n---\nv1\n");
+        assert!(
+            sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+                .success
+        );
+        assert!(sb.mind(&["learn", "x"]).success);
+        assert!(sb.mind(&["learn", "a"]).success);
+        let state = || {
+            let mut files = tree(&sb.mind_home.join("store"));
+            files.extend(tree(&sb.claude_home));
+            files.retain(|path, _| !path.ends_with("a") && !path.ends_with("a.md"));
+            let manifest = std::fs::read_to_string(sb.mind_home.join("manifest.json")).unwrap();
+            let mut items = parse_json(&manifest)["items"].as_object().unwrap().clone();
+            items.retain(|key, _| !key.ends_with(":a"));
+            files.retain(|path, _| !path.ends_with("zz:a"));
+            (files, items)
+        };
+        let before = state();
+        assert_eq!(before.1.len(), 1);
+
+        sb.write_and_commit("agents/a.md", "---\nname: a\n---\nv2\n");
+        sb.write_and_commit(file, &with_frontmatter(&hook, "v2"));
+        if let Some(namespace) = namespace {
+            sb.write_and_commit(
+                "mind.toml",
+                &format!("[source]\nnamespace = \"{namespace}\"\n"),
+            );
+        }
+        let r = sb.mind(&upgrade);
+        assert!(!r.success, "{file} {hook:?}: {}", r.stdout);
+        assert!(r.stderr.contains("exit 3"), "{file} {hook:?}: {}", r.stderr);
+        assert!(r.stdout.contains("upgraded agent:a"), "{}", r.stdout);
+        assert_eq!(state(), before, "{file} {hook:?} {namespace:?}");
+        assert!(!sb.mind_home.join(".tx-journal.json").exists());
+
+        // It is still out of date, and upgrades once the hook works.
+        sb.write_and_commit(file, &with_frontmatter("install: exit 0\n", "v3"));
+        let r = sb.mind(&upgrade);
+        assert!(r.success, "{file} {hook:?}: {}", r.stderr);
+        assert_ne!(state(), before);
+    }
+}
+
+#[test]
+fn a_forced_install_whose_hook_fails_puts_the_users_file_back() {
+    // spec: LIFE-77 LIFE-43
+    let sb = Sandbox::bare("failforce");
+    sb.write_and_commit(
+        "skills/x/SKILL.md",
+        &with_frontmatter("install: exit 3\n", "v1"),
+    );
+    let target = sb.claude_home.join("skills/x");
+    write(&target.join("MINE.md"), "mine");
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let r = sb.mind(&["learn", "x", "--force", "--accept-hooks"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert_eq!(
+        std::fs::read_to_string(target.join("MINE.md")).unwrap(),
+        "mine"
+    );
+    assert!(!sb.mind_home.join("store/skill/x").exists());
+}
+
+#[test]
+fn a_forced_install_whose_failed_hook_replaced_the_link_puts_the_users_file_back() {
+    // spec: LIFE-77 LIFE-78 LIFE-43
+    for (n, by_hook) in ["echo by-hook >", "mkdir", "ln -s /dev/null"]
+        .into_iter()
+        .enumerate()
+    {
+        let sb = Sandbox::bare(&format!("failforcerelink{n}"));
+        let link = sb.claude_home.join("agents/x.md");
+        let hook = format!(
+            "install: rm {link} && {by_hook} {link}; exit 3\n",
+            link = link.display()
+        );
+        sb.write_and_commit("agents/x.md", &with_frontmatter(&hook, "v1"));
+        write(&link, "mine");
+        assert!(
+            sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+                .success
+        );
+        let r = sb.mind(&["learn", "x", "--force", "--accept-hooks"]);
+        assert!(!r.success, "{by_hook}: {}", r.stdout);
+        assert!(r.stderr.contains("exit 3"), "{by_hook}: {}", r.stderr);
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "mine", "{by_hook}");
+        assert!(!sb.mind_home.join("store/agent/x").exists());
+        assert!(!sb.mind_home.join(".tx-journal.json").exists());
+    }
+}
+
+#[test]
+fn a_failed_hook_that_replaced_the_link_leaves_what_it_put_there() {
+    // spec: LIFE-77 LIFE-78
+    let sb = Sandbox::bare("failrelink");
+    let link = sb.claude_home.join("agents/x.md");
+    let hook = format!(
+        "install: rm {link} && echo by-hook > {link}; exit 3\n",
+        link = link.display()
+    );
+    sb.write_and_commit("agents/x.md", &with_frontmatter(&hook, "v1"));
+    assert!(
+        sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+            .success
+    );
+    let r = sb.mind(&["learn", "x", "--accept-hooks"]);
+    assert!(!r.success, "{}", r.stdout);
+    assert!(r.stderr.contains("exit 3"), "{}", r.stderr);
+    assert_eq!(std::fs::read_to_string(&link).unwrap(), "by-hook\n");
+    assert!(!sb.mind_home.join("store/agent/x").exists());
+    // Nothing is left for a later command to recover.
+    let r = sb.mind(&["recall"]);
+    assert!(r.success, "{}", r.stderr);
+    assert!(!r.stderr.contains("journal"), "{}", r.stderr);
+}
+
 #[test]
 fn removed_upstream_item_is_left_alone_and_flagged() {
     // spec: LIFE-12, LIFE-31

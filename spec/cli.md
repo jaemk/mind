@@ -533,7 +533,7 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   same identity in surrounding English prose (naming *what* is wrong, not a
   command to run) is not quoted; only the runnable command is. The rule is not
   limited to a `MindError` variant: an ordinary `println!`/`eprintln!` note in
-  `commands/` and `install.rs` that offers a pasteable remedy is the same class
+  `commands/` and `install/` that offers a pasteable remedy is the same class
   and is quoted the same way -- the re-meld ignored-flags note (`mind unmeld
   <name>`), the emptied item-link forget hint (`mind unmeld <link-id>`), the
   `learn` not-found hint (`mind probe <query>`, echoing the user's own
@@ -628,6 +628,15 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   per source, in the order they were unmelded. `outcome` is that of the sources
   (CLI-153), or `"aborted"` when one of them was. A glob that matched one source
   answers as its full name does.
+- `CLI-320` A source argument that is the full name of a melded source names that
+  source alone, whether the verb takes a ref (CLI-20) or a filter (CLI-231):
+  `unmeld`, `sync`, `upgrade` and its `--source`, `hooks run` and `hooks list`
+  (CLI-194), `learn` and `forget` with `--profile`, and `review`. That it is also
+  the trailing suffix of a longer name (a GitLab mirror
+  `gitlab.com/github.com/a/tools` of `github.com/a/tools`) does not make it
+  ambiguous or select both, and a glob character in the name itself (an item link
+  to `skills/pdf[x]`) does not make it a pattern. A malformed glob that is not
+  such a name is `InvalidPattern` in each of them that takes a glob.
 - `CLI-291` The `SourceNotFound` error suggests the sources whose repo the
   selector matches but whose name it does not, because they were melded under a
   namespace or as an item link: `did you mean 'github.com/owner/agents@jk'?` for
@@ -691,6 +700,15 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   in a note on stderr, naming both sources and the `mind forget` that makes room
   for it, with `--dry-run` and `--json` too. The outcome and exit code do not
   change.
+- `CLI-321` An item is installed under whatever name its source's namespace gave
+  it. When the namespace has changed since and `upgrade` has not renamed the item
+  yet (LIFE-14), nothing that installs items (`learn`, `meld`, `curate`, a
+  profile, `auto-meld`) installs it a second time under the new name. `learn`
+  says so in a note on stderr for each such item of the closure, a dependency
+  too, naming both names and the `mind upgrade` that renames it, or for several
+  of one source their number and the `mind upgrade --source`. It does so with
+  `--dry-run` and `--json` too, and the outcome and exit code do not change. An
+  item marked explicit by its `learn` (PROF-20) is marked under the name it has.
 - `CLI-179` When `learn <name>` finds no item matching the query and at least one
   source is melded (`sources > 0`), the error directs the user to `mind probe
   <query>` to search the available catalog. `probe` searches for a plain
@@ -1272,10 +1290,15 @@ The `mind` command surface. Verbs use a knowledge metaphor.
   content not). The marker points to `mind upgrade` and matches `introspect`'s
   `drifted` finding (CLI-90) and `upgrade`'s pending condition (LIFE-11). It applies
   to `recall` (the default status view and a single-item lookup, CLI-70/71/74) and
-  the `probe` non-interactive listing (CLI-80, CLI-81). The status view lists a
+  the `probe` non-interactive listing (CLI-80, CLI-81). The listings have a
   renamed item under its new name, and the marker names the one it is installed
-  as, which `forget` and `recall <item>` take. The marker is a human-view
-  concern; the JSON outputs are unchanged.
+  as, which `forget` and `recall <item>` take.
+- `CLI-319` With `--json`, an installed item that is out of date (CLI-75) has
+  `"outdated": true` in `recall`, `recall <item>`, and `probe`. In the two
+  listings, one that the next `upgrade` renames also has `installed_as`, the
+  `kind:name` key it is installed under, since the listing has it under the new
+  name. An item that is up to date, or whose source could not be scanned, has
+  neither.
 
 ## probe
 
@@ -1834,34 +1857,13 @@ release artifacts as the install script and the Homebrew formula.
 - `CLI-140` `evolve` compares the running version against the latest published
   release. With nothing newer it reports up to date and changes nothing. With a
   newer release it replaces the running executable in place with the release binary
-  for the current platform. The target passed to `decision()` is not a plain
-  dotted-numeric string: it is the release tag `evolve` resolved (the latest
-  `releases/latest` tag, or an explicit `--to`), validated by
-  `mindfile::is_plausible_release_tag` -- not `is_plausible_version`, which still
-  governs `min-mind-version` and policy version pins (STO-76) -- before
-  `decision()` ever sees it, so it may itself carry a semver prerelease/build
-  suffix: `evolve --to 1.2.3-rc1` is accepted. A prerelease running version (a
-  version string carrying a `-suffix`, e.g. `0.23.1-dev` or the dotted
-  `1.0.0-rc.2` -- this repo's own releases never carry one, but a fork's or
-  packager's build might) is treated as strictly below a release target of the
-  same numeric version: `evolve` on a `0.23.1-dev` build offers the `0.23.1`
-  release rather than reporting up to date, and an explicit `--to 0.23.1` onto
-  its own base is an update, not a no-op. This tie-break requires the target to
-  NOT itself be a prerelease (the `!is_prerelease(target)` guard at
-  `decision()`'s numeric-tie branch): a target that is itself a prerelease is
-  excluded from the tie-break and falls through to the ordinary numeric
-  comparison instead, rather than being offered as an update onto another
-  prerelease at the same numeric version.
-  The numeric comparison strips the `-suffix` from the WHOLE version string
-  before splitting on `.` (not per dotted component), so a dotted prerelease
-  like `1.0.0-rc.2` parses as `[1, 0, 0]` and ties with `1.0.0` in both
-  directions, rather than a per-component strip mis-parsing it as `[1, 0, 0,
-  2]` (reading numerically ABOVE the release it should tie with, which would
-  report up to date instead of offering the update). A numerically newer
-  prerelease (`0.24.0-dev` vs release `0.23.1`) is unaffected: see `CLI-147`,
-  which governs the opposite direction (an explicit `--to` strictly below the
-  running version) and would otherwise read as the wrong case for a newer
-  prerelease build.
+  for the current platform. The target is the release tag `evolve` resolved (the
+  latest release, or an explicit `--to`), which may carry a prerelease or build
+  suffix (STO-76): `evolve --to 1.2.3-rc1` is accepted. The versions are compared
+  by semver precedence (STO-77), where a missing component is 0, so a prerelease
+  build (`0.23.1-dev`, `1.0.0-rc.2`) is older than its release and `evolve`
+  offers it the update, and a build of a later version (`0.24.0-dev` against
+  `0.23.1`) is up to date.
 - `CLI-141` Unless `--yes` is given, `evolve` prompts `[y/N]` (default No, a bare
   Enter or EOF declines, CLI-258) before replacing the binary, mirroring `upgrade` (CLI-60). `--check`
   reports the latest available version and whether an update is pending, then exits
@@ -1906,9 +1908,10 @@ release artifacts as the install script and the Homebrew formula.
 - `CLI-111` `config lobes list` lists the configured agent homes, or the default
   home when none are configured. `target` was formerly a visible alias of `lobes`;
   as of CLI-172 it is removed and `config target` is a usage error.
-- `CLI-318` With `--json`, each entry of `lobes` in `config show` and `config
-  lobes list` is an object with the lobe's `path` and `kinds` (HARN-1), which is
-  null for a lobe without the filter. `config.toml` has such a lobe as a string.
+- `CLI-318` With `--json`, each entry of `lobes` and `policy_lobes` (POL-74) in
+  `config show` and `config lobes list` is an object with the lobe's `path` and
+  `kinds` (HARN-1), which is null for a lobe without the filter, as a policy's
+  always are. `config.toml` has such a lobe as a string.
 - `CLI-112` `config lobes add <path>` appends an agent home to `config.toml`,
   creating the file if needed; adding one already present is a no-op.
 - `CLI-113` `config lobes remove <path>` drops a configured agent home; a path
@@ -2139,8 +2142,7 @@ HOOK-109, CLI-60, CLI-141, CLI-247, CUR-9, DEP-31, and LIFE-45 point here.
   than the installed glyph (Unicode `✓` in green, ASCII `+`). This marks a third
   state between installed-and-current and not-installed, so the out-of-date
   condition is visible from the marker alone and not only from the trailing
-  `(outdated)` text. The marker is a human-view concern; the JSON output is
-  unchanged.
+  `(outdated)` text.
 
 - `CLI-162` `--verbose` (short `-v`) is a global flag accepted before or after the
   verb, resolved at the top level like `--json`, `--yes`, and `--ascii` (CLI-150).

@@ -93,7 +93,9 @@ Shapes:
 
 - `recall` (also with `--sources` or `--tree`) and `probe`:
   `{"schema": 1, "items": [...]}`. For plain `recall`, each entry is a source
-  with its own `items`. One with `"melded": false` groups the items that
+  with its own `items`. An installed item that `upgrade` would change has
+  `"outdated": true`, and `installed_as` with the `kind:name` to give to
+  `forget` when that is not its new name. A source with `"melded": false` groups the items that
   `unmeld --keep-items` left installed, and its `url` is null. One that could
   not be scanned (e.g. its `mind.toml` does not parse) carries
   `"error": {"kind": "...", "message": "..."}` and lists only its installed
@@ -103,7 +105,7 @@ Shapes:
   `{"schema": 1, "key": "<kind:name>", "dependencies": [...]}`.
 - `config show`, `config lobes list`, and `config lobes detect`: the settings or
   lobes beside `schema`. A lobe is an object with its `path` and `kinds`, null
-  for all kinds. (`policy_lobes` is a list of paths.)
+  for all kinds.
 - `evolve`: `{"schema": 1, "action": "evolve", "target": "<version>",
   "target_triple": "<triple>", "outcome": "..."}`.
 - `introspect`: `{"schema": 1, "issues": [...], "sources": N, "items": N}`, plus

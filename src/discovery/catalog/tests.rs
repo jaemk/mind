@@ -4,6 +4,7 @@ use super::*;
 use crate::kind::ItemKind;
 use crate::paths::Paths;
 use crate::source::{Pin, Source};
+use crate::test_dir::TmpDir;
 use std::path::PathBuf;
 
 // ---- item-link path classification (LNK-20, WF-6) -----------------
@@ -60,30 +61,6 @@ fn only_a_js_directly_under_workflows_is_a_workflow_link_path() {
 }
 
 // ---- scan roots unit tests (DSC-50, DSC-51, DSC-52, DSC-53) -------
-
-use std::sync::atomic::{AtomicU32, Ordering};
-static UNIT_COUNTER: AtomicU32 = AtomicU32::new(0);
-
-/// Allocate a unique temp dir for a unit test and return a guard that
-/// removes it on drop (via a wrapper struct).
-struct TmpDir(PathBuf);
-impl TmpDir {
-    fn new() -> Self {
-        let n = UNIT_COUNTER.fetch_add(1, Ordering::SeqCst);
-        let p = std::env::temp_dir().join(format!("mind-catalog-unit-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        TmpDir(p)
-    }
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-impl Drop for TmpDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 /// Create a minimal `Source` for a local path fixture.
 fn make_source_for(clone: &std::path::Path) -> Source {
@@ -1867,7 +1844,6 @@ fn only_a_reserved_prefix_consumes_the_reserved_warning() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn workflow_glob_matches_only_regular_js_files() {
     // spec: DSC-114 -- a `[discover].workflows` glob drops a directory, a
@@ -1887,7 +1863,6 @@ fn workflow_glob_matches_only_regular_js_files() {
     assert!(md.len() > 1, "non-workflow globs keep matching: {md:?}");
 }
 
-#[cfg(unix)]
 #[test]
 fn item_link_skill_requires_a_regular_anchor() {
     // spec: DSC-115 -- an item link's SKILL.md must be a regular file, and
@@ -1928,7 +1903,6 @@ fn item_link_skill_requires_a_regular_anchor() {
     ));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_tool_with_a_symlinked_anchor_is_not_offered() {
     // spec: DSC-115 -- TOOL.md is optional, but when present it must be a
@@ -2046,7 +2020,6 @@ fn from_decl_link_refusal_names_the_workflow_only_rule() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn from_decl_drops_a_declared_fifo_without_opening_it() {
     // spec: DSC-108 -- a fifo at a declared workflow path would block the
@@ -2083,7 +2056,6 @@ fn from_decl_drops_a_declared_fifo_without_opening_it() {
     let _ = std::fs::remove_file(&fifo);
 }
 
-#[cfg(unix)]
 #[test]
 fn discover_match_path_keeps_the_non_canonical_root() {
     // spec: DSC-81 -- the glob runs under the canonical root, but the item
@@ -2120,7 +2092,6 @@ fn discover_match_path_keeps_the_non_canonical_root() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn item_link_path_keeps_the_non_canonical_root() {
     // spec: LNK-7 DSC-81 -- the confinement check runs on the canonical
@@ -2168,7 +2139,6 @@ fn glob_paths_rejects_parent_dir_in_pattern() {
     assert!(msg.contains(".."), "error must mention '..': {msg}");
 }
 
-#[cfg(unix)]
 #[test]
 fn glob_paths_recursive_pattern_does_not_descend_a_symlinked_dir() {
     // spec: DSC-124

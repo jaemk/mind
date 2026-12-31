@@ -50,7 +50,7 @@ pub(in crate::commands) fn rerun_source_hooks(
         // report and skip it, exactly as the per-item loop does.
         // spec: DSC-95
         let shown = strip_ansi(&source.name);
-        if !policy_admits(policy, source) {
+        if !crate::policy::admits(policy, source) {
             crate::render::note(format!(
                 "skipping {} hook for {shown}: {NOT_ALLOWED}",
                 pending.event
@@ -197,7 +197,7 @@ pub(super) fn source_hooks_plan(
         if in_scope.is_some_and(|scope| !scope.contains(&source.name)) {
             continue;
         }
-        if !policy_admits(policy, source) {
+        if !crate::policy::admits(policy, source) {
             continue;
         }
         let dir = source.clone_dir(paths);

@@ -4,7 +4,7 @@ use super::*;
 use std::process::Command;
 
 /// `shell_quote` round-trips a malicious identity through a real `sh -c`
-/// invocation byte-for-byte (HOOK-106): the same technique `hook.rs::run_hook`
+/// invocation byte-for-byte (HOOK-106): the same technique `hook::run_hook`
 /// uses to run declared hooks, applied here in the other direction to prove
 /// the quoting is what actually protects the pasteable remedy. A source
 /// name, marketplace alias, or item-link path segment is not restricted

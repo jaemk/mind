@@ -50,7 +50,7 @@ impl Env {
     }
 
     /// `mind` with extra environment and optional scripted stdin. With
-    /// `("MIND_TTY", "1")` (HOOK-109, the same seam `hooks_run.rs` and
+    /// `("MIND_TTY", "1")` (HOOK-109, the same seam `hooks_run/` and
     /// `install_items.rs` use) plus a reply, the CUR-9 confirmation prompt
     /// is drivable from a headless test: the child gets a pipe, not a
     /// terminal, so without the override `hook::is_tty()` is false and

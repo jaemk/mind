@@ -8,7 +8,7 @@
 //!    (a bad reference) happens here, while the live install is untouched.
 //! 2. Move any existing store copy (and, under force, a foreign link target)
 //!    aside into the transaction's trash, then move staging into place and
-//!    create the symlink. Each step is journaled first (`transaction.rs`).
+//!    create the symlink. Each step is journaled first (`transaction/`).
 //! 3. On any failure during the swap, undo the item's journaled steps. On
 //!    success, the trash is emptied when the transaction commits; a crash in
 //!    between is recovered by the next command (LIFE-59..63).

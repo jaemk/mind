@@ -36,33 +36,69 @@ fn hints(unicode: bool) -> std::borrow::Cow<'static, str> {
     }
 }
 
-/// The full keymap listing shown by the `?` help overlay (TUI-64). Grouped by
-/// category so a user can find a binding without reading `HINTS` (which is
-/// necessarily abbreviated to fit one status-bar row).
+/// The keymap the `?` help overlay shows (TUI-64), grouped by category so a user
+/// can find a binding without reading `HINTS` (which is necessarily abbreviated
+/// to fit the status bar). With its border it fits the 24 rows of a standard
+/// terminal.
 // spec: TUI-64
-const HELP_TEXT: &str = "Navigation\n\
-  j/k, Up/Down    move selection\n\
-  h/l, Left/Right collapse / expand\n\
-  Space           toggle expand\n\
-  PgUp/PgDn       page up/down\n\
-  Ctrl-u/Ctrl-d   page up/down\n\
-  /               jump to search (Esc clears, Enter/Tab submits)\n\
-  Enter           open details dialog\n\
-\n\
-Actions\n\
-  i               install selected item\n\
-  d               uninstall (forget) selected item\n\
-  s               sync all sources\n\
-  u               upgrade pending items\n\
-  m               meld a source\n\
-  M               unmeld selected source\n\
-  C               agent homes (lobes)\n\
-\n\
-General\n\
-  y / n           confirm / cancel a pending action\n\
-  Esc             cancel / close the active overlay\n\
-  ?               toggle this help\n\
-  q, Ctrl-C x2    quit";
+const HELP: [(&str, &[(&str, &str)]); 4] = [
+    (
+        "Navigation",
+        &[
+            ("j/k, Up/Down", "move"),
+            ("h/l, Left/Right", "collapse / expand"),
+            ("Space", "collapse or expand"),
+            ("PgUp/PgDn", "page up / down (also Ctrl-u / Ctrl-d)"),
+            ("Enter", "details and actions; on a dependency, go to it"),
+            ("/", "search (Enter keeps it, Esc clears it)"),
+        ],
+    ),
+    (
+        "Actions",
+        &[
+            ("i", "install the item, or all shown under the row"),
+            ("d", "uninstall the item, or all of the source"),
+            ("s", "sync every source"),
+            ("u", "upgrade the out-of-date items"),
+            ("m / M", "meld a source / unmeld the selected one"),
+            ("C", "agent homes (lobes): a adds one, D removes one"),
+        ],
+    ),
+    (
+        "In a confirm",
+        &[
+            ("y / n", "confirm / cancel"),
+            ("f", "confirm an install with --force"),
+        ],
+    ),
+    (
+        "General",
+        &[
+            ("Esc", "cancel, or close what is open"),
+            ("Ctrl-u", "empty the text field"),
+            ("?", "this help"),
+            ("q, Ctrl-C twice", "quit"),
+        ],
+    ),
+];
+
+/// [`HELP`] as lines, its groups apart when there is `room` for that.
+fn help_lines(room: usize) -> Vec<Line<'static>> {
+    let rows: usize = HELP.iter().map(|(_, keys)| keys.len() + 1).sum();
+    let apart = rows + HELP.len() - 1 <= room;
+    let mut lines = Vec::new();
+    for (i, (group, keys)) in HELP.iter().enumerate() {
+        if apart && i > 0 {
+            lines.push(Line::default());
+        }
+        let bold = Style::default().add_modifier(Modifier::BOLD);
+        lines.push(Line::styled(*group, bold));
+        for (key, does) in *keys {
+            lines.push(Line::raw(format!("  {key:<16}{does}")));
+        }
+    }
+    lines
+}
 
 /// Estimate how many terminal rows `text` occupies when wrapped at `width`
 /// columns (greedy word wrap, hard-splitting words longer than the width).
@@ -240,15 +276,17 @@ fn draw_frame(frame: &mut Frame, app: &App) {
 /// (handled in mod.rs's handle_key, not here).
 // spec: TUI-64
 fn draw_help(frame: &mut Frame, area: Rect) {
-    let w = modal_width(60, 40, area.width);
+    let lines = help_lines(area.height.saturating_sub(2) as usize);
+    let w = modal_width(70, 40, area.width);
     let inner_w = w.saturating_sub(2).max(1);
-    let content_h = wrapped_rows(HELP_TEXT, inner_w);
-    let h = content_h
-        .saturating_add(2)
+    let rows = lines
+        .iter()
+        .map(|line| wrapped_rows(&line.to_string(), inner_w));
+    let h = rows
+        .fold(2, u16::saturating_add)
         .clamp(5.min(area.height.max(1)), area.height.max(1));
     let inner = overlay(frame, area, "Keymap Help (any key closes)", w, h);
-    let widget = Paragraph::new(HELP_TEXT).wrap(Wrap { trim: false });
-    frame.render_widget(widget, inner);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 /// A border of ASCII characters, for a terminal that shows no others.
@@ -310,11 +348,26 @@ fn overlay(frame: &mut Frame, area: Rect, title: &str, w: u16, h: u16) -> Rect {
     inner
 }
 
+/// The end of `text` that fits in `width` columns, so what is being typed shows.
+// spec: TUI-93
+fn tail_that_fits(text: &str, width: usize) -> &str {
+    text.char_indices()
+        .map(|(i, _)| &text[i..])
+        .find(|tail| crate::render::visible_width(tail) <= width)
+        .unwrap_or_default()
+}
+
 fn draw_search_bar(frame: &mut Frame, app: &App, area: Rect) {
     let title = if app.search_focused {
         "Search (ESC to clear)"
     } else {
         "Search (/) to focus"
+    };
+    // spec: TUI-96
+    let filters = crate::tui::tree::filter_flags(app.kind_filter, app.source_filter.as_deref());
+    let title = match filters {
+        Some(flags) => format!("{title} [{flags}]"),
+        None => title.to_string(),
     };
     // spec: TUI-65 - no color under NO_COLOR; BOLD still marks focus.
     let style = if app.search_focused {
@@ -326,8 +379,9 @@ fn draw_search_bar(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         Style::default()
     };
-    let text = Paragraph::new(app.search.as_str())
-        .block(titled_block(title))
+    let shown = tail_that_fits(&app.search, area.width.saturating_sub(2) as usize);
+    let text = Paragraph::new(shown)
+        .block(titled_block(&title))
         .style(style);
     frame.render_widget(text, area);
 }
@@ -515,16 +569,21 @@ fn dim_style(color: bool) -> Style {
     }
 }
 
-/// The out-of-date drift marker (TUI-63, mirrors the CLI's CLI-155 `^`/`↑`
-/// stale glyph) for an installed row whose `upgrade` would act on it. `None`
-/// when the node is not a stale InstalledItem.
-fn stale_suffix(node: &TreeNode, unicode: bool) -> Option<&'static str> {
-    match node {
-        TreeNode::InstalledItem(info) if info.stale => {
-            Some(if unicode { " \u{2191}" } else { " ^" })
-        }
-        _ => None,
+/// The row's label, with the out-of-date marker (TUI-63, mirrors the CLI's
+/// CLI-155 `^`/`↑` stale glyph) on an installed item that `upgrade` would act
+/// on. It goes before the description, which a narrow terminal cuts off.
+// spec: TUI-63
+fn label_with_marker(node: &FlatNode, unicode: bool) -> String {
+    let TreeNode::InstalledItem(info) = &node.node else {
+        return node.label.clone();
+    };
+    if !info.stale {
+        return node.label.clone();
     }
+    let marker = if unicode { "\u{2191}" } else { "^" };
+    let heading = info.heading();
+    let rest = node.label.strip_prefix(&heading).unwrap_or_default();
+    format!("{heading} {marker}{rest}")
 }
 
 fn flat_node_to_list_item(node: &FlatNode, rc: crate::render::OutputCtx) -> ListItem<'_> {
@@ -533,12 +592,9 @@ fn flat_node_to_list_item(node: &FlatNode, rc: crate::render::OutputCtx) -> List
     let icon = node_icon(&node.node, rc.tui_unicode);
     let style = node_style(&node.node, rc.color);
 
-    let mut label = format!("{indent}{expand_marker}{icon}{}", node.label);
-    // spec: TUI-63 - append the out-of-date marker for a stale installed item.
-    if let Some(suffix) = stale_suffix(&node.node, rc.tui_unicode) {
-        label.push_str(suffix);
-    }
-    ListItem::new(Line::from(vec![Span::styled(label, style)]))
+    let label = label_with_marker(node, rc.tui_unicode);
+    let text = format!("{indent}{expand_marker}{icon}{label}");
+    ListItem::new(Line::from(vec![Span::styled(text, style)]))
 }
 
 /// The status-line text for the current app state (error takes precedence).
@@ -636,7 +692,7 @@ fn draw_lobes_modal(frame: &mut Frame, app: &App, area: Rect) {
     let hint_line = if app.lobes_locked {
         "  set by the managed policy    [Esc/q] close"
     } else {
-        "  [a] add lobe    [D] remove selected    [Esc/q] close"
+        "  [a] add   [D] remove   [Esc/q] close"
     };
 
     // Split modal area: list at top, hint at bottom.
@@ -726,7 +782,12 @@ fn draw_dialog(frame: &mut Frame, dialog: &crate::tui::app::Dialog, area: Rect) 
         .collect();
     draw_scrolled_list(frame, items, dialog.selected, splits[2]);
 
-    let hint = Paragraph::new("  [j/k] move   [Enter/y] run   [Esc/n] close")
+    let keys = if dialog.actions.is_empty() {
+        "  [Esc/n] close"
+    } else {
+        "  [j/k] move   [Enter/y] run   [Esc/n] close"
+    };
+    let hint = Paragraph::new(keys)
         .style(dim_style(rc.color))
         .wrap(Wrap { trim: false });
     frame.render_widget(hint, splits[3]);
@@ -769,18 +830,27 @@ fn draw_input_modal(frame: &mut Frame, area: Rect, title: &str, hint: &str, inpu
     let w = modal_width(area.width / 2, 50, area.width);
     let inner_w = w.saturating_sub(2).max(1); // minus the side borders
     let input = format!("{}{input}", pointer(crate::render::ctx().tui_unicode));
-    let body = format!("{hint}\n\n{input}");
+    let input_h = wrapped_rows(&input, inner_w);
     // hint rows + 1 blank + input rows + 2 borders.
     let content_h = wrapped_rows(hint, inner_w)
         .saturating_add(1)
-        .saturating_add(wrapped_rows(&input, inner_w));
+        .saturating_add(input_h);
     let h = content_h
         .saturating_add(2)
         .clamp(5.min(area.height.max(1)), area.height.max(1));
-    // overlay() clears and draws the border; render the body paragraph on top.
     let inner = overlay(frame, area, title, w, h);
-    let widget = Paragraph::new(body).wrap(Wrap { trim: false });
-    frame.render_widget(widget, inner);
+    // spec: TUI-91 -- on a terminal too short for both, the hint is cut.
+    let splits = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(0),
+            Constraint::Length(1),
+            Constraint::Length(input_h),
+        ])
+        .split(inner);
+    let wrapped = |s: &str| Paragraph::new(s.to_string()).wrap(Wrap { trim: false });
+    frame.render_widget(wrapped(hint), splits[0]);
+    frame.render_widget(wrapped(&input), splits[2]);
 }
 
 /// The confirm modal's text: the prompt, with the dependency tree below it

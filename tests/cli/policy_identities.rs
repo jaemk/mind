@@ -120,7 +120,7 @@ impl Drop for Sandbox {
 
 const NOT_PERMITTED: &str = "source not permitted by the managed policy's allowlist";
 
-// The `MindError::SourceNotAllowed` Display text (src/error.rs), distinct from
+// The `MindError::SourceNotAllowed` Display text (src/error/), distinct from
 // the `NOT_PERMITTED` skip-line wording used by the sync/upgrade/learn loops
 // above: `"source '{identity}' is not permitted by the managed policy's
 // allowlist"`. Both share this substring.
@@ -519,7 +519,7 @@ fn meld_refuses_a_traversing_ssh_host_before_touching_the_filesystem() {
 
 // --- POL-67: the install-hook gate site (HOOK-11's rerun_source_hooks) -----
 //
-// `rerun_source_hooks` (src/commands/upgrade.rs) gates on
+// `rerun_source_hooks` (src/commands/upgrade/) gates on
 // `policy.allow_matches(&source.name)`, and `source.name` is the FULL extended
 // identity (`Source::compute_name`), unlike the initial `meld` gate, which
 // checks `source.base_identity()` directly (LNK-11) and so needed no fix. This
