@@ -22,6 +22,7 @@ fn probe_opens_on_a_terminal_and_gives_it_back() {
         "Implements a spec",
     ]);
     assert!(term.used_alternate);
+    assert!(term.changed_modes());
     term.keys("q");
     assert!(term.exit().success());
     term.assert_restored();

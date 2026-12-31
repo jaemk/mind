@@ -22,7 +22,7 @@ pub struct Term {
     child: Child,
     leader: File,
     /// Held open so that the terminal outlives the process on it.
-    follower: File,
+    _follower: File,
     modes: [libc::tcflag_t; 4],
     output: mpsc::Receiver<Vec<u8>>,
     screen: Screen,
@@ -54,7 +54,7 @@ impl Term {
                 Ok(())
             });
         }
-        let modes = modes_of(&follower);
+        let modes = modes_of(&leader);
         let child = cmd.spawn().expect("spawn mind on a terminal");
         let (tx, output) = mpsc::channel();
         let mut reader = leader.try_clone().unwrap();
@@ -69,7 +69,7 @@ impl Term {
         Term {
             child,
             leader,
-            follower,
+            _follower: follower,
             modes,
             output,
             screen: Screen::new(),
@@ -127,7 +127,12 @@ impl Term {
     /// Assert that the terminal is as it was before `mind` started on it.
     pub fn assert_restored(&self) {
         assert!(!self.screen.alternate, "left in the alternate screen");
-        assert_eq!(modes_of(&self.follower), self.modes, "the terminal's modes");
+        assert!(!self.changed_modes(), "the terminal's modes");
+    }
+
+    /// Whether the terminal is in other modes than before `mind` started.
+    pub fn changed_modes(&self) -> bool {
+        modes_of(&self.leader) != self.modes
     }
 
     /// The text on the screen now.
@@ -189,12 +194,14 @@ fn open_pty() -> (File, File) {
     }
 }
 
-/// The input, output, control, and local modes of a terminal.
-fn modes_of(tty: &File) -> [libc::tcflag_t; 4] {
+/// The input, output, control, and local modes of a terminal, read from its
+/// leader: macOS revokes the follower when the session on it ends.
+fn modes_of(leader: &File) -> [libc::tcflag_t; 4] {
     // SAFETY: `tcgetattr` only fills the struct it is given.
     unsafe {
         let mut t: libc::termios = std::mem::zeroed();
-        assert_eq!(libc::tcgetattr(tty.as_raw_fd(), &mut t), 0);
+        let rc = libc::tcgetattr(leader.as_raw_fd(), &mut t);
+        assert_eq!(rc, 0, "tcgetattr: {}", std::io::Error::last_os_error());
         [t.c_iflag, t.c_oflag, t.c_cflag, t.c_lflag]
     }
 }
