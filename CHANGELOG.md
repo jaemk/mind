@@ -14,7 +14,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `recall --json` and `recall --sources --json` have a source's namespace under `namespace`. It was `alias`; a script that reads `.alias` now reads `.namespace`. `recall --sources --json` no longer has `as_alias`, which repeated the `@<namespace>` at the end of `name`.
 - `recall --json` no longer has what `mind` records for its own use: `install_hooks`, `items_hooks`, `profile_snapshot`, and `whole_snapshot`. `hooks list --json` has the hooks.
-- `lobes` in `config show --json` and `config lobes list --json` is a list of objects with `path` and `kinds`. A lobe without `kinds` was a plain string.
+- `lobes` and `policy_lobes` in `config show --json` and `config lobes list --json` are lists of objects with `path` and `kinds`. In `lobes`, a lobe without `kinds` was a plain string, and `policy_lobes` was a list of paths.
 - `recall <item> --json` has an absolute path in `store`, also for an item in the default home, where it was relative (`store/skill/review`).
 - An unmanaged item in `probe --json` has a null `source`. It was an empty string.
 - In `skipped` of `--json`, a source that a curator lists has the `reason` it was left alone, e.g. `source-not-allowed` when the managed policy does not allow it. It was `clone-failure` for everything. That is now only for a clone that failed.

@@ -1,6 +1,7 @@
 //! `mind config show`.
 
 use crate::error::Result;
+use crate::kind::ItemKind;
 use crate::paths::{Paths, PolicyLobes};
 
 use super::shared::print_json;
@@ -222,29 +223,30 @@ pub(super) fn shown_policy_lobes(paths: &Paths) -> Result<Option<PolicyLobes>> {
     Ok(paths.policy_lobes()?.filter(|p| !p.homes.is_empty()))
 }
 
-/// The `lobes` array of `config show` and `config lobes list`: an object for
-/// every lobe, where `config.toml` has a bare string for one without `kinds`.
+/// A lobe in `--json`: an object, where `config.toml` has a bare string for one
+/// without `kinds`.
 // spec: CLI-318
+fn lobe_json(path: &str, kinds: Option<&[ItemKind]>) -> serde_json::Value {
+    serde_json::json!({
+        "path": path,
+        "kinds": kinds.map(|ks| ks.iter().map(|k| k.as_str()).collect::<Vec<_>>()),
+    })
+}
+
+/// The `lobes` array of `config show` and `config lobes list`.
 pub(super) fn lobes_json(lobes: &[crate::config::LobeEntry]) -> Vec<serde_json::Value> {
     lobes
         .iter()
-        .map(|l| {
-            serde_json::json!({
-                "path": l.path(),
-                "kinds": l
-                    .kinds()
-                    .map(|ks| ks.iter().map(|k| k.as_str()).collect::<Vec<_>>()),
-            })
-        })
+        .map(|l| lobe_json(l.path(), l.kinds()))
         .collect()
 }
 
 /// The `policy_lobes` array of `config show` and `config lobes list`.
-pub(super) fn policy_lobes_json(policy: Option<&PolicyLobes>) -> Vec<String> {
+pub(super) fn policy_lobes_json(policy: Option<&PolicyLobes>) -> Vec<serde_json::Value> {
     policy
         .into_iter()
         .flat_map(|p| &p.homes)
-        .map(|l| l.path.display().to_string())
+        .map(|l| lobe_json(&l.path.display().to_string(), l.kinds.as_deref()))
         .collect()
 }
 

@@ -1908,9 +1908,10 @@ release artifacts as the install script and the Homebrew formula.
 - `CLI-111` `config lobes list` lists the configured agent homes, or the default
   home when none are configured. `target` was formerly a visible alias of `lobes`;
   as of CLI-172 it is removed and `config target` is a usage error.
-- `CLI-318` With `--json`, each entry of `lobes` in `config show` and `config
-  lobes list` is an object with the lobe's `path` and `kinds` (HARN-1), which is
-  null for a lobe without the filter. `config.toml` has such a lobe as a string.
+- `CLI-318` With `--json`, each entry of `lobes` and `policy_lobes` (POL-74) in
+  `config show` and `config lobes list` is an object with the lobe's `path` and
+  `kinds` (HARN-1), which is null for a lobe without the filter, as a policy's
+  always are. `config.toml` has such a lobe as a string.
 - `CLI-112` `config lobes add <path>` appends an agent home to `config.toml`,
   creating the file if needed; adding one already present is a no-op.
 - `CLI-113` `config lobes remove <path>` drops a configured agent home; a path

@@ -91,7 +91,7 @@ and verified.
 | `recall --json` has a source's namespace under `namespace` | done | CLI-312 |
 | `recall <item> --json` has the store copy's absolute path | done | CLI-313 |
 | `recall --json` leaves out `mind`'s own records of hooks and offered items | done | CLI-317 |
-| `lobes` in `--json` is a list of objects | done | CLI-318 |
+| `lobes` and `policy_lobes` in `--json` are lists of objects | done | CLI-318 |
 | A linked directory without a commit has a null commit, and its hooks are settled once they ran | done | CLI-314, HOOK-208, STO-107 |
 | Shell completions + man page | done | CLI-120, CLI-121 |
 | `-h` prints a one-line summary of each option; `--help` has the full text | done | CLI-315 |
