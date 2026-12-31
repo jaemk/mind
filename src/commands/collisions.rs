@@ -5,7 +5,7 @@
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{LinkConflict, MindError, Result};
 use crate::kind::ItemKind;
-use crate::manifest::{InstalledItem, Manifest};
+use crate::manifest::{CatalogIndex, Install, Manifest};
 use crate::paths::Paths;
 use crate::sanitize::strip_ansi;
 use std::collections::HashMap;
@@ -14,7 +14,7 @@ use std::path::PathBuf;
 /// An item that holds, or in this batch is about to hold, a link.
 #[derive(Clone, Copy)]
 enum Holder<'a> {
-    Installed(&'a InstalledItem),
+    Installed(Install<'a>),
     /// An item of the batch; `installed` when it already is (an upgrade).
     Batch {
         item: &'a CatalogItem,
@@ -25,28 +25,28 @@ enum Holder<'a> {
 impl Holder<'_> {
     fn kind(&self) -> ItemKind {
         match self {
-            Holder::Installed(m) => m.kind,
+            Holder::Installed(m) => m.item.kind,
             Holder::Batch { item, .. } => item.kind,
         }
     }
 
     fn source(&self) -> &str {
         match self {
-            Holder::Installed(m) => &m.source,
+            Holder::Installed(m) => &m.item.source,
             Holder::Batch { item, .. } => &item.source,
         }
     }
 
     fn plugin(&self) -> Option<&str> {
         match self {
-            Holder::Installed(m) => m.plugin.as_deref(),
+            Holder::Installed(m) => m.item.plugin.as_deref(),
             Holder::Batch { item, .. } => item.plugin.as_deref(),
         }
     }
 
     fn key(&self) -> String {
         match self {
-            Holder::Installed(m) => m.key().into(),
+            Holder::Installed(m) => m.item.key().into(),
             Holder::Batch { item, .. } => item.key().into(),
         }
     }
@@ -61,7 +61,7 @@ impl Holder<'_> {
     /// Whether this is `item` itself, which a re-install or upgrade is.
     fn is(&self, item: &CatalogItem) -> bool {
         match self {
-            Holder::Installed(m) => m.is_install_of(item),
+            Holder::Installed(m) => m.is_of(item),
             Holder::Batch { item: other, .. } => {
                 other.source == item.source
                     && other.kind == item.kind
@@ -74,11 +74,14 @@ impl Holder<'_> {
 
 type Holders<'a> = HashMap<PathBuf, Holder<'a>>;
 
-fn installed_holders(manifest: &Manifest) -> Holders<'_> {
+/// `catalog` has every item of the sources whose items are checked.
+fn installed_holders<'a>(manifest: &'a Manifest, catalog: &'a [CatalogItem]) -> Holders<'a> {
+    let catalog = CatalogIndex::new(catalog);
     let mut holders = Holders::new();
     for entry in manifest.items.values() {
+        let holder = Holder::Installed(Install::new(entry, &catalog));
         for link in &entry.links {
-            holders.insert(PathBuf::from(link), Holder::Installed(entry));
+            holders.insert(PathBuf::from(link), holder);
         }
     }
     holders
@@ -141,8 +144,8 @@ fn conflict<'a>(
 pub(super) struct AgentLinks<'a>(Holders<'a>);
 
 impl<'a> AgentLinks<'a> {
-    pub(super) fn new(manifest: &'a Manifest) -> Self {
-        AgentLinks(installed_holders(manifest))
+    pub(super) fn new(manifest: &'a Manifest, catalog: &'a [CatalogItem]) -> Self {
+        AgentLinks(installed_holders(manifest, catalog))
     }
 
     /// The conflict that keeps `item` out, if any.
@@ -201,16 +204,18 @@ fn is_other_plugins_agent(holder: &Holder, item: &CatalogItem) -> bool {
 
 /// Refuse a batch in which an item would take a link that an installed item, or
 /// an earlier item of the batch, holds. Runs before anything is installed.
+/// `catalog` has every item of the batch's sources.
 /// `installed` says whether the batch's own items are already installed (an
 /// upgrade), which decides the remedy for two of them conflicting.
 // spec: LIFE-67 NS-41
 pub(super) fn refuse_link_conflicts<'a>(
     paths: &Paths,
-    manifest: &Manifest,
+    manifest: &'a Manifest,
+    catalog: &'a [CatalogItem],
     batch: impl IntoIterator<Item = &'a CatalogItem>,
     installed: bool,
 ) -> Result<()> {
-    let mut holders = installed_holders(manifest);
+    let mut holders = installed_holders(manifest, catalog);
     for item in batch {
         let Some((rel, links)) = planned_links(paths, item)? else {
             continue;
@@ -241,7 +246,7 @@ pub(super) fn warn_link_conflicts(paths: &Paths, items: &[CatalogItem]) {
     let Ok(manifest) = Manifest::load(paths) else {
         return;
     };
-    let holders = installed_holders(&manifest);
+    let holders = installed_holders(&manifest, items);
     for item in items {
         let Ok(planned) = planned_links(paths, item) else {
             return;

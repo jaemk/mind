@@ -345,7 +345,12 @@ impl Walk {
         }
         let (_, doc) = self.run(&args("introspect --json"));
         let issues = doc["issues"].as_array().unwrap();
-        let kinds = ["missing-link", "missing-store", "broken-link", "orphan"];
+        let kinds = [
+            "missing-link",
+            "missing-store",
+            "replaced-link",
+            "leftover-link",
+        ];
         if let Some(issue) = issues
             .iter()
             .find(|i| kinds.iter().any(|k| i["kind"] == *k))

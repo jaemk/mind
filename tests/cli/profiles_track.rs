@@ -1943,6 +1943,41 @@ fn what_an_ignored_member_requires_is_pruned_in_the_same_pass() {
     assert_eq!(sb.installed(), left);
 }
 
+#[test]
+fn what_a_member_with_a_taken_name_requires_is_kept_by_ignore_new() {
+    // spec: PROF-19 PROF-37 PROF-39 LIFE-55 -- another source has a skill
+    // `test`, so `--ignore-new` does not record the member: it installs once the
+    // name is free, and what it requires is no leftover meanwhile.
+    let sb = Sandbox::with_toml("src", PRUNING_PROFILES);
+    let other = Sandbox::with_toml(
+        "other",
+        "[[items]]\nkind = \"skill\"\nname = \"test\"\npath = \"skills/test\"\n",
+    );
+    sb.ok(&["meld", &sb.spec(), "--profile", "full", "--yes"]);
+    sb.ok(&["meld", &other.spec(), "--register-only"]);
+    sb.ok(&["learn", "other#skill:test"]);
+    sb.commit_file(
+        "skills/test/SKILL.md",
+        "---\nname: test\ndescription: test skill\n---\n# test\nUses {{ns:deploy}}.\n",
+    );
+    sb.commit_toml(
+        "[source]\nprune = true\n\n[profiles]\n\
+         default = [\"basic\"]\n\
+         basic = [\"skill:review\", \"rule:style\"]\n\
+         full = [\"basic\", \"agent:*\", \"skill:test\"]\n",
+    );
+    let before = sb.installed();
+    for _ in 0..2 {
+        let r = sb.ok(&["upgrade", "--yes", "--ignore-new"]);
+        assert!(!r.stdout.contains("pruned"), "{}", r.all());
+        assert_eq!(sb.installed(), before);
+    }
+    sb.ok(&["forget", "skill:test", "--yes"]);
+    let r = sb.ok(&["upgrade", "--yes"]);
+    assert!(!r.stdout.contains("pruned"), "{}", r.all());
+    assert_eq!(sb.installed(), before);
+}
+
 /// `toml` with a namespace, and `prune` declared.
 fn pruning_in(namespace: &str, toml: &str) -> String {
     format!("[source]\nnamespace = \"{namespace}\"\nprune = true\n\n{toml}")

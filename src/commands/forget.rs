@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 
 use crate::discovery::catalog;
+use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::manifest::Manifest;
 use crate::paths::Paths;
@@ -783,8 +784,13 @@ fn forget_keys(
     manifest.save(paths)?;
     // spec: DEP-65 -- the prompt already listed what a confirmed removal breaks.
     if !confirmed_broken {
+        let offered = crate::manifest::CatalogIndex::new(&catalog);
+        let removed: Vec<&CatalogItem> = removed_items
+            .iter()
+            .filter_map(|i| offered.get(i))
+            .collect();
         for m in missing_dependencies(&catalog, manifest, |m| removed_sources.contains(&m.source)) {
-            if removed_items.iter().any(|i| i.is_install_of(m.dependency)) {
+            if removed.iter().any(|c| std::ptr::eq(*c, m.dependency)) {
                 eprintln!("warning: {m}");
             }
         }

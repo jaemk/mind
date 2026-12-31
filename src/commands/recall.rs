@@ -6,7 +6,7 @@ use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
-use crate::manifest::{InstalledItem, Manifest};
+use crate::manifest::{InstalledIndex, InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::resolve::{parse_item_ref, source_matches_glob};
 use crate::sanitize::{display_path, strip_ansi};
@@ -553,6 +553,7 @@ struct Status<'a> {
     paths: &'a Paths,
     manifest: &'a Manifest,
     catalog: &'a [CatalogItem],
+    installed: InstalledIndex<'a>,
     unread: &'a [catalog::Unread],
     kind: Option<ItemKind>,
 }
@@ -670,7 +671,7 @@ impl<'a> Status<'a> {
     /// The manifest entry of a catalog item, matched by stable identity (source,
     /// kind, bare_name), so a pure namespace/prefix rename still resolves to it.
     fn installed(&self, it: &CatalogItem) -> Option<&'a InstalledItem> {
-        self.manifest.install_of(it)
+        self.installed.get(it)
     }
 
     /// One source's entry in the `recall --json` document.
@@ -866,6 +867,7 @@ fn recall_status(
         paths,
         manifest: &manifest,
         catalog: &catalog,
+        installed: InstalledIndex::new(&manifest, &catalog),
         unread: &unread,
         kind,
     };

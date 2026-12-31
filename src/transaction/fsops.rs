@@ -146,9 +146,31 @@ pub(super) fn is_staged(from: &Path, to: &Path) -> bool {
             .is_some_and(|p| p.ends_with(Path::new(".tmp").join("staging")))
 }
 
+/// Move what a hook left at `path` out of the way of the entry `trash` holds,
+/// and return where it is now, for the caller to delete. That is in the staging
+/// directory, which the next command empties if this one ends first (LIFE-76).
+/// `None` when either is gone, so nothing is in the way.
+// spec: LIFE-78
+pub(super) fn clear(path: &Path, trash: &Path) -> io::Result<Option<PathBuf>> {
+    if !path_present(path)? || !path_present(trash)? {
+        return Ok(None);
+    }
+    // `trash` is `<home>/.tmp/tx/<id>/<n>`.
+    let mut above = trash.ancestors().skip(1);
+    let (Some(id), Some(tmp)) = (above.next().and_then(Path::file_name), above.nth(1)) else {
+        return Ok(None);
+    };
+    let dir = tmp.join("staging").join(id);
+    fs::create_dir_all(&dir)?;
+    let cleared = dir.join(trash.file_name().unwrap_or_default());
+    crate::paths::rename_tree(path, &cleared)?;
+    crash_point();
+    Ok(Some(cleared))
+}
+
 /// Delete a copy that nothing needs anymore, or warn. Returns whether it is
 /// gone.
-fn discard(path: &Path) -> bool {
+pub(super) fn discard(path: &Path) -> bool {
     let removed = remove_any(path);
     if let Err(e) = &removed {
         crate::render::warn(format!(

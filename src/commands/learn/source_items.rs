@@ -256,7 +256,7 @@ pub(in crate::commands) fn learn_targets(
         }
     }
     let manifest = Manifest::load(paths)?;
-    let installed = InstalledIndex::new(&manifest);
+    let installed = InstalledIndex::new(&manifest, &items);
     let fresh: Vec<LearnTarget> = targets
         .iter()
         .filter(|t| exact_index(&items, t).is_some_and(|i| installed.holder(&items[i]).is_none()))
@@ -336,7 +336,7 @@ pub(crate) fn install_source_items_subset(
 
     // Not-yet-installed items only (DEP-23).
     let manifest = Manifest::load(paths)?;
-    let installed = InstalledIndex::new(&manifest);
+    let installed = InstalledIndex::new(&manifest, &source_items);
     let targets: Vec<LearnTarget> = subset
         .into_iter()
         .filter(|it| installed.holder(it).is_none())

@@ -240,7 +240,7 @@ as a *rename* of the same item rather than an orphan plus a new item. The in-rep
 plugins of a marketplace share one source, so their items' identity includes the
 plugin (`CatalogItem.plugin`, MKT-23). Match installed and catalog items with
 `InstalledItem::is_install_of` or the lookups built on it (`in_catalog`,
-`Manifest::install_of`, `CatalogIndex`, `InstalledIndex`), not field by field.
+`CatalogIndex`, `InstalledIndex`), not field by field.
 A reference between items resolves through `namespace::Scope`, own plugin first
 (MKT-24).
 

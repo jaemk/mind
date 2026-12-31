@@ -33,7 +33,7 @@ pub(super) fn missing_dependencies<'a>(
     manifest: &'a Manifest,
     of: impl Fn(&InstalledItem) -> bool,
 ) -> Vec<MissingDependency<'a>> {
-    let installed = InstalledIndex::new(manifest);
+    let installed = InstalledIndex::new(manifest, catalog);
     let nodes = CatalogIndex::new(catalog);
     let index = crate::deps::DepIndex::new(catalog);
     let mut missing = Vec::new();

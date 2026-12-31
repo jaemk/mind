@@ -7,7 +7,7 @@ use crate::discovery::catalog;
 use crate::discovery::catalog::CatalogItem;
 use crate::error::{MindError, Result};
 use crate::kind::ItemKind;
-use crate::manifest::{InstalledItem, Manifest};
+use crate::manifest::{InstalledIndex, InstalledItem, Manifest};
 use crate::paths::Paths;
 use crate::resolve::source_matches_glob;
 use crate::sanitize::{display_path, strip_ansi};
@@ -88,7 +88,7 @@ pub fn probe(
         paths,
         registry: &registry,
         items: &items,
-        manifest: &manifest,
+        installed: InstalledIndex::new(&manifest, &items),
         hits: &hits,
         unmanaged: &unmanaged,
     };
@@ -118,7 +118,7 @@ struct Listing<'a> {
     registry: &'a Registry,
     /// Their whole catalog, which the dependency edges are drawn over.
     items: &'a [CatalogItem],
-    manifest: &'a Manifest,
+    installed: InstalledIndex<'a>,
     /// The matched items, each with its index in `items`.
     hits: &'a [(usize, &'a CatalogItem)],
     unmanaged: &'a [UnmanagedItem],
@@ -127,7 +127,7 @@ struct Listing<'a> {
 impl<'a> Listing<'a> {
     /// The installed entry for a catalog item.
     fn installed(&self, it: &CatalogItem) -> Option<&'a InstalledItem> {
-        self.manifest.install_of(it)
+        self.installed.get(it)
     }
 
     // spec: DEP-62

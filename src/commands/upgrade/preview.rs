@@ -33,7 +33,8 @@ pub(super) fn preview_upgrade(
     let unscannable = [unscannable, tracking.unexpanded.clone()].concat();
     validate_upgrade_collisions(&pending, &manifest)?;
     // spec: LIFE-67
-    refuse_link_conflicts(paths, &manifest, pending.iter().map(|up| &up.cat), true)?;
+    let batch = pending.iter().map(|up| &up.cat);
+    refuse_link_conflicts(paths, &manifest, &catalog, batch, true)?;
     // spec: LIFE-68
     crate::install::refuse_item_symlinks(pending.iter().map(|up| &up.cat))?;
     let gates = crate::hook::Gates::load(paths, &registry)?;

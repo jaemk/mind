@@ -291,6 +291,52 @@ fn a_forced_learn_killed_at_any_step_keeps_or_replaces_the_foreign_target() {
     }
 }
 
+/// The journal does not say that a hook put something in place of the link, so
+/// recovery takes it for somebody else's: it names the path and changes nothing.
+// spec: LIFE-63 LIFE-64 LIFE-77 LIFE-78
+#[test]
+fn a_forced_learn_whose_hook_took_the_link_never_loses_the_users_file() {
+    let args = ["--yes", "learn", "alpha", "--force", "--accept-hooks"];
+    let mut stopped = 0;
+    for n in 1..MAX_STEPS {
+        let sb = Sandbox::new();
+        let link = sb.claude.join("skills/alpha");
+        let src = sb.source("src", "alpha", "v1");
+        let hook = format!("rm {0} && echo by-hook > {0}; exit 3", link.display());
+        write(
+            &src.join("skills/alpha/SKILL.md"),
+            &format!("---\ndescription: alpha\ninstall: {hook}\n---\nv1\n"),
+        );
+        git(&src, &["commit", "-qam", "hook"]);
+        sb.ok(&["meld", src.to_str().unwrap(), "--register-only"]);
+        write(&link.join("SKILL.md"), "the user's own skill\n");
+
+        let crashed = sb.mind(Some(n), &args).code == Some(CRASHED);
+        if crashed {
+            let r = sb.mind(None, &["recall"]);
+            if r.code != Some(0) {
+                stopped += 1;
+                assert!(r.stderr.contains(link.to_str().unwrap()), "{}", r.stderr);
+                assert_eq!(fs::read_to_string(&link).unwrap(), "by-hook\n");
+                fs::remove_file(&link).unwrap();
+            }
+            sb.recover();
+        }
+        sb.settled();
+        assert!(sb.installed("alpha").is_none(), "step {n}");
+        assert_eq!(
+            fs::read_to_string(link.join("SKILL.md")).unwrap(),
+            "the user's own skill\n",
+            "step {n}"
+        );
+        if !crashed {
+            assert!(stopped > 0 && stopped < n - 1, "{stopped} of {n}");
+            return;
+        }
+    }
+    panic!("learn never finished");
+}
+
 // spec: LIFE-59 LIFE-63
 #[test]
 fn a_forget_killed_at_any_step_keeps_or_removes_the_whole_item() {

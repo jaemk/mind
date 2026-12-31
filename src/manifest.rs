@@ -291,21 +291,46 @@ impl<'a> CatalogIndex<'a> {
     }
 }
 
-/// The installed items by identity, for looking up many catalog items in them
-/// ([`Manifest::install_of`]).
+/// An installed item, and the one catalog item it is an install of. An install
+/// that does not record its plugin matches the item of that name in each plugin
+/// of a marketplace, and is still one install.
+#[derive(Clone, Copy)]
+pub struct Install<'a> {
+    pub item: &'a InstalledItem,
+    /// `None` when the catalog does not have it.
+    of: Option<&'a CatalogItem>,
+}
+
+impl<'a> Install<'a> {
+    pub fn new(item: &'a InstalledItem, catalog: &CatalogIndex<'a>) -> Self {
+        let of = catalog.get(item);
+        Install { item, of }
+    }
+
+    /// Whether this is an install of `item`, under whatever name.
+    // spec: MKT-23
+    pub fn is_of(&self, item: &CatalogItem) -> bool {
+        self.item.is_install_of(item) && self.of.is_none_or(|of| of.plugin == item.plugin)
+    }
+}
+
+/// The installed items by identity, for looking up the items of a catalog in
+/// them.
 pub struct InstalledIndex<'a> {
     manifest: &'a Manifest,
-    by_identity: HashMap<Identity<'a>, Vec<&'a InstalledItem>>,
+    by_identity: HashMap<Identity<'a>, Vec<Install<'a>>>,
 }
 
 impl<'a> InstalledIndex<'a> {
-    pub fn new(manifest: &'a Manifest) -> Self {
-        let mut by_identity: HashMap<Identity, Vec<&InstalledItem>> = HashMap::new();
+    /// `catalog` has every item of the sources to look items up of.
+    pub fn new(manifest: &'a Manifest, catalog: impl IntoIterator<Item = &'a CatalogItem>) -> Self {
+        let catalog = CatalogIndex::new(catalog);
+        let mut by_identity: HashMap<Identity, Vec<Install>> = HashMap::new();
         for m in manifest.items.values() {
             by_identity
                 .entry((&m.source, m.kind, &m.bare_name))
                 .or_default()
-                .push(m);
+                .push(Install::new(m, &catalog));
         }
         InstalledIndex {
             manifest,
@@ -314,7 +339,6 @@ impl<'a> InstalledIndex<'a> {
     }
 
     /// The install of `item`, under whatever name.
-    // spec: MKT-23
     pub fn get(&self, item: &CatalogItem) -> Option<&'a InstalledItem> {
         let identity: Identity = (&item.source, item.kind, &item.name);
         best_match(
@@ -322,8 +346,8 @@ impl<'a> InstalledIndex<'a> {
                 .get(&identity)
                 .into_iter()
                 .flatten()
-                .copied()
-                .filter(|m| m.is_install_of(item)),
+                .filter(|install| install.is_of(item))
+                .map(|install| install.item),
             |m| m.name == item.effective_name(),
         )
     }
@@ -462,14 +486,6 @@ impl Default for Manifest {
 }
 
 impl Manifest {
-    /// The install of the catalog item `item`, under whatever name.
-    // spec: MKT-23
-    pub fn install_of(&self, item: &CatalogItem) -> Option<&InstalledItem> {
-        best_match(self.items.values().filter(|m| m.is_install_of(item)), |m| {
-            m.name == item.effective_name()
-        })
-    }
-
     /// Load the union of every allowed home's `manifest.json`, the default
     /// home first (HOME-3). An item in an extra home records its `store` as an
     /// absolute path (HOME-7), which is how `save` routes it back.
@@ -717,7 +733,11 @@ mod tests {
         // spec: DEP-23 CLI-275 CLI-321
         let mut manifest = Manifest::default();
         let item = offered(None, Some("new"));
-        assert!(InstalledIndex::new(&manifest).holder(&item).is_none());
+        assert!(
+            InstalledIndex::new(&manifest, [&item])
+                .holder(&item)
+                .is_none()
+        );
 
         // Another source's item under the name.
         let other = InstalledItem {
@@ -726,7 +746,7 @@ mod tests {
         };
         manifest.insert(other);
         let held = |m: &Manifest| {
-            let index = InstalledIndex::new(m);
+            let index = InstalledIndex::new(m, [&item]);
             index
                 .holder(&item)
                 .map(|m| (m.source.clone(), m.name.clone()))
@@ -745,7 +765,8 @@ mod tests {
             source: "local/third".to_string(),
             ..offered(None, None)
         };
-        assert!(InstalledIndex::new(&manifest).holder(&elsewhere).is_none());
+        let index = InstalledIndex::new(&manifest, [&item, &elsewhere]);
+        assert!(index.holder(&elsewhere).is_none());
     }
 
     #[test]
@@ -779,11 +800,33 @@ mod tests {
         let mut manifest = Manifest::default();
         manifest.insert(installed(None, "setup"));
         manifest.insert(installed(Some("a"), "a:setup"));
-        let index = InstalledIndex::new(&manifest);
+        let index = InstalledIndex::new(&manifest, &catalog);
         for (item, name) in [(&catalog[0], "a:setup"), (&catalog[2], "setup")] {
             assert_eq!(index.get(item).unwrap().name, name);
-            assert_eq!(manifest.install_of(item).unwrap().name, name);
         }
+    }
+
+    #[test]
+    fn an_install_counts_for_one_item() {
+        // spec: MKT-23
+        let marketplace = [offered(Some("a"), Some("a")), offered(Some("b"), Some("b"))];
+        let mut manifest = Manifest::default();
+        manifest.insert(installed(None, "setup"));
+        let index = InstalledIndex::new(&manifest, &marketplace);
+        assert_eq!(index.get(&marketplace[0]).unwrap().name, "setup");
+        assert!(index.get(&marketplace[1]).is_none());
+        assert!(index.holder(&marketplace[1]).is_none());
+
+        // Of two installs that could be one item's, it is the one of its name.
+        manifest.insert(installed(Some("a"), "a:setup"));
+        let index = InstalledIndex::new(&manifest, &marketplace);
+        assert_eq!(index.get(&marketplace[0]).unwrap().name, "a:setup");
+        assert!(index.get(&marketplace[1]).is_none());
+
+        // With no catalog to tell, any item it may be an install of has it.
+        manifest.items.remove("skill:a:setup");
+        let index = InstalledIndex::new(&manifest, []);
+        assert!(index.get(&marketplace[1]).is_some());
     }
 
     // STO-31: a malformed manifest is a `Json` error naming the file, not a

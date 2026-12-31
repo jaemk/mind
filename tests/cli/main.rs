@@ -111,6 +111,7 @@ struct Sandbox {
     claude_home: PathBuf,
 }
 
+#[derive(Debug)]
 struct Run {
     stdout: String,
     stderr: String,

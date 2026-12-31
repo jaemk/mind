@@ -794,6 +794,34 @@ fn a_forced_install_whose_hook_fails_puts_the_users_file_back() {
 }
 
 #[test]
+fn a_forced_install_whose_failed_hook_replaced_the_link_puts_the_users_file_back() {
+    // spec: LIFE-77 LIFE-78 LIFE-43
+    for (n, by_hook) in ["echo by-hook >", "mkdir", "ln -s /dev/null"]
+        .into_iter()
+        .enumerate()
+    {
+        let sb = Sandbox::bare(&format!("failforcerelink{n}"));
+        let link = sb.claude_home.join("agents/x.md");
+        let hook = format!(
+            "install: rm {link} && {by_hook} {link}; exit 3\n",
+            link = link.display()
+        );
+        sb.write_and_commit("agents/x.md", &with_frontmatter(&hook, "v1"));
+        write(&link, "mine");
+        assert!(
+            sb.mind(&["meld", &sb.source_spec(), "--register-only"])
+                .success
+        );
+        let r = sb.mind(&["learn", "x", "--force", "--accept-hooks"]);
+        assert!(!r.success, "{by_hook}: {}", r.stdout);
+        assert!(r.stderr.contains("exit 3"), "{by_hook}: {}", r.stderr);
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "mine", "{by_hook}");
+        assert!(!sb.mind_home.join("store/agent/x").exists());
+        assert!(!sb.mind_home.join(".tx-journal.json").exists());
+    }
+}
+
+#[test]
 fn a_failed_hook_that_replaced_the_link_leaves_what_it_put_there() {
     // spec: LIFE-77 LIFE-78
     let sb = Sandbox::bare("failrelink");

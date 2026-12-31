@@ -394,7 +394,7 @@ pub fn mark_learned_explicit(paths: &Paths, item_ref: &str) -> Result<()> {
     let Ok(item) = resolve(&items, &parsed, registry.sources.len()) else {
         return Ok(());
     };
-    match manifest.install_of(item) {
+    match InstalledIndex::new(&manifest, &items).get(item) {
         Some(installed) => mark_item_explicit(
             paths,
             &LearnTarget {

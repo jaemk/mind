@@ -2333,6 +2333,76 @@ fn marketplace_added_to_a_repo_renames_its_installed_items() {
     assert_eq!(installed_keys(&sb), ["skill:kit:setup"], "{}", up.stdout);
 }
 
+#[test]
+fn an_item_installed_before_the_marketplace_counts_for_one_plugin() {
+    // spec: MKT-23 CLI-321 DEP-60 DEP-61 LIFE-67
+    let sb = Sandbox::bare("split");
+    let skill =
+        |name: &str, body: &str| format!("---\nname: {name}\ndescription: {name}\n---\n{body}\n");
+    sb.write_and_commit("skills/setup/SKILL.md", &skill("setup", "alone"));
+    sb.write_and_commit("agents/helper.md", &skill("helper", "alone"));
+    assert!(sb.mind(&["meld", &sb.source_spec(), "--yes"]).success);
+    assert_eq!(installed_keys(&sb), ["agent:helper", "skill:setup"]);
+
+    for p in ["a", "b"] {
+        let text = skill("setup", &format!("from {p}"));
+        sb.write_and_commit(&format!("plugins/{p}/skills/setup/SKILL.md"), &text);
+        let text = skill("helper", &format!("from {p}"));
+        sb.write_and_commit(&format!("plugins/{p}/agents/helper.md"), &text);
+    }
+    sb.write_and_commit(
+        "plugins/b/skills/run/SKILL.md",
+        &skill("run", "Uses {{ns:setup}}."),
+    );
+    sb.write_and_commit(
+        ".claude-plugin/marketplace.json",
+        r#"{"name":"split","plugins":[
+            {"name":"a","source":"./plugins/a"},
+            {"name":"b","source":"./plugins/b"}]}"#,
+    );
+    assert!(sb.mind(&["sync"]).success);
+    // Both are the first plugin's from now on.
+    let tree = sb.mind(&["recall", "--tree"]);
+    assert_eq!(tree.stdout.matches("skill:setup").count(), 1, "{tree:?}");
+    let recall = parse_json(&sb.mind(&["recall", "--json"]).stdout);
+    let installed: Vec<&str> = recall["items"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["installed"] == true)
+        .map(|i| i["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(installed, ["agent:a:helper", "skill:a:setup"], "{recall}");
+
+    // What the second one's skill needs is its own, and is not there yet.
+    let r = sb.mind(&["learn", "skill:b:run", "--yes"]);
+    assert!(r.success, "{}{}", r.stdout, r.stderr);
+    assert!(linked_skill(&sb, "b:setup").contains("from b"), "{r:?}");
+    let r = sb.mind(&["forget", "skill:setup", "--dry-run"]);
+    assert!(!format!("{r:?}").contains("b:run"), "{r:?}");
+    let r = sb.mind(&["forget", "skill:b:setup", "--dry-run"]);
+    assert!(format!("{r:?}").contains("b:run"), "{r:?}");
+    // An agent links under its bare name, which the installed one has.
+    let r = sb.mind(&["learn", "agent:b:helper", "--yes"]);
+    assert!(!r.success && r.stderr.contains("agent:helper"), "{r:?}");
+
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.success, "{up:?}");
+    assert_eq!(
+        installed_keys(&sb),
+        [
+            "agent:a:helper",
+            "skill:a:setup",
+            "skill:b:run",
+            "skill:b:setup"
+        ],
+        "{up:?}"
+    );
+    assert!(linked_skill(&sb, "a:setup").contains("from a"));
+    let up = sb.mind(&["upgrade", "--yes"]);
+    assert!(up.stdout.contains("everything is up to date"), "{up:?}");
+}
+
 /// Turn the plugin `acme` of `sb` into one with a marketplace beside it, that
 /// lists `acme` and a plugin `extra` with a skill `setup` too.
 fn add_marketplace_beside_acme(sb: &Sandbox) {

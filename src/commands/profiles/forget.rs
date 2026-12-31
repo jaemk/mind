@@ -382,17 +382,19 @@ pub(in crate::commands) fn profile_leftovers(
     // upgrade installs): pruning such an item would only have that install
     // bring it back. A member the consumer forgot (in the snapshot, not
     // installed, PROF-23) wants nothing, and neither does one this pass records
-    // in the snapshot without installing it (LIFE-55).
+    // in the snapshot without installing it (LIFE-55). One whose name an item of
+    // another source has is not recorded (PROF-19).
     let snapshot: BTreeSet<&String> = source.profile_snapshot.iter().flatten().collect();
-    let installed = InstalledIndex::new(manifest);
+    let installed = InstalledIndex::new(manifest, catalog);
     let roots: Vec<usize> = catalog
         .iter()
         .enumerate()
         .filter(|(_, c)| c.source == source.name)
         .filter(|(_, c)| {
             let bare = format!("{}:{}", c.kind.as_str(), c.name);
-            let to_install = new_items != NewItems::Ignore && !snapshot.contains(&bare);
-            expansion.keys.contains_key(&bare) && (to_install || installed.get(c).is_some())
+            let recorded = snapshot.contains(&bare)
+                || new_items == NewItems::Ignore && installed.holder(c).is_none();
+            expansion.keys.contains_key(&bare) && (!recorded || installed.get(c).is_some())
         })
         .map(|(i, _)| i)
         .collect();

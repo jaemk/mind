@@ -45,7 +45,7 @@ pub(crate) fn learn_selected(
     // CLI-157: empty closure means every requested item is already installed.
     // Treat as a distinct no-op rather than being silent or claiming "installed".
     if closure.is_empty() {
-        note_missing_store(paths, resolution.roots().iter().map(|&i| &items[i]))?;
+        note_missing_store(paths, &items, resolution.roots())?;
         if !dry_run {
             let some_left_out = !skipped.is_empty();
             if out.json {
@@ -64,7 +64,7 @@ pub(crate) fn learn_selected(
     // DEP-30: the collision check (CLI-33) runs over the FULL closure, not just
     // the explicit selection, so two items that would clobber each other abort
     // before anything is installed.
-    check_closure(paths, &closure)?;
+    check_closure(paths, &items, &closure)?;
 
     // spec: DSC-99 -- name a forged namespace over the whole closure, before the
     // dry-run report as well as the install, so it reaches the user while the
@@ -119,7 +119,7 @@ pub(crate) fn learn_selected(
 }
 
 /// The checks that refuse a closure before anything in it is installed.
-fn check_closure(paths: &Paths, closure: &[&CatalogItem]) -> Result<()> {
+fn check_closure(paths: &Paths, items: &[CatalogItem], closure: &[&CatalogItem]) -> Result<()> {
     if let Some((key, sources)) = colliding_install(closure) {
         return Err(MindError::AmbiguousItem {
             query: key,
@@ -130,6 +130,7 @@ fn check_closure(paths: &Paths, closure: &[&CatalogItem]) -> Result<()> {
     refuse_link_conflicts(
         paths,
         &Manifest::load(paths)?,
+        items,
         closure.iter().copied(),
         false,
     )?;
@@ -175,7 +176,7 @@ fn note_not_installed_as_named(
     resolution: &crate::deps::Resolution,
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    let index = InstalledIndex::new(&manifest);
+    let index = InstalledIndex::new(&manifest, items);
     for item in resolution.roots().iter().map(|&i| &items[i]) {
         if let Some(installed) = index.holder(item)
             && installed.source != item.source
@@ -227,13 +228,10 @@ fn note_not_installed_as_named(
 /// Name on stderr each selected item that is installed but whose store copy is
 /// gone: `learn` leaves an installed item alone, and `upgrade` restores it.
 // spec: CLI-271
-fn note_missing_store<'a>(
-    paths: &Paths,
-    selected: impl Iterator<Item = &'a CatalogItem>,
-) -> Result<()> {
+fn note_missing_store(paths: &Paths, items: &[CatalogItem], selected: &[usize]) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    let index = InstalledIndex::new(&manifest);
-    for item in selected {
+    let index = InstalledIndex::new(&manifest, items);
+    for item in selected.iter().map(|&i| &items[i]) {
         if let Some(installed) = index.holder(item)
             && paths.store_copy_missing(installed)
         {
@@ -295,7 +293,7 @@ pub(in crate::commands) fn learn_unmelded_preview(
     items: &[CatalogItem],
 ) -> Result<()> {
     let manifest = Manifest::load(paths)?;
-    let index = InstalledIndex::new(&manifest);
+    let index = InstalledIndex::new(&manifest, items);
     let installed = |it: &CatalogItem| index.holder(it).is_some();
     let all: Vec<usize> = (0..items.len()).collect();
     let resolution = crate::deps::resolve(items, &all, installed, catalog::read_item_text);
@@ -305,7 +303,7 @@ pub(in crate::commands) fn learn_unmelded_preview(
         .map(|&i| &items[i])
         .collect();
     note_not_installed_as_named(paths, items, &resolution)?;
-    check_closure(paths, &closure)?;
+    check_closure(paths, items, &closure)?;
     warn_forged_namespaces(closure.iter().copied());
     report_dry_run(item_ref, &closure, &resolution, items, Vec::new())
 }
@@ -540,7 +538,7 @@ pub(in crate::commands) fn learn_collecting(
     if closure.is_empty() {
         return Ok(Vec::new());
     }
-    check_closure(paths, &closure)?;
+    check_closure(paths, &items, &closure)?;
     install_closure(
         paths,
         &registry,

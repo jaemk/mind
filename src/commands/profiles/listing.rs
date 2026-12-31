@@ -92,7 +92,7 @@ pub(super) fn source_profile_listing(
     let table = display_profile_table(paths, source)?;
     let enabled = source.profiles.clone().unwrap_or_default();
     let items = catalog::scan_one_strict(paths, source);
-    let index = InstalledIndex::new(manifest);
+    let index = InstalledIndex::new(manifest, items.iter().flatten());
     let profiles = table
         .iter()
         .map(|(name, members)| {

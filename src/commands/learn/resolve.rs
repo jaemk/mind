@@ -39,7 +39,7 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     catalog::warn_unread(&unread);
 
     let manifest = Manifest::load(paths)?;
-    let index = InstalledIndex::new(&manifest);
+    let index = InstalledIndex::new(&manifest, &items);
     let installed = |it: &CatalogItem| index.holder(it).is_some();
 
     // spec: POL-12 -- dependencies never leave a source (DEP-2), so leaving a
@@ -64,7 +64,7 @@ pub(super) fn resolve_learn(paths: &Paths, selection: Selection<'_>) -> Result<R
     let mut resolution = crate::deps::resolve(&items, &allowed, installed, catalog::read_item_text);
     left_out.extend(leave_out_agents(
         paths,
-        &mut AgentLinks::new(&manifest),
+        &mut AgentLinks::new(&manifest, &items),
         &items,
         &mut resolution,
         selection.names_its_item(),
@@ -200,9 +200,9 @@ pub(in crate::commands) fn learn_plans(
         .retain(|s| targets.iter().any(|t| t.source == s.name));
     let items = catalog::scan(paths, &registry)?;
     let manifest = Manifest::load(paths)?;
-    let index = InstalledIndex::new(&manifest);
+    let index = InstalledIndex::new(&manifest, &items);
     let installed = |it: &CatalogItem| index.holder(it).is_some();
-    let mut links = AgentLinks::new(&manifest);
+    let mut links = AgentLinks::new(&manifest, &items);
     let texts: std::cell::RefCell<std::collections::HashMap<(String, String), String>> =
         Default::default();
     let read = |it: &CatalogItem| {

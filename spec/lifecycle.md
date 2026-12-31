@@ -116,7 +116,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   the manifest entry. This holds for a rename (LIFE-14) too, where the new
   version may have taken over the old one's link (an agent, NS-40). A foreign
   target replaced under force is put back as well (LIFE-43). What the hook
-  itself put in place of a link is left there.
+  itself put in place of a link is left there, unless such a target goes back
+  to that path.
 - `LIFE-15` The hash recorded and compared is of the source content, not the
   expanded store copy, so detection compares source with source.
 - `LIFE-46` Before applying a rename (LIFE-14), `upgrade` looks up the rename's
@@ -457,4 +458,8 @@ agent homes (a store-only tool is not linked; tooling.md TOOL-3).
   hook ends, the transaction takes a file the hook put in place of a store copy
   (`sed -i`) for that copy, and forgets the steps at a link the hook put
   something else in place of, so a rollback, or a recovery after a later
-  interruption, undoes the rest and leaves what the hook put there.
+  interruption, undoes the rest and leaves what the hook put there. Where the
+  link had itself replaced a foreign target (LIFE-43), a rollback deletes what
+  the hook put there and puts the target back. The journal does not record those
+  paths, since a crafted one could then have a lobe entry deleted (LIFE-61): a
+  recovery stops at such a path, as at any it cannot account for (LIFE-64).

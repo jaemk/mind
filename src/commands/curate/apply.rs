@@ -379,7 +379,7 @@ pub(super) fn pending_profile_installs(
     };
     let snapshot = source.profile_snapshot.clone().unwrap_or_default();
     let diff = crate::profile::diff(&snapshot, &expansion);
-    let installed = InstalledIndex::new(manifest);
+    let installed = InstalledIndex::new(manifest, &items);
     let mut pending: Vec<String> = Vec::new();
     for (key, _) in &diff.additions {
         // spec: MKT-23 -- two plugins of a marketplace can each have one.

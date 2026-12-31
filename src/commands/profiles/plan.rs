@@ -39,7 +39,7 @@ pub(in crate::commands) fn plan_profile_install(
     };
     let bare = |it: &CatalogItem| format!("{}:{}", it.kind.as_str(), it.name);
     let manifest = Manifest::load(paths)?;
-    let index = InstalledIndex::new(&manifest);
+    let index = InstalledIndex::new(&manifest, &items);
     let installed_as = |it: &CatalogItem| index.holder(it).map(|m| m.key().into());
     let mut members: Vec<ProfileMember> = Vec::new();
     for (key, profiles) in &expansion.keys {

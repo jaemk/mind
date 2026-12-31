@@ -66,7 +66,7 @@ pub fn install_provisioned_items(
         Ok(m) => m,
         Err(e) => return (vec![], vec![(source_name.to_string(), e)]),
     };
-    let installed = InstalledIndex::new(&manifest);
+    let installed = InstalledIndex::new(&manifest, &source_items);
 
     // Install each not-yet-installed item independently so a failure on one
     // does not block the rest (POL-60).
@@ -179,7 +179,7 @@ pub(in crate::commands) fn install_item(
     // spec: HOOK-125 -- on a re-install the item's update hooks replace them.
     let install_hooks = item.install_time_hooks(is_update);
     let hook_env = if item.build.is_some() || !install_hooks.is_empty() {
-        catalog_item_hook_env(paths, item)?
+        catalog_item_hook_env(paths, item, opts.siblings)?
     } else {
         crate::hook::HookEnv::default()
     };

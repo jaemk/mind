@@ -232,7 +232,9 @@ items only the old set wanted are then leftovers, which `prune` removes.
   requires (DEP-1, DEP-4), even a member not installed yet (a PROF-21
   addition), since installing that member would bring it back. A member the
   consumer forgot (PROF-23) requires nothing here, and neither does an addition
-  that the pass records with `--ignore-new` (LIFE-55). An item the source no
+  that the pass records with `--ignore-new` (LIFE-55). An addition whose name an
+  item of another source has is not recorded (PROF-19), so what it requires
+  stays. An item the source no
   longer offers is a dropped item (CLI-245), not a leftover. A source whose root
   `mind.toml` no longer declares any profile has no leftovers, since dropping the
   table says nothing about which items a consumer wants. When the enabled set

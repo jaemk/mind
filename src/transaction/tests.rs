@@ -394,6 +394,55 @@ fn what_a_hook_put_in_place_of_a_link_stays_and_the_rest_is_undone() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// A forced install put its link in place of the user's entry, and its hook put
+/// something else there. Twice in one transaction.
+// spec: LIFE-78 LIFE-43
+#[test]
+fn what_a_hook_put_where_the_users_entry_was_makes_way_for_it() {
+    let dir = dir();
+    let file = dir.join("journal.json");
+    let store = dir.join("store");
+    let link = dir.join("lobe/x");
+    let trash = dir.join(".tmp/tx/1-2");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    fs::create_dir_all(&trash).unwrap();
+    // The first of the two finds a link of mind's there, which it leaves as is.
+    make_symlink(&store, &link).unwrap();
+    let linked = |journal: &mut Journal| {
+        let (path, target) = (link.clone(), store.clone());
+        journal.record(Intent::CreateLink { path, target }).unwrap();
+    };
+    let mut journal = Journal::begin(&file).unwrap();
+    linked(&mut journal);
+    fs::remove_file(&link).unwrap();
+    fs::write(&link, b"the user's").unwrap();
+    for n in ["1", "2"] {
+        moved(&mut journal, &link, &trash.join(n));
+        linked(&mut journal);
+        make_symlink(&store, &link).unwrap();
+        fs::remove_file(&link).unwrap();
+        fs::create_dir(&link).unwrap();
+        fs::write(link.join("by-the-hook"), n).unwrap();
+        journal.adopt_changes();
+        journal.record(Intent::HookDone).unwrap();
+    }
+    assert!(matches!(journal.intents[0], Intent::CreateLink { .. }));
+    // A journal read back does not say who put it there, so it is not touched.
+    let mut read = Journal::load(&file).unwrap();
+    assert_eq!(read.intents, journal.intents);
+    assert!(read.undo_to(1).is_err());
+    assert_eq!(fs::read(link.join("by-the-hook")).unwrap(), b"2");
+
+    journal.undo_to(4).unwrap();
+    assert_eq!(fs::read(link.join("by-the-hook")).unwrap(), b"1");
+    journal.undo_to(1).unwrap();
+    assert_eq!(fs::read(&link).unwrap(), b"the user's");
+    assert!(fs::read_dir(&trash).unwrap().next().is_none());
+    let staging = dir.join(".tmp/staging/1-2");
+    assert!(fs::read_dir(staging).unwrap().next().is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// A lobe may be anywhere, also in a directory named like the staging one.
 // spec: LIFE-76
 #[test]

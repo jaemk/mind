@@ -8,7 +8,7 @@ use crate::discovery::{catalog, plugin_manifest};
 use crate::error::{MindError, Result};
 use crate::git;
 use crate::kind::ItemKind;
-use crate::manifest::Manifest;
+use crate::manifest::{InstalledIndex, Manifest};
 use crate::paths::Paths;
 use crate::policy::Policy;
 use crate::sanitize::{strip_ansi, strip_ansi_lines};

@@ -129,7 +129,7 @@ pub struct InstalledGraph {
 /// installed under its older name.
 // spec: DEP-61
 pub fn manifest_graph(items: &[CatalogItem], manifest: &Manifest) -> InstalledGraph {
-    let installed = InstalledIndex::new(manifest);
+    let installed = InstalledIndex::new(manifest, items);
     installed_graph(
         items,
         |it| installed.get(it).map(|m| m.key().into()),

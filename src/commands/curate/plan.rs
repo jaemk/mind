@@ -835,7 +835,7 @@ pub(super) fn pending_installs(
         Some(refs) => crate::resolve::select_by_bare_refs(&items, refs),
         None => items.iter().collect(),
     };
-    let installed = InstalledIndex::new(manifest);
+    let installed = InstalledIndex::new(manifest, &items);
     let mut pending: Vec<String> = selected
         .into_iter()
         .filter(|it| installed.holder(it).is_none())

@@ -53,6 +53,11 @@ pub(crate) struct Journal {
     /// that failed or was cut short, dropped by the next one. `None`: the file
     /// is not in the log form yet, and the next append rewrites it.
     pub(super) len: Option<usize>,
+    /// Where a hook put something in place of a link that had itself replaced
+    /// the user's entry. This process's rollback clears those paths. It is not
+    /// in the file: a journal read back never says to delete a lobe entry.
+    // spec: LIFE-78
+    hook_took: BTreeSet<PathBuf>,
 }
 
 /// `value` as one line, or an error when it is over `limit` bytes. Bounded
@@ -92,6 +97,7 @@ impl Journal {
             intents: Vec::new(),
             file,
             len,
+            hook_took: BTreeSet::new(),
         }
     }
 
@@ -126,8 +132,9 @@ impl Journal {
     /// Take over what a hook that just ended changed, so that a rollback does
     /// not stop at it (LIFE-78). A file renamed over a store copy (`sed -i`) is
     /// that copy now. What took the place of a link is not the transaction's:
-    /// the steps at that path are forgotten. The next append writes the change
-    /// to the file.
+    /// the steps at that path are forgotten, back to the one that moved the
+    /// user's entry from there, which goes back in its place. The next append
+    /// writes the change to the file.
     pub(super) fn adopt_changes(&mut self) {
         // The last step at a path is the one that left what a hook then found.
         let mut later: BTreeSet<PathBuf> = BTreeSet::new();
@@ -143,6 +150,9 @@ impl Journal {
                         self.len = None;
                     }
                     later.extend([from.clone(), to.clone()]);
+                    if taken.remove(from) {
+                        self.hook_took.insert(from.clone());
+                    }
                 }
                 Intent::CreateLink { path, target } | Intent::RemoveLink { path, target } => {
                     if later.insert(path.clone())
@@ -229,12 +239,25 @@ impl Journal {
         self.check_undo(start)?;
         while self.intents.len() > start {
             let last = self.intents.last().expect("non-empty").clone();
+            let cleared = match &last {
+                Intent::Move { from, to, .. } if self.makes_way(from, to) => clear(from, to)?,
+                _ => None,
+            };
             undo(&last)?;
+            if let Some(cleared) = cleared {
+                discard(&cleared);
+            }
             crash_point();
             self.pop()?;
             crash_point();
         }
         Ok(())
+    }
+
+    /// Whether what a hook left at `from` makes way for the user's entry that
+    /// `to` holds.
+    fn makes_way(&self, from: &Path, to: &Path) -> bool {
+        is_trash(to) && self.hook_took.contains(from)
     }
 
     /// Publish the exact intended manifest bytes after a commit decision. The
@@ -297,10 +320,11 @@ impl Journal {
                 Intent::Move { from, to, identity } => {
                     // A staged copy is deleted once it is moved back.
                     let staged = is_staged(from, to);
+                    let makes_way = self.makes_way(from, to);
                     match (state(&view, from)?.0, state(&view, to)?.0) {
                         (Some(_), None) => {}
                         (None, None) if staged => {}
-                        (None, Some(found)) => {
+                        (before, Some(found)) if before.is_none() || makes_way => {
                             if let (Some(want), Some(found)) = (identity, found)
                                 && *want != found
                             {
@@ -446,8 +470,7 @@ impl Journal {
                 Self {
                     decision: whole.decision,
                     intents: whole.intents,
-                    file: None,
-                    len: None,
+                    ..Self::new(None, None)
                 }
             }
         };
