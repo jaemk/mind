@@ -65,11 +65,11 @@ into a lobe.
 ```
 
 `mind probe` lists what the melded sources offer (`kind:name`, source, content
-hash, description):
+hash, description), here only what matches `hello-mind`:
 
 ```text
-$ mind probe --no-tui
-  skill:hello-mind  github.com/jaemk/mind  c62e88cc  A hello-world skill; confirms mind melded this repo
+$ mind probe --no-tui hello-mind
+  skill:hello-mind  github.com/jaemk/mind  8d1e8943  A hello-world skill; confirms mind melded this repo
 ```
 
 `mind learn skill:hello-mind` copies that item into the store and links it into
