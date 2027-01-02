@@ -12,10 +12,10 @@ mind meld jaemk/mind
 ```
 
 `meld` clones the repo, lists the items it offers, and asks whether to install
-them. Confirm to install all of them, or pick individually. For this repo that
-is one example skill, `hello-mind`. It also registers two sources the repo
-recommends, `anthropics/skills` and `ComposioHQ/awesome-claude-skills`, without
-installing anything from them.
+all of them. To install only some, answer `n` and choose them in step 3. For
+this repo it is one example skill, `hello-mind`. It also registers two sources
+the repo recommends, `anthropics/skills` and
+`ComposioHQ/awesome-claude-skills`, without installing anything from them.
 
 Any repo that ships agent tooling works the same way:
 
@@ -46,8 +46,8 @@ descriptions, and install or remove items. See
 [Browse in the terminal UI](tui.md). To install by name instead:
 
 ```
-mind learn skill-creator          # one item
-mind learn 'anthropics/skills#*'  # every item of one source
+mind learn example-skills:skill-creator  # one item
+mind learn 'anthropics/skills#*'         # every item of one source
 ```
 
 ## 4. Keep it current

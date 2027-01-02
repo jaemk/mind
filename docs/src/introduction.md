@@ -10,7 +10,7 @@ Devin, or any directory you name). Later it tells you what changed upstream
 and upgrades on your say-so.
 
 ```
-mind meld anthropics/skills     # register a repo and pick items to install
+mind meld anthropics/skills     # register a repo and install its items
 mind probe                      # browse everything your repos offer
 mind upgrade                    # pull upstream changes into installed items
 ```
